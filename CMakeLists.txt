@@ -473,6 +473,13 @@ if(BUILD_TESTING)
   target_link_libraries(dw4_boss_counts_tests PRIVATE dw4_engine)
   add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
   set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
+  # Enemies, with the game data: the last boss's three mechas merge under its saucer, Mummymon climbs out of the
+  # ground, and no drop lies behind a barrier that only stops players; the two that change the simulation only where no
+  # other machine computes the step (Engine::repairs_allowed).
+  add_executable(dw4_enemy_repairs_tests tests/enemy_repairs_tests.cpp)
+  target_link_libraries(dw4_enemy_repairs_tests PRIVATE dw4_engine)
+  add_test(NAME enemy_repairs COMMAND dw4_enemy_repairs_tests "${DW4_TEST_DATA}")
+  set_tests_properties(enemy_repairs PROPERTIES SKIP_REGULAR_EXPRESSION "enemy_repairs: skipped")
   # The lexicon's pictures (src/game/lexicon_pictures.cpp, gl_renderer.cpp draw_figure): with the game data and a hidden
   # window all 34 kinds, the cache folder, the turning figure, the renderer's state before and after, a lost context, the
   # time of one picture; once more with an OpenGL ES 3.0 context (Android's). --pictures FOLDER writes them as files.

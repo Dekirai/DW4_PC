@@ -1766,6 +1766,15 @@ private:
     int spawn(Engine& engine, GeneRam& ram, int count);
     void refresh(Engine& engine, GeneRam& ram, bool last_pass = false);
     void drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last);
+public:
+    // Where the drop of an enemy that falls at `position` lies. The original
+    // leaves it there whatever stands round it (802FCC44 passes the model's
+    // translation to GENERATE unchecked), also in the niches round the pots of
+    // zone 2's dungeons, whose barrier lets the enemies in and no player. The
+    // port's repair (Engine::repairs_allowed) takes a drop behind such a wall
+    // to its near side, seen from the nearest living player.
+    static Vec3f drop_place(Engine& engine, const Vec3f& position);
+private:
     // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online
     // only): called by refresh() right after every drop(), before the fallen
     // member is forgotten. `last`: the whole wave has spawned and this is its
@@ -2528,12 +2537,22 @@ public:
         std::int64_t traversed_time = -1; // the world time of that traversal (traces)
         ActorPose peek;                   // peek_pose's picture (no game state)
         std::vector<Mat4> peek_locals;
+        // The picture of a motion whose clip the simulation reads as up to
+        // 0.3.1 did (ClipReading): `pose` in the original's reading, its bone
+        // locals, and those a MOTIONSET baked while it showed. No game state
+        // either: nothing but the picture reads them, and they are in no
+        // snapshot, tick state or fingerprint. `shown` without a skeleton: the
+        // picture is `pose`.
+        ActorPose shown;
+        std::vector<Mat4> shown_locals, shown_from;
     };
     // The actor's pose at `world_time` for the scene traversal: it evaluates
     // the combiner as 801D0C14 does (its update retires finished fades, its
     // output stays in the combiner cache MOTIONSET bakes from) and leaves the
     // bone matrices GETBONEMATRIX reads.
     const ActorPose* pose_for(const Node& actor, std::int64_t world_time);
+    // What the picture draws of the pose the last pose_for gave.
+    const ActorPose* shown_pose(const Node& actor) const;
     // The pose for a picture of an actor the original's frustum cull skips
     // (drawn only in the widened widescreen picture): evaluated without
     // touching the combiner, the pose or the combiner caches; a state not
@@ -2564,6 +2583,9 @@ public:
     const Node* mask_switch(const ObjectView& other) const;
 
 private:
+    // The picture of `motion` in the original's reading into `pose`; false,
+    // with no skeleton in it, where that is the simulated pose.
+    bool show(ActionRam& ram, const MotionState& motion, std::int64_t time, ActorPose& pose, std::vector<Mat4>& locals) const;
     void dispatch(Engine& engine, ActionRam& ram, std::string_view name);
     void run(Engine& engine, ActionRam& ram);
     bool execute(Engine& engine, ActionRam& ram, const Command& command);

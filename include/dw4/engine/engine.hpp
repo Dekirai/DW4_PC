@@ -1038,8 +1038,20 @@ public:
     // `travel` (0.3.2): the lobby fast travel's window may open in this step
     // (lobby_travel.hpp). Like legacy_controls a property of the step, kept in
     // the save state's pad log; a caller that names none leaves it closed.
-    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false);
+    // `repairs` (0.3.2): the step may compute what 0.3.1 computed wrongly
+    // (repairs_allowed). Logged the same way, so a state 0.3.1 saved replays
+    // as it was played; online the engine decides it, not the caller.
+    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = false);
     bool legacy_controls() const { return legacy_controls_; }
+    // The one switch of every repair that changes the simulation while 0.3.1
+    // and 0.3.2 can play in one room: true when no other machine computes
+    // this step. Offline and with several players on one machine that is
+    // always so (the host passes true); in a LAN session never (the host
+    // passes false); online while one member is present, because the members'
+    // versions are not known to each other. The rules it follows are the
+    // same in every copy of a room, so 0.3.2 games never differ over it.
+    // Drop it with the next protocol that every member must have.
+    bool repairs_allowed() const { return repairs_allowed_; }
     bool travel_allowed() const { return travel_allowed_; }
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
@@ -1551,6 +1563,7 @@ private:
     bool replay_{};
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
+    bool repairs_allowed_{}; // the same (online: from the members present)
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;

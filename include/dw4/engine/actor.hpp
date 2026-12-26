@@ -23,12 +23,27 @@ struct Skeleton {
     bool valid{};
 };
 
+// How a clip's tracks reach the bones. igAnimationBinding's table holds one
+// track per bone, -1 for a bone the clip leaves out, and the clip's bit mask
+// (which tracks bring their own translation) counts tracks (801D1BCC
+// 0x801D1D14..0x801D1E9C). Up to 0.3.1 the port read the table as one bone per
+// track and the mask by bones. For the one table that is not the identity,
+// Mummymon's "trnsIN" (its way out of the ground, without "phar_main"), every
+// bone then moved as the one before it.
+enum class ClipReading {
+    simulated, // as up to 0.3.1: the tick state holds these poses, and members of 0.3.1 compare theirs with it
+    original,  // what the picture shows
+};
+
 struct Clip {
     std::string name;
     std::int64_t duration{}; // ns
     EnbayaClip channels;
-    std::vector<int> track_bone;     // bone ordinal per track
-    std::vector<bool> use_sample_translation; // per bone
+    std::vector<int> track_bone;     // bone ordinal per track (ClipReading::simulated)
+    std::vector<bool> use_sample_translation; // per bone (the same)
+    std::vector<int> bone_track;     // track per bone, -1 for none (ClipReading::original)
+    std::vector<bool> own_translation; // per track (the same)
+    bool misread{};                  // the two readings differ
     bool valid{};
 };
 
@@ -154,11 +169,12 @@ BoneTrack matrix_bone_track(const Mat4& local);
 
 // Bone locals of the combined motion at node time `time`. A fade blends the
 // tracks' quaternions (801D0C14), not the matrices.
-bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::int64_t time, std::vector<Mat4>& locals);
+bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::int64_t time, std::vector<Mat4>& locals,
+                   ClipReading reading = ClipReading::simulated);
 // Evaluate pose from clips at node time `time`; `locals` gets the combined
 // bone locals (empty when the motion has no clip to sample).
 bool evaluate_pose(AnimationDatabase& database, const MotionState& motion, std::int64_t time, ActorPose& pose,
-                   std::vector<Mat4>& locals);
+                   std::vector<Mat4>& locals, ClipReading reading = ClipReading::simulated);
 // Seconds the clip's enbaya source samples for a state `local` ns after its
 // start (801E52FC -> 801E4FE8): a looping clip wraps at its duration, a clip
 // played once holds at duration - 1/30 s.

@@ -490,9 +490,20 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
     // (dw4::sim::vector_text: never the host's printf, its NaN text differs.)
     auto vector_string = [](Vec3f v) { return dw4::sim::vector_text(v.x, v.y, v.z); };
     if (method == "MDLsetWorldPosTarget") {
-        // 802EDF20: only while an AIMAP WPOS call waits for the target.
-        if (context && context->world_target)
-            *context->world_target = {float(to_number(arg(0))), float(to_number(arg(1))), float(to_number(arg(2)))};
+        // Only while an AIMAP WPOS call waits for the target. The original has
+        // the method twice: with three numbers (802EDEFC) and with one text
+        // "V<x,y,z>..." (802EDF20, read with sscanf's "V<%f,%f,%f>"), which
+        // only the last boss's arena uses: the three mechas of its saucer walk
+        // to the corner they merge in, and it walks to what they became. Up to
+        // 0.3.1 the text counted as the point 0, 0, 0: they met in the middle
+        // of the arena and never merged. (A text without a point, the empty
+        // one, leaves 0, 0, 0; the original then takes what is on its stack.)
+        if (!context || !context->world_target) return {};
+        Vec3f target{float(to_number(arg(0))), float(to_number(arg(1))), float(to_number(arg(2)))};
+        if (repairs_allowed() && args.size() < 3)
+            if (const auto text = opt_string(arg(0)); text && !text->empty() && text->front() == 'V')
+                dw4::sim::parse_vector_text(std::string_view(*text).substr(1), target.x, target.y, target.z);
+        *context->world_target = target;
         return {};
     }
     if (method == "MDLgetKyoriSquare") {

@@ -3313,6 +3313,7 @@ const ActorPose* ActionManager::pose_for(const Node& actor, std::int64_t world_t
     if (ram.pose_time != world_time) {
         evaluate_pose(*ram.database, ram.motion, time, ram.pose, ram.locals);
         ram.pose_time = world_time;
+        show(ram, ram.motion, time, ram.shown, ram.shown_locals);
     }
     ram.motion.evaluated();
     // The evaluated bone locals stay in the combiner (+0x40) until the next
@@ -3324,12 +3325,35 @@ const ActorPose* ActionManager::pose_for(const Node& actor, std::int64_t world_t
     return &ram.pose;
 }
 
+const ActorPose* ActionManager::shown_pose(const Node& actor) const {
+    const auto found = actor_owner_.find(&actor);
+    if (found == actor_owner_.end() || !found->second->database) return nullptr;
+    const auto& ram = *found->second;
+    return ram.shown.skeleton ? &ram.shown : &ram.pose;
+}
+
+bool ActionManager::show(ActionRam& ram, const MotionState& motion, std::int64_t time, ActorPose& pose, std::vector<Mat4>& locals) const {
+    if (motion.previous_pose.empty()) ram.shown_from.clear();
+    const auto misread = [&](const std::string& name) {
+        const auto* clip = name.empty() ? nullptr : ram.database->clip(name);
+        return clip && clip->misread;
+    };
+    if (!misread(motion.clip) && !misread(motion.previous_clip) && ram.shown_from.empty()) {
+        pose.skeleton = nullptr;
+        locals.clear();
+        return false;
+    }
+    auto shown = motion;
+    if (!ram.shown_from.empty()) shown.previous_pose = ram.shown_from;
+    return evaluate_pose(*ram.database, shown, time, pose, locals, ClipReading::original);
+}
+
 const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_time) {
     auto found = actor_owner_.find(&actor);
     if (found == actor_owner_.end()) return nullptr;
     auto& ram = *found->second;
     if (!ram.database) return nullptr;
-    if (ram.pose_time == world_time) return &ram.pose;
+    if (ram.pose_time == world_time) return ram.shown.skeleton ? &ram.shown : &ram.pose;
     const auto time = static_cast<std::int64_t>(scaled_clock(world_time, ram.node_clock.scale) + static_cast<std::uint64_t>(ram.node_clock.bias));
     // No evaluation runs for this picture (801D0C14 is never called), so the
     // combiner stays as it is and its states stay fresh. The margin shows the
@@ -3340,10 +3364,10 @@ const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_
     if (ram.motion.fresh || ram.motion.previous_fresh) {
         auto motion = ram.motion;
         motion.update(time);
-        evaluate_pose(*ram.database, motion, time, ram.peek, ram.peek_locals);
+        if (!show(ram, motion, time, ram.peek, ram.peek_locals)) evaluate_pose(*ram.database, motion, time, ram.peek, ram.peek_locals);
         return &ram.peek;
     }
-    evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
+    if (!show(ram, ram.motion, time, ram.peek, ram.peek_locals)) evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
     return &ram.peek;
 }
 
@@ -3484,6 +3508,7 @@ bool ActionManager::execute(Engine& engine, ActionRam& ram, const Command& c) {
             m.previous_fresh = false;
             m.previous_pose = std::move(baked);
             m.hidden = false;
+            ram.shown_from = ram.shown_locals; // (the picture's; empty as long as it shows `pose`)
         } else {
             m.previous_clip = m.clip;
             m.previous_clock = m.clock;

@@ -1192,6 +1192,7 @@ struct LoggedStep {
     bool drawn{};
     bool legacy_controls{};
     bool travel{}; // the lobby fast travel could open in it (travel_host.hpp)
+    bool repairs{}; // it ran with the repairs 0.3.1 lacks (Engine::repairs_allowed)
 };
 
 struct SaveState {
@@ -1208,6 +1209,7 @@ struct SaveState {
 // recorded before weapon cycling, even after loading and saving again.
 // v3 only for what 0.3.1 could not replay (travel_host.hpp).
 using dw4::game::kStateFileTravel;
+using dw4::game::kStepRepairs;
 using dw4::game::kStepTravel;
 
 bool write_state_file(const std::filesystem::path& path, const SaveState& state) {
@@ -1233,7 +1235,8 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
             a.io(pad.right.y);
             a.io(pad.buttons);
         }
-        std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0);
+        std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0) |
+                             (step.repairs ? kStepRepairs : 0);
         a.io(flags);
     }
     std::uint64_t fingerprint = state.fingerprint;
@@ -1281,6 +1284,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
             step.drawn = (flags & 1) != 0;
             step.legacy_controls = version == 1 || (flags & 2) != 0;
             step.travel = version >= kStateFileTravel && (flags & kStepTravel) != 0;
+            step.repairs = (flags & kStepRepairs) != 0;
         }
         a.io(state.fingerprint);
         std::int32_t frame = 0;
@@ -3010,7 +3014,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto replay_started = std::chrono::steady_clock::now();
             std::chrono::steady_clock::duration audio_time{};
             for (const auto& step : state.inputs) {
-                engine.step(step.pads, step.legacy_controls, step.travel);
+                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     sound->render(scratch.data(), std::size_t(step_samples(engine.frame()))); // music position
@@ -4820,7 +4824,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (The lobby fast travel's permission for this step, logged with it.)
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
-                engine.step(pads, false, travel);
+                // (On LAN a guest may be 0.3.1, which computes without the repairs.)
+                const bool repairs = !net.active();
+                engine.step(pads, false, travel, repairs);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 if (online) {
                     online->session().after_step(steady_seconds());
@@ -4867,7 +4873,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     load_step_drawn = false;
                     last_step_loaded = true;
                 } else {
-                    input_log.push_back({pads, false, false, travel});
+                    input_log.push_back({pads, false, false, travel, repairs});
                     last_step_loaded = false;
                 }
                 mix_audio(step_samples(frame_base + engine.frame()));
