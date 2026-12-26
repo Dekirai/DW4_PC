@@ -245,6 +245,12 @@ if(BUILD_TESTING)
   target_include_directories(dw4_port_events_tests PRIVATE src/game) # (folder_notice.hpp, header only)
   target_link_libraries(dw4_port_events_tests PRIVATE dw4_engine)
   add_test(NAME port_events COMMAND dw4_port_events_tests)
+  # The way to the Dread Note: the notice that names Gekomon's talk, and with
+  # the game data the talk itself on every difficulty, alone and by a guest.
+  add_executable(dw4_story_notice_tests tests/story_notice_tests.cpp)
+  target_include_directories(dw4_story_notice_tests PRIVATE src/game)
+  target_link_libraries(dw4_story_notice_tests PRIVATE dw4_engine)
+  add_test(NAME story_notice COMMAND dw4_story_notice_tests "${DW4_TEST_DATA}")
   add_executable(dw4_presence_tests tests/presence_tests.cpp src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_presence_tests PRIVATE src/game include)
   add_test(NAME presence COMMAND dw4_presence_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/areas.json")

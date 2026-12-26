@@ -2183,6 +2183,17 @@ needs OpenGL 3.3: install the current driver for your graphics card.
 sees and says what is wrong. The steps for each controller are in
 [Controllers and button pictures](#controllers-and-button-pictures).
 
+**You have three IDs and cannot get into the Dread Note.** On every difficulty
+the Shogun ID, the MRδ04 ID and the Diaboro ID alone do not open the way: show
+them to Gekomon. He stands in the Mangrove Forest (Venom Jungle), in the upper
+left of the map before the exit to the Venom Swamp, and lets you through after
+the talk. The game reminds you with a notice when you get the third ID and when
+you arrive in the lobby, in Gekogeko Land or in the forest. The Dread Note lies
+behind the Venom Swamp. Its gate opens when both waves of enemies are defeated
+and as many of the switches there as there are players are on at the same time.
+Online, a talk in a friend's world counts for your friend's story: in your own
+world, talk to him yourself.
+
 **Online: "does not answer", "maintenance", "Update required", "cannot play
 online".** See [Requirements and messages](#requirements-and-messages).
 
