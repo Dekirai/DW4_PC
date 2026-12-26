@@ -4,8 +4,8 @@
 // stored on the server, played from a virtual memory card.
 //
 //   GET  /online-character   -> revision, record (base64, 3316 bytes), playSeconds, flagged, summary; 404: none yet
-//   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest, extraForm?} with If-Match: "<revision>" (update) or
-//                            If-None-Match: * (create) -> revision; 409 carries currentRevision
+//   PUT  /online-character   {record, playSeconds, context, staffOps, baseDigest, extraForm?, baseExtraDigest?} with If-Match:
+//                            "<revision>" (update) or If-None-Match: * (create) -> revision; 409 carries currentRevision
 //   POST /online-character/reset {currentPassword} -> 204
 // An explicit kuzuhamonUnlocked on GET enables a separate 100-byte DW4F
 // extraForm (base64). A card or a cached PUT cannot grant this permission.
@@ -43,10 +43,13 @@
 // with a new login. The other way round the server names the newest save of a
 // game by the record that game sent (gameSave, gameSaveDigest): it is this
 // PC's own write although the server's record has another digest. Both digests
-// cover the original record alone; the extra form is compared by itself. A
+// cover the original record alone. The extra form has a pair of its own, the
+// SHA-256 of the 100 bytes of `extraForm`: `baseExtraDigest` (base_extra in the
+// state) of the one the game holds, `gameSaveExtraDigest` of the one that game
+// sent, so a change of the extra form alone is told apart as well. A
 // cache whose record is not the one the state describes (a crash between the
-// two writes) never sends the digest. With an older server nothing changes: it
-// ignores the field and names no gameSave.
+// two writes) never sends the digests. With an older server nothing changes: it
+// ignores the fields and names no gameSave.
 //
 // The uploads (CharacterSync). A save is a 3316-byte record:
 //   - the save room: card_written for the own slot (the box the game wrote);
@@ -166,6 +169,7 @@ struct Character {
     std::string reward_base_digest; // record_digest of the save a game wrote as reward_base, "" if none did or the server does not say
     int game_save = 0;              // the newest revision a game saved when only reward credits came after it, 0 if none (or a 0.3.1 server)
     std::string game_save_digest;   // record_digest of the record that game sent for it (a merged save's record has another one)
+    std::string game_save_extra;    // the digest of the extra form that game sent with it ("": none, or the server does not say)
 };
 
 // GET /online-character. load: the game's load at room entry (?load=1): the server counts the revision it serves as
@@ -176,8 +180,9 @@ HttpRequest get_request(bool load);
 // op ids the record holds ("staffOps", always sent, at most 32).
 // `base_digest`: record_digest of what the game holds for `revision`
 // ("baseDigest"; not sent when empty, nor for a new character).
+// `base_extra`: the same of its extra form ("baseExtraDigest"; only beside an extraForm).
 HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_t play_seconds, const Context& context,
-                        std::span<const std::uint32_t> staff_ops = {}, const std::string& base_digest = {});
+                        std::span<const std::uint32_t> staff_ops = {}, const std::string& base_digest = {}, const std::string& base_extra = {});
 HttpRequest reset_request(const std::string& current_password);
 
 // GET 200: the character; nothing for another answer or a malformed record.
@@ -210,6 +215,7 @@ struct CardCacheState {
     std::vector<std::uint32_t> staff_ops;
     std::string base_digest; // record_digest of the record the game holds for `revision` ("": not known, a 0.3.1 state)
     std::string sent_extra; // the corresponding DW4F digest, outside the server's base-record digest
+    std::string base_extra; // the DW4F digest of what the game holds for `revision` ("": no extra form, or not known)
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -424,6 +430,8 @@ private:
     void skipped(Why why); // a save of another character than the online one
     // The card state on revision_ (with flying_'s digest while it is unsettled_).
     void store_state(bool pending, std::uint32_t unique = 0) const;
+    // `record` is what the game holds for revision_ from now on.
+    void hold(const CharacterRecord& record);
 
     Config config_;
     save::StoryBytes own_story_{};    // the account's own story bytes (round G-core)
@@ -431,6 +439,7 @@ private:
     bool kuzuhamon_unlocked_ = false;
     int revision_ = 0;                // the server's revision of the online character (0: none yet)
     std::string base_digest_;         // record_digest of what the game holds for revision_ ("": not known)
+    std::string base_extra_;          // the digest of its extra form ("": none, or not known)
     std::uint32_t unique_ = 0;        // the online character's UNIQUE (0: none yet)
     double base_play_ = 0;            // play seconds at revision_
     double session_play_ = 0;         // play seconds of this session since entering
