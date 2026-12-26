@@ -51,6 +51,12 @@ controller menu).
 * The slower attacks from Sand Labyrinth and Ancient Ruins end when you leave the area. Until now they stayed
   until you restarted the game. The values of a Resist spell end with the area too.
 * The status icons of enemies no longer stay in the air when a wave of enemies leaves, and your own icons show again.
+* Online, friends without a quest now always meet in a stage. Until now the dungeon one of you had been in last could
+  keep you apart, with the notice "is on another quest".
+* The list at the lobby gate shows a friend whom a quest keeps apart, with the quest's name, and Go to says "on a later
+  floor" when that is the reason.
+* After a visit to a friend your lobby gate still knows your own last place, and your own dungeon is as you left it.
+* Once you have all three IDs of the Venom Jungle, a notice says who opens the way to the Dread Note.
 * The switches that players hold down together, in front of a gate or a dungeon door: when a player leaves, online or
   on LAN, their switch now turns on by itself, so the others can open the way. Until now it stayed shut. At the gates a
   notice says when the switches have no power yet, why, and how many players have to stand on them at the same time.
@@ -60,7 +66,8 @@ controller menu).
 * What enemies drop behind the barriers around the power-up pots now lands in front of the barrier, where you can reach
   it. The original leaves it behind the barrier.
 * 25 hammers and axes (the mauls) now name the skill they really use: Blunt instead of Bash. They always trained Blunt.
-* The disk shop says "The disk folder is full" instead of "if full".
+* The disk shop says "The disk folder is full" instead of "if full", and a trade in a quest dungeon says "Your Device
+  Folder" instead of "You're".
 * The chat's on-screen keyboard in F1 closes for good. With a controller it opened again each time you closed it, and it
   could come back the next time you opened F1.
 * In the Chat tab of the panels over the game, Enter sends your line and gives the keys back to the game.
