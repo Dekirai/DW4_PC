@@ -1,12 +1,12 @@
 // The end of the status effects (src/engine/status.cpp, 803B02F4) with the
 // game data (argument 1, the CMake cache value DW4_TEST_DATA; without it the
-// test is skipped; argument 2 names one part, icons, metal, rooms or lan):
+// test is skipped; argument 2 names one part, icons, metal, group or old):
 //  - dng206f1: every way in which an enemy or a player leaves takes the status
 //    icons along, and their models are free again for the next one;
 //  - dng204b1 ... dng205b3 and stag0201: what slows the attacks there and the
 //    values of a buff end with the stage;
-//  - a stage group: only when every member's game does it, else as games up to
-//    0.56.0 compute it (Engine::repairs_allowed).
+//  - the same in a stage group, and an older game's save state replays without
+//    it (Engine::repairs).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -41,7 +41,7 @@ struct Rig {
     GameSystem* sys{};
     ModelCtrlManager* models{};
     std::array<PadSample, 4> pads{};
-    bool repairs = true; // (offline; online the marks decide)
+    bool repairs = true;
 
     // members 0: offline with one player; else a stage group of that many.
     Rig(const std::filesystem::path& data, const std::string& stage, int members = 0) : engine(data) {
@@ -300,75 +300,51 @@ void metal(const std::filesystem::path& data) {
 }
 
 // ---------------------------------------------------------------------------
-// A stage group
+// A stage group, and an older game's save state
 // ---------------------------------------------------------------------------
-void rooms(const std::filesystem::path& data) {
-    // The mark: the own lobby gives it, it travels in the player's slot.
-    PlayerCarry fresh;
-    {
-        Rig home(data, "stagml11", 1);
-        check(home.slot().downdata[kRepairsMark] == kRepairs && home.engine.repairs_allowed(), "the lobby marks its player");
-        home.send("PLAYER", std::nullopt, 0, "ALLCLEARSTATUS");
-        home.steps(2);
-        check(home.engine.repairs_allowed(), "ALLCLEARSTATUS leaves the mark");
-        fresh = decode_carry(encode_carry(home.engine.carry_player(0)));
-        check(fresh.slot.downdata[kRepairsMark] == kRepairs, "the carry holds it");
-    }
-    PlayerCarry old = fresh;
-    old.slot.downdata[kRepairsMark] = 0; // (as a game up to 0.56.0 sends it)
-
-    Rig rig(data, "dng206f1", 1);
-    auto& engine = rig.engine;
-    check(!engine.repairs_allowed(), "a host without the mark");
-    rig.slot().downdata[kRepairsMark] = kRepairs;
-    check(engine.repairs_allowed(), "a host with it");
-    rig.settle();
-    const auto left = [&] {
-        rig.quiet();
-        auto* ram = rig.make("e_mecha1", 0);
-        rig.afflict(*ram);
-        rig.steps(3);
-        rig.order(*ram, "SQ_ERAS");
-        rig.steps(5);
-        return rig.icons();
-    };
-    check(left() == 0, "alone: the icons go");
-    check(engine.online_join_player(1, fresh, 0) && engine.repairs_allowed(), "a guest with the mark");
-    rig.steps(3);
-    check(left() == 0, "two new games: the icons go");
-    // A member who leaves with buffs on.
-    rig.order(*rig.player(1), "SETPOISON", {1200, 0});
-    rig.steps(3);
-    check(rig.icons() == 2, "the guest wears an icon and the line");
-    engine.online_remove_player(1);
-    rig.steps(3);
-    check(rig.icons() == 0, "a member who leaves takes them along");
-    // An older game in the group: every engine keeps to what that one computes.
-    check(engine.online_join_player(1, old, 0) && !engine.repairs_allowed(), "a guest without the mark");
-    rig.steps(3);
-    check(left() == 5, "with an older game the icons stay, as there");
-    rig.slot(1).updata[8] = 40;
-    rig.send("PLAYER", rig.slot(1).digimon, 1, "GENERATE");
-    check(rig.slot(1).updata[8] == 40, "and a Resist value too");
-    engine.online_remove_player(1);
-    check(engine.repairs_allowed(), "it leaves: the rule is back");
-    rig.steps(3);
-}
-
-// Several machines without the online mode (LAN): the host program says it.
-void lan(const std::filesystem::path& data) {
-    Rig rig(data, "dng206f1");
-    check(rig.engine.repairs_allowed(), "offline");
-    rig.repairs = false;
-    rig.step();
-    check(!rig.engine.repairs_allowed(), "an older game in the LAN session");
+int left_after(Rig& rig) {
     rig.quiet();
     auto* ram = rig.make("e_mecha1", 0);
     rig.afflict(*ram);
     rig.steps(3);
+    check(rig.icons() == 5, "the icons are shown: " + std::to_string(rig.icons()));
     rig.order(*ram, "SQ_ERAS");
     rig.steps(5);
-    check(rig.icons() == 5, "as the older game computes it");
+    return rig.icons();
+}
+
+void group(const std::filesystem::path& data) {
+    Rig rig(data, "dng206f1", 2);
+    rig.settle();
+    check(left_after(rig) == 0, "two members: the icons go");
+    rig.order(*rig.player(1), "SETPOISON", {1200, 0});
+    rig.steps(3);
+    check(rig.icons() == 2, "the guest wears an icon and the line");
+    auto carry = rig.engine.carry_player(1);
+    rig.engine.online_remove_player(1);
+    rig.steps(3);
+    check(rig.icons() == 0, "a member who leaves takes them along");
+    // Back with what a metal stage and a Resist spell left on them.
+    carry.slot.downdata[6] = 12;
+    carry.slot.updata[8] = 40;
+    check(rig.engine.online_join_player(1, carry, 0), "the guest comes back");
+    check(rig.slot(1).downdata[6] == 0 && rig.slot(1).updata[8] == 0, "and leaves the values of the last stage behind");
+    rig.steps(3);
+}
+
+// The steps of a save state a game up to 0.56.0 made replay as it played them.
+void old_state(const std::filesystem::path& data) {
+    Rig rig(data, "dng206f1");
+    rig.repairs = false;
+    rig.step();
+    check(left_after(rig) == 5, "an older game's step leaves the icons");
+    rig.slot().updata[8] = 40;
+    rig.send("PLAYER", rig.slot().digimon, 0, "GENERATE");
+    check(rig.slot().updata[8] == 40, "and a Resist value");
+    rig.repairs = true;
+    rig.step();
+    rig.send("PLAYER", rig.slot().digimon, 0, "GENERATE");
+    check(rig.slot().updata[8] == 0, "the steps played after it do not");
 }
 } // namespace
 
@@ -394,8 +370,8 @@ int main(int argc, char** argv) {
             std::cout << "icons ok\n" << std::flush;
         }
         part("metal", [&] { metal(data); });
-        part("rooms", [&] { rooms(data); });
-        part("lan", [&] { lan(data); });
+        part("group", [&] { group(data); });
+        part("old", [&] { old_state(data); });
         std::cout << "status end: " << checks << " checks passed\n";
         return 0;
     } catch (const std::exception& error) {

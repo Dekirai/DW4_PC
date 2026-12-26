@@ -1782,8 +1782,8 @@ public:
     // leaves it there whatever stands round it (802FCC44 passes the model's
     // translation to GENERATE unchecked), also in the niches round the pots of
     // zone 2's dungeons, whose barrier lets the enemies in and no player. The
-    // port's repair (Engine::repairs_allowed) takes a drop behind such a wall
-    // to its near side, seen from the nearest living player.
+    // port takes a drop behind such a wall to its near side, seen from the
+    // nearest living player.
     static Vec3f drop_place(Engine& engine, const Vec3f& position);
 private:
     // The extra weapons of a boss (OnlineRules::bonus.boss above 0, online
@@ -2204,7 +2204,7 @@ public:
     // with HP left (/spawn, online_spawn.cpp) would leave them in the air.
     void end_status(Engine& engine, ModelRam& ram);
     // 803B02F4: a model that leaves (REMOVE, a GENERATE over it) takes its
-    // status work along (Engine::repairs_allowed).
+    // status work along (Engine::repairs).
     void release_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
     // The model info has a sequence of that name (randomizer: a swapped
@@ -2551,22 +2551,12 @@ public:
         std::int64_t traversed_time = -1; // the world time of that traversal (traces)
         ActorPose peek;                   // peek_pose's picture (no game state)
         std::vector<Mat4> peek_locals;
-        // The picture of a motion whose clip the simulation reads as up to
-        // 0.3.1 did (ClipReading): `pose` in the original's reading, its bone
-        // locals, and those a MOTIONSET baked while it showed. No game state
-        // either: nothing but the picture reads them, and they are in no
-        // snapshot, tick state or fingerprint. `shown` without a skeleton: the
-        // picture is `pose`.
-        ActorPose shown;
-        std::vector<Mat4> shown_locals, shown_from;
     };
     // The actor's pose at `world_time` for the scene traversal: it evaluates
     // the combiner as 801D0C14 does (its update retires finished fades, its
     // output stays in the combiner cache MOTIONSET bakes from) and leaves the
     // bone matrices GETBONEMATRIX reads.
     const ActorPose* pose_for(const Node& actor, std::int64_t world_time);
-    // What the picture draws of the pose the last pose_for gave.
-    const ActorPose* shown_pose(const Node& actor) const;
     // The pose for a picture of an actor the original's frustum cull skips
     // (drawn only in the widened widescreen picture): evaluated without
     // touching the combiner, the pose or the combiner caches; a state not
@@ -2597,9 +2587,6 @@ public:
     const Node* mask_switch(const ObjectView& other) const;
 
 private:
-    // The picture of `motion` in the original's reading into `pose`; false,
-    // with no skeleton in it, where that is the simulated pose.
-    bool show(ActionRam& ram, const MotionState& motion, std::int64_t time, ActorPose& pose, std::vector<Mat4>& locals) const;
     void dispatch(Engine& engine, ActionRam& ram, std::string_view name);
     void run(Engine& engine, ActionRam& ram);
     bool execute(Engine& engine, ActionRam& ram, const Command& command);
@@ -2611,14 +2598,6 @@ private:
     float random_wait_min_{}; // 80535A60: minimum of the random WAITCHECKs
     std::map<const Node*, ActionRam*> actor_owner_;
 };
-
-// Engine::repairs_allowed: the last DOWNDATA value, which the game never reads,
-// tells that this player's game has the repairs of 0.3.2 (game 0.56.1). It is
-// kept, sent and compared like every other value of a player, so a game up to
-// 0.56.0 carries it along (0 for its own player) and nothing on the wire or in
-// the snapshot changes.
-inline constexpr std::size_t kRepairsMark = 10;
-inline constexpr int kRepairs = 1;
 
 // Game-wide system state (beSystem / beNDMWGameRam script services).
 class GameSystem final : public Manager {

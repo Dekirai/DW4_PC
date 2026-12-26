@@ -65,7 +65,7 @@ int port() {
 constexpr std::uint64_t kHash = 0x1234abcdull;
 // This build's LAN protocol (netplay.cpp kProtocol; 50 since release 0.3.0).
 constexpr std::uint32_t kLanProtocol = 50;
-constexpr std::uint8_t kHello = 1, kWelcome = 2, kStart = 3, kReject = 8;
+constexpr std::uint8_t kHello = 1, kReject = 8;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
 struct Bytes {
@@ -300,74 +300,7 @@ void same_build() {
     }
     check(host_started && guest_started, "the session starts on both");
     check(host.local_slot() == 0 && guest.local_slot() == 1 && guest.start().stage == "stagis10", "the guest plays slot 2 from the host's start");
-    check(host.start().repairs && guest.start().repairs, "both have the repairs");
     host.close();
-    guest.close();
-}
-
-// A game of the same LAN protocol from before 0.56.1 on one side: the session
-// starts, and this build's side plays without the repairs, as that one does.
-void guest_without_repairs() {
-    NetSession host;
-    std::string error, status;
-    check(host.host(port(), 2, 3, kHash, error, true), "the host listens (" + error + ")");
-    const raw_socket guest = connect_raw(port());
-    send_all(guest, old_hello(kLanProtocol, online::kLanGame));
-    bool started = false;
-    for (int i = 0; i < 500 && !started; ++i) {
-        started = host.lobby(host_start(), status, error);
-        check(error.empty(), "no rejection: " + error);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    check(started && !host.start().repairs, "a guest whose hello ends with its cards");
-    close_raw(guest);
-    host.close();
-}
-void host_without_repairs() {
-    const raw_socket listener = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
-    const sockaddr_in a = loopback(port());
-    int one = 1;
-    setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof one);
-    check(listener != kNoSocket && bind(listener, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0 && listen(listener, 4) == 0, "a host listens");
-    NetSession guest;
-    std::string error, status;
-    check(guest.join("127.0.0.1", port(), kHash, {}, error), "the guest connects (" + error + ")");
-    const raw_socket peer = accept(listener, nullptr, nullptr);
-    check(peer != kNoSocket, "that host accepts");
-    set_timeout(peer);
-    for (int i = 0; i < 10; ++i) {
-        guest.lobby(host_start(), status, error);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    std::uint8_t type = 0;
-    std::vector<std::uint8_t> payload;
-    check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
-    auto plain = old_hello(kLanProtocol, online::kLanGame); // (5 bytes of frame, then the hello)
-    check(payload.size() == plain.size() - 5 + 1 && std::equal(plain.begin() + 5, plain.end(), payload.begin()) && payload.back() == 1,
-          "that hello and one byte more");
-    Bytes start;
-    for (const int value : {2, 3}) start.out.push_back(std::uint8_t(value)); // players, delay
-    start.text("stagis10");
-    start.out.push_back(0);                                // cheats
-    for (int i = 0; i < 3; ++i) start.u32(100);            // rates
-    start.u32(0);                                          // drop seed
-    start.out.push_back(0);                                // fast loading
-    start.u32(0);                                          // randomizer
-    start.out.insert(start.out.end(), 2, std::uint8_t(0)); // enemies, zones
-    start.u32(0);                                          // no cards
-    start.u32(0);
-    start.out.push_back(3); // who plays
-    send_all(peer, frame(kWelcome, {1}));
-    send_all(peer, frame(kStart, start.out));
-    bool started = false;
-    for (int i = 0; i < 500 && !started; ++i) {
-        started = guest.lobby(host_start(), status, error);
-        check(error.empty(), "no rejection: " + error);
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    }
-    check(started && guest.local_slot() == 1 && !guest.start().repairs, "a start that ends with who plays");
-    close_raw(peer);
-    close_raw(listener);
     guest.close();
 }
 
@@ -530,8 +463,6 @@ int main() {
         old_guest(49, "GDJEB2", "a 0.2.10 guest (LAN 49, the X-Data shop's old prices)");
         earlier_host(49);
         same_build();
-        guest_without_repairs();
-        host_without_repairs();
         nobody_hosting();
         host_cancels();
         guest_rejoins();

@@ -455,7 +455,7 @@ int nearest_living(const ModelCtrlManager& models, const GameSystem& sys, const 
 } // namespace
 
 Vec3f GeneraterManager::drop_place(Engine& engine, const Vec3f& position) {
-    if (!engine.repairs_allowed()) return position;
+    if (!engine.repairs()) return position;
     const auto* sys = engine.get<GameSystem>();
     const auto* models = engine.get<ModelCtrlManager>();
     auto* hitland = engine.get<HitLandManager>();

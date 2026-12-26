@@ -347,8 +347,8 @@ model timers (803ACD88), the sequence-change check that breaks sleep and stun
 that only this work lists. When its model leaves (REMOVE, a GENERATE over it,
 the end of the stage) the work is let go, and its deactivation (803B02F4) erases
 the icons and clears a player's UPDATA and DOWNDATA lists. Games up to 0.56.0
-leave that out, so a session of several machines does it only when all of them
-do (`Engine::repairs_allowed`, docs/SEAMLESS.md 6.12).
+left that out; the steps of a save state one of them made replay without it
+(`Engine::repairs`).
 
 `SoundManager` follows the beAsmSound2 command handler (80314F14): a stage's
 beSoundInfo lists its sounds (type 1 BGM, 2 ambience, 3/4 sound effects) and

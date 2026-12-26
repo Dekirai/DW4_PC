@@ -920,15 +920,11 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 // The rest, UPDATA[7..10] (Resist) and DOWNDATA[6] (the attack
                 // delay of the metal stages), went before with the old status
                 // work: 803B02F4 clears both lists when a REMOVE or the end of
-                // the stage lets it go. The own online lobby is one engine's
-                // alone: it clears them in any case and gives the player the
-                // mark of Engine::repairs_allowed.
-                const bool lobby = engine.online().enabled && Engine::hub_stage(engine.stage_name());
-                if (lobby || engine.repairs_allowed()) {
+                // the stage lets it go.
+                if (engine.repairs()) {
                     gameram.updata.fill(0);
-                    std::fill_n(gameram.downdata.begin(), kRepairsMark, 0);
+                    gameram.downdata.fill(0);
                 }
-                if (lobby) gameram.downdata[kRepairsMark] = kRepairs;
                 sys->prepare_player(engine, ram.index);
                 // The level sync (online_level.cpp): the stage load, a JOIN, a
                 // co-arrival, standing up after a defeat and the way home all
@@ -940,15 +936,6 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                 {
                     const int index = std::clamp(ram.index, 0, 3);
                     const auto cap = engine.wanted_level_cap(index);
-                    // In a group with a game up to 0.56.0 the clears above
-                    // leave UPDATA[7..10], the four Resist values: cast before
-                    // this GENERATE, nothing times them any more. A player who
-                    // comes under a cap with them would keep what the own,
-                    // higher rank gave for the whole visit, so they go here;
-                    // set_level_cap computes the resistances without them.
-                    // Whoever has no cap (the host) keeps them there.
-                    if (auto& arriving = sys->players[std::size_t(index)]; cap.cap > 0 && arriving.stats.level_cap == 0)
-                        std::fill_n(arriving.updata.begin() + 7, 4, 0);
                     sys->set_level_cap(engine, index, cap.cap, cap.grade);
                 }
                 const auto& slot = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];
@@ -3327,7 +3314,6 @@ const ActorPose* ActionManager::pose_for(const Node& actor, std::int64_t world_t
     if (ram.pose_time != world_time) {
         evaluate_pose(*ram.database, ram.motion, time, ram.pose, ram.locals);
         ram.pose_time = world_time;
-        show(ram, ram.motion, time, ram.shown, ram.shown_locals);
     }
     ram.motion.evaluated();
     // The evaluated bone locals stay in the combiner (+0x40) until the next
@@ -3339,35 +3325,12 @@ const ActorPose* ActionManager::pose_for(const Node& actor, std::int64_t world_t
     return &ram.pose;
 }
 
-const ActorPose* ActionManager::shown_pose(const Node& actor) const {
-    const auto found = actor_owner_.find(&actor);
-    if (found == actor_owner_.end() || !found->second->database) return nullptr;
-    const auto& ram = *found->second;
-    return ram.shown.skeleton ? &ram.shown : &ram.pose;
-}
-
-bool ActionManager::show(ActionRam& ram, const MotionState& motion, std::int64_t time, ActorPose& pose, std::vector<Mat4>& locals) const {
-    if (motion.previous_pose.empty()) ram.shown_from.clear();
-    const auto misread = [&](const std::string& name) {
-        const auto* clip = name.empty() ? nullptr : ram.database->clip(name);
-        return clip && clip->misread;
-    };
-    if (!misread(motion.clip) && !misread(motion.previous_clip) && ram.shown_from.empty()) {
-        pose.skeleton = nullptr;
-        locals.clear();
-        return false;
-    }
-    auto shown = motion;
-    if (!ram.shown_from.empty()) shown.previous_pose = ram.shown_from;
-    return evaluate_pose(*ram.database, shown, time, pose, locals, ClipReading::original);
-}
-
 const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_time) {
     auto found = actor_owner_.find(&actor);
     if (found == actor_owner_.end()) return nullptr;
     auto& ram = *found->second;
     if (!ram.database) return nullptr;
-    if (ram.pose_time == world_time) return ram.shown.skeleton ? &ram.shown : &ram.pose;
+    if (ram.pose_time == world_time) return &ram.pose;
     const auto time = static_cast<std::int64_t>(scaled_clock(world_time, ram.node_clock.scale) + static_cast<std::uint64_t>(ram.node_clock.bias));
     // No evaluation runs for this picture (801D0C14 is never called), so the
     // combiner stays as it is and its states stay fresh. The margin shows the
@@ -3378,10 +3341,10 @@ const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_
     if (ram.motion.fresh || ram.motion.previous_fresh) {
         auto motion = ram.motion;
         motion.update(time);
-        if (!show(ram, motion, time, ram.peek, ram.peek_locals)) evaluate_pose(*ram.database, motion, time, ram.peek, ram.peek_locals);
+        evaluate_pose(*ram.database, motion, time, ram.peek, ram.peek_locals);
         return &ram.peek;
     }
-    if (!show(ram, ram.motion, time, ram.peek, ram.peek_locals)) evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
+    evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
     return &ram.peek;
 }
 
@@ -3522,7 +3485,6 @@ bool ActionManager::execute(Engine& engine, ActionRam& ram, const Command& c) {
             m.previous_fresh = false;
             m.previous_pose = std::move(baked);
             m.hidden = false;
-            ram.shown_from = ram.shown_locals; // (the picture's; empty as long as it shows `pose`)
         } else {
             m.previous_clip = m.clip;
             m.previous_clock = m.clock;

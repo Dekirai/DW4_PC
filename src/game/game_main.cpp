@@ -1192,7 +1192,7 @@ struct LoggedStep {
     bool drawn{};
     bool legacy_controls{};
     bool travel{}; // the lobby fast travel could open in it (travel_host.hpp)
-    bool repairs{}; // it ran with the repairs 0.3.1 lacks (Engine::repairs_allowed)
+    bool repairs = true; // false: a game up to 0.56.0 made it (Engine::repairs)
 };
 
 struct SaveState {
@@ -4824,9 +4824,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (The lobby fast travel's permission for this step, logged with it.)
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
-                // (On LAN a machine may be 0.3.1, which computes without the repairs.)
-                const bool repairs = !net.active() || net.start().repairs;
-                engine.step(pads, false, travel, repairs);
+                engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 if (online) {
                     online->session().after_step(steady_seconds());
@@ -4873,7 +4871,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     load_step_drawn = false;
                     last_step_loaded = true;
                 } else {
-                    input_log.push_back({pads, false, false, travel, repairs});
+                    input_log.push_back({pads, false, false, travel});
                     last_step_loaded = false;
                 }
                 mix_audio(step_samples(frame_base + engine.frame()));

@@ -106,11 +106,15 @@ const Clip* AnimationDatabase::clip(std::string_view name) {
             clip->duration = animation.i64(9);
             const auto bindings = animation.list(4);
             const auto tracks = animation.list(5);
-            std::vector<int> map(tracks.size());
-            for (std::size_t i = 0; i < tracks.size(); ++i) map[i] = int(i);
+            // igAnimationBinding's table holds one track per bone and the bit
+            // mask counts tracks (801D1BCC 0x801D1D14..0x801D1E9C). One table
+            // is not the identity: Mummymon's "trnsIN", its way out of the
+            // ground, without "phar_main".
+            std::vector<int> map(skeleton_.names.size());
+            for (std::size_t i = 0; i < map.size(); ++i) map[i] = int(i);
             if (!bindings.empty() && bindings[0]) {
                 const auto bytes = bindings[0].memory(3);
-                for (std::size_t i = 0; i < tracks.size() && (i + 1) * 4 <= bytes.size(); ++i) map[i] = int(read_u32le(bytes, i * 4));
+                for (std::size_t i = 0; i < map.size() && (i + 1) * 4 <= bytes.size(); ++i) map[i] = int(read_u32le(bytes, i * 4));
             }
             ObjectView source;
             for (const auto& track : tracks) {
@@ -120,34 +124,14 @@ const Clip* AnimationDatabase::clip(std::string_view name) {
             }
             if (source) {
                 clip->channels = decode_enbaya(source.memory(2));
-                clip->track_bone = map;
-                clip->use_sample_translation.assign(skeleton_.names.size(), false);
+                clip->bone_track = map;
+                clip->use_sample_translation.assign(tracks.size(), false);
                 if (const auto mask = animation.ref(10)) {
                     const auto bytes = mask.memory(4);
-                    for (std::size_t b = 0; b < skeleton_.names.size(); ++b) {
-                        const std::size_t word = b / 32;
-                        if ((word + 1) * 4 <= bytes.size()) clip->use_sample_translation[b] = (read_u32le(bytes, word * 4) >> (b % 32)) & 1u;
+                    for (std::size_t t = 0; t < tracks.size(); ++t) {
+                        const std::size_t word = t / 32;
+                        if ((word + 1) * 4 <= bytes.size()) clip->use_sample_translation[t] = (read_u32le(bytes, word * 4) >> (t % 32)) & 1u;
                     }
-                }
-                // The original's reading (ClipReading): without a binding the tracks are the bones'.
-                clip->bone_track.assign(skeleton_.names.size(), -1);
-                const auto binding = !bindings.empty() && bindings[0] ? bindings[0].memory(3) : std::span<const std::uint8_t>{};
-                for (std::size_t b = 0; b < clip->bone_track.size(); ++b) {
-                    const int track = (b + 1) * 4 <= binding.size() ? int(read_u32le(binding, b * 4)) : int(b);
-                    if (track >= 0 && std::size_t(track) < tracks.size()) clip->bone_track[b] = track;
-                }
-                clip->own_translation.assign(tracks.size(), false);
-                if (const auto mask = animation.ref(10)) {
-                    const auto bytes = mask.memory(4);
-                    for (std::size_t t = 0; t < tracks.size(); ++t)
-                        if ((t / 32 + 1) * 4 <= bytes.size()) clip->own_translation[t] = (read_u32le(bytes, t / 32 * 4) >> (t % 32)) & 1u;
-                }
-                for (std::size_t b = 0; b < clip->bone_track.size(); ++b) {
-                    const int track = clip->bone_track[b];
-                    const auto seen = std::find(map.begin(), map.end(), int(b));
-                    const int before = seen == map.end() ? -1 : int(seen - map.begin());
-                    if (track != before || (track >= 0 && clip->own_translation[std::size_t(track)] != clip->use_sample_translation[b]))
-                        clip->misread = true;
                 }
                 clip->valid = clip->channels.track_count() > 0 && clip->duration > 0;
             }
@@ -192,7 +176,7 @@ namespace {
 // The clip's sampled tracks per bone at the state's time `local`. A bone the
 // clip does not bind keeps the identity track and stays unbound (identity local).
 bool sample_tracks(AnimationDatabase& database, const std::string& name, std::int64_t local,
-                   std::vector<BoneTrack>& tracks, std::vector<char>& bound, ClipReading reading) {
+                   std::vector<BoneTrack>& tracks, std::vector<char>& bound) {
     const Clip* clip = database.clip(name);
     const auto& skel = database.skeleton();
     if (!clip) return false;
@@ -205,28 +189,15 @@ bool sample_tracks(AnimationDatabase& database, const std::string& name, std::in
     }
     tracks.assign(skel.names.size(), BoneTrack{});
     bound.assign(skel.names.size(), 0);
-    if (reading == ClipReading::original) {
-        for (std::size_t b = 0; b < tracks.size() && b < clip->bone_track.size(); ++b) {
-            const int t = clip->bone_track[b];
-            if (t < 0 || std::size_t(t) >= samples.size()) continue;
-            const Vec3& s = samples[std::size_t(t)].translation;
-            tracks[b].rotation = samples[std::size_t(t)].rotation;
-            if (clip->own_translation[std::size_t(t)]) tracks[b].translation = {s.x, s.y, s.z};
-            else tracks[b].translation = skel.constant_translation[b];
-            bound[b] = 1;
-        }
-        return true;
-    }
-    for (std::size_t t = 0; t < samples.size() && t < clip->track_bone.size(); ++t) {
-        const int bone = clip->track_bone[t];
-        if (bone < 0 || std::size_t(bone) >= tracks.size()) continue;
-        auto& track = tracks[std::size_t(bone)];
+    for (std::size_t bone = 0; bone < tracks.size() && bone < clip->bone_track.size(); ++bone) {
+        const auto t = std::size_t(clip->bone_track[bone]); // (-1: beyond every track)
+        if (t >= samples.size() || t >= clip->use_sample_translation.size()) continue;
+        auto& track = tracks[bone];
         track.rotation = samples[t].rotation;
         const Vec3& s = samples[t].translation;
         track.translation = {s.x, s.y, s.z};
-        if (std::size_t(bone) < clip->use_sample_translation.size() && !clip->use_sample_translation[std::size_t(bone)])
-            track.translation = skel.constant_translation[std::size_t(bone)];
-        bound[std::size_t(bone)] = 1;
+        if (!clip->use_sample_translation[t]) track.translation = skel.constant_translation[bone];
+        bound[bone] = 1;
     }
     return true;
 }
@@ -271,11 +242,10 @@ void MotionState::update(std::int64_t time) {
     }
 }
 
-bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::int64_t time, std::vector<Mat4>& locals,
-                   ClipReading reading) {
+bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::int64_t time, std::vector<Mat4>& locals) {
     std::vector<BoneTrack> tracks;
     std::vector<char> bound;
-    if (motion.clip.empty() || !sample_tracks(database, motion.clip, motion.local(time), tracks, bound, reading)) return false;
+    if (motion.clip.empty() || !sample_tracks(database, motion.clip, motion.local(time), tracks, bound)) return false;
     if (!motion.fading(time)) {
         // 801D0C14 with one state (0x801D0D38-0x801D0E44): the sampled
         // quaternion through 8012BCDC, the translation into 12..14.
@@ -294,7 +264,7 @@ bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::
             from.resize(motion.previous_pose.size());
             from_bound.assign(motion.previous_pose.size(), 1);
             for (std::size_t b = 0; b < from.size(); ++b) from[b] = matrix_bone_track(motion.previous_pose[b]);
-        } else if (!sample_tracks(database, motion.previous_clip, motion.previous_local(time), from, from_bound, reading)) {
+        } else if (!sample_tracks(database, motion.previous_clip, motion.previous_local(time), from, from_bound)) {
             publish_tracks(tracks, bound, locals);
             return true;
         }
@@ -317,11 +287,11 @@ bool motion_locals(AnimationDatabase& database, const MotionState& motion, std::
 }
 
 bool evaluate_pose(AnimationDatabase& database, const MotionState& motion, std::int64_t time, ActorPose& pose,
-                   std::vector<Mat4>& locals, ClipReading reading) {
+                   std::vector<Mat4>& locals) {
     const auto& skel = database.skeleton();
     pose.skeleton = &skel;
     pose.bone_world.assign(skel.names.size(), Mat4{});
-    if (!motion_locals(database, motion, time, locals, reading)) {
+    if (!motion_locals(database, motion, time, locals)) {
         locals.clear();
         pose.bind_pose = true;
         return false;

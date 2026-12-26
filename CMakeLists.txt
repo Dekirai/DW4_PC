@@ -351,7 +351,7 @@ if(BUILD_TESTING)
   target_compile_definitions(dw4_online_spawn_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME online_spawn COMMAND dw4_online_spawn_tests "${DW4_TEST_DATA}")
   # The end of the status effects (status.cpp): with the game data, every way in which a model leaves with its icons, the
-  # values a stage leaves on a player, and a stage group with and without games that do it.
+  # values a stage leaves on a player, a stage group, and an older game's save state.
   add_executable(dw4_status_end_tests tests/status_end_tests.cpp)
   target_link_libraries(dw4_status_end_tests PRIVATE dw4_engine)
   add_test(NAME status_end COMMAND dw4_status_end_tests "${DW4_TEST_DATA}")
@@ -486,8 +486,7 @@ if(BUILD_TESTING)
   add_test(NAME boss_counts COMMAND dw4_boss_counts_tests "${DW4_TEST_DATA}")
   set_tests_properties(boss_counts PROPERTIES SKIP_REGULAR_EXPRESSION "boss_counts: skipped")
   # Enemies, with the game data: the last boss's three mechas merge under its saucer, Mummymon climbs out of the
-  # ground, and no drop lies behind a barrier that only stops players; the two that change the simulation only where
-  # every machine that computes the step has them (Engine::repairs_allowed).
+  # ground, and no drop lies behind a barrier that only stops players.
   add_executable(dw4_enemy_repairs_tests tests/enemy_repairs_tests.cpp)
   target_link_libraries(dw4_enemy_repairs_tests PRIVATE dw4_engine)
   add_test(NAME enemy_repairs COMMAND dw4_enemy_repairs_tests "${DW4_TEST_DATA}")

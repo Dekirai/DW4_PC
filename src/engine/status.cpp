@@ -95,7 +95,7 @@ void ModelCtrlManager::end_status(Engine& engine, ModelRam& ram) {
 // (Its other half, a player's UP / DOWN values, is in the GENERATE of
 // model_ctrl.cpp: nothing reads them in between.)
 void ModelCtrlManager::release_status(Engine& engine, ModelRam& ram) {
-    if (ram.status && engine.repairs_allowed()) end_status(engine, ram);
+    if (ram.status && engine.repairs()) end_status(engine, ram);
 }
 
 // A player's [66] / [67] are its GAMERAM DOWNDATA / UPDATA lists (803AE5F8 /
@@ -221,8 +221,6 @@ bool ModelCtrlManager::status_command(Engine& engine, ModelRam& ram, std::string
             clear(4, "REFRACT");
             for (int i = 0; i < 11; ++i) {
                 if (ram.status->up_list) set_up(engine, ram, i, 0);
-                // (The last DOWN value is no value of the game: the mark stays.)
-                if (i == int(kRepairsMark) && engine.repairs_allowed()) continue;
                 if (ram.status->down_list) set_down(engine, ram, i, 0);
             }
             if (ram.status->up_list || ram.status->down_list) apply_status_values(engine, ram);

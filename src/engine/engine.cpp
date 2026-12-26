@@ -2234,10 +2234,8 @@ TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& 
     context.frame = frame_;
     if (auto* models = get<ModelCtrlManager>()) models->install_actor_hook(*this, context);
     if (auto* actions = get<ActionManager>())
-        context.actor_pose = [this, actions, picture = out != nullptr](const Node& actor, bool traversed) {
-            if (!traversed) return actions->peek_pose(actor, time_);
-            const auto* pose = actions->pose_for(actor, time_);
-            return picture ? actions->shown_pose(actor) : pose;
+        context.actor_pose = [this, actions](const Node& actor, bool traversed) {
+            return traversed ? actions->pose_for(actor, time_) : actions->peek_pose(actor, time_);
         };
     Mat4 inverse_view;
     if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};

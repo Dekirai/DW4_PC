@@ -1046,12 +1046,6 @@ void ActionManager::tick_state(TickArchive& a) {
         a.io(r.combiner_cache);
         actor_pose(a, r.traversed, skeleton);
         a.io(r.traversed_time);
-        // (The picture's own pose starts anew with the next traversal.)
-        if (a.reading()) {
-            r.shown = {};
-            r.shown_locals.clear();
-            r.shown_from.clear();
-        }
     }
     a.io(random_wait_min_);
     // MOTIONSET's loop flags, by database (in the order of their keys' ids).

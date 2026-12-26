@@ -703,9 +703,8 @@ void verify_joins(const Run& r) {
 }
 
 // --- resist ----------------------------------------------------------------
-// A Resist spell's four values outlive a change of the stage (GENERATE ends the
-// timer and clears UPDATA[0..6] only, as the original). A player who comes under
-// a cap leaves them behind; who has none keeps them, the host too.
+// A Resist spell ends with the stage, as in the original: a player who comes
+// under a cap leaves its four values behind, and so does the host, who has none.
 constexpr int kResistSpell = 1800; // (the top rank's: a level 300 player's own cast)
 PlayerCarry with_resist(int form, int level) {
     auto carry = character(form, level);
@@ -753,7 +752,7 @@ void verify_resist(const Run& r) {
               "a Resist cast at home gives nothing under the cap: resistance " + n + " is " + std::to_string(value("arrived")) + ", without it " +
                   std::to_string(value("plain")));
         check(value("cast_buff") == 600 && value("cast") > value("plain"), "one cast there counts: resistance " + n);
-        check(value("host_buff") == kResistSpell && value("host") > kResistSpell, "the host keeps his, as in the original: resistance " + n);
+        check(value("host_buff") == 0 && value("host") < kResistSpell, "nor is it left without a cap: resistance " + n);
     }
 }
 

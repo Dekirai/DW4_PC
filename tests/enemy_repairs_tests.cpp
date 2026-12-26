@@ -3,13 +3,12 @@
 //             corner under it and turn into the boss's machine there. Their
 //             point is a text "V<x,y,z>", which the port read as 0, 0, 0 up
 //             to 0.3.1 (MDLsetWorldPosTarget, lua_host.cpp);
-//   entrance  Mummymon climbs out of the ground (ClipReading, actor.hpp): the
-//             picture only, the simulated pose stays 0.3.1's;
+//   entrance  Mummymon climbs out of the ground: its clip leaves one bone out
+//             (Clip::bone_track);
 //   drop      nothing an enemy drops lies behind a barrier that only stops
 //             players (GeneraterManager::drop_place).
-// The first and the last change the simulation, so they run only where every
-// machine that computes the step has them (Engine::repairs_allowed): offline,
-// and in a stage group whose members' games all do.
+// The steps of a save state a game up to 0.56.0 made replay without the first
+// and the last (Engine::repairs).
 // Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|entrance|drop] (skipped
 // without the data).
 #include "dw4/engine/engine.hpp"
@@ -45,9 +44,8 @@ struct Stage {
     std::array<dw4::PadSample, 4> pads{};
     bool repairs{};
 
-    // online: a stage group of that many; `newer` of them play 0.3.2, whose own
-    // lobby gives the mark. It decides, whatever the caller passes.
-    Stage(const std::filesystem::path& data, const char* stage, int players, bool with_repairs, bool online = false, int newer = 0)
+    // online: a stage group of that many, else players on one machine.
+    Stage(const std::filesystem::path& data, const char* stage, int players, bool with_repairs = true, bool online = false)
         : engine(data), repairs(with_repairs) {
         engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_enemy_repairs_test_cards");
         CardSetting none;
@@ -62,7 +60,6 @@ struct Stage {
         for (int i = 0; i < players; ++i) {
             sys->players[std::size_t(i)].joined = true;
             pads[std::size_t(i)].connected = true;
-            if (i < newer) sys->players[std::size_t(i)].downdata[kRepairsMark] = kRepairs;
         }
         if (online) {
             OnlineRules rules;
@@ -194,22 +191,19 @@ void merge(const std::filesystem::path& data) {
         Stage arena(data, "stagbs04", 1, false);
         const auto o = saucer(arena, 7919u);
         std::cout << "merge: as 0.3.1: " << text_of(o) << '\n';
-        check(o.targets_seen == std::set<int>{-1} && !o.merged, "a step without the switch is 0.3.1's: " + text_of(o));
+        check(o.targets_seen == std::set<int>{-1} && !o.merged, "an older save state's step is 0.3.1's: " + text_of(o));
     }
-    for (const auto& [members, newer] : {std::pair{1, 1}, {2, 2}, {4, 4}, {1, 0}, {2, 1}, {4, 3}}) {
-        Stage arena(data, "stagbs04", members, newer < members, true, newer); // (the caller's word does not count)
+    for (const int members : {1, 2, 4}) {
+        Stage arena(data, "stagbs04", members, true, true);
         const auto o = saucer(arena, 7919u);
-        std::cout << "merge: online, " << newer << " of " << members << " with 0.3.2: " << text_of(o) << '\n';
-        if (newer == members)
-            check(o.merged && o.targets_seen == std::set<int>{o.corner}, "a group of 0.3.2 games: repaired: " + text_of(o));
-        else
-            check(!o.merged && o.targets_seen == std::set<int>{-1}, "with a 0.3.1 game: 0.3.1's step: " + text_of(o));
+        std::cout << "merge: online, " << members << " present: " << text_of(o) << '\n';
+        check(o.merged && o.targets_seen == std::set<int>{o.corner}, "in a stage group too: " + text_of(o));
     }
 }
 
 // --- entrance ------------------------------------------------------------
 void entrance(const std::filesystem::path& data) {
-    Stage field(data, "stag0201", 1, true);
+    Stage field(data, "stag0201", 1);
     // The player stands where it comes, so that the camera sees it.
     const Vec3f beside{-195, 200, 243};
     for (int i = 0; i < 300; ++i) field.place(0, beside), field.step();
@@ -218,64 +212,37 @@ void entrance(const std::filesystem::path& data) {
     int steps = 0;
     for (; steps < 600 && !field.live("e_mummy", 0); ++steps) field.step();
     check(field.live("e_mummy", 0), "Mummymon comes");
-    float first = 0, highest = -100, jump = 0, simulated_jump = 0, last_head = 0, last_simulated = 0;
+    float first = 0, highest = -100, jump = 0, last = 0;
     int seen = 0, waited = 0;
     for (int i = 0; i < 200 && waited < 30; ++i) {
         field.step();
         const auto* ram = actions->find("e_mummy", 0);
-        check(ram && !ram->actors.empty() && ram->database, "its action");
-        const auto* shown = actions->shown_pose(*ram->actors.front());
-        if (ram->motion.clip == "trnsIN" || seen) {
-            const auto& names = ram->database->skeleton().names;
-            const auto head = std::size_t(std::find(names.begin(), names.end(), "atama") - names.begin());
-            if (!seen && ram->pose.bone_world.empty()) continue; // (not drawn yet)
-            check(shown && head < shown->bone_world.size() && ram->pose.bone_world.size() == shown->bone_world.size(), "its head");
-            const float y = shown->bone_world[head](3, 1), simulated = ram->pose.bone_world[head](3, 1);
-            if (!seen) first = y;
-            else jump = std::max(jump, std::fabs(y - last_head)), simulated_jump = std::max(simulated_jump, std::fabs(simulated - last_simulated));
-            last_head = y, last_simulated = simulated;
-            highest = std::max(highest, y);
-            ++seen;
-            if (ram->motion.clip == "trnsIN") check(shown != &ram->pose, "the picture has a pose of its own while it climbs out");
-            if (ram->motion.clip != "trnsIN") ++waited;
-            if (waited == 30) check(shown == &ram->pose, "and the simulated one again afterwards");
-        }
+        check(ram && ram->database, "its action");
+        if ((ram->motion.clip != "trnsIN" && !seen) || ram->pose.bone_world.empty()) continue; // (not drawn yet)
+        const auto& names = ram->database->skeleton().names;
+        const auto head = std::size_t(std::find(names.begin(), names.end(), "atama") - names.begin());
+        check(head < ram->pose.bone_world.size(), "its head");
+        const float y = ram->pose.bone_world[head](3, 1);
+        if (!seen) first = y;
+        else jump = std::max(jump, std::fabs(y - last));
+        last = y;
+        highest = std::max(highest, y);
+        ++seen;
+        if (ram->motion.clip != "trnsIN") ++waited;
     }
-    std::cout << "entrance: " << seen << " steps, head from " << first << " to " << highest << ", largest step " << jump << " (simulated " << simulated_jump
-              << ")\n";
+    std::cout << "entrance: " << seen << " steps, head from " << first << " to " << highest << ", largest step " << jump << '\n';
     check(seen > 60, "the whole entrance was seen");
     check(first < 0.0f, "it starts in the ground: " + std::to_string(first));
     check(highest > 10.0f, "it stands up: " + std::to_string(highest));
     check(jump < 1.5f, "it climbs, it does not pop up: " + std::to_string(jump));
-}
-
-// The clip itself, both ways.
-void clip(const std::filesystem::path& data) {
-    Stage field(data, "stag0201", 1, true);
-    const auto* ram = field.engine.get<ActionManager>()->find("e_mummy", 0);
-    check(ram && ram->database, "Mummymon's motions");
-    auto& motions = *ram->database;
+    // The clip itself.
+    auto& motions = *actions->find("e_mummy", 0)->database;
     const auto* way = motions.clip("trnsIN");
     const auto* wait = motions.clip("wait01");
     check(way && wait, "its clips");
-    check(way->misread && !wait->misread, "only the clip without one bone was misread");
     check(way->bone_track.size() == 26 && way->bone_track[0] == 0 && way->bone_track[1] == -1 && way->bone_track[2] == 1 && way->bone_track[25] == 24,
           "one track per bone, none for the second bone");
-    MotionState motion;
-    motion.clip = "wait01";
-    ActorPose old, original;
-    std::vector<Mat4> a, b;
-    check(evaluate_pose(motions, motion, 700000000, old, a) && evaluate_pose(motions, motion, 700000000, original, b, ClipReading::original), "wait01");
-    for (std::size_t i = 0; i < old.bone_world.size(); ++i)
-        check(old.bone_world[i].m == original.bone_world[i].m, "a clip with every bone reads the same both ways");
-    // What the tick state holds stays 0.3.1's: every track one bone too early,
-    // two before the one it belongs to. Members of 0.3.1 compare it.
-    motion.clip = "trnsIN";
-    check(evaluate_pose(motions, motion, 500000000, old, a) && evaluate_pose(motions, motion, 500000000, original, b, ClipReading::original), "trnsIN");
-    for (std::size_t i = 1; i + 2 < a.size(); ++i)
-        for (int row = 0; row < 3; ++row)
-            for (int column = 0; column < 3; ++column)
-                check(a[i](row, column) == b[i + 2](row, column), "the simulated pose is still the one of 0.3.1");
+    for (std::size_t b = 0; b < wait->bone_track.size(); ++b) check(wait->bone_track[b] == int(b), "a clip with every bone");
 }
 
 // --- drop ----------------------------------------------------------------
@@ -314,19 +281,16 @@ void drop(const std::filesystem::path& data) {
             stage.step();
             stage.place(0, along(20));
             const Vec3f original = GeneraterManager::drop_place(stage.engine, inside);
-            check(original.x == inside.x && original.y == inside.y && original.z == inside.z, std::string(name) + ": without the switch as 0.3.1 and the original");
+            check(original.x == inside.x && original.y == inside.y && original.z == inside.z, std::string(name) + ": an older save state's step as 0.3.1 and the original");
         }
         std::cout << "drop: " << name << ": " << here << " parts of barriers round the pots\n";
         niches += here;
     }
     check(niches >= 40, "the barriers were found: " + std::to_string(niches));
-    // A stage group: only when every member's game has the repair.
-    for (const int newer : {2, 1}) {
-        Stage group(data, "dng206f2", 2, newer == 1, true, newer);
-        for (int slot = 0; slot < 2; ++slot) group.place(slot, {90, 100, -138});
-        const Vec3f spot{117, 100, -138}, lies = GeneraterManager::drop_place(group.engine, spot);
-        check((lies.x < 105.0f) == (newer == 2) && (newer == 2 || lies.x == spot.x), std::to_string(newer) + " of 2 members with 0.3.2: at " + text(lies));
-    }
+    Stage group(data, "dng206f2", 2, true, true);
+    for (int slot = 0; slot < 2; ++slot) group.place(slot, {90, 100, -138});
+    const Vec3f lies = GeneraterManager::drop_place(group.engine, {117, 100, -138});
+    check(lies.x < 105.0f, "in a stage group too: at " + text(lies));
 }
 
 // An enemy falls beside its pot, once with the repair and once without.
@@ -388,7 +352,7 @@ int main(int argc, char** argv) {
     }
     const std::string_view only = argc > 2 ? argv[2] : "";
     int failed = 0;
-    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"entrance", &entrance}, {"clip", &clip}, {"drop", &drop}, {"fall", &fall}}) {
+    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"entrance", &entrance}, {"drop", &drop}, {"fall", &fall}}) {
         if (!only.empty() && only != name) continue;
         try {
             run(argv[1]);
