@@ -6,7 +6,8 @@ online. The full design is kept with the server project. The section numbers
 are the same in both, because comments in the code cite them; a section that
 concerns the server alone keeps its heading and one line here.*
 
-This text describes protocol 60 (releases 0.3.1 and 0.3.2). Release 0.3.0 speaks
+This text describes protocol 61 (release 0.3.2). Release 0.3.1 speaks 60: the same
+messages, without the simulation's repairs of 0.3.2. Release 0.3.0 speaks
 59: it has no extra form (6.12). Release 0.2.10 speaks 58: its event rates have
 8 bytes, its snapshot is version 47, an instance's host may shuffle the item
 drops and chooses fast loading, and there is neither `/spawn` nor an AFK mark
@@ -1431,8 +1432,9 @@ decides for them.
 `src/game/online_run.hpp`), the LAN protocol (`netplay.cpp`) and the snapshot
 version change with every simulation change. The server names the newest and
 the oldest protocol it takes in `GET /status`; an older client shows "Update
-required" before it enters. This text describes protocol 60, that of releases
-0.3.1 and 0.3.2; release 0.3.0 speaks 59, without the extra form; release 0.2.10
+required" before it enters. This text describes protocol 61, that of release
+0.3.2; release 0.3.1 speaks 60, whose engine computes a few things otherwise
+(below); release 0.3.0 speaks 59, without the extra form; release 0.2.10
 speaks 58, with event rates of 8 bytes (EXP, bits, drops,
 blue) in BARRIER_OK and BONUS, snapshot 47, and the randomizer's item drops
 online too. What each number brought:
@@ -1456,15 +1458,16 @@ online too. What each number brought:
 | 58 | party follow and BARRIER_WAIT's flag 2; nothing in the ticks changed, so 57 and 58 play together |
 | 59 | event rates of 24 bytes that belong to the stage group's difficulty and area, a boss's extra weapon, no shuffled item drops online, always fast loading, spawned monsters (19.14.1), the AFK mark (12), the level sync (6.3); snapshot 48, tick state layout 4 |
 | 60 | the extra form beside the original sixteen: the right to it for each slot in WELCOME, BARRIER_OK, JOIN and STATE_DATA, and its row in the character's record; snapshot 48 and layout 4 as before |
+| 61 | no message changed; the simulation's repairs (`Engine::repairs`): a model's status effects end with it, the last boss's mechas walk to where they merge, a drop lies in front of a barrier that only stops players; snapshot 48 and layout 4 as before |
 
 Every change of what the simulation does with the same ticks raises the
 number, also when no message changed: machines that would compute differently
 must never meet.
 
-The LAN version is a number of its own (`netplay.cpp`): 50 since 0.3.0. The
-X-Data shop asks other prices there (`include/dw4/engine/boost_price.hpp`), and
-the LAN's desync check sees neither X-Data nor boosts, so the hello refuses an
-older game.
+The LAN version is a number of its own (`netplay.cpp`): 51 since 0.3.2, for the
+same repairs as protocol 61. 50 came with 0.3.0: the X-Data shop asks other
+prices there (`include/dw4/engine/boost_price.hpp`), and the LAN's desync check
+sees neither X-Data nor boosts. The hello refuses an older game.
 
 **Data hash.** It covers the archives' counts, logical paths and mod file
 names and sizes, not the contents of mods. Members with different data do not

@@ -6,7 +6,7 @@
 // Unlike the rest of 0.3.2 this is simulation, driven by the pad and one
 // permission per step (Engine::step's `travel`), so a save state replays it.
 // It never runs where a step is shared: the host gives the permission only
-// in the lobby, never on LAN (members of 0.3.1 compute the same steps), an
+// in the lobby, never on LAN (the others compute the same steps), an
 // online lobby is each member's own private simulation, and press() asks for
 // the three parts itself. No new state: the page and the line live in the
 // open window (never in a tick state or a snapshot), an arrival in another

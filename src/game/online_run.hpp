@@ -127,7 +127,11 @@ namespace dw4::game {
 // (engine::GuestLevel). A 58 client gets "Update required".
 // Protocol 60 adds independent per-seat form grants and progression.
 // Protocol 59 cannot restore a checkpoint with the extra form.
-inline constexpr std::uint32_t kOnlineProtocol = 60;
+// 61 (0.3.2): the frames of 60, another simulation (Engine::repairs): status
+// effects end with their model, the last boss's mechas find the place they
+// merge at, and no drop lies behind a barrier that only stops players. A 60
+// client would part at the first of them and gets "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 61;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

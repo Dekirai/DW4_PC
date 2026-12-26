@@ -874,9 +874,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Online everybody needs release 0.3.1 or 0.3.2; the two
-play together. On LAN 0.3.0 works too (LAN version 50). Players on an earlier
-release need to update before joining.
+**Playing together.** Online and on LAN everybody needs release 0.3.2: it is a
+required update. Players on an earlier release update before they join; offline
+their game goes on as before.
 
 ## The X-Data shop: raising values
 
@@ -916,7 +916,7 @@ HP Max and MP Max at 99,999.
 
 Ability chips keep their own prices, and HP and MP are still full when you
 leave. In local co-op and on LAN the player who talks to the keeper chooses,
-pays and gets the points. A LAN game needs release 0.3.0 or later on every
+pays and gets the points. A LAN game needs release 0.3.2 on every
 machine ([LAN and direct play](#lan-and-direct-play)). A save state from an
 older release keeps the old prices for a while ([Saves](#saves)).
 
@@ -974,8 +974,10 @@ math, so states from 0.2.1 and before can end slightly apart): the game then
 says "the replay differs from the saved session" when it loads it, and the
 state plays on from where the replay ended. A state made in a part of the lobby
 where you pressed D-pad Down (also in a window), or into which you came by
-[fast travel](#controls), needs 0.3.2 or later. Every other state of 0.3.2
-also loads in 0.3.0 and 0.3.1.
+[fast travel](#controls), needs 0.3.2 or later. Other states of 0.3.2 also load
+in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
+effects, drops behind barriers), so the replay can differ there. States of 0.3.0
+and 0.3.1 load here and replay as they were played.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
@@ -1185,8 +1187,9 @@ the controller menu as a category of its own.
   its type, its attack and the description from the card the game shows at a
   first meeting, in your game language. A few kinds have no such card in the
   original, so their page has none. Below are your numbers: how many you
-  defeated, how many of those wore a crown, for a boss how often you won, and
-  the day you first met it. Bosses you had defeated before the Lexicon came
+  defeated, how many of those wore a crown (it stands beside the enemy, in the
+  colour of its rank), for a boss how often you won, and the day you first met
+  it. Bosses you had defeated before the Lexicon came
   have the day of their achievement; where no day is known it is the day of
   the update.
 - **Places.** You see where you have met it and on which difficulty, and how
@@ -1954,8 +1957,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Releases 0.3.1 and 0.3.2 use online protocol 60. All older releases,
-  including 0.3.0 (protocol 59), get "Update required". The Android version
+- Release 0.3.2 uses online protocol 61. All older releases, including 0.3.1
+  (protocol 60), get "Update required". The Android version
   plays online, LAN and the cloud backup with the same rules and the same
   server as the PC; its *Remember me* keeps the login protected by the
   device's Android Keystore.
@@ -2079,12 +2082,12 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.3.0 to 0.3.2 play LAN version 50, because the
-  [X-Data shop](#the-x-data-shop-raising-values) has new prices: every machine
-  of a LAN game needs one of the three. A game of LAN version 49 (0.2.9 and 0.2.10) or
-  older gets the update text above. If the host has the older game, yours says
+- Release 0.3.2 plays LAN version 51, because it repairs things every machine of
+  a LAN game has to compute alike (the last boss's mechas, status effects, drops
+  behind barriers): every machine needs 0.3.2. A game of LAN version 50 (0.3.0
+  and 0.3.1) or older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
-  together (LAN version 50, the host's 49)."
+  together (LAN version 51, the host's 50)."
 
 ## Content mods
 

@@ -15,9 +15,9 @@
 //
 // The port draws the same crown, but as presentation only, like the ghost
 // figures (ghost_figures.hpp): the icon would be a model of the simulation,
-// and every generated model is in Engine::fingerprint. A member whose game
-// makes no such model (0.3.1 and earlier) would lose the group's step at every
-// crowned enemy. So the simulation is only read here: nothing enters the tick
+// and every generated model is in Engine::fingerprint, the tick state and a
+// snapshot, although nothing in the game ever asks for this one. So the
+// simulation is only read here: nothing enters the tick
 // state, a snapshot, a fingerprint or a replay, and a crown follows from what
 // stands in the stage at this moment, also after a save state, a resync or a
 // JOIN in the middle of a fight.

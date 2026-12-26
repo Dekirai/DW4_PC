@@ -1,8 +1,8 @@
 {
   "format": "dw4-wire/1",
   "source": "tests/online_wire_tests.cpp (dw4_online_wire_tests --write)",
-  "protocol": 60,
-  "minimum": 60,
+  "protocol": 61,
+  "minimum": 61,
   "types": {
     "0x01": "INPUT",
     "0x02": "LOG",

@@ -15,7 +15,7 @@
 namespace dw4::game {
 
 // Engine::step's `travel` for one live step: the switch is on, no LAN
-// session (members of 0.3.1 compute the same steps: never there), a lobby
+// session (the others compute the same steps: never there), a lobby
 // stage this machine simulates alone (`members`: the players' machines in
 // it, 1 offline) and the button is down in the step's own pads. Every other
 // step passes false and is the step 0.3.1 computes.

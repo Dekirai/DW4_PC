@@ -17,7 +17,8 @@ release has the same number as that. The game keeps its own version beside it
 (CMake's `project(DW4_PC VERSION ...)`, 0.56.1). It sets the APK's versionName
 and versionCode (560100), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
-with every online protocol change. A client release that keeps both protocols
+with every online protocol change (0.3.2 is the exception: its protocol 61 came
+late, and it stayed 0.56.1). A client release that keeps both protocols
 raises its patch version, as 0.2.7 did with game 0.51.1.
 The snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`) follows
 the snapshot format. It was 44 from 0.2.0 through 0.2.5 and 45 from 0.2.6 through
@@ -42,7 +43,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.2.10 | 0.54.0 | 58 (57 admitted) | 49 | Windows zip, Android APK: party follow, `/goto`, the lone START menu makes way; 0.2.9 games keep playing |
 | 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK: a new protocol, every player updates; LAN needs 0.3.0 on every machine |
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
-| 0.3.2 | 0.56.1 | 60 | 50 | Windows zip, Android APK: an optional update that plays with 0.3.1; the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
+| 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 
 From 0.3.1 on, generate `local/kuzuhamon.dw4form` in the release checkout before
 preflight. Without it a character that uses the form cannot play online in 0.3.1, and since 0.3.2 she looks like Agumon. See [the converter](../tools/forms/README.md). The game embeds the model

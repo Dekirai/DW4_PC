@@ -1,8 +1,9 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.3.2
 
-The game's own version is 0.56.1. Online protocol 60 and LAN version 50, as in 0.3.1: this update is optional, and
-online and on LAN you can play with friends who still have 0.3.1. The fast travel and every new picture on the game
-screen are on at first, and each can be switched off (Settings in F1, General and Display in the controller menu).
+This update is required for online and LAN play: the server and your friends' games need 0.3.2 too. Older versions still
+work offline. The game's own version is 0.56.1, with online protocol 61 and LAN version 51. The fast travel and every new
+picture on the game screen are on at first, and each can be switched off (Settings in F1, General and Display in the
+controller menu).
 
 ## New
 * Kuzuhamon Maid Mode is now for every player who has finished the story on Normal. It has to be online, but it does
@@ -42,7 +43,8 @@ screen are on at first, and each can be switched off (Settings in F1, General an
 * Fast travel: places your story has not opened yet are not listed. In local co-op everybody travels along.
 * An unidentified weapon stays a secret until it is appraised.
 * A save state made in a part of the lobby where you pressed D-pad Down, or into which you came by fast travel, needs
-  0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
+  0.3.2. Other save states of 0.3.2 also load in 0.3.1, but may play out differently there, because it lacks the repairs
+  below. Those of 0.3.1 load here as they were.
 
 ## Repaired
 * The last boss, first form: the three mechas it calls with its saucer now walk to the saucer and merge there.

@@ -85,11 +85,12 @@ pictures share (the room a turn takes, the camera, the lights) is
 The crowns beside crowned enemies (`crown_icons.hpp`, 0.3.2) also exist in the
 picture only. In the original the enemy's GENERATE posts SETRAREICON to itself
 (8034BB48, the enemy table's RARITY) and the status work makes a model of it;
-the port never sent it. Every generated model is in the fingerprint, so sending
-it now would part a room with a member of an earlier version. `make_picture`
-adds the same icon model to the step's draw list instead, from a pass that
-changes nothing (`TraversalContext::simulate` false), at the place in the order
-where the scene draws its icons.
+the port never sent it. Every generated model is in the fingerprint, the tick
+state and a snapshot, and nothing in the game ever asks for this one, so it
+stays out of the simulation. `make_picture` adds the same icon model to the
+step's draw list instead, from a pass that changes nothing
+(`TraversalContext::simulate` false), at the place in the order where the scene
+draws its icons.
 
 The lobby fast travel (0.3.2, `dw4/engine/lobby_travel.hpp`) is simulation: a
 window of the engine, driven by the pad and one permission per step
@@ -97,9 +98,9 @@ window of the engine, driven by the pad and one permission per step
 states replay it). It runs only where nobody else computes the step: never on
 LAN, never outside the lobby, whose three parts every online member simulates
 alone. A place in the same part is a move of the players, one in another part an
-ordinary stage change with an arrival point from 100 on. Such a number must
-never reach another program: 0.3.1 has no place for it. No protocol, snapshot or
-tick state changed.
+ordinary stage change with an arrival point from 100 on. Such a number
+never reaches another program. The travel changed no protocol, snapshot or tick
+state.
 
 The randomizer (a PC option, `engine/randomizer.hpp`) is the one feature of
 the PC package that changes the simulation, and only while it is on
