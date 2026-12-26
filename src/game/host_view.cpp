@@ -621,6 +621,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
         view.results.new_stage();
         view.stat_icons.reset();
         view.arrows.reset();
+        view.crowns.reset();
         ghosts.clear(); // (a new stage: no figure fades across the load)
         changed = true;
     }
@@ -712,6 +713,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         engine.picture_previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow);
+    view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms && engine.extra_forms_enabled()) view.extra_forms->replace(engine, picture.items, picture.shadow);
     dev_hide(view.dev, picture.items, picture.shadow);
     picture.items_current = true;

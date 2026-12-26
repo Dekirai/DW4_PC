@@ -45,6 +45,7 @@ screen are on at first, and each can be switched off (Settings in F1, General an
   0.3.2. All other save states of 0.3.2 also load in 0.3.1, and those of 0.3.1 load here.
 
 ## Repaired
+* Crowned enemies show their crown again, as in the original: a small crown beside them, in the colour of their rank.
 * Online, quick presses no longer get lost when the input delay changes or the last other player leaves your stage,
   and after a short stop of your game a press no longer counts twice.
 * After a lost connection the game goes on in more places where it used to stand still, also while you join a friend.
