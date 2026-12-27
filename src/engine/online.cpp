@@ -192,7 +192,7 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the comfort update's pictures in a test run (comfort_options.hpp's table: this machine's HUD and text lines only)
         "DW4_CHARGE_BAR", "DW4_WEAPON_WINDOW", "DW4_STAT_ICONS", "DW4_ITEM_NEEDS", "DW4_TEAM_ARROWS",
         "DW4_ITEM_VALUES", "DW4_STATUS_TIME", "DW4_STATUS_TIME_OTHERS", "DW4_TECHNIQUE_VALUES",
-        // Personal Play options in a test run. The shared input or character data carries their effects.
+        // Personal Play options in a test run. DW4_FORM_SETS has no effect online.
         "DW4_AIM_HELP", "DW4_AREA_QUESTION", "DW4_FORM_SETS", "DW4_EASY_SPECIALS", "DW4_HEAL_TECHNIQUE",
         // the panel with the results after a boss, and invented ones for its pictures (hud_results.hpp)
         "DW4_RESULTS", "DW4_RESULTS_PREVIEW", "DW4_TEST_BEST_TIMES",
@@ -327,9 +327,8 @@ Cheats online_cheats(const Cheats& room) {
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
     cheats.fast_loading = true;
-    // The same play rules for everybody. The film bit stays out: it is each
-    // device's own choice (Engine::skip_film), and this byte is in the state
-    // the members compare.
+    // Absolute online policy, independent of the offline preset. Film and
+    // stowing stay local to each lobby. Gear sets have no online bit.
     cheats.play_rules = play_rule::kOnline;
     return cheats;
 }
@@ -402,11 +401,17 @@ void Engine::set_kuzuhamon(int slot, bool enabled) {
 // initializes a missing row. A departure or revocation forgets even a
 // dormant row so reusing a slot cannot confer progression or permission.
 void Engine::sync_online_forms() {
+    // All entry paths, including a restored tick, arrive here before play.
+    if (online_.enabled) {
+        cheats_ = online_cheats(cheats_);
+        play_rules_ = cheats_.play_rules;
+    }
     online_.kuzuhamon &= online_.enabled ? std::uint8_t(online_.present & 15u) : std::uint8_t(0);
     auto* sys = get<GameSystem>();
     if (!sys) return;
     for (int s = 0; s < 4; ++s) {
         auto& p = sys->players[std::size_t(s)];
+        if (online_.enabled) p.clear_form_sets();
         const bool allowed = (online_.kuzuhamon & bit(s)) && p.joined;
         if (allowed && playable_forms::granted(p)) continue;
         drop_extra_form(s);
@@ -529,7 +534,6 @@ void Engine::set_online(const OnlineRules& rules) {
         online_rules_changed(before);
         return;
     }
-    cheats_ = online_cheats(cheats_);
     console_reset_.set_enabled(false);
     if (std::popcount(unsigned(online_.present)) >= 2)
         for (int s = 0; s < 4; ++s)
@@ -805,6 +809,7 @@ PlayerCarry Engine::carry_player(int slot) const {
     if (const auto* sys = get<GameSystem>()) {
         carry.slot = sys->players[std::size_t(s)];
         carry.slot.joined = true;
+        carry.slot.clear_form_sets();
         // A trip to the terminal can be redirected to a friend's floor
         // after the barrier has captured the player. Carry the choice, so
         // every machine makes the same transfer when it receives the JOIN.

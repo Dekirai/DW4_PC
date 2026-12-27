@@ -5,7 +5,7 @@
 // Thor's lower screen), the presets and the tests.
 //
 // Seven rows are play rules (dw4::engine::play_rule, Cheats::play_rules): the
-// simulation reads them, a stage load latches them. Online four of those are
+// simulation reads them, a stage load latches them. Online five of those are
 // the same for everybody; in a LAN game the host's choice holds for all seven.
 // The aim help is the player's own everywhere: a bit in the own pad
 // (pad_button::aim). Area changes are this device's alone: the host presses the
@@ -54,9 +54,9 @@ inline constexpr PlayRow kPlayRows[] = {
      "Charged hits deal 25% more damage. Turn slowly while swinging or guarding, move slowly while charging and act sooner after buffs.",
      engine::play_rule::kFightRules},
     {&PlayOptions::quick_menus, "quick_menus", {"original", "fast"}, "general.quick_menus", "Game menus", {"Original", "Fast"},
-     "Fast: the game's own windows open and scroll at double speed and ask less.", engine::play_rule::kQuickMenus},
+     "Fast opens menus sooner. Hold a direction for half a second to scroll. Release and press again to wrap.", engine::play_rule::kQuickMenus},
     {&PlayOptions::hole_services, "hole_services", {"off", "on"}, "general.hole_services", "Services at Security Holes", {"Off", "On"},
-     "D-pad Down on an open Security Hole: sell, item bank, Bits and digivolving.", engine::play_rule::kHoleServices},
+     "Press D-pad Down at an open Security Hole to sell equipment or use the item and Bits banks.", engine::play_rule::kHoleServices},
     {&PlayOptions::aim_help, "aim_help", {"off", "on"}, "general.aim_help", "Aim help for shots", {"Off", "On"},
      "Guns, cutters and bombs turn a little to the nearest enemy. Only with the new fight rules, never in the Numenume River.", 0},
     {&PlayOptions::skip_film, "digivolution_film", {"play", "skip"}, "general.digivolution_film", "Digivolution film", {"Play", "Skip"},
@@ -64,15 +64,15 @@ inline constexpr PlayRow kPlayRows[] = {
     {&PlayOptions::area_at_once, "area_question", {"ask", "go"}, "general.area_question", "Area changes", {"Ask", "Go at once"},
      "Go at once: no question when you step on an exit.", 0},
     {&PlayOptions::form_sets, "form_sets", {"off", "on"}, "general.form_sets", "Gear per Digimon", {"Off", "On"},
-     "Restore gear from your bag and bank by form. Takes effect on character selection or the next LAN game.", 0},
+     "Offline and LAN only. Restore gear from your bag and bank by form. Choose before character selection or LAN play.", 0},
     {&PlayOptions::bank_overflow, "bank_overflow", {"off", "on"}, "general.bank_overflow", "Full bag", {"Leave item", "Send to bank"},
      "When all 36 places are taken, send the next piece of equipment to the bank if it has room.", engine::play_rule::kBankOverflow},
     {&PlayOptions::stow_bits, "stow_bits", {"off", "on"}, "general.stow_bits", "Bank Bits on departure", {"Off", "On"},
      "Store your Bits before leaving the lobby. Take them back when you return.", engine::play_rule::kStowBits},
     {&PlayOptions::lobby_digivolve, "lobby_digivolve", {"off", "on"}, "general.lobby_digivolve", "Digivolve in the lobby", {"Off", "On"},
-     "Choose Digivolve from the travel window in the lobby.", engine::play_rule::kLobbyDigivolve},
+     "Change form in the lobby using the travel window or the Digi-Lab.", engine::play_rule::kLobbyDigivolve},
     {&PlayOptions::easy_specials, "easy_specials", {"off", "on"}, "general.easy_specials", "Easy special attacks", {"Off", "On"},
-     "With new fight rules, hold guard and tap attack. Keep the stick centered to spin or push it in a direction to dash.", 0},
+     "With new fight rules, hold guard and a direction, then tap attack for a shield dash.", 0},
     {&PlayOptions::heal_technique, "emergency_heal", {"disk", "technique"}, "general.emergency_heal", "Emergency heal", {"Disk first", "Technique first"},
      "With new fight rules, Y can try a technique before a disk. A hit can interrupt the cast. Open the disk panel with L first to use a disk.", 0},
 };
@@ -88,7 +88,12 @@ inline constexpr const char* kRapidBindHelp = "With new fight rules, hold Rapid 
 
 // Where a choice of the row is not the player's now: online the rules that are
 // the same for everybody, in a LAN game every rule. Null: it can be changed.
+inline bool play_visible(const PlayRow& row, bool online) {
+    return !online || row.on != &PlayOptions::form_sets;
+}
+
 inline const char* play_lock(const PlayRow& row, bool lan, bool online) {
+    if (!play_visible(row, online)) return "Available offline and on LAN.";
     if (lan && row.rule) return kPlayLanLock;
     if (online && (row.rule & engine::play_rule::kOnline)) return kPlayOnlineLock;
     return nullptr;
@@ -96,6 +101,7 @@ inline const char* play_lock(const PlayRow& row, bool lan, bool online) {
 // What the row shows: the own choice, under a lock what holds (`session`: the
 // LAN session's rules, the engine's Cheats::play_rules).
 inline bool play_shown(const PlayRow& row, const PlayOptions& own, bool lan, bool online, std::uint8_t session) {
+    if (!play_visible(row, online)) return false;
     if (lan && row.rule) return (session & row.rule) != 0;
     if (online && (row.rule & engine::play_rule::kOnline)) return true;
     return own.*row.on;

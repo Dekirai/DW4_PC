@@ -68,14 +68,14 @@ inline CardGear for_card(const std::filesystem::path& root, const std::vector<Ca
 }
 
 // Only the character's own device may write to its gear folder. LAN gets
-// the same initial sets from START on every machine. The slot then travels
-// with all subsequent snapshots and joins without any local file access.
+// the same initial sets from START on every machine. Online characters
+// never read or write these files, even if a local character shares the id.
 inline void observe(engine::Engine& engine, const engine::PortEvent& event, const std::filesystem::path& root,
                     bool enabled, const SessionStart* lan, int local_slot) {
     using Kind = engine::PortEvent::Kind;
     if (event.slot < 0 || event.slot >= 4) return;
     if (event.kind != Kind::character_called && event.kind != Kind::new_character && event.kind != Kind::digivolution) return;
-    if (engine.online().enabled && event.slot != local_slot) return;
+    if (engine.online().enabled) return;
     auto* sys = engine.get<engine::GameSystem>();
     if (!sys) return;
     auto& p = sys->players[std::size_t(event.slot)];

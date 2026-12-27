@@ -30,7 +30,7 @@ void serialize(StateArchive& a, BonusRates& v);       // save_state.cpp
 void serialize(StateArchive& a, GuestLevel& v);       // save_state.cpp
 void serialize(StateArchive& a, StaffState& v);       // save_state.cpp (0.2.6)
 void serialize(StateArchive& a, PersonalSession& v);  // save_state.cpp
-void serialize_system(StateArchive& a, GameSystem& v, bool extra); // save_state.cpp
+void serialize_system(StateArchive& a, GameSystem& v, bool extra, bool online); // save_state.cpp
 
 namespace {
 
@@ -981,7 +981,7 @@ std::vector<std::uint8_t> Engine::save_tick_state(TickForm form) {
     section(kSystem, [&](TickArchive& a) {
         auto* sys = get<GameSystem>();
         a.io(sys->registered_);
-        serialize_system(a, *sys, extra_forms_enabled());
+        serialize_system(a, *sys, extra_forms_enabled(), online_.enabled);
     });
     section(kMessenger, [&](TickArchive& a) { messenger_.tick_state(a); });
     section(kDemo, [&](TickArchive& a) { demo_.tick_state(a); });
@@ -1077,7 +1077,7 @@ void Engine::apply_tick_state(std::span<const std::uint8_t> bytes, std::optional
         // A malformed checkpoint must never leave a rejected form in RAM.
         auto incoming = *sys;
         a.io(incoming.registered_);
-        serialize_system(a, incoming, extra_forms_enabled());
+        serialize_system(a, incoming, extra_forms_enabled(), online_.enabled);
         if (!playable_forms::admissible(incoming, online_.kuzuhamon))
             throw TickStateError("system", "unapproved extra Digimon progression");
         *sys = std::move(incoming);

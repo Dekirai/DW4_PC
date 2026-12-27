@@ -502,7 +502,7 @@ std::string missing_model_text(const HostView& view);
 void settings_display_section(HostView& view);
 // General > Play: the rows of play_options.hpp (f1_actions.hpp: what a row
 // shows, why it is locked, its choice).
-void settings_play_section(HostView& view, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
+void settings_play_section(HostView& view, bool online, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
                            const std::function<void(const PlayRow&, bool)>& set);
 // General > Lobby fast travel: the switch and its button (`refusal`: why the
 // window cannot open now, empty when it can; f1_actions.hpp).

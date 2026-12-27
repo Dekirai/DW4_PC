@@ -1522,12 +1522,13 @@ static void comfort_checkboxes(HostView& view, ComfortPage page) {
     }
 }
 
-void settings_play_section(HostView&, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
+void settings_play_section(HostView&, bool online, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
                            const std::function<void(const PlayRow&, bool)>& set) {
     if (!shown || !lock || !set) return;
     ImGui::SeparatorText(kPlaySection);
     ImGui::PushTextWrapPos(0.0f);
     for (const auto& row : kPlayRows) {
+        if (!play_visible(row, online)) continue;
         const char* why = lock(row);
         int choice = shown(row) ? 1 : 0;
         ImGui::BeginDisabled(why != nullptr);

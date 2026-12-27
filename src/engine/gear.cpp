@@ -161,6 +161,7 @@ int exchange_slot(Engine& engine, GameSystem& sys, int slot, const Set& set, con
 } // namespace
 
 bool room_for_hand(Engine& engine, int slot, int species, const ItemDevice& weapon) {
+    if (engine.online().enabled) return false;
     auto* sys = engine.get<GameSystem>();
     if (!sys || slot < 0 || slot >= 4) return false;
     const auto& p = sys->players[std::size_t(slot)];
@@ -172,6 +173,7 @@ bool room_for_hand(Engine& engine, int slot, int species, const ItemDevice& weap
 }
 
 int restore(Engine& engine, int slot, const Layout& removed) {
+    if (engine.online().enabled) return -1;
     auto* sys = engine.get<GameSystem>();
     if (!sys || slot < 0 || slot >= 4) return -1;
     auto& p = sys->players[std::size_t(slot)];

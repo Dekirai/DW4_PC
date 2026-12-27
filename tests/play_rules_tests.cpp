@@ -23,9 +23,9 @@ void the_byte() {
     check(cheats.play_rules == 0 && cheats.original(), "the original by default");
     cheats.play_rules = play_rule::kAll;
     check(cheats.original(), "the play rules are no cheat");
-    check(play_rule::kAll == 127 && play_rule::kOnline == 23, "seven bits, four of them for everybody online");
-    for (const std::uint8_t own : {std::uint8_t(0), play_rule::kSkipFilm, play_rule::kAll}) {
-        cheats.play_rules = own;
+    check(play_rule::kAll == 127 && play_rule::kOnline == 87, "online fights, quick menus, hole services, overflow and lobby Digivolve");
+    for (int own = 0; own <= play_rule::kAll; ++own) {
+        cheats.play_rules = std::uint8_t(own);
         check(online_cheats(cheats).play_rules == play_rule::kOnline, "online the same rules for everybody, the film's bit never");
     }
 }
@@ -39,12 +39,30 @@ void states() {
     slot.mp_rest = 15;
     slot.stowed_bits = 901;
     slot.form_sets_on = true;
+    slot.form_sets[16][14] = {321u, 3};
     slot.stow_if_redirected = true;
+    const auto no_sets = [](const auto& p) { return !p.form_sets_on && p.form_sets == gear::FormSets{}; };
     PlayerCarry transfer;
     transfer.slot = slot;
-    const auto joined = decode_carry(encode_carry(transfer));
+    const auto bytes = encode_carry(transfer);
+    const auto joined = decode_carry(bytes);
     check(joined.slot.stow_if_redirected && joined.slot.stowed_bits == 901, "trip intent survives a late join");
-    slot.form_sets[16][14] = {321u, 3};
+    check(no_sets(joined.slot) && encode_carry(joined) == bytes, "JOIN always sends empty gear fields");
+    BarrierResult barrier;
+    barrier.co_arrivals.emplace_back(2, transfer);
+    const auto co = decode_barrier(encode_barrier(barrier));
+    check(co.co_arrivals.size() == 1 && no_sets(co.co_arrivals[0].second.slot), "no gear sets from co-arrivals");
+    // Simulate an earlier sender. The gear switch and the first reference
+    // immediately follow stow_if_redirected. Find that flag without baking
+    // in the size of the variable-length player data.
+    transfer.slot.stow_if_redirected = false;
+    auto legacy = encode_carry(transfer);
+    const auto flag = std::mismatch(legacy.begin(), legacy.end(), bytes.begin(), bytes.end()).first;
+    if (check(legacy.end() - flag > 6, "locate the trip fields")) {
+        flag[1] = 1;
+        flag[2] = 42;
+        check(no_sets(decode_carry(legacy).slot), "discard incoming gear even when a sender enabled it");
+    }
     snapshot.system = system;
     snapshot.cheats.exp_rate = 150;
     snapshot.cheats.rand_zones = 2;
@@ -56,6 +74,12 @@ void states() {
               saved.stowed_bits == 901, "the last form and trip state survive a snapshot");
         check(back.cheats.play_rules == rules && back.cheats.rand_zones == 2 && back.cheats.exp_rate == 150, "a state keeps its rules");
     }
+    snapshot.online.enabled = true;
+    const auto online = decode_snapshot(encode_snapshot(snapshot));
+    const auto& remote = static_cast<const GameSystem*>(online.system.get())->players[2];
+    check(no_sets(remote) && remote.stowed_bits == 901 && slot.form_sets_on && slot.form_sets[16][14].word == 321u,
+          "online snapshots omit saved sets without changing the source");
+    snapshot.online.enabled = false;
     for (std::uint32_t version = 43; version <= 48; ++version) {
         const auto back = decode_snapshot(encode_snapshot_as(snapshot, version));
         const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];
@@ -135,6 +159,8 @@ void the_bit() {
     check(engine.stage_snapshot() && engine.stage_snapshot()->cheats.play_rules == play_rule::kOnline && engine.play_rules() == play_rule::kOnline,
           "an online load latches them");
     engine.step(pads);
+    engine.set_lobby_options(play_rule::kAll);
+    check(!engine.lobby_rule(play_rule::kLobbyDigivolve) && !hole::lobby_available(engine), "no online lobby selector in the field");
     check(engine.aim_help(0) && !engine.aim_help(1) && engine.aim_help(2) && !engine.aim_help(3), "each present player's own aim help");
     pads[0].buttons = b::right;
     engine.step(pads);
@@ -174,6 +200,8 @@ void in_play(const std::filesystem::path& data) {
     };
     check(switched(0) && switched(b::aim), "the weapon change works with the aim help on");
     rig.step(b::aim);
+    engine.set_lobby_options(play_rule::kAll);
+    check(!engine.lobby_rule(play_rule::kLobbyDigivolve) && !hole::lobby_available(engine), "no online lobby selector in the field");
     check(engine.aim_help(0) && !engine.aim_help(1), "the flag of the step");
     check(rig.enter("stag0102", 0) && engine.play_rules() == 0 && !engine.skip_film(), "the next stage plays the new choice");
     rig.step(b::aim);

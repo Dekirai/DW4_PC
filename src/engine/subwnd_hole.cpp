@@ -144,7 +144,7 @@ struct HoleWindow final : DeviceList {
         pages = 1;
         if (view == Page::root) {
             title("Services");
-            for (const char* label : {"Sell", "Item Bank", "Bits", "Digivolve"}) row(label);
+            for (const char* label : {"Sell", "Item Bank", "Bits"}) row(label);
             say(e, e.scenes_scoped() ? "Enemies can still attack you." : "Choose a service.", "A select    B close");
         } else if (view == Page::bits || view == Page::items) {
             title(view == Page::bits ? "Bits" : "Item Bank");
@@ -236,7 +236,7 @@ struct HoleWindow final : DeviceList {
             return;
         }
         if (view == Page::root) {
-            static constexpr Page services[]{Page::sell, Page::items, Page::bits, Page::forms};
+            static constexpr Page services[]{Page::sell, Page::items, Page::bits};
             if (back) next_state(2);
             else show(services[selection]);
         } else if (view == Page::bits || view == Page::items) {
@@ -271,10 +271,8 @@ struct HoleWindow final : DeviceList {
             if (selection == 0 && same(e, target, copy)) quick_menus::sell(e, player, target);
             show(Page::sell, target);
         } else if (view == Page::forms) {
-            if (back) {
-                if (lobby) next_state(2);
-                else show(Page::root, 3);
-            } else {
+            if (back) next_state(2);
+            else {
                 target = hovered();
                 show(Page::change);
             }
@@ -351,7 +349,7 @@ struct HoleWindow final : DeviceList {
             if (dimmed) layers(e, true);
             dimmed = false;
         }
-        if (close_states(e)) selection = running ? -1 : chosen;
+        if (close_states(e)) selection = lobby && !running ? chosen : -1;
         else if (state == 0) open(e);
         else list(e);
     }

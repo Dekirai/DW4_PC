@@ -2690,8 +2690,14 @@ public:
         std::uint8_t hp_rest{}, mp_rest{};
         int stowed_bits{};
         bool stow_if_redirected{}; // a lobby handover can still become a dungeon join
+        // Local and LAN only. Clear both the switch and dormant references
+        // when a slot enters online play, including a late join or restore.
         bool form_sets_on{};
-        std::array<gear::Set, 17> form_sets{};
+        gear::FormSets form_sets{};
+        void clear_form_sets() {
+            form_sets_on = false;
+            form_sets = {};
+        }
         std::u16string name;           // PLAYERNAME as entered (full-width forms, at most 8)
         std::string digimon = "p_agumon";
         std::array<std::string, 3> weapons{};

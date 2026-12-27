@@ -597,8 +597,15 @@ void play_rows() {
             own.*row.on = on;
             check(play_shown(row, own, false, false, 0) == on && !play_lock(row, false, false), std::string(row.key) + ": offline the own choice");
             const bool shared = (row.rule & rule::kOnline) != 0;
-            check(play_shown(row, own, false, true, 0) == (shared || on) && (play_lock(row, false, true) != nullptr) == shared,
-                  std::string(row.key) + ": online the shared rules are on and locked");
+            const bool local_gear = row.on == &PlayOptions::form_sets;
+            check(play_visible(row, false) && play_visible(row, true) == !local_gear,
+                  std::string(row.key) + ": both menus omit gear only in an online session");
+            check(play_shown(row, own, false, true, 0) == (!local_gear && (shared || on)) &&
+                      (play_lock(row, false, true) != nullptr) == (shared || local_gear),
+                  std::string(row.key) + ": online the shared rules stay on and equipment sets stay off");
+            if (row.on == &PlayOptions::fight_rules || row.on == &PlayOptions::hole_services || row.on == &PlayOptions::lobby_digivolve)
+                check(shared && play_shown(row, own, false, true, 0) && play_lock(row, false, true),
+                      std::string(row.key) + ": always enabled online even with the Original preset");
             for (const std::uint8_t host : {std::uint8_t(0), rule::kAll})
                 check(play_shown(row, own, true, false, host) == (row.rule ? host != 0 : on) && (play_lock(row, true, false) != nullptr) == (row.rule != 0),
                       std::string(row.key) + ": on LAN the host's rules");

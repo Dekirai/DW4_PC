@@ -20,6 +20,30 @@ void storage() {
     }
     check(book::write(root, 123, sets), "save references for all 17 forms");
     check(book::read(root, 123) == sets, "file round trip");
+    Engine engine{dw4::MountedResources{}};
+    auto& p = engine.get<GameSystem>()->players[0];
+    p.joined = true;
+    p.unique = 123;
+    const PortEvent called{PortEvent::Kind::character_called, 0, 0, 0, {}};
+    book::observe(engine, called, root, true, nullptr, 0);
+    check(p.form_sets_on && p.form_sets == sets, "offline reads this character's sets");
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    engine.set_online(rules);
+    check(!p.form_sets_on && p.form_sets == book::Sets{}, "entering online clears the offline flag and every reference");
+    book::observe(engine, called, root, true, nullptr, 0);
+    check(!p.form_sets_on && p.form_sets == book::Sets{}, "an online call cannot read a local file with the same id");
+    p.form_sets_on = true;
+    p.form_sets[0][0] = {123u, 0};
+    book::observe(engine, {PortEvent::Kind::digivolution, 0, 0, 0, {}}, root, true, nullptr, 0);
+    check(book::read(root, 123) == sets, "no online event overwrites a local character's sets");
+    engine.set_online({});
+    dw4::game::SessionStart lan;
+    lan.use_gear[0] = true;
+    lan.gear_a.sets.emplace(p.unique, sets);
+    book::observe(engine, called, {}, false, &lan, 0);
+    check(p.form_sets_on && p.form_sets == sets, "LAN still uses the sets and switch from START");
     check(book::read(root, 0) == book::Sets{}, "no anonymous slot");
     { std::ofstream out(book::file(root, 123), std::ios::binary | std::ios::trunc); out << "D4G"; }
     check(book::read(root, 123) == book::Sets{}, "truncated reference file is empty");
@@ -85,6 +109,19 @@ void inventory(const std::filesystem::path& data) {
     p.power_socket[1] = -1;
     const auto after_sale = inventory();
     check(gear::restore(e, 0, removed) == 1 && p.power_socket[1] == -1 && inventory() == after_sale, "do not recreate a missing item");
+    const auto sets = p.form_sets;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    e.set_lobby_options(0);
+    e.set_online(rules);
+    check(e.lobby_rule(play_rule::kLobbyDigivolve) && !e.lobby_rule(play_rule::kStowBits), "online lobby Digivolve is independent of stowing");
+    e.set_lobby_options(play_rule::kStowBits);
+    check(e.lobby_rule(play_rule::kLobbyDigivolve) && e.lobby_rule(play_rule::kStowBits), "online stowing stays personal");
+    p.form_sets_on = true;
+    p.form_sets = sets;
+    check(gear::restore(e, 0, removed) < 0 && !gear::room_for_hand(e, 0, p.stats.species, p.bank_devices[0]) &&
+          inventory() == after_sale, "even a stale set cannot retrieve or equip online");
 }
 } // namespace
 

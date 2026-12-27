@@ -697,8 +697,13 @@ settings.ini keeps the choices in `[gamepad]`:
 
 Open *F1 > General > Play*. Shared rules take effect when the next stage loads.
 The *Original* preset keeps the original rules offline. The host chooses the
-shared rules in a LAN game. Online the new fights, fast menus, Security Hole
-services and full bag rule apply to everybody. Aim help is your own choice.
+shared rules in a LAN game. Online, Fight rules are always set to *New*.
+Fast menus, Security Hole services, digivolving in the lobby and the full bag
+rule are also enabled for everyone. Aim help is your own choice.
+
+In fast game menus, tap a direction to move one row. Hold it for half a second
+to start scrolling. The cursor stops at the last row. Release and press again
+to wrap to the first row. The same applies when scrolling up.
 
 ### Fighting and healing
 
@@ -708,17 +713,19 @@ services and full bag rule apply to everybody. Aim help is your own choice.
   It is off in the Numenume River.
 - You can act sooner after a buff. Assign *Cast buffs* and *Rapid attack (hold)*
   to spare buttons or keys in Controls. Hold the latter for repeated attacks.
-- *Easy special attacks* starts off. Turn it on and hold guard, then press attack
-  to spin. Add a direction for a shield dash.
+- *Easy special attacks* starts off. Turn it on, hold guard and a direction,
+  then tap attack for a shield dash. Spin attacks still use the original
+  circular stick motion.
 - *Emergency heal* tries a disk first by default. Choose *Technique first*
   to spend MP first when a suitable healing technique is available.
 
 ### Equipment, bank and travel
 
-- Press D-pad Down on an open Security Hole. Choose *Sell*, *Item Bank*, *Bits*
-  or *Digivolve*. Changing form there does not heal you or restore MP.
-  You can also choose *Digivolve* in the lobby travel window.
-- *Gear per Digimon* remembers what your character wore just before each change.
+- Press D-pad Down on an open Security Hole for *Sell*, *Item Bank* or *Bits*.
+- Change form only in the lobby. Use the Digi-Lab or choose *Digivolve* in the
+  travel window when *Digivolve in the lobby* is enabled.
+- *Gear per Digimon* is available offline and on LAN. It remembers your equipment
+  just before each form change.
   Returning to that form equips pieces you still own, including pieces in the
   bank. If the bag is full, an eligible piece you just took off may go to the
   bank in exchange. A missing piece stays off. You keep a usable weapon.

@@ -200,22 +200,22 @@ void controls() {
     for (int i = 0; i < 16; ++i) check(press(0, true) == 0, "delayed close guard");
     check(press(0, true) == b::a, "rapid attack resumes");
     check(press(b::b | b::x | b::start, true) == (b::b | b::x | b::start), "reset chord");
-    helper = {};
-    dw4::OriginalPads original;
-    std::array<PadSample, 4> pads{};
-    std::array<bool, 16> directions{};
-    for (int i = 0; i <= 42; ++i) {
-        auto& pad = pads[0];
-        pad = {};
-        pad.connected = true;
-        pad.buttons = b::b | (i == 0 ? b::a : 0);
-        helper.apply(pad, {false, true}, false, true, 0);
-        original.update(pads);
-        const auto mask = original.states()[0].left_directions.held;
-        if (mask) directions[mask] = true;
-        check(bool(pad.buttons & b::a) == (i == 42), "the spin retains its wind-up");
+    // A centred stick, including drift below the activation radius, leaves
+    // guard and attack in the original order. Check past the old wind-up.
+    for (float x : {0.f, .39f}) {
+        for (int attack : {0, 6, 30}) {
+            helper = {};
+            for (int i = 0; i < 80; ++i) {
+                PadSample pad;
+                pad.connected = true;
+                pad.buttons = b::b | (i == attack ? b::a : 0u);
+                pad.left.x = x;
+                const auto raw = pad;
+                helper.apply(pad, {false, true}, false, true, 6);
+                check(pad.buttons == raw.buttons && pad.left == raw.left, "guard and attack never generate a circle or a late attack");
+            }
+        }
     }
-    check(std::count(directions.begin(), directions.end(), true) == 8, "one full circle");
     helper = {};
     for (int i = 0; i < 34; ++i) {
         PadSample pad;
@@ -226,7 +226,12 @@ void controls() {
         if (i >= 26) check(pad.left.x == ((i - 26) % 4 < 2 ? 0.f : 1.f), "slam double tap");
     }
     helper = {};
-    press(b::b | b::a, false);
+    PadSample start;
+    start.connected = true;
+    start.buttons = b::b | b::a;
+    start.left.x = 1.f;
+    helper.apply(start, {false, true}, false, true, 6);
+    check(start.buttons == b::b, "directional slam takes the attack press");
     check(press(0, false) == 0, "releasing guard cancels");
     for (int i = 0; i < 45; ++i) check(press(b::b, false) == b::b, "no stray attack");
 }
@@ -318,14 +323,25 @@ struct DelayedInput {
     }
 };
 
-void special(Rig& rig, std::string weapon, int delay, bool dash) {
+enum class SpecialInput { centred, manual_spin, slam };
+
+void special(Rig& rig, const std::string& weapon, int delay, SpecialInput action) {
     DelayedInput input(rig, delay);
-    bool seen = false;
+    bool spin = false, slam = false;
     std::string sequence = weapon + " delay=" + std::to_string(delay);
     for (int i = 0; i < 55 + delay; ++i) {
         auto pads = rig.pads(0);
-        const auto stick = dash ? dw4::PadStick{1, 0} : dw4::PadStick{};
-        pads[0] = input.next(i >= 55 ? 0u : b::b | (i == 0 ? b::a : 0u), false, stick);
+        if (action == SpecialInput::manual_spin) {
+            // Trace the original eight directions by hand, then attack.
+            static constexpr std::array<dw4::PadStick, 8> turn{{
+                {1, 0}, {.7f, .7f}, {0, 1}, {-.7f, .7f}, {-1, 0}, {-.7f, -.7f}, {0, -1}, {.7f, -.7f}
+            }};
+            const auto stick = i < 16 ? turn[std::size_t(i / 2)] : i == 16 ? turn.back() : dw4::PadStick{};
+            pads[0] = input.next(i == 16 ? b::a : 0u, false, stick);
+        } else {
+            const auto stick = action == SpecialInput::slam ? dw4::PadStick{1, 0} : dw4::PadStick{};
+            pads[0] = input.next(i >= 55 ? 0u : b::b | (i == 0 ? b::a : 0u), false, stick);
+        }
         const auto previous = rig.model()->seq_name;
         if (pads[0].buttons & b::a) {
             sequence += " A@" + std::to_string(i) + " after";
@@ -333,9 +349,14 @@ void special(Rig& rig, std::string weapon, int delay, bool dash) {
         }
         rig.step(pads);
         if (rig.model()->seq_name != previous) sequence += " " + rig.model()->seq_name + "@" + std::to_string(i);
-        seen |= rig.model()->seq_name == (dash ? "SQ_ATCK3" : "SQ_ATCK2");
+        spin |= rig.model()->seq_name == "SQ_ATCK2";
+        slam |= rig.model()->seq_name == "SQ_ATCK3";
     }
-    check(seen, (dash ? "the slam shortcut triggers a slam: " : "the spin shortcut triggers a spin: ") + sequence);
+    switch (action) {
+    case SpecialInput::centred: check(!spin && !slam, "guard and attack alone trigger no special: " + sequence); break;
+    case SpecialInput::manual_spin: check(spin && !slam, "a manual circle and attack still spin: " + sequence); break;
+    case SpecialInput::slam: check(slam && !spin, "the directional shortcut still slams: " + sequence); break;
+    }
     rig.idle(100);
 }
 
@@ -421,7 +442,8 @@ void weapons(const std::filesystem::path& data) {
             rapid_attack(rig, weapon, 15);
         }
         for (int delay : {0, 6, 15})
-            for (bool dash : {false, true}) special(rig, weapon, delay, dash);
+            for (auto action : {SpecialInput::centred, SpecialInput::manual_spin, SpecialInput::slam})
+                special(rig, weapon, delay, action);
         if (rig.keep_prints) {
             const auto snapshot = *engine.stage_snapshot();
             const auto steps = rig.log;

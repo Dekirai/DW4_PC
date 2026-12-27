@@ -9,9 +9,9 @@ namespace {
 using namespace comfort;
 using namespace dw4::engine;
 
-int cursor(Rig& rig, int rows = 0) {
+int cursor(Rig& rig, int rows = 0, std::string_view name = "i_stcursor01") {
     for (const auto& m : rig.engine->get<SelectCtrlManager>()->open_selects())
-        if (m.taking_input && m.name == "i_stcursor01" && (!rows || rows == m.items)) return m.cursor;
+        if (m.taking_input && m.name == name && (!rows || rows == m.items)) return m.cursor;
     return -1;
 }
 
@@ -20,10 +20,31 @@ void close(Rig& rig) {
     check(!rig.window() && rig.settled(), "the stage resumes after B");
 }
 
+void reject_program(Rig& rig, int slot, const char* name) {
+    Packet request;
+    request.ints = {slot};
+    request.strings = {name};
+    rig.engine->messenger().send(*rig.engine, "SUBWND", std::nullopt, 0, "GENERATE", request);
+    check(!rig.window(), std::string("refuse direct ") + name);
+}
+
+void no_field_forms(Rig& rig, int slot) {
+    auto& e = *rig.engine;
+    const auto& p = rig.player(slot);
+    const int from = p.stats.species;
+    rig.sys().cheat_form(slot, 3);
+    check(from != 3 && rig.sys().weapon_usable(e, slot, 3), "unlocked field target has a weapon");
+    check(!hole::lobby_available(e) && !hole::change_form(e, slot, 3) && p.stats.species == from,
+          "even an unlocked form cannot be applied in a field");
+    reject_program(rig, slot, "LABO");
+    reject_program(rig, slot, travel::kProgramName);
+    reject_program(rig, slot, hole::kLobbyProgramName);
+}
+
 bool ready(Rig& rig, bool original = false) {
     auto& e = *rig.engine;
     e.flags()[505] = e.flags()[507] = 1;
-    if (!original) e.cheats().play_rules = play_rule::kHoleServices | play_rule::kQuickMenus;
+    if (!original) e.cheats().play_rules = play_rule::kHoleServices | play_rule::kQuickMenus | play_rule::kLobbyDigivolve;
     if (!check(rig.enter("stag0101", 3), "enter Goblin Pass")) return false;
     check(!hole::offered(e, -1) && !hole::offered(e, 4), "absent slots have no services");
     auto* models = e.get<ModelCtrlManager>();
@@ -53,7 +74,7 @@ bool ready(Rig& rig, bool original = false) {
 
 bool open(Rig& rig, int row) {
     rig.press(b::down, 100);
-    if (!check(rig.window() && cursor(rig, 4) == 0, "Down opens four services at Sell")) return false;
+    if (!check(rig.window() && cursor(rig, 3) == 0, "Down opens three services at Sell")) return false;
     for (int i = 0; i < row; ++i) rig.press(b::down);
     rig.press(b::a, 70);
     return check(rig.window() && cursor(rig) == 0, "service " + std::to_string(row) + " opens");
@@ -137,7 +158,7 @@ void field(const std::filesystem::path& data) {
     close(rig);
 }
 
-void change(Rig& rig, bool lobby) {
+void change(Rig& rig) {
     auto& p = rig.player();
     auto& e = *rig.engine;
     const auto from = p.stats.species;
@@ -151,11 +172,9 @@ void change(Rig& rig, bool lobby) {
     check(!hole::change_form(e, 0, 3) && rig.model()->generated && p.stats.species == from, "missing weapon refuses change");
     p.devices = items;
     rig.sys().change_hp(e, 0, 0);
-    if (lobby) {
-        rig.press(b::down, 100, true);
-        if (!check(cursor(rig) == 0, "lobby travel opened")) return;
-        rig.press(b::a, 150);
-    } else if (!open(rig, 3)) return;
+    rig.press(b::down, 100, true);
+    if (!check(cursor(rig) == 0, "lobby travel opened")) return;
+    rig.press(b::a, 150);
     if (!check(cursor(rig, 2) == 0, "forms start with current form")) return;
     rig.press(b::down);
     rig.press(b::a, 60);
@@ -194,6 +213,7 @@ void member(const std::filesystem::path& data) {
     rules.guest_level = {2, 1, 0, 0};
     e.set_online(rules);
     e.set_split_identity(1);
+    e.set_lobby_options(play_rule::kLobbyDigivolve);
     e.flags()[505] = e.flags()[507] = 1;
     e.cheats().play_rules = play_rule::kOnline;
     if (!check(rig.enter("stag0101", 3), "two members in Goblin Pass")) return;
@@ -210,29 +230,19 @@ void member(const std::filesystem::path& data) {
     if (!check(hole::offered(e, 1), "only one player needed on the pad")) return;
     const int host_species = host.stats.species, host_bits = host.bits;
     const auto host_items = host.devices.size();
-    rig.sys().cheat_form(1, 3);
-    guest.base_level[3] = 25;
-    guest.form_sets_on = true;
+    no_field_forms(rig, 1);
+    const int guest_species = guest.stats.species;
+    check(!guest.form_sets_on && guest.form_sets == decltype(guest.form_sets){}, "guest uses no local form equipment");
     guest.bank_devices = {{1, 1, false, 2, 4, true}};
     guest.bank_bits = 4211;
     auto press = [&](std::uint32_t button, int delay = 40) { rig.press(button, delay, false, 1); };
     press(b::down, 100);
+    if (!check(cursor(rig, 3, "i_stcursor01@1") == 0, "guest sees only three services")) return;
     for (int i = 0; i < 3; ++i) press(b::down);
-    press(b::a, 70);
-    press(b::down);
-    press(b::a, 70);
-    if (!check(e.own_window_open(1), "guest asks to change form in the personal window")) return;
-    guest.hp = guest.max_hp / 2;
-    guest.mp = guest.max_mp / 2;
-    const auto before = guest;
-    for (int i = 0; i < 150 && guest.stats.species != 3; ++i) rig.step(i < 3 ? b::a : 0u, false, 1);
-    if (!check(guest.stats.species == 3 && !e.own_window_open(1), "guest changes form")) return;
-    check(guest.stats.level == 25 && guest.stats.fight_level() == 2 &&
-          guest.hp == rescaled(before.hp, before.max_hp, guest.max_hp, 1) &&
-          guest.mp == rescaled(before.mp, before.max_mp, guest.max_mp, 0),
-          "level sync and fractional health survive the guest's change");
-    rig.idle(60);
-    check(rig.model(1) && rig.model(1)->info_name == guest.digimon, "guest actor is ready");
+    check(cursor(rig, 3, "i_stcursor01@1") == 0, "third tap wraps back to Sell");
+    press(b::b, 100);
+    check(!e.own_window_open(1) && guest.stats.species == guest_species && rig.model(1) && rig.model(1)->info_name == guest.digimon,
+          "leaving the guest window preserves its form");
     const int size = int(guest.devices.size());
     const int bits = guest.bits;
     guest.devices.push_back({1, 1, false, 2, 100});
@@ -243,14 +253,13 @@ void member(const std::filesystem::path& data) {
     press(b::b, 100);
     if (!check(e.state_safe(), "checkpoint allowed after leaving the menu: " + e.state_unsafe_reason())) return;
     const auto bytes = e.save_tick_state();
-    const auto sets = guest.form_sets;
-    guest.form_sets = {};
-    guest.form_sets_on = false;
+    guest.form_sets_on = true;
+    guest.form_sets[3][0].word = gear::key(guest.devices.back());
     guest.bank_devices.clear();
     guest.bank_bits = 0;
     e.apply_tick_state(bytes);
-    check(guest.form_sets_on && guest.form_sets == sets && guest.bank_devices.size() == 1 &&
-          guest.bank_bits == 4211 && e.save_tick_state() == bytes, "online checkpoint round trip with form equipment");
+    check(!guest.form_sets_on && guest.form_sets == decltype(guest.form_sets){} && guest.bank_devices.size() == 1 &&
+          guest.bank_bits == 4211 && e.save_tick_state() == bytes, "guest checkpoint preserves the bank without local form equipment");
     press(b::down, 100);
     if (!check(e.own_window_open(1), "guest reopens the menu after resync")) return;
     press(b::a, 70);
@@ -292,8 +301,25 @@ void forms(const std::filesystem::path& data) {
     if (!ready(rig)) return;
     for (const auto actor : extra_forms::original_models)
         check(rig.engine->has_script("hit_" + std::string(actor) + ".lua"), "hit script for " + std::string(actor));
-    change(rig, false);
-    sweep(rig);
+    no_field_forms(rig, 0);
+    rig.press(b::down, 100);
+    if (!check(cursor(rig, 3) == 0, "the only services are Sell, Item Bank and Bits")) return;
+    for (int i = 0; i < 30; ++i) {
+        rig.step(b::down);
+        check(cursor(rig, 3) == 1, "hold Down on Item Bank for the initial delay");
+    }
+    rig.step(b::down);
+    check(cursor(rig, 3) == 2, "repeat reaches Bits after thirty steps");
+    bool stopped = true;
+    for (int i = 0; i < 150; ++i) {
+        rig.step(b::down);
+        if (cursor(rig, 3) != 2) stopped = false;
+    }
+    check(stopped, "holding Down stays on Bits at the end of the list");
+    rig.step();
+    rig.press(b::down);
+    check(cursor(rig, 3) == 0, "a new Down after release wraps to Sell");
+    close(rig);
 }
 
 // An open window cannot become a network checkpoint. A file save replays
@@ -344,6 +370,20 @@ void reentry(const std::filesystem::path& data) {
     }
 }
 
+void online_lobby(const std::filesystem::path& data) {
+    Rig rig(data, "hole_online_lobby");
+    auto& e = *rig.engine;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 1;
+    e.set_online(rules);
+    e.cheats().play_rules = play_rule::kOnline;
+    if (!check(rig.enter("stagml12"), "enter the private online lobby")) return;
+    reject_program(rig, 0, hole::kProgramName);
+    e.set_lobby_options(0);
+    if (check(hole::lobby_available(e), "online lobby always offers Digivolve")) change(rig);
+}
+
 void lobby(const std::filesystem::path& data) {
     Rig rig(data, "hole_travel");
     auto& e = *rig.engine;
@@ -352,9 +392,13 @@ void lobby(const std::filesystem::path& data) {
     for (const int flag : {1, 409}) {
         e.flags()[flag] = 1;
         check(!hole::lobby_available(e), "lab restriction " + std::to_string(flag));
+        reject_program(rig, 0, hole::kLobbyProgramName);
         e.flags()[flag] = 0;
     }
-    if (check(hole::lobby_available(e), "fast travel offers the lab")) change(rig, true);
+    if (!check(hole::lobby_available(e), "fast travel offers the lab")) return;
+    reject_program(rig, 0, hole::kProgramName);
+    change(rig);
+    sweep(rig);
 }
 } // namespace
 
@@ -367,10 +411,11 @@ int main(int argc, char** argv) {
         }
         {
             Rig rig(data, "hole_original");
-            ready(rig, true);
+            if (ready(rig, true)) no_field_forms(rig, 0);
         }
         forms(data);
         lobby(data);
+        online_lobby(data);
         field(data);
         member(data);
         reentry(data);

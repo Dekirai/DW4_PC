@@ -423,7 +423,9 @@ void general_root(Builder& b) {
     if (a.play_shown && a.play_lock && a.set_play) {
         // (How the game plays: play_options.hpp.)
         b.section(kPlaySection);
+        const bool online = a.online_room && a.online_room();
         for (const auto& row : kPlayRows) {
+            if (!play_visible(row, online)) continue;
             Row& r = b.choice(row.row, row.label, {row.names[0], row.names[1]}, a.play_shown(row) ? 1 : 0, [&a, &row](int i) { a.set_play(row, i == 1); });
             r.desc = row.note;
             if (const char* why = a.play_lock(row)) r.locked = why;

@@ -11,14 +11,12 @@
 namespace dw4::engine::hole {
 namespace {
 
-// As for an online JOIN, including the reduced packages on a four-player
-// floor and the topology journal for a resync. Resolve every resource before
-// removing the current actor, even when the new form shares its actor.
+// Resolve every resource before removing the current lobby actor, even
+// when the new form shares its actor.
 bool prepare(Engine& engine, int slot, const GameSystem::PlayerSlot& p) {
     auto* models = engine.get<ModelCtrlManager>();
     auto* arms = engine.get<WeaponManager>();
     if (!arms || p.digimon.empty() || p.weapons[0].empty()) return false;
-    if (!engine.main_lobby() && !engine.has_script("hit_" + p.digimon + ".lua")) return false;
     const auto& files = engine.loaded_files();
     const bool quarter = std::any_of(files.begin(), files.end(), [](const auto& file) {
         return file.logical_path.starts_with("_common/q_");
@@ -40,8 +38,9 @@ bool prepare(Engine& engine, int slot, const GameSystem::PlayerSlot& p) {
 
 bool change_form(Engine& engine, int slot, int species) {
     if (slot < 0 || slot >= 4 || species < 0 || species >= extra_forms::count) return false;
-    const bool lobby = lobby_available(engine);
-    if (lobby ? travel::would_open(engine, slot) != travel::Answer::opens : !offered(engine, slot)) return false;
+    // Validate the location again after closing the confirmation, including
+    // calls made directly without a window or after a pending area change.
+    if (!lobby_available(engine) || travel::would_open(engine, slot) != travel::Answer::opens) return false;
     auto* models = engine.get<ModelCtrlManager>();
     auto* sys = engine.get<GameSystem>();
     if (!sys || !models) return false;

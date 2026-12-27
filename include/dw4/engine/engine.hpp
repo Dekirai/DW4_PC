@@ -1388,7 +1388,10 @@ public:
     void set_own_skip_film(bool skip) { own_skip_film_ = skip; }
     void set_lobby_options(std::uint8_t rules) { own_lobby_rules_ = rules; }
     bool lobby_rule(std::uint8_t bit) const {
-        return ((online_.enabled ? own_lobby_rules_ : play_rules_) & bit) != 0 && hub_stage(stage_name_);
+        // The online lobby always offers Digivolve. Only banking on
+        // departure is personal, and neither choice opens a field menu.
+        const auto rules = online_.enabled ? play_rule::kOnline | (own_lobby_rules_ & play_rule::kStowBits) : play_rules_;
+        return (rules & bit) != 0 && hub_stage(stage_name_);
     }
     const std::vector<LoadedFile>& loaded_files() const { return files_; }
     std::vector<std::string>& common_file_queue() { return common_queue_; }

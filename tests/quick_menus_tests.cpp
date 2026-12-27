@@ -113,7 +113,7 @@ Timing bank(Rig& rig, bool fast) {
             for (int i = 0; i < steps; ++i) rig.step(pads);
             rig.step(); // one neutral sample must allow an immediate second tap
         };
-        for (int steps : {5, 6, 9}) { // 80 to 150 ms, including the online script's six-step press
+        for (int steps : {5, 6, 9, 15, 29, 30}) { // A tap up to half a second gives one move.
             tap(steps, b::down, steps == 6 ? -1.f : 0.f);
             check(cursor(rig, list) == 1, "one row per D-pad tap");
             tap(steps, 0, 1.f);
@@ -129,13 +129,20 @@ Timing bank(Rig& rig, bool fast) {
         tap(5, b::up, 0.f);
         tap(5, b::up, 0.f);
         check(cursor(rig, list) == 0, "two taps back to the start");
+        tap(150, b::down, 0.f);
+        check(cursor(rig, list) == 11, "a held D-pad stops at the last item");
+        tap(6, b::down, 0.f);
+        check(cursor(rig, list) == 0, "a fresh press can wrap after a hold");
+        tap(6, b::up, 0.f);
+        tap(150, 0, 1.f);
+        check(cursor(rig, list) == 0, "a held stick stops at the first item");
         rig.idle(12);
     }
     for (; t.scroll < 180 && cursor(rig, list) != 7; ++t.scroll) {
         rig.step(b::down);
-        if (fast && t.scroll == 9) check(cursor(rig, list) == 1, "no repeat in the first ten samples");
-        if (fast && t.scroll == 10) check(cursor(rig, list) == 2, "first repeat after ten steps");
-        if (fast && t.scroll == 16) check(cursor(rig, list) >= 3, "fast scrolling resumes after the first repeat");
+        if (fast && t.scroll < 30) check(cursor(rig, list) == 1, "no repeat in the first half second");
+        if (fast && t.scroll == 30) check(cursor(rig, list) == 2, "first repeat after thirty steps");
+        if (fast && t.scroll == 36) check(cursor(rig, list) >= 3, "fast scrolling resumes after the first repeat");
     }
     check(t.scroll < 180, "hold Down through seven rows");
     rig.idle(30);
@@ -420,7 +427,8 @@ int main(int argc, char** argv) {
             const auto fast = walk(data, true);
             std::cout << "Bank opening " << original.open << " -> " << fast.open << ", seven rows "
                       << original.scroll << " -> " << fast.scroll << " frames\n";
-            check(fast.open <= original.open && fast.scroll < original.scroll, "the list opens without extra delay and scrolls faster");
+            check(fast.open <= original.open && fast.scroll - 30 < original.scroll,
+                  "fast opening and scrolling after the deliberate initial hold");
         } else std::cout << "No game data, menu walks skipped\n";
         return finish("quick menus");
     } catch (const std::exception& e) {

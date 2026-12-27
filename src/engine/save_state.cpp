@@ -99,7 +99,7 @@ void serialize(StateArchive& a, GameSystem::PlayerSlot::Disk& v) {
     a.io(v.record);
     a.io(v.count);
 }
-void serialize(StateArchive& a, GameSystem::PlayerSlot& v) {
+static void serialize_slot(StateArchive& a, GameSystem::PlayerSlot& v, bool online) {
     a.io(v.joined);
     a.io(v.unique);
     a.io(v.name);
@@ -156,18 +156,27 @@ void serialize(StateArchive& a, GameSystem::PlayerSlot& v) {
         a.io(v.mp_rest);
         a.io(v.stowed_bits);
         a.io(v.stow_if_redirected);
-        a.io(v.form_sets_on);
-        for (auto& set : v.form_sets)
-            for (auto& piece : set) {
-                a.io(piece.word);
-                a.io(piece.ordinal);
-            }
+        // Layout 49 also serves offline and LAN saves. Keep the same
+        // width on the wire, but never send or accept local gear choices.
+        const auto gear_fields = [&](bool& enabled, gear::FormSets& sets) {
+            a.io(enabled);
+            for (auto& set : sets)
+                for (auto& piece : set) {
+                    a.io(piece.word);
+                    a.io(piece.ordinal);
+                }
+        };
+        if (online) {
+            bool unused = false;
+            gear::FormSets blank{};
+            gear_fields(unused, blank);
+            if (a.reading()) v.clear_form_sets();
+        } else gear_fields(v.form_sets_on, v.form_sets);
     } else if (a.reading()) {
         v.hp_rest = v.mp_rest = 0;
         v.stowed_bits = 0;
         v.stow_if_redirected = false;
-        v.form_sets_on = false;
-        v.form_sets = {};
+        v.clear_form_sets();
     }
 }
 void serialize(StateArchive& a, GameSystem::BitChip& v) {
@@ -318,10 +327,10 @@ void serialize_extra(StateArchive& a, GameSystem::PlayerSlot& slot) {
 } // namespace
 
 // Also the tick state's system section (tick_state.cpp).
-void serialize_system(StateArchive& a, GameSystem& v, bool extra) {
+void serialize_system(StateArchive& a, GameSystem& v, bool extra, bool online) {
     a.io(v.flag_folder);
     a.io(v.bit_chips);
-    a.io(v.players);
+    for (auto& slot : v.players) serialize_slot(a, slot, online);
     a.io(v.difficulty);
     a.io(v.difficulty_max);
     a.io(v.camera_mode);
@@ -389,13 +398,17 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     // The GameSystem copy.
     bool has_system = s.system != nullptr;
     a.io(has_system);
+    std::shared_ptr<GameSystem> system;
     if (has_system) {
-        auto system = a.reading() ? std::make_shared<GameSystem>() : std::make_shared<GameSystem>(*static_cast<const GameSystem*>(s.system.get()));
-        serialize_system(a, *system, s.extra_forms_enabled);
+        system = a.reading() ? std::make_shared<GameSystem>() : std::make_shared<GameSystem>(*static_cast<const GameSystem*>(s.system.get()));
+        serialize_system(a, *system, s.extra_forms_enabled, !a.reading() && s.online.enabled);
         if (a.reading()) s.system = system;
     }
     SoundManager::serialize_persistent(a, s.sound, form == SnapshotForm::canonical);
     a.io(s.online);
+    // In a stage snapshot the mode comes after the players.
+    if (a.reading() && s.online.enabled && system)
+        for (auto& slot : system->players) slot.clear_form_sets();
     a.io(s.personal);
     if (version >= 44) a.io(s.random_wait_min);
     else s.random_wait_min = 0.0f;
@@ -458,7 +471,7 @@ constexpr std::uint32_t kCarryMagic = 0x59524143;   // "CARY"
 constexpr std::uint32_t kBarrierMagic = 0x52524142; // "BARR"
 
 void serialize_carry(StateArchive& a, PlayerCarry& c, bool extended) {
-    a.io(c.slot);
+    serialize_slot(a, c.slot, true);
     if (extended) serialize_extra(a, c.slot);
     else require_original_forms(c.slot);
     a.io(c.chip);

@@ -444,11 +444,12 @@ player's quick panel flag).
   menu's Saves > *Import a GameCube save* page),
   `DW4_MIGRATE_FROM=<GCI root>` (with `--save-file`) copies that root's
   `Card A` / `Card B` saves in as a first start copies `saves/GC/USA`.
-- `DW4_PLAY_RULES=0..15` sets the play rules of the next stage load (the bits of
+- `DW4_PLAY_RULES=0..127` sets the play rules of the next stage load (the bits of
   `dw4/engine/play_rule.hpp`: 1 the new fight rules, 2 the fast game menus, 4
-  the services at Security Holes, 8 no digivolution film). A test run
-  without it plays the original (0), whatever settings.ini says. Online it is
-  refused: everybody plays 7 there. `DW4_AIM_HELP=1` sets the aim help's bit in
+  the services at Security Holes, 8 no digivolution film, 16 bank overflow,
+  32 banking Bits on departure, 64 lobby digivolution). A test run without it
+  plays the original (0), whatever settings.ini says. Online the shared rules
+  are fixed at 87 and form equipment sets are disabled. `DW4_AIM_HELP=1` sets the aim help's bit in
   the players' pads, `DW4_AREA_QUESTION=1` leaves an exit's question out.
 - `DW4_FAST_LOADING=1` loads with the fast loading option (`--loading
   original|fast` overrides it), `DW4_TRACE_LOADTIME=1` prints for every stage

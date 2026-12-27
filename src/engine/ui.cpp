@@ -894,17 +894,18 @@ void SelectCtrlManager::update(Engine& engine) {
                                 moved = true;
                             }
                         }
-                        if (!moved && fast && direction) {
+                        // Stop a held direction at the end. A fresh press
+                        // can wrap, so the last service stays selectable.
+                        if (!moved && first) {
                             ram.cursor = ram.cursor == 0 ? ram.items - 1 : 0;
                             std::snprintf(buffer, sizeof buffer, "SQ_LINESL%02d", ram.cursor);
                             seq(ram, buffer);
-                            ram.counter = ready + 4; // No adjacent-line animation at a wrap.
                         } else if (moved) {
                             ram.cursor = next;
                             seq(ram, buffer);
                             ++ram.busy;
                         }
-                        if (first) ram.counter = ready + 10; // Same initial delay as update_mask in pad.cpp.
+                        if (first) ram.counter = ready + 30; // Half a second at 60 steps per second.
                     }
                 }
                 if (trigger & dw4::pad_button::b) {

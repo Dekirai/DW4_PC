@@ -1742,8 +1742,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // with the shared cards.
     dw4::game::NetSession net;
     std::filesystem::path session_cards;
-    auto gear_enabled = [&] { return own_play_choice(&dw4::game::PlayOptions::form_sets, "DW4_FORM_SETS"); };
-    auto card_gear = [&](const auto& files) { return dw4::game::form_gear::for_card(randomizer_folder, files, gear_enabled()); };
+    auto use_card_gear = [&] { return own_play_choice(&dw4::game::PlayOptions::form_sets, "DW4_FORM_SETS"); };
+    auto card_gear = [&](const auto& files) { return dw4::game::form_gear::for_card(randomizer_folder, files, use_card_gear()); };
     std::string own_card_name; // "Card A" (host) or "Card B" (first guest) in the session copy
     if (options.net_host || !options.net_join.empty()) {
         std::string error;
@@ -1841,6 +1841,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine starts again at the title in online mode with the room's
     // settings and an empty online card (round S1 keeps nothing online).
     std::unique_ptr<dw4::game::OnlineRun> online;
+    auto gear_enabled = [&] { return !online && use_card_gear(); };
     // The player's own choices (settings.ini, the F1 menu, --loading, a
     // save's randomizer bond) into the running engine: offline only. In an
     // online world and in a LAN session the engine keeps the session's rules
@@ -3006,14 +3007,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             for (const auto& event : events) {
                 using Kind = dw4::engine::PortEvent::Kind;
                 if (event.kind != Kind::character_called && event.kind != Kind::new_character && event.kind != Kind::digivolution) continue;
-                auto root = randomizer_folder;
-                if (online) {
-                    if (!online->character()) continue;
-                    const auto& which = online->character()->which();
-                    root = dw4::game::online::online_card_folder(online_folder, online->room().account, which.box) /
-                           "characters" / std::to_string(which.character);
-                }
-                dw4::game::form_gear::observe(engine, event, root, gear_enabled(), net.active() ? &net.start() : nullptr, own_slot());
+                // Only local cards and LAN games own equipment sets. Never read or
+                // write an online character's sidecar, even after an offline session.
+                if (online) continue;
+                dw4::game::form_gear::observe(engine, event, randomizer_folder, gear_enabled(), net.active() ? &net.start() : nullptr, own_slot());
                 if (net.active() && event.kind == Kind::digivolution && event.slot >= 0 && event.slot < 4) {
                     if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
                         const auto& p = sys->players[std::size_t(event.slot)];
@@ -3658,6 +3655,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.play_lock = [&](const dw4::game::PlayRow& row) { return dw4::game::play_lock(row, net.active(), online != nullptr); };
         f1.set_play = [&](const dw4::game::PlayRow& row, bool on) {
+            if (dw4::game::play_lock(row, net.active(), online != nullptr)) return;
             dw4::game::ops::set_play(dw4::game::host_ops(view), row.on, on);
             apply_own_gameplay(); // (offline; a session's rules stay)
         };
@@ -6556,7 +6554,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 ImGui::TextDisabled("Original: a stage change takes as long as on the GameCube (about 7-15 seconds). "
                                                     "Applies from the next stage change.");
                             ImGui::PopTextWrapPos();
-                            dw4::game::settings_play_section(view, f1.play_shown, f1.play_lock, f1.set_play);
+                            dw4::game::settings_play_section(view, online != nullptr, f1.play_shown, f1.play_lock, f1.set_play);
                         }
                         // Display, audio, name tags / Discord / achievements
                         // (host_view.hpp; the controls have their own tab).

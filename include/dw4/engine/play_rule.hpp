@@ -15,8 +15,8 @@ inline constexpr std::uint8_t kBankOverflow = 16;
 inline constexpr std::uint8_t kStowBits = 32;
 inline constexpr std::uint8_t kLobbyDigivolve = 64;
 // Personal lobby choices never enter the rules of an online floor.
-inline constexpr std::uint8_t kOnline = kFightRules | kQuickMenus | kHoleServices | kBankOverflow;
-inline constexpr std::uint8_t kAll = kOnline | kSkipFilm | kStowBits | kLobbyDigivolve;
+inline constexpr std::uint8_t kOnline = kFightRules | kQuickMenus | kHoleServices | kBankOverflow | kLobbyDigivolve;
+inline constexpr std::uint8_t kAll = kOnline | kSkipFilm | kStowBits;
 } // namespace play_rule
 
 } // namespace dw4::engine

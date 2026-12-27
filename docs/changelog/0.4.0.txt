@@ -22,17 +22,20 @@ Everyone in a LAN game needs 0.4.0. Your existing saves still load.
   also when you were on different floors.
 * Charged attacks deal 25% more damage. Turn a little while attacking or blocking and move slowly while charging.
   Buffs let you act sooner. Aim help is a personal choice. The old best times have their own list.
-* Give each form its equipment back when you digivolve, including pieces in the bank. Set a different first Mod
-  for each weapon. Found equipment can go to the bank when the bag is full.
-* Press D-pad Down at an open Security Hole to sell equipment, use the bank or digivolve. Changing form there
-  does not refill HP or MP. The travel window in the lobby also lets you digivolve.
+* Offline and on LAN, Gear per Digimon can restore equipment from your bag and bank when you change form.
+  Each weapon can have its own first Mod. Found equipment can go to the bank when the bag is full.
+* Press D-pad Down at an open Security Hole for Sell, Item Bank or Bits. Change form only in the lobby
+  using the Digi-Lab or the travel window.
+* In fast menus, hold a direction for half a second to scroll. Release and press again to wrap at the end.
+* Easy special attacks adds a shield dash with guard, a direction and attack. Spin attacks keep their original input.
 * Sort the bank and select all Bits with one button. Store Bits when leaving the lobby and take them back on return.
 * New display options for item and technique values and remaining effect times. Assign buttons for repeated attacks
   and casting buffs. Choose whether emergency healing tries a disk or a technique first.
 
 ## Changed
 * In F1, General > Play controls the faster menus, fights, area changes, digivolution film and other play options.
-  The Original preset keeps the old rules offline. Online everyone uses the same fight rules.
+  The Original preset keeps the old rules offline. Online everyone uses the new fight rules, Security Hole
+  services and digivolving in the lobby.
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
   original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
   Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.

@@ -1361,16 +1361,20 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
     // Online: the member whose own window or scene sends this (SEAMLESS.md 5.3).
     const int scope = engine.scene_scope();
     if (command == "GENERATE") {
-        // Travel and the Security Hole are programs of the port.
-        static const char* const programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD", travel::kProgramName, hole::kProgramName};
-        static_assert(std::size(programs) == std::size_t(hole::kProgram) + 1);
+        // The pad and lobby share controls, never the form selection path.
+        static const char* const programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD",
+                                                travel::kProgramName, hole::kProgramName, hole::kLobbyProgramName};
+        static_assert(std::size(programs) == std::size_t(hole::kLobbyProgram) + 1);
         int program = 0;
         const auto name = packet.string(0);
         for (int i = 0; i < int(std::size(programs)); ++i)
             if (name == programs[i]) program = i;
         const int player = packet.integer(0, 0);
-        if (program == hole::kProgram && !hole::offered(engine, player) &&
-            !(hole::lobby_available(engine) && travel::would_open(engine, player) == travel::Answer::opens)) return false;
+        if (name == "LABO" && !engine.main_lobby()) return false;
+        if (program == travel::kProgram && !travel::part_of(engine.stage_name())) return false;
+        if (program == hole::kProgram && !hole::offered(engine, player)) return false;
+        if (program == hole::kLobbyProgram &&
+            (!hole::lobby_available(engine) || travel::would_open(engine, player) != travel::Answer::opens)) return false;
         // A solo instance uses the original pause below for START. The
         // shared START window holds JOINs until unfreeze (membership_safe).
         // The Security Hole stays personal even when the last teammate leaves.
@@ -1556,14 +1560,14 @@ void SubWindowManager::update(Engine& engine) {
         Packet pad;
         pad.strings.emplace_back("ENABLE");
         messenger.send(engine, "STAGECTL", std::nullopt, -1, "PADINPUT", pad);
-        if (main_.program == 0 || main_.program == hole::kProgram) {
+        if (main_.program == 0 || main_.program == hole::kProgram || main_.program == hole::kLobbyProgram) {
             for (const char* layer : {"WN01", "WN00"}) {
                 Packet p;
                 p.strings = {layer, "DISPOFF"};
                 messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
             }
-            if (main_.program == hole::kProgram) main_.window = subwnd::make_hole_window(hole::lobby_available(engine));
-            else main_.window = std::make_unique<subwnd::StatusCtrl00>();
+            if (main_.program == 0) main_.window = std::make_unique<subwnd::StatusCtrl00>();
+            else main_.window = subwnd::make_hole_window(main_.program == hole::kLobbyProgram);
             main_.window->manager = this;
             main_.window->player = main_.player;
         } else if (main_.program == travel::kProgram) {
@@ -1637,14 +1641,15 @@ void SubWindowManager::update(Engine& engine) {
         if (choice == hole::kLobbyChoice && hole::lobby_available(engine)) {
             Packet window;
             window.ints.push_back(main_.player);
-            window.strings.emplace_back(hole::kProgramName);
+            window.strings.emplace_back(hole::kLobbyProgramName);
             messenger.send(engine, "SUBWND", std::nullopt, 0, "GENERATE", window);
         } else travel::leave(engine, main_.player, choice);
         return;
     }
-    if (main_.program == hole::kProgram) {
+    if (main_.program == hole::kProgram || main_.program == hole::kLobbyProgram) {
+        const bool lobby = main_.program == hole::kLobbyProgram;
         main_.program = 0;
-        if (choice >= 0) hole::change_form(engine, main_.player, choice);
+        if (lobby && choice >= 0) hole::change_form(engine, main_.player, choice);
         return;
     }
     if (main_.program != 0) engine.run_script("shopexit.lua");
@@ -1700,7 +1705,6 @@ void SubWindowManager::update_own(Engine& engine, int slot) {
     own.left_hp = player.hp;
     own.left_mp = player.mp;
     if (own.window && own.window->running) return;
-    const int change = own.program == hole::kProgram && own.window ? own.window->selection : -1;
     own = Program{};
     sys->change_hp(engine, slot, 0);
     sys->change_mp(engine, slot, 0);
@@ -1710,10 +1714,6 @@ void SubWindowManager::update_own(Engine& engine, int slot) {
         messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
     }
     engine.hold_own_input(slot, true, false);
-    if (change >= 0) {
-        const Engine::SceneScope world(engine, -1);
-        hole::change_form(engine, slot, change);
-    }
 }
 
 } // namespace dw4::engine
