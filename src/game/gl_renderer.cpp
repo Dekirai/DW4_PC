@@ -3197,9 +3197,16 @@ void GlRenderer::rest_figures() {
 bool gl_tells_resets() {
     // (A few errors at most: a lost context answers GL_CONTEXT_LOST without end.)
     take_gl_error();
+#ifdef SDL_PLATFORM_ANDROID
+    // SDL replaces a lost EGL context and sends SDL_EVENT_RENDER_DEVICE_RESET.
+    // GLES may return a non-null stub for the desktop reset query. Calling it
+    // can report a spurious reset before the first frame.
+    return false;
+#else
     GLint strategy = -1; // (what a context that writes nothing leaves)
     glGetIntegerv(GL_RESET_NOTIFICATION_STRATEGY, &strategy);
     return tells_resets(strategy, take_gl_error());
+#endif
 }
 
 bool gl_is_es() {

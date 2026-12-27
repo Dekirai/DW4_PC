@@ -81,8 +81,8 @@ public:
 bool gl_is_es();
 // The current context tells about a reset of the graphics driver and is lost
 // with it (GL_RESET_NOTIFICATION_STRATEGY: GL_LOSE_CONTEXT_ON_RESET), so
-// glGetGraphicsResetStatus can be asked (gl_reset.hpp). Clears the GL error
-// flags.
+// glGetGraphicsResetStatus can be asked (gl_reset.hpp). Android instead uses
+// SDL's device reset event and always returns false here. Clears the GL error flags.
 bool gl_tells_resets();
 
 class GlRenderer {
