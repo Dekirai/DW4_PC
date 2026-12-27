@@ -1871,7 +1871,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             throw std::runtime_error("online: " + dw4::game::online::env_refusal(*variable));
         if (net.active() || options.net_host || !options.net_join.empty()) throw std::runtime_error("online: a room and --host / --join are exclusive");
     }
+    // Every replacement gets a new text manager, including F9, a soft
+    // reboot and a resync that stays in the same online session.
+    bool refresh_options = true;
     auto fresh_engine = [&] {
+        refresh_options = true;
         engine_storage.reset();
         engine_storage.emplace(options.data);
         engine.set_resource_overrides(mod_folders);
@@ -3005,7 +3009,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // The native menu moves on every peer. Only its owner changes local
         // settings. The actions are bound below, before the first step.
         dw4::game::F1Actions f1;
-        bool refresh_options = true;
         bool previous_lan = false, previous_world = false;
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {
@@ -3259,9 +3262,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const SaveState state = *state_slots[slot];
             const auto started = std::chrono::steady_clock::now();
             gestures_over(); // (the replay's steps below are not shown to them)
-            engine_storage.reset();
-            engine_storage.emplace(options.data);
-            engine.set_resource_overrides(mod_folders);
+            fresh_engine();
             // (The replay makes the stage's saves again: they never go over the player's own, which can be newer.)
             engine.set_card_store(player_store.for_replay());
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
@@ -3329,9 +3330,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         auto begin_session = [&] {
             const auto& started = net.start();
             gestures_over();
-            engine_storage.reset();
-            engine_storage.emplace(options.data);
-            engine.set_resource_overrides(mod_folders);
+            fresh_engine();
             engine.cheats().god = started.cheats & 1;
             engine.cheats().infinite_mp = started.cheats & 2;
             engine.cheats().one_hit = started.cheats & 4;
@@ -3404,9 +3403,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const std::array<dw4::engine::CardSetting, 2> slots{engine.card_setting(0), engine.card_setting(1)};
             frame_base += engine.frame();
             gestures_over();
-            engine_storage.reset();
-            engine_storage.emplace(options.data);
-            engine.set_resource_overrides(mod_folders);
+            fresh_engine();
             engine.set_card_store(cards);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
             engine.cheats() = cheats;
