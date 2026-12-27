@@ -1,16 +1,40 @@
 #include "randomizer_save.hpp"
 
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/state_archive.hpp"
 #include "dw4/ini.hpp"
 
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
 #include <fstream>
+#include <stdexcept>
 #include <system_error>
 
 namespace dw4::game {
 namespace rnd = engine::randomizer;
+
+void RandomizerLog::observe(std::size_t step, rnd::Run first, rnd::Run now) {
+    if (!changes.empty() && step == changes.back().step) changes.pop_back();
+    if (now != (changes.empty() ? first : changes.back().run))
+        changes.push_back({std::uint32_t(step), now});
+}
+
+void RandomizerLog::io(engine::StateArchive& a, std::size_t steps) {
+    std::uint32_t count = std::uint32_t(changes.size());
+    a.io(count);
+    if (!count || count > steps + 1) throw std::runtime_error("invalid randomizer log size");
+    if (a.reading()) changes.clear();
+    for (std::size_t i = 0; i < count; ++i) {
+        auto& change = a.reading() ? changes.emplace_back() : changes[i];
+        a.io(change.step);
+        a.io(change.run.seed);
+        a.io(change.run.rules);
+        a.io(change.run.options);
+        if (change.step > steps || (i && change.step <= changes[i - 1].step) || !change.run.valid())
+            throw std::runtime_error("invalid randomizer change in save state");
+    }
+}
 
 rnd::Run RandomizerConfig::run() const {
     if (!active()) return {};
@@ -120,7 +144,11 @@ bool store_randomizer_binding(const std::filesystem::path& folder, std::uint32_t
     if (config.seed > rnd::kSeedLast || !run.valid()) return false;
     std::error_code error;
     std::filesystem::create_directories(folder, error);
-    auto ini = IniFile::load(folder / "randomizer.ini").value_or(IniFile::parse(
+    if (error) return false;
+    const auto path = folder / "randomizer.ini";
+    const auto previous = IniFile::load(path);
+    if (!previous && (std::filesystem::exists(path, error) || error)) return false;
+    auto ini = previous.value_or(IniFile::parse(
         "; DW4_PC randomizer: the seed and modes each saved character plays with (by its UNIQUE).\n"
         "; Delete a section to let that character follow the settings again.\n"));
     const std::string section = "character_" + randomizer_unique_key(unique);
@@ -141,7 +169,17 @@ bool store_randomizer_binding(const std::filesystem::path& folder, std::uint32_t
     ini.set(section, "zones", config.zones ? "dungeons" : "off");
     if (config.zones) ini.set_int(section, "zone_rule", config.zones);
     else ini.remove(section, "zone_rule");
-    return ini.save(folder / "randomizer.ini");
+    // The file holds every character. A failed write must not erase the
+    // other bonds, or leave this one with half of a new set of options.
+    const auto pending = folder / "randomizer.ini.tmp";
+    std::ofstream out(pending, std::ios::binary | std::ios::trunc);
+    if (!out) return false;
+    out << ini.text();
+    out.close();
+    if (out) std::filesystem::rename(pending, path, error);
+    if (out && !error) return true;
+    std::filesystem::remove(pending, error);
+    return false;
 }
 
 bool write_randomizer_spoiler(const std::filesystem::path& folder, std::uint32_t unique, const RandomizerConfig& config) {
@@ -152,6 +190,7 @@ bool write_randomizer_spoiler(const std::filesystem::path& folder, std::uint32_t
     std::ofstream out(folder / ("randomizer_" + randomizer_unique_key(unique) + "_spoiler.txt"), std::ios::binary);
     if (!out) return false;
     out << "character " << randomizer_unique_key(unique) << "\n" << engine::randomizer::spoiler(cheats);
+    out.close();
     return bool(out);
 }
 

@@ -75,11 +75,14 @@ void states() {
         check(back.cheats.play_rules == rules && back.cheats.randomizer.zones() == 2 && back.cheats.exp_rate == 150, "a state keeps its rules");
     }
     snapshot.online.enabled = true;
+    const auto legacy_run = snapshot.cheats.randomizer;
+    snapshot.cheats.randomizer = {77, randomizer::kRulesPlaces, randomizer::option::entrances_areas};
     const auto online = decode_snapshot(encode_snapshot(snapshot));
     const auto& remote = static_cast<const GameSystem*>(online.system.get())->players[2];
     check(no_sets(remote) && remote.stowed_bits == 901 && slot.form_sets_on && slot.form_sets[16][14].word == 321u,
           "online snapshots omit saved sets without changing the source");
     snapshot.online.enabled = false;
+    snapshot.cheats.randomizer = legacy_run;
     for (std::uint32_t version = 43; version <= 48; ++version) {
         const auto back = decode_snapshot(encode_snapshot_as(snapshot, version));
         const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];

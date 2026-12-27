@@ -334,7 +334,7 @@ bool starts_with(std::string_view text, std::string_view prefix) {
     return true;
 }
 
-// The signature weapons' entries. A run with shuffled items cannot unlock them.
+// The signature weapons' entries. Only the old whole-table shuffle moves them.
 bool is_signature(std::string_view id) { return id.starts_with("sig_"); }
 
 // An achievement id as the list writes them.

@@ -1218,6 +1218,7 @@ struct SaveState {
     std::vector<LoggedStep> inputs;
     std::uint64_t fingerprint{};
     int frame{};
+    dw4::game::RandomizerLog randomizer;
 };
 
 // Save state files (saves/states/state<N>.dw4state next to the program):
@@ -1225,6 +1226,8 @@ struct SaveState {
 // v2 keeps the size of v1's drawn byte. Bit 1 marks a step originally
 // recorded before weapon cycling, even after loading and saving again.
 // v3 only for what 0.3.1 could not replay (travel_host.hpp).
+// v4 appends any in-stage bond changes after the frame number.
+constexpr std::uint32_t kStateFileRunChanges = 4;
 using dw4::game::kStateFileTravel;
 using dw4::game::kStepRepairs;
 using dw4::game::kStepTravel;
@@ -1236,6 +1239,7 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
     a.io(magic);
     std::uint32_t version = dw4::game::state_file_version(
         std::any_of(state.inputs.begin(), state.inputs.end(), [](const LoggedStep& step) { return step.travel; }), state.snapshot.point_no);
+    if (!state.randomizer.changes.empty()) version = kStateFileRunChanges;
     a.io(version);
     auto snapshot = dw4::engine::encode_snapshot(state.snapshot);
     a.io(snapshot);
@@ -1260,6 +1264,10 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
     a.io(fingerprint);
     std::int32_t frame = state.frame;
     a.io(frame);
+    if (version == kStateFileRunChanges) {
+        auto log = state.randomizer;
+        log.io(a, state.inputs.size());
+    }
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -1278,7 +1286,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
         a.io(magic);
         std::uint32_t version = 0;
         a.io(version);
-        if (std::string(magic.data(), 8) != "DW4STATE" || version < 1 || version > kStateFileTravel) return std::nullopt;
+        if (std::string(magic.data(), 8) != "DW4STATE" || version < 1 || version > kStateFileRunChanges) return std::nullopt;
         SaveState state;
         std::vector<std::uint8_t> snapshot;
         a.io(snapshot);
@@ -1308,6 +1316,11 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
         std::int32_t frame = 0;
         a.io(frame);
         state.frame = frame;
+        if (version == kStateFileRunChanges) {
+            if (state.snapshot.online.enabled) return std::nullopt;
+            state.randomizer.io(a, state.inputs.size());
+            if (!a.at_end()) return std::nullopt;
+        }
         return state;
     } catch (const std::exception& e) {
         if (reason && std::string_view(e.what()) == dw4::engine::kNewerState) *reason = e.what();
@@ -2503,6 +2516,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         std::array<std::optional<SaveState>, 4> state_slots;
         std::array<std::string, 4> state_errors;
         std::vector<LoggedStep> input_log;
+        dw4::game::RandomizerLog run_log;
         bool load_step_drawn = false, last_step_loaded = false;
         auto& items_current = view.picture.items_current; // `items` is the draw list of the last update
         std::uint64_t log_serial = 0;
@@ -3189,6 +3203,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (!options.smoke_frames && !state_dir.empty())
             for (std::size_t slot = 0; slot < state_slots.size(); ++slot)
                 state_slots[slot] = read_state_file(state_path(slot), &state_errors[slot]);
+        auto save_bond = [&](const dw4::game::RandomizerConfig& config) {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+            if (!dw4::game::store_randomizer_binding(randomizer_folder, randomizer_unique, randomizer_name, config)) {
+                toasts.push_back({"Randomizer", "Could not save this character's settings to randomizer.ini.", until});
+                return false;
+            }
+            if (config.active() && !dw4::game::write_randomizer_spoiler(randomizer_folder, randomizer_unique, config))
+                toasts.push_back({"Randomizer", "Settings saved, but the spoiler file could not be written.", until});
+            return true;
+        };
         // The randomizer's bond (randomizer_save.hpp): when player 1's
         // character changes at the character select (a new game or a called
         // save), the seed and modes bound to it apply. A new game without one
@@ -3240,8 +3264,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             case dw4::game::BondChoice::use_bond: randomizer_bound = bound; break;
             case dw4::game::BondChoice::bind_settings:
                 randomizer_bound = config;
-                dw4::game::store_randomizer_binding(randomizer_folder, player.unique, name, config);
-                dw4::game::write_randomizer_spoiler(randomizer_folder, player.unique, config);
+                save_bond(config);
                 break;
             case dw4::game::BondChoice::original:
                 // An explicit "off": later changes of the settings are for new games.
@@ -3273,7 +3296,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (const auto problem = can_save(); !problem.empty()) {
                 state_message = problem;
             } else {
-                state_slots[slot] = SaveState{*engine.stage_snapshot(), load_step_drawn, input_log, engine.fingerprint(), frame};
+                const auto& snapshot = *engine.stage_snapshot();
+                run_log.observe(input_log.size(), snapshot.cheats.randomizer, engine.cheats().randomizer);
+                state_slots[slot] = SaveState{snapshot, load_step_drawn, input_log, engine.fingerprint(), frame, run_log};
                 state_errors[slot].clear();
                 state_message = "Saved state " + std::to_string(slot + 1) + " (" + engine.stage_name() + ")";
                 if (!options.smoke_frames && !state_dir.empty() && !write_state_file(state_path(slot), *state_slots[slot]))
@@ -3310,7 +3335,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             auto* sound = engine.get<dw4::engine::SoundManager>();
             const auto replay_started = std::chrono::steady_clock::now();
             std::chrono::steady_clock::duration audio_time{};
+            auto change = state.randomizer.changes.begin();
+            const auto update_run = [&](std::size_t index) {
+                if (change != state.randomizer.changes.end() && change->step == index)
+                    engine.cheats().randomizer = (change++)->run;
+            };
+            std::size_t index = 0;
             for (const auto& step : state.inputs) {
+                update_run(index++);
                 engine.step(step.pads, step.legacy_controls, step.travel, step.repairs);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -3319,6 +3351,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 if (step.drawn) engine.traverse_scene();
             }
+            update_run(index);
             engine.set_card_store(player_store);
             // (Test runs: the replay's own rate without the engine's start,
             // and without the music mix, which a catch-up replay leaves out.)
@@ -3348,6 +3381,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 randomizer_bound = dw4::game::randomizer_from_cheats(engine.cheats());
             }
             input_log = state.inputs;
+            run_log = state.randomizer;
             load_step_drawn = state.load_step_drawn;
             last_step_loaded = false;
             log_serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
@@ -3401,6 +3435,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             combat_pads = {};
             labels.reset();
             input_log.clear();
+            run_log.changes.clear();
             log_serial = 0;
             accumulator = 0;
             if (renderer) renderer->clear_cache();
@@ -3457,6 +3492,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             combat_pads = {};
             labels.reset();
             input_log.clear();
+            run_log.changes.clear();
             log_serial = 0;
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
@@ -3477,6 +3513,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             gestures_over();
             labels.reset();
             input_log.clear();
+            run_log.changes.clear();
             log_serial = 0;
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
@@ -3794,16 +3831,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // An explicit "off" bond: the save plays the original game from
             // now on (enemies spawning from here, the next stage change,
             // drops), also after a restart.
+            if (!save_bond({})) return;
             randomizer_bound = dw4::game::RandomizerConfig{};
-            dw4::game::store_randomizer_binding(randomizer_folder, randomizer_unique, randomizer_name, *randomizer_bound);
             std::cout << "randomizer: save " << dw4::game::randomizer_unique_key(randomizer_unique) << " plays the original game now\n";
             toasts.push_back({"Randomizer", "This save plays the original game now.", std::chrono::steady_clock::now() + std::chrono::seconds(6)});
         };
         f1.randomizer_bind = [&] {
             if (offline_blocked()) return;
-            randomizer_bound = randomizer_settings();
-            dw4::game::store_randomizer_binding(randomizer_folder, randomizer_unique, randomizer_name, *randomizer_bound);
-            dw4::game::write_randomizer_spoiler(randomizer_folder, randomizer_unique, *randomizer_bound);
+            const auto choice = randomizer_settings();
+            if (!save_bond(choice)) return;
+            randomizer_bound = choice;
             std::cout << "randomizer: save " << dw4::game::randomizer_unique_key(randomizer_unique) << " bound to "
                       << dw4::game::describe_randomizer(*randomizer_bound) << "\n";
         };
@@ -5286,6 +5323,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
                 engine.set_lobby_options(play_rules_choice());
                 engine.set_own_skip_film((play_rules_choice() & dw4::engine::play_rule::kSkipFilm) != 0);
+                const auto step_run = engine.cheats().randomizer;
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 // The gestures look at every step (a pass runs up to four), before
@@ -5363,9 +5401,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                     }
                     input_log.clear();
+                    run_log.changes.clear();
                     load_step_drawn = false;
                     last_step_loaded = true;
                 } else {
+                    if (snapshot && !online && !net.active())
+                        run_log.observe(input_log.size(), snapshot->cheats.randomizer, step_run);
                     input_log.push_back({pads, false, false, travel});
                     last_step_loaded = false;
                 }
@@ -5518,6 +5559,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     gesture_wheel.close(); // (the gestures went with the engine: hooks.fresh_engine)
                     labels.reset();
                     input_log.clear();
+                    run_log.changes.clear();
                     log_serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
                     load_step_drawn = last_step_loaded = false;
                     movie_decoder.reset();

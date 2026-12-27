@@ -481,7 +481,10 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     a.io(loader_common_);
     a.io(loader_fast_);
     a.io(play_rules_);
-    a.io(cheats_);
+    // Keep an invalid or private character run out of the live engine
+    // even if the caller inspects it after a checkpoint was rejected.
+    auto incoming_cheats = cheats_;
+    a.io(incoming_cheats);
     a.io(flags_);
     a.io(counters_);
     a.io(common_queue_);
@@ -502,9 +505,10 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
         const auto mask = authorized_kuzuhamon.value_or(online_.kuzuhamon);
         if (rules.enabled != online_.enabled || rules.kuzuhamon != mask || (rules.kuzuhamon & ~rules.present))
             throw TickStateError("engine", "unapproved extra Digimon permissions");
-        const auto& run = cheats_.randomizer;
+        const auto& run = incoming_cheats.randomizer;
         if (rules.enabled && randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none)
             throw TickStateError("engine", "invalid randomizer world in online tick state");
+        cheats_ = incoming_cheats;
         online_ = std::move(incoming);
     }
     a.io(online_.bonus); // protocol 59, snapshot 48

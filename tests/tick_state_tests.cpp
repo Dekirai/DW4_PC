@@ -895,7 +895,9 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
     const auto swapped = [](Engine& engine) { return engine.get<GeneraterManager>()->shuffled_generators().size(); };
     std::unique_ptr<Engine> holder;
     Engine& host = start(holder, data, sc);
-    host.cheats().randomizer = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
+    constexpr randomizer::Run full{4242, randomizer::kRulesPlaces, randomizer::kPresetFull};
+    host.cheats().randomizer = full.world();
+    check(host.set_creation_run(full), what + "the host owns a Full Digimon");
     std::vector<std::uint8_t> snapshot, state;
     std::vector<std::array<PadSample, 4>> load, pads;
     std::uint64_t at = 0;
@@ -942,6 +944,8 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
     guest.set_replay(false);
     guest.apply_tick_state(state);
     check(guest.frame() == at, what + "the guest is at T");
+    check(guest.cheats().randomizer == full.world() && guest.creation_run() == randomizer::Run{},
+          what + "a normal guest inherits only the host's world");
     soft(guest.save_tick_state() == state, what + "the guest saves T's bytes");
     if (!guest.held()) guest.traverse_scene();
     start_waves(guest, true);
@@ -954,6 +958,22 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
     soft(swapped(guest) == host_swapped, what + std::to_string(swapped(guest)) + " shuffled waves at the guest, " + std::to_string(host_swapped) + " at the host");
     soft(guest_enemies == host_enemies, what + "other enemies at the guest:" + guest_enemies + " | host:" + host_enemies);
     soft(equal == prints.size(), what + "the fingerprints differ from step " + std::to_string(equal + 1) + " on");
+    // Refuse the character's start weapon in a world checkpoint, unknown
+    // flags and a non-empty timed run. None may change the live rules.
+    constexpr std::array<std::uint8_t, 9> marker{0x92, 0x10, 0, 0, 2, 25, 0, 0, 0};
+    const auto at_run = std::search(state.begin(), state.end(), marker.begin(), marker.end());
+    check(at_run != state.end() && state.end() - at_run >= 15, what + "the world alone is in the tick state");
+    for (const int index : {6, 8, 11}) {
+        auto bad = state;
+        bad[std::size_t(at_run - state.begin()) + std::size_t(index)] = 1;
+        bool refused = false;
+        try {
+            guest.apply_tick_state(bad);
+        } catch (const TickStateError& error) {
+            refused = error.section() == "engine";
+        }
+        check(refused && guest.cheats().randomizer == full.world() && guest.creation_run() == randomizer::Run{}, what + "invalid world rejected");
+    }
     guest.set_online(OnlineRules{});
     std::cout << "shuffled wave after a join (stag0001):" << host_enemies << "; " << equal << " of " << prints.size() << " steps equal; "
               << ms_since(t0) / 1000.0 << " s\n";

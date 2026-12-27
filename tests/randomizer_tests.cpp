@@ -6,12 +6,14 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/randomizer_loot.hpp"
+#include "dw4/engine/state_archive.hpp"
 #include "../src/game/randomizer_save.hpp"
 #include "dw4/ini.hpp"
 #include "dw4/save_data.hpp"
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -32,6 +34,18 @@ void check(bool condition, const std::string& message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
 }
+
+struct TestDir {
+    std::filesystem::path path = std::filesystem::temp_directory_path() /
+        ("dw4_rand_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    TestDir() {
+        if (!std::filesystem::create_directory(path)) throw std::runtime_error("could not create isolated randomizer test directory");
+    }
+    ~TestDir() {
+        std::error_code error;
+        std::filesystem::remove_all(path, error);
+    }
+};
 
 void seeds() {
     check(rnd::sub_seed(1234, "enemies") == rnd::sub_seed(1234, "enemies"), "a sub-seed is a function of seed and salt");
@@ -117,6 +131,44 @@ void cheats() {
     check(rnd::borrowed_range2("stag0103", 22500.0f) == 1000000.0f && rnd::borrowed_range2("stag0203", 22500.0f) == 250000.0f &&
               rnd::borrowed_range2("stag0203", 1000000.0f) == 1000000.0f && rnd::borrowed_range2("stag0202", 22500.0f) == 22500.0f,
           "the two wide fields keep borrowed enemies in view");
+}
+
+void run_log() {
+    using dw4::game::RandomizerLog;
+    constexpr rnd::Run full{4242, rnd::kRulesPlaces, rnd::kPresetFull};
+    constexpr auto legacy = rnd::legacy_run(123, true, 1, 2);
+    RandomizerLog log;
+    log.observe(0, legacy, legacy);
+    log.observe(1, legacy, {});
+    log.observe(1, legacy, legacy);
+    check(log.changes.empty(), "changing back before the next step leaves old files unchanged");
+    log.observe(1, legacy, full);
+    log.observe(2, legacy, full);
+    log.observe(3, legacy, {});
+    std::vector<std::uint8_t> bytes;
+    StateArchive out(bytes);
+    log.io(out, 3);
+    RandomizerLog back;
+    StateArchive in{std::span<const std::uint8_t>(bytes)};
+    back.io(in, 3);
+    check(in.at_end() && back.changes == std::vector<RandomizerLog::Change>{{1, full}, {3, {}}},
+          "the replay sees the new rules before step 1 and off after the last step");
+    const auto refused = [&](std::size_t steps, std::vector<std::uint8_t> bad) {
+        StateArchive input{std::span<const std::uint8_t>(bad)};
+        try {
+            RandomizerLog invalid;
+            invalid.io(input, steps);
+            return false;
+        } catch (const std::exception&) {
+            return true;
+        }
+    };
+    check(refused(2, bytes), "a change beyond the end of the replay is refused");
+    bytes.at(17) = 1;
+    check(refused(3, bytes), "changes must be in strict step order");
+    bytes.at(17) = 3;
+    bytes.at(13) |= 64;
+    check(refused(3, bytes), "unknown options in the input log are refused");
 }
 
 void families_and_pools() {
@@ -260,8 +312,8 @@ void zone_rules() {
 
 void binding() {
     using namespace dw4::game;
-    const auto folder = std::filesystem::temp_directory_path() / "dw4_randomizer_tests";
-    std::filesystem::remove_all(folder);
+    const TestDir files;
+    const auto& folder = files.path;
     check(!load_randomizer_binding(folder, 0x1234ABCD), "no bond without the file");
     RandomizerConfig config{4242, true, 2, 1};
     check(config.active(), "an active config");
@@ -272,6 +324,11 @@ void binding() {
     const auto other = load_randomizer_binding(folder, 1);
     check(other && other->seed == 9 && other->enemies == 1 && !other->drops && other->zones == 0, "bonds are per character");
     check(!load_randomizer_binding(folder, 2), "an unbound character");
+    const auto blocked = folder / "randomizer.ini.tmp";
+    check(std::filesystem::create_directory(blocked), "simulate a failed write");
+    check(!store_randomizer_binding(folder, 1, "", {}) && load_randomizer_binding(folder, 1) == other &&
+              load_randomizer_binding(folder, 0x1234ABCD) == config, "a failed write leaves every saved bond intact");
+    std::filesystem::remove(blocked);
     for (bool full : {false, true}) {
         const auto selected = parse_randomizer(full ? "123,full" : "123,light");
         check(selected && selected->run() == rnd::Run{123, 2, full ? rnd::kPresetFull : rnd::kPresetLight}, "preset test syntax");
@@ -374,19 +431,19 @@ void binding() {
     check(choose_randomizer_bond(false, true, false, false) == BondChoice::original, "settings off: original");
     check(choose_randomizer_bond(false, false, true, true) == BondChoice::bind_settings, "test runs bind a called save");
     check(choose_randomizer_bond(false, false, false, true) == BondChoice::original, "test runs without a randomizer");
-    std::filesystem::remove_all(folder);
 }
 
 // ---------------------------------------------------------------------------
 // With the game data: borrowed enemies are there to be seen
 // ---------------------------------------------------------------------------
 struct Stage {
+    TestDir files;
     Engine engine;
     ModelCtrlManager* models{};
     Stage(const std::filesystem::path& data, const std::string& stage, std::uint32_t seed)
         : Stage(data, stage, rnd::legacy_run(seed, false, 1, 0)) {}
     Stage(const std::filesystem::path& data, const std::string& stage, rnd::Run run) : engine(data) {
-        engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_randomizer_tests_cards");
+        engine.set_card_root(files.path);
         engine.cheats().fast_loading = true;
         engine.cheats().randomizer = run;
         models = engine.get<ModelCtrlManager>();
@@ -450,6 +507,15 @@ void active_runs(const std::filesystem::path& data) {
             changed += int(mapped != i);
         }
     check(changed > 0, "the current place changes some gear");
+    // The full-table draws for this seed in 0.4.0. These include records
+    // intentionally outside the new place shuffle.
+    engine.cheats().randomizer = rnd::legacy_run(4242, true, 0, 0);
+    check(GeneraterManager::randomized_record(engine, "weapon", 0) == 100 &&
+              GeneraterManager::randomized_record(engine, "weapon", 275) == 48 &&
+              GeneraterManager::randomized_record(engine, "armor1", 0) == 4 &&
+              GeneraterManager::randomized_record(engine, "armor2", 0) == 18 &&
+              GeneraterManager::randomized_record(engine, "abChip", 0) == 12,
+          "the legacy table shuffle keeps the same results");
     engine.cheats().randomizer = {};
     sys->create_player(engine, 0);
     check(weapons() == own, "original weapons when the randomizer is off");
@@ -477,6 +543,51 @@ void active_runs(const std::filesystem::path& data) {
     sys->create_player(engine, 0);
     check(weapons() == own, "a normal character in a randomizer world keeps its regular start");
     engine.set_online({});
+}
+
+void missing_donor(const std::filesystem::path& data) {
+    const TestDir files;
+    constexpr rnd::Run full{4242, rnd::kRulesPlaces, rnd::kPresetFull};
+    const std::string stage = "dng101b1";
+    const auto pool = rnd::stage_pool(rnd::sub_seed(full.seed, "enemies"), stage, {}, rnd::kPoolExtra);
+    const auto& borrowed = pool.at(1);
+    const std::string donor = rnd::family(borrowed)->donor;
+    check(donor != stage, "the test breaks only a foreign package");
+    std::ofstream(files.path / (donor + ".igb"), std::ios::binary) << "broken donor";
+    for (const int mode : {0, 1, 2}) {
+        Engine engine(data);
+        engine.set_resource_overrides({files.path});
+        engine.set_card_root(files.path / "cards");
+        if (mode == 1) engine.set_lan_session(true);
+        if (mode == 2) {
+            OnlineRules rules;
+            rules.enabled = true;
+            rules.present = 1;
+            engine.set_online(rules);
+        }
+        engine.cheats().fast_loading = true;
+        engine.cheats().randomizer = mode == 2 ? full.world() : full;
+        engine.get<GameSystem>()->direct_start = true;
+        engine.get<GameSystem>()->players[0].joined = true;
+        engine.request_stage(stage);
+        bool refused = false;
+        try {
+            for (int i = 0; i < 3000 && (!engine.stage_active() || engine.loading()); ++i) {
+                engine.step({});
+                if (!engine.held()) engine.traverse_scene();
+            }
+        } catch (const std::runtime_error& error) {
+            if (!std::string_view(error.what()).starts_with("randomizer: enemy pool load " + donor + " failed:")) throw;
+            refused = true;
+        }
+        if (mode == 2) engine.set_online({});
+        check(refused == (mode != 0), "LAN and online fail the load instead of playing different waves");
+        if (!refused) {
+            const auto& available = engine.randomizer_pool();
+            check(engine.stage_active() && !available.empty() && std::find(available.begin(), available.end(), borrowed) == available.end(),
+                  "offline a missing donor leaves only available enemies");
+        }
+    }
 }
 
 // A donor stage has one enemy scene for all its families, named after one of
@@ -559,6 +670,7 @@ int main(int argc, char** argv) {
     try {
         seeds();
         cheats();
+        run_log();
         families_and_pools();
         zones();
         zone_rules();
@@ -568,6 +680,7 @@ int main(int argc, char** argv) {
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
         if (!data.empty() && std::filesystem::exists(data)) {
             active_runs(data);
+            missing_donor(data);
             borrowed_bodies(data);
             borrowed_entry(data);
         } else {

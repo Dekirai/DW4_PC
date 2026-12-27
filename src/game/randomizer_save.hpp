@@ -20,12 +20,32 @@
 // DW4_RANDOMIZER_BIND=new).
 #include "dw4/engine/engine.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
+
+namespace dw4::engine {
+class StateArchive;
+}
 
 namespace dw4::game {
+
+// F5 normally needs only the stage's run. F1 can change a bond between
+// steps, including after the last step before saving. Keep just those
+// changes so F9 replays from the right pool and with the right drops.
+struct RandomizerLog {
+    struct Change {
+        std::uint32_t step{};
+        engine::randomizer::Run run;
+        bool operator==(const Change&) const = default;
+    };
+    std::vector<Change> changes;
+    void observe(std::size_t step, engine::randomizer::Run first, engine::randomizer::Run now);
+    void io(engine::StateArchive& archive, std::size_t steps);
+};
 
 struct RandomizerConfig {
     std::uint32_t seed{};

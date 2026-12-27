@@ -190,6 +190,24 @@ state of 0.3.2 can end otherwise in 0.3.3, and one of 0.3.3 in 0.3.2, when a win
 opened in the very step in which a model ended (0.3.3 thaws its action). The arrival point is 100 + the place's id
 (`lobby_travel.cpp`): the ids are part of the format and never used twice.
 
+From 0.5.0 a state with an offline Randomizer bond change during the stage
+uses file version 4. F1 can change a bond between two steps without a
+controller press. After the frame number comes the count (u32), then one
+entry for each change, in order. Each entry holds the number of completed
+steps (u32), the seed (u32), rules (u8) and options (u32). A change at the
+end of the log applies after replaying the last step. F9 uses the recorded
+run even if the player subsequently changed the bond on disk. Stages
+without changes continue to use file version 2 or 3.
+
+The enclosed stage snapshot has its own version. Snapshot 50 replaces
+the old repeated seed and mode fields with one seed, rules and options
+in the order above. After the loading and play bytes a u32 length is
+reserved for a later timed run. This version accepts only zero length
+and difficulty 0 to 2. Versions 43 to 49 still read as the original
+table shuffle with the exact entrance rule of the save. Online snapshots
+of version 50 and tick states of version 50001 admit only a valid world,
+without character options. LAN 54 shares the host's whole offline run.
+
 ### Online character and cloud backup (server)
 
 The online play ([DEVELOPMENT.md](DEVELOPMENT.md#online-server-dw4online)) keeps its save on the server
@@ -466,11 +484,27 @@ the F1 menu set to play the original game), and
 [character_1A2B3C4D]
 name=TAI
 seed=20261029
-drops=true
-enemies=each
+rules=2
+options=281
+drops=off
+enemies=wave
 zones=dungeons
 zone_rule=2
 ```
+
+This example uses Full. In 0.5.0 a new bond uses `rules=2` and an
+`options` bit mask. Light (265) gives each place its own loot, draws
+one enemy family per wave and chooses three start weapons. Full (281)
+also rearranges the dungeon entrances. The weapons are rolled only at
+creation. The card stores the three records normally, so calling a box
+or changing the bond never replaces existing equipment.
+
+The two version numbers mean different things. `zone_rule` belongs to the
+entrance table alone. A file without `rules` and `options` uses Randomizer
+rules 1, including its whole-table loot shuffle and its old entrance table.
+The new writer keeps the old enemy and entrance keys and writes `drops=off`
+so older releases keep those two options and give ordinary loot. Unknown
+rules or bits are reported and left untouched on disk.
 
 When player 1's character changes at the character select (a new game or a
 called box) the bond of its UNIQUE applies. A new game without one (the
@@ -483,5 +517,6 @@ with seed 0. Test runs bind every character to `DW4_RANDOMIZER` unless
 `DW4_RANDOMIZER_BIND=new`. Two characters can share a
 UNIQUE only when they were made in the same frame (the same value for every
 player made then); they then share the bond, which is the session's anyway.
-Online sessions use the host's settings and bind nothing (the online save is
-separate).
+Online sessions keep the character's own starting weapons and use the
+host's world rules for loot, enemies and entrances. They do not read or
+write an offline bond.
