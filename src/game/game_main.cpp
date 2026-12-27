@@ -2996,7 +2996,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (const auto* sys = engine.get<dw4::engine::GameSystem>())
                     for (const auto& player : sys->players) joined += player.joined ? 1 : 0;
                 const bool ready = engine.stage_active() && !dw4::game::is_menu_stage(engine.stage_name()) && !dw4::game::OverheadLabels::hidden(engine);
-                for (auto& text : form_notices.take(ready, !net.active() && joined > 1)) {
+                const auto has_form = [&](int slot, std::uint32_t unique) {
+                    const auto* sys = engine.get<dw4::engine::GameSystem>();
+                    if (!sys || slot < 0 || std::size_t(slot) >= sys->players.size()) return false;
+                    const auto& player = sys->players[std::size_t(slot)];
+                    const auto form = player.base_isuse.find(dw4::engine::extra_forms::kuzuhamon);
+                    return player.joined && player.unique == unique && form != player.base_isuse.end() && form->second != 0;
+                };
+                for (auto& text : form_notices.take(ready, !net.active() && joined > 1, has_form)) {
                     if (options.smoke_frames) std::printf("[%d] toast %s: %s\n", frame, dw4::game::FormNotices::kTitle, text.c_str());
                     toasts.push_back({dw4::game::FormNotices::kTitle, std::move(text),
                                       std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::FormNotices::kSeconds)});
@@ -3182,7 +3189,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine_storage.reset();
             engine_storage.emplace(options.data);
             engine.set_resource_overrides(mod_folders);
-            engine.set_card_store(player_store);
+            // (The replay makes the stage's saves again: they never go over the player's own, which can be newer.)
+            engine.set_card_store(player_store.for_replay());
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_test_online(engine);
             engine.restore(state.snapshot);
@@ -3200,6 +3208,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 if (step.drawn) engine.traverse_scene();
             }
+            engine.set_card_store(player_store);
             // (Test runs: the replay's own rate without the engine's start,
             // and without the music mix, which a catch-up replay leaves out.)
             const double replay_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - replay_started).count();

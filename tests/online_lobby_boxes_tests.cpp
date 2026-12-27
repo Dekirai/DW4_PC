@@ -202,9 +202,11 @@ void choice() {
     h.slots[2].character = 77;
     h.again();
     check(lobby.chosen_box() == 3 && lobby.play_label() == "Play: new character (Box 3)", "else one that is not started");
+    check(lobby.no_character_text() == "Box 3: a new character, not started yet.", "the Account page: " + lobby.no_character_text());
     h.slots[2] = {};
     h.again();
     check(lobby.chosen_box() == 1 && lobby.play_label() == "Play: new character (Box 1)", "else box 1");
+    check(lobby.no_character_text().starts_with("No online character yet"), "nobody anywhere: " + lobby.no_character_text());
 }
 
 // The enter request names box and number, the answer has to fit, and the visit's box is the next one's.

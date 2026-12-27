@@ -8,6 +8,18 @@
 #include <iostream>
 #include <map>
 
+// The worker's step without its network.
+namespace dw4::update {
+struct WindowsUpdaterTest {
+    static void installed(WindowsUpdater& u, const std::filesystem::path& root, std::string release) {
+        u.root_ = root;
+        u.release_ = std::move(release);
+    }
+    static void figure(WindowsUpdater& u, const game::FormFile& file, const std::function<std::string()>& download) { u.get_figure(file, download); }
+    static void found_nothing(WindowsUpdater& u) { u.report("You have the latest version."); }
+};
+} // namespace dw4::update
+
 namespace {
 using namespace dw4::update;
 int checks{};
@@ -274,6 +286,23 @@ void two_copies(const Files& files) {
 }
 
 // The extra form's model comes on its own, from the running program's release.
+// Why the model did not come stays beside "You have the latest version.", which alone says that all is well.
+void figure_status() {
+    const Installation game;
+    const dw4::game::FormFile file{"figure.dw4form", 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
+    WindowsUpdater updater;
+    WindowsUpdaterTest::installed(updater, game.root, "0.4.0");
+    WindowsUpdaterTest::figure(updater, file, []() -> std::string { throw std::runtime_error("GitHub unavailable."); });
+    WindowsUpdaterTest::found_nothing(updater);
+    check(updater.status() == "You have the latest version. The model of Kuzuhamon Maid Mode could not be downloaded: GitHub unavailable." &&
+              updater.take_figure().empty(), "the player reads the reason");
+    WindowsUpdaterTest::figure(updater, file, [] { return std::string("xyz"); });
+    check(updater.status().find("Update verification failed") != std::string::npos && !fs::exists(game.root / file.name), "another file, too");
+    WindowsUpdaterTest::figure(updater, file, [] { return std::string("abc"); });
+    check(updater.status() == "You have the latest version." && updater.take_figure().size() == 3 && read(game.root / file.name) == "abc",
+          "the next check brought it");
+}
+
 void figure(const Files& files) {
     const dw4::game::FormFile file{"figure.dw4form", 3, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"};
     const auto asset = figure_asset("0.4.0", file);
@@ -311,6 +340,7 @@ int main() {
         leftovers(files);
         two_copies(files);
         figure(files);
+        figure_status();
         WindowsUpdater updater;
         updater.start("0.2.9");
         check(updater.status().find("DW4_PC.exe") != std::string::npos, "non-installed tools stay offline");

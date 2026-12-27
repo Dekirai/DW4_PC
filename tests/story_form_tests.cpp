@@ -355,14 +355,28 @@ void lan() {
 void notice() {
     dw4::game::FormNotices notices;
     PortEvent event{PortEvent::Kind::extra_form_unlocked, 1, 77, 0, {}};
+    std::map<int, std::uint32_t> playing{{1, 77}}; // slot, UNIQUE: who has the form
+    const auto has_form = [&](int slot, std::uint32_t unique) { return playing.contains(slot) && playing[slot] == unique; };
     notices.observe(event, false);
-    check(notices.take(true, false).empty(), "another machine's player");
+    check(notices.take(true, false, has_form).empty(), "another machine's player");
     notices.observe(event, true);
-    check(notices.take(false, true).empty(), "waits for a stage and control");
-    const auto told = notices.take(true, true);
+    notices.observe(event, true); // (called, back out, called again)
+    check(notices.take(false, true, has_form).empty(), "waits for a stage and control");
+    // Backed out at the title, and another character or nobody plays in the slot.
+    dw4::game::FormNotices other;
+    for (const std::map<int, std::uint32_t>& now : {std::map<int, std::uint32_t>{{1, 78}}, {{0, 77}}, {}}) {
+        playing = now;
+        other.observe(event, true);
+        check(other.take(true, true, has_form).empty(), "only the character that has her is told");
+    }
+    playing = {{1, 77}};
+    check(other.take(true, true, has_form).empty(), "and the old notice is gone");
+    other.observe(event, true);
+    check(other.take(true, true, has_form).size() == 1, "but comes when that character is really played");
+    const auto told = notices.take(true, true, has_form);
     check(told.size() == 1 && told[0].starts_with("Player 2 ") && told[0].find("Digi-Lab") != std::string::npos, "names the player and the place");
     notices.observe(event, true);
-    check(notices.take(true, true).empty(), "once a session");
+    check(notices.take(true, true, has_form).empty(), "once a session");
 }
 } // namespace
 

@@ -25,8 +25,19 @@ function Get-FormFileProblem([string]$Path, $Form) {
 # tag, the commit and GitHub's own machines.
 function Get-ProvenanceArguments([string]$File, [string]$Release, [string]$Commit) {
     return @('attestation', 'verify', $File, '--repo', $GitHubRepository, '--signer-workflow', $GitHubWorkflow, '--source-ref', "refs/tags/v$Release",
-        '--source-digest', $Commit, '--signer-digest', $Commit, '--deny-self-hosted-runners')
+        '--source-digest', $Commit, '--signer-digest', $Commit, '--format', 'json', '--deny-self-hosted-runners')
 }
+
+# The page of the workflow run that built a file, by the answer of `gh attestation verify --format json` (its signed
+# certificate names the run); '' when the answer names no run of this repository. The page, not one attempt of it.
+function Get-GitHubRunLink([string]$Provenance) {
+    if ($Provenance -cnotmatch ('"runInvocationURI"\s*:\s*"(https://github\.com/' + [regex]::Escape($GitHubRepository) + '/actions/runs/\d+)[/"]')) { return '' }
+    return $Matches[1]
+}
+
+# The last line of a release's text, as .github/workflows/release.yml writes it into the draft too. The player guide
+# ("Is my download the real one?") sends players to it.
+function Get-BuiltByGitHubLine([string]$Commit, [string]$RunLink) { return "Built by GitHub from commit $Commit`: $RunLink" }
 
 # The names of the draft's files the run takes.
 function Get-GitHubFileNames([string]$Release) {

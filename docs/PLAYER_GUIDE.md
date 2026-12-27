@@ -771,7 +771,8 @@ to *Place 8* are the wheel's places, clockwise from the top; a gesture that
 another place has swaps the two. *Reset the wheel* puts the first eight back.
 *Wheel button* is D-pad up, the left or the right stick pressed, View / Back
 (it no longer opens the F1 menu then, it only closes it; F1 opens it, on
-Android the Back key) or off. *Wheel key* (on the PC) is B, another free key or off, and under *Direct
+Android the Back key. On the AYN Thor this button is SELECT, which never opens
+or closes the menu; the Back key does both as before) or off. *Wheel key* (on the PC) is B, another free key or off, and under *Direct
 keys* each place can have a key that plays its gesture at once, without the
 wheel. When a control of the game, or for a key also the chat, has the same
 button or key, that one wins and the page says so.
@@ -985,9 +986,9 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Online and on LAN everybody needs release 0.3.2 or
-0.3.3: 0.3.2 is a required update, and 0.3.3 plays with it. Players on an
-earlier release update before they join; offline their game goes on as before.
+**Playing together.** On LAN everybody needs release 0.4.0, online 0.3.2 or
+later. Players on an earlier release update before they join; offline their game
+goes on as before.
 
 ## The X-Data shop: raising values
 
@@ -1027,7 +1028,7 @@ HP Max and MP Max at 99,999.
 
 Ability chips keep their own prices, and HP and MP are still full when you
 leave. In local co-op and on LAN the player who talks to the keeper chooses,
-pays and gets the points. A LAN game needs release 0.3.2 or 0.3.3 on every
+pays and gets the points. A LAN game needs release 0.4.0 on every
 machine ([LAN and direct play](#lan-and-direct-play)). A save state from an
 older release keeps the old prices for a while ([Saves](#saves)).
 
@@ -1106,6 +1107,9 @@ where you pressed D-pad Down (also in a window), or into which you came by
 in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
+
+A loaded state never changes your saves: a save you made in that stage before F5
+is not written a second time, and the box keeps what you saved in it last.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
@@ -2171,7 +2175,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Releases 0.3.2 and 0.3.3 use online protocol 61. All older releases, including 0.3.1
+- Release 0.4.0 uses online protocol 62. Releases 0.3.2 and 0.3.3 (protocol 61) may still
+  join. All older releases, including 0.3.1
   (protocol 60), get "Update required". The Android version
   plays online, LAN and the cloud backup with the same rules and the same
   server as the PC; its *Remember me* keeps the login protected by the
@@ -2299,13 +2304,12 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.3.2 and 0.3.3 play LAN version 51: 0.3.2 repaired things every
-  machine of a LAN game has to compute alike (the last boss's mechas, status
-  effects, drops behind barriers), so every machine needs one of the two. A game
-  of LAN version 50 (0.3.0 and 0.3.1) or older gets the update text above. If the
-  host has the older game, yours says
+- Release 0.4.0 plays LAN version 52, because its new things have to be the same
+  on every machine of a LAN game (the gestures, and Kuzuhamon Maid Mode from each
+  player's own save): every machine needs 0.4.0. A game of LAN version 51 (0.3.2 or 0.3.3)
+  or older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
-  together (LAN version 51, the host's 50)."
+  together (LAN version 52, the host's 51)."
 
 ## Content mods
 

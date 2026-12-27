@@ -100,6 +100,10 @@ public:
     // the file; empty for the owner, offline and everywhere else (the bytes
     // are then written as given).
     void set_story_override(std::optional<StoryBytes> story) { story_override_ = std::move(story); }
+    // This store for the replay of a save state: it reads as this one does,
+    // but its writes stay in memory, where its own reads see them, and end
+    // with it. Nothing of the player's changes.
+    CardStore for_replay() const;
     const std::optional<StoryBytes>& story_override() const { return story_override_; }
     bool operator==(const CardStore&) const = default;
 
@@ -108,7 +112,10 @@ private:
     std::filesystem::path root_ = "saves/GC/USA";
     std::array<std::filesystem::path, 2> files_{};
     std::shared_ptr<MemoryCard> memory_;
+    std::shared_ptr<MemoryCard> replay_; // for_replay: what the replay wrote
     std::optional<StoryBytes> story_override_;
+    // The replay's own save in the slot, if it wrote one.
+    std::optional<std::vector<std::uint8_t>> replayed(int slot) const;
 };
 
 // A whole file; none when it cannot be read.

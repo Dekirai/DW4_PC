@@ -894,6 +894,7 @@ try {
     $zipPath = Join-Path $staging $zipName
     if ($FromGitHub) {
         Write-Step 'GitHub: the files of the draft release, their origin'
+        $runLink = 'TEST, its origin was not checked'
         if (-not $GitHubFolder) {
             $GitHubFolder = Join-Path $buildDir 'github'
             New-Item -ItemType Directory -Force -Path $GitHubFolder | Out-Null
@@ -909,6 +910,8 @@ try {
             $r = Invoke-Capture $Gh (Get-ProvenanceArguments $file $release $commit)
             Set-Content -LiteralPath (Join-Path $logDir "provenance_$name.log") -Value ($r.Out + $r.Err) -Encoding utf8
             if ($r.ExitCode -ne 0) { Stop-Release "$name was not built by $GitHubWorkflow from the tag v$release at $commit`: $($r.Err.Trim())" }
+            $runLink = Get-GitHubRunLink $r.Out
+            if (-not $runLink) { Stop-Release "the record of $name names no run of $GitHubRepository (see $logDir\provenance_$name.log)" }
             Write-Log "   $name`: built by GitHub from v$release, commit $shortCommit (SHA-256 $(Get-Sha256 $file))"
         }
         Copy-Item -LiteralPath (Join-Path $GitHubFolder $zipName) -Destination $zipPath
@@ -1252,7 +1255,8 @@ try {
         $footer += @("* $($form.Name) (SHA-256 $(Get-Sha256 $FormFile)): the model of Kuzuhamon Maid Mode, adapted from the one listed by",
             '  DrewsDigitalDesigns under CC BY 4.0 (THIRD_PARTY_NOTICES.md). The Windows game downloads it by itself, with the automatic',
             '  updates on; else put it beside DW4_PC.exe. The APK has it inside.',
-            "* Both programs were built by GitHub from the public code (tag v$release). How to check that: docs/RELEASE.md, ""How a player checks a download""")
+            "* Both programs were built by GitHub from the public code (tag v$release). How to check that: docs/RELEASE.md, ""How a player checks a download""",
+            '', (Get-BuiltByGitHubLine $commit $runLink))
     }
     $header = if ($TestSign) { @('TEST BUILD: the APK is signed with a debug key. Not for distribution.', '') } else { @() }
     $changelogName = "CHANGELOG_$release.txt"

@@ -406,7 +406,25 @@ void WindowsUpdater::report(std::string message) {
 
 std::string WindowsUpdater::status() const {
     std::lock_guard lock(mutex_);
-    return message_;
+    return figure_problem_.empty() ? message_ : message_ + " " + figure_problem_;
+}
+
+// On its own: without it the game plays on, and the next check asks again.
+void WindowsUpdater::get_figure(const game::FormFile& figure, const std::function<std::string()>& download) {
+    std::string problem;
+    try {
+        const auto body = download();
+        verify(figure_asset(release_, figure), body);
+        const bool saved = save_figure(root_, figure, body);
+        std::fprintf(stderr, "%s downloaded%s\n", figure.name, saved ? "" : " (it could not be saved in the game folder)");
+        figure_.assign(body.begin(), body.end());
+        figure_ready_.store(true);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "%s: %s\n", figure.name, error.what());
+        problem = std::string("The model of Kuzuhamon Maid Mode could not be downloaded: ") + error.what();
+    }
+    std::lock_guard lock(mutex_);
+    figure_problem_ = std::move(problem);
 }
 
 bool WindowsUpdater::ready() const {
@@ -432,20 +450,16 @@ void WindowsUpdater::start(std::string release, const game::FormFile* figure) {
         release_ = std::move(release);
         checking_.store(true);
         report("Checking GitHub for updates...");
+        {
+            std::lock_guard lock(mutex_);
+            figure_problem_.clear();
+        }
         if (figure_ready_.load()) figure = nullptr; // (here already, not taken yet)
         worker_ = std::jthread([this, figure](std::stop_token stop) {
-            // On its own: without it the game plays on, and the next check asks again.
-            if (figure) try {
+            if (figure) get_figure(*figure, [&] {
                 const auto asset = figure_asset(release_, *figure);
-                const auto body = fetch(stop, &asset);
-                verify(asset, body);
-                const bool saved = save_figure(root_, *figure, body);
-                std::fprintf(stderr, "%s downloaded%s\n", figure->name, saved ? "" : " (it could not be saved in the game folder)");
-                figure_.assign(body.begin(), body.end());
-                figure_ready_.store(true);
-            } catch (const std::exception& error) {
-                std::fprintf(stderr, "%s: %s\n", figure->name, error.what());
-            }
+                return fetch(stop, &asset);
+            });
             try {
                 const auto asset = select_asset(fetch(stop), release_);
                 if (asset) {

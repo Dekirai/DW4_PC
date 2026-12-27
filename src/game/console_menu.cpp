@@ -67,6 +67,10 @@ SDL_Keycode console_key_of(int imgui_key) {
     }
 }
 
+bool back_button_toggles_menu(const HostView& view) {
+    return std::ranges::all_of(view.pads.pads(), [&](const auto& pad) { return back_toggles_menu(menu_platform(view), pad.family); });
+}
+
 MenuPlatform menu_platform(const HostView& view) {
 #ifdef SDL_PLATFORM_ANDROID
     (void)view;

@@ -230,6 +230,28 @@ void story_override(const fs::path& root) {
     check(dw4::save::with_story(std::vector<std::uint8_t>(10, 1), own) == std::vector<std::uint8_t>(10, 1), "short bytes come back unchanged");
 }
 
+// The replay of a save state plays the stage's saves again: it reads its own, the player's stay.
+void replay(const fs::path& root) {
+    const auto old_save = make_gci(20), new_save = make_gci(25);
+    const auto file = save::CardStore::single_file(root / "savedata.dat", root / "savedata_b.dat");
+    const auto folders = save::CardStore::folder(root / "GC");
+    write_raw(root / "GC" / "Card A" / "other.gci", new_save);
+    auto card = std::make_shared<save::MemoryCard>();
+    for (const auto& store : {file, folders, save::CardStore::memory(card)}) {
+        const auto name = store.describe(0);
+        check(store.write(0, new_save), name + ": the player's save");
+        const auto bak = save::read_whole_file(root / "savedata.dat.bak");
+        const auto usage = store.usage(0);
+        const auto during = store.for_replay();
+        check(*during.read(0) == new_save && !during.slot_exists(1) && during.save_path(0) == store.save_path(0), name + ": the replay starts with it");
+        check(during.write(0, old_save) && level_of(*during.read(0)) == 20 && during.write(1, old_save) && during.slot_exists(1), name + ": and reads its own");
+        check(during.usage(0).blocks == usage.blocks && during.usage(0).files == usage.files, name + ": the card is as full as before");
+        check(*store.read(0) == new_save && !store.read(1) && !store.slot_exists(1), name + ": the player's box keeps the newer save");
+        check(save::read_whole_file(root / "savedata.dat.bak") == bak, name + ": and its .bak");
+        check(*store.for_replay().read(0) == new_save, name + ": the next replay starts with the player's again");
+    }
+}
+
 int main() {
     const auto root = fs::temp_directory_path() / ("dw4_card_store_test_" + std::to_string(std::rand()) + "_" + std::to_string(std::time(nullptr)));
     try {
@@ -239,6 +261,7 @@ int main() {
         migration(root / "migration");
         validity();
         story_override(root / "story");
+        replay(root / "replay");
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         std::error_code ignored;

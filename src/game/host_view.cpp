@@ -1459,6 +1459,17 @@ void settings_map_section(HostView& view) {
     ImGui::PopID();
 }
 
+std::string missing_model_text(const HostView& view) {
+#ifdef _WIN32
+    if (view.extra_forms && !view.extra_forms->loaded())
+        return std::string(kKuzuhamonFile.name) + ", the model of Kuzuhamon Maid Mode, is not here: she looks like Agumon. The check for updates "
+               "downloads it, or put the file from the release page beside DW4_PC.exe.";
+#else
+    (void)view;
+#endif
+    return {};
+}
+
 void settings_updates_section(HostView& view) {
     if (!ImGui::CollapsingHeader("Updates")) return;
     bool enabled = view.settings.auto_update;
@@ -1468,11 +1479,7 @@ void settings_updates_section(HostView& view) {
     if (ImGui::Button("Check now")) view.updates.check();
     ImGui::EndDisabled();
     if (!view.test_run) ImGui::TextWrapped("%s", view.updates.status().c_str());
-#ifdef _WIN32
-    if (view.extra_forms && !view.extra_forms->loaded())
-        ImGui::TextWrapped("%s, the model of Kuzuhamon Maid Mode, is not here: she looks like Agumon. The check for updates "
-                           "downloads it, or put the file from the release page beside DW4_PC.exe.", kKuzuhamonFile.name);
-#endif
+    if (const auto text = missing_model_text(view); !text.empty()) ImGui::TextWrapped("%s", text.c_str());
 }
 
 // The comfort update's switches of one section (the table in comfort_options.hpp).

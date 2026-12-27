@@ -196,11 +196,16 @@ goes out as a file of its own, `kuzuhamon.dw4form`:
 3. The run names three files: the signed APK, `kuzuhamon.dw4form` and
    `SHA256SUMS.txt`. Upload them into the draft. The zip, its `.sha256` and the
    unsigned APK are there already and stay as they are. The text is
-   `CHANGELOG_<release>.txt`. Then publish as in section 2 step 4. The updaters
-   read the published release only.
+   `CHANGELOG_<release>.txt`, to its last line: *Built by GitHub from commit ...*
+   with the run's link is what the player guide sends players to. Then publish as in
+   section 2 step 4. The updaters read the published release only.
 
 If a run or its determinism check fails, leave the draft unpublished. A pushed
-commit is already public. The owner can use a new version. To reuse a number,
+commit is already public. Even with a private draft, signed-in visitors can
+download a public run's artifacts for 14 days. The updater cannot distinguish
+a corrected build with the same version. The owner should remove a failed
+run promptly and use a new version if anyone may have downloaded its files.
+To reuse a number before any artifacts have circulated,
 first verify the release is still a draft and has never been published. Only
 the owner may delete that draft and its remote tag on the website, then remove
 the matching local tag with `git tag -d v<release>`. Verify that both tags are

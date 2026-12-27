@@ -93,8 +93,22 @@ class Functions(unittest.TestCase):
         self.assertEqual(found['names'], ['DW4_PC-1.2.3-windows-x64.zip', 'DW4_PC-1.2.3-android-arm64-unsigned.apk'])
         asked = dict(zip(found['arguments'][3::2], found['arguments'][4::2]))
         self.assertEqual(asked, {'--repo': 'Dekirai/DW4_PC', '--signer-workflow': 'Dekirai/DW4_PC/.github/workflows/release.yml', '--source-ref': 'refs/tags/v1.2.3',
-                                 '--source-digest': 'abc', '--signer-digest': 'abc'})
+                                 '--source-digest': 'abc', '--signer-digest': 'abc', '--format': 'json'})
         self.assertEqual(found['arguments'][-1], '--deny-self-hosted-runners')
+
+    def test_the_run_that_built_a_file(self):
+        def link(answer):
+            script = ". '%s'; Get-GitHubRunLink ([Console]::In.ReadToEnd())" % os.path.join(ROOT, 'scripts', 'release_github.ps1')
+            done = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', script], input=json.dumps(answer), capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (0, ''))
+            return done.stdout.strip()
+
+        def verified(run):
+            return [{'verificationResult': {'signature': {'certificate': {'issuer': 'https://token.actions.githubusercontent.com', 'runInvocationURI': run}}}}]
+        page = 'https://github.com/Dekirai/DW4_PC/actions/runs/123456789'
+        self.assertEqual(link(verified(page + '/attempts/2')), page)
+        self.assertEqual(link(verified('https://github.com/someone/else/actions/runs/1/attempts/1')), '')
+        self.assertEqual(link([]), '')
 
 
 class Workflow(unittest.TestCase):
@@ -114,6 +128,9 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('checkout@', draft)
         self.assertNotIn('scripts/', draft)
         self.assertIn('--draft --verify-tag', draft)
+        # The line at the end of the text: the owner's PC writes the same one (test_release_run.py), the player guide names it.
+        self.assertIn(r"printf '\nBuilt by GitHub from commit %s: %s\n'", draft)
+        self.assertIn('Built by GitHub from commit', ' '.join(read('docs', 'PLAYER_GUIDE.md').split()))
         self.assertEqual(build.count('persist-credentials: false'), build.count('checkout@'))
 
 
