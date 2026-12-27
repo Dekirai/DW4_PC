@@ -158,7 +158,7 @@ void field(const std::filesystem::path& data) {
     close(rig);
 }
 
-void change(Rig& rig) {
+void change(Rig& rig, bool travel = true) {
     auto& p = rig.player();
     auto& e = *rig.engine;
     const auto from = p.stats.species;
@@ -172,9 +172,11 @@ void change(Rig& rig) {
     check(!hole::change_form(e, 0, 3) && rig.model()->generated && p.stats.species == from, "missing weapon refuses change");
     p.devices = items;
     rig.sys().change_hp(e, 0, 0);
-    rig.press(b::down, 100, true);
-    if (!check(cursor(rig) == 0, "lobby travel opened")) return;
-    rig.press(b::a, 150);
+    rig.press(b::down, 100, travel);
+    if (travel) {
+        if (!check(cursor(rig) == 0, "lobby travel opened")) return;
+        rig.press(b::a, 150);
+    }
     if (!check(cursor(rig, 2) == 0, "forms start with current form")) return;
     rig.press(b::down);
     rig.press(b::a, 60);
@@ -370,7 +372,7 @@ void reentry(const std::filesystem::path& data) {
     }
 }
 
-void online_lobby(const std::filesystem::path& data) {
+void online_lobby(const std::filesystem::path& data, bool travel) {
     Rig rig(data, "hole_online_lobby");
     auto& e = *rig.engine;
     OnlineRules rules;
@@ -381,7 +383,7 @@ void online_lobby(const std::filesystem::path& data) {
     if (!check(rig.enter("stagml12"), "enter the private online lobby")) return;
     reject_program(rig, 0, hole::kProgramName);
     e.set_lobby_options(0);
-    if (check(hole::lobby_available(e), "online lobby always offers Digivolve")) change(rig);
+    if (check(hole::lobby_available(e), "online lobby always offers Digivolve")) change(rig, travel);
 }
 
 void lobby(const std::filesystem::path& data) {
@@ -415,7 +417,8 @@ int main(int argc, char** argv) {
         }
         forms(data);
         lobby(data);
-        online_lobby(data);
+        online_lobby(data, true);
+        online_lobby(data, false);
         field(data);
         member(data);
         reentry(data);

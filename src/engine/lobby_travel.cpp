@@ -6,6 +6,7 @@
 // 10 from the keepers and 6 from each other, with a free way between the
 // four. The keepers' positions are the start scripts' GENERATE lines.
 #include "dw4/engine/lobby_travel.hpp"
+#include "dw4/engine/security_hole.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -395,6 +396,10 @@ int script_point(std::string_view stage, int point) {
 }
 
 bool press(Engine& engine, int slot) {
+    // The host logs travel permission with the step. Without it, only
+    // the mandatory online lobby service can handle this button.
+    const bool forms_only = !engine.travel_allowed();
+    if (forms_only && (!engine.online().enabled || !hole::lobby_available(engine))) return false;
     if (!offered() || under_way(engine) || !engine.messenger().count("SUBWND", std::nullopt, -1)) return false;
     const auto* opener = player(engine, slot);
     if (!opener || !ready(engine, *opener)) return false;
@@ -409,7 +414,7 @@ bool press(Engine& engine, int slot) {
     }
     Packet window;
     window.ints.push_back(slot);
-    window.strings.emplace_back(kProgramName);
+    window.strings.emplace_back(forms_only ? hole::kLobbyProgramName : kProgramName);
     engine.messenger().send(engine, "SUBWND", std::nullopt, 0, "GENERATE", window);
     return true;
 }

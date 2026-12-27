@@ -3598,7 +3598,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The Play rows: Original asks for them, Modernized does not, so
             // the update made nobody's Modernized a Custom.)
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
-            const bool original = dw4::game::original_presentation(settings) && dw4::game::play_original(settings.play) && !randomized;
+            const bool original = dw4::game::original_presentation(settings) && dw4::game::play_original(settings.play, online != nullptr) && !randomized;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
@@ -3609,7 +3609,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             settings.msaa = modern ? 4 : 0;
             settings.skip_intro = modern;
             settings.fast_loading = modern;
-            dw4::game::set_play_preset(settings.play, modern);
+            dw4::game::set_play_preset(settings.play, modern, online != nullptr);
             // Graphics: Original is the GameCube's look (no pack, bilinear,
             // the game's shadow map); Modernized a pack's 4x textures, 16x
             // anisotropic filtering and a 4x shadow map (sharpening is left

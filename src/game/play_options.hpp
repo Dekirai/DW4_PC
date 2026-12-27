@@ -70,7 +70,7 @@ inline constexpr PlayRow kPlayRows[] = {
     {&PlayOptions::stow_bits, "stow_bits", {"off", "on"}, "general.stow_bits", "Bank Bits on departure", {"Off", "On"},
      "Store your Bits before leaving the lobby. Take them back when you return.", engine::play_rule::kStowBits},
     {&PlayOptions::lobby_digivolve, "lobby_digivolve", {"off", "on"}, "general.lobby_digivolve", "Digivolve in the lobby", {"Off", "On"},
-     "Change form in the lobby using the travel window or the Digi-Lab.", engine::play_rule::kLobbyDigivolve},
+     "Choose Digivolve in the lobby travel window. Online with fast travel off, D-pad Down opens the form list directly.", engine::play_rule::kLobbyDigivolve},
     {&PlayOptions::easy_specials, "easy_specials", {"off", "on"}, "general.easy_specials", "Easy special attacks", {"Off", "On"},
      "With new fight rules, hold guard and a direction, then tap attack for a shield dash.", 0},
     {&PlayOptions::heal_technique, "emergency_heal", {"disk", "technique"}, "general.emergency_heal", "Emergency heal", {"Disk first", "Technique first"},
@@ -117,9 +117,10 @@ inline std::uint8_t play_rules_of(const PlayOptions& options) {
 
 // F1's presets. Original turns every row to the original; Modernized takes the
 // new ones and leaves Area changes as they are (a matter of taste).
-inline void set_play_preset(PlayOptions& options, bool modernized) {
+inline void set_play_preset(PlayOptions& options, bool modernized, bool online = false) {
     const bool at_once = options.area_at_once;
-    for (const auto& row : kPlayRows) options.*row.on = modernized;
+    for (const auto& row : kPlayRows)
+        if (play_visible(row, online)) options.*row.on = modernized;
     if (modernized) options.area_at_once = at_once;
     options.easy_specials = false;
     options.heal_technique = false;
@@ -127,9 +128,9 @@ inline void set_play_preset(PlayOptions& options, bool modernized) {
 // Whether the game plays as the console's with them. The aim help is not asked
 // for: without the new fights it does nothing, and online it is on at the start
 // for everybody, also for who plays the preset Original offline.
-inline bool play_original(const PlayOptions& options) {
+inline bool play_original(const PlayOptions& options, bool online = false) {
     for (const auto& row : kPlayRows)
-        if (row.on != &PlayOptions::aim_help && options.*row.on) return false;
+        if (play_visible(row, online) && row.on != &PlayOptions::aim_help && options.*row.on) return false;
     return true;
 }
 // What a settings.ini without these keys starts with (the first start of

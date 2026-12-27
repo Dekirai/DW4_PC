@@ -1500,9 +1500,9 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
                 messenger.send(engine, "SOUND", std::nullopt, -1, "PLAY", sound);
             }
         }
-        // Lobby fast travel (0.3.2), only in a step the host allowed it for:
-        // every other step, and so every field and LAN step, stays as it was.
-        if (engine.travel_allowed() && trigger == travel::kButton && pad.buttons.held == trigger &&
+        // A private online lobby can also open just the form selector
+        // when this player has switched off fast travel.
+        if ((engine.travel_allowed() || engine.online().enabled) && trigger == travel::kButton && pad.buttons.held == trigger &&
             (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && engine.main_lobby() && travel::press(engine, ram.index)) {
             finish();
             return;

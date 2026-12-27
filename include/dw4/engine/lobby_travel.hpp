@@ -89,8 +89,9 @@ std::optional<Mat4> point_matrix(std::string_view stage, int point, int player);
 int script_point(std::string_view stage, int point);
 
 // The pad (model_ctrl.cpp, beside the weapon change): slot pressed kButton
-// alone while standing or walking with its own control, in a step with the
-// permission. Opens the window, or CURSOR_NG where the place forbids it
+// alone while standing or walking with its own control. With permission it
+// opens the travel window. Otherwise a private online lobby can still open
+// Digivolve directly. CURSOR_NG where the place forbids it
 // (the Commander Room, the console corridor). True when it took the press.
 bool press(Engine& engine, int slot);
 

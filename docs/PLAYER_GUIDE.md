@@ -723,7 +723,8 @@ to wrap to the first row. The same applies when scrolling up.
 
 - Press D-pad Down on an open Security Hole for *Sell*, *Item Bank* or *Bits*.
 - Change form only in the lobby. Use the Digi-Lab or choose *Digivolve* in the
-  travel window when *Digivolve in the lobby* is enabled.
+  travel window when *Digivolve in the lobby* is enabled. Online, if you turn
+  off fast travel, D-pad Down opens the form list directly.
 - *Gear per Digimon* is available offline and on LAN. It remembers your equipment
   just before each form change.
   Returning to that form equips pieces you still own, including pieces in the

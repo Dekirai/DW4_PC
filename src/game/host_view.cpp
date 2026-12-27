@@ -1534,8 +1534,8 @@ void settings_play_section(HostView&, bool online, const std::function<bool(cons
         ImGui::BeginDisabled(why != nullptr);
         if (ImGui::Combo(row.label, &choice, row.names, 2)) set(row, choice == 1);
         ImGui::EndDisabled();
+        ImGui::TextDisabled("%s%s", row.note, row.rule && !why ? " From the next stage change." : "");
         if (why) ImGui::TextDisabled("%s", why);
-        else ImGui::TextDisabled("%s%s", row.note, row.rule ? " From the next stage change." : "");
     }
     ImGui::PopTextWrapPos();
 }

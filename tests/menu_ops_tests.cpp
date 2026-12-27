@@ -613,6 +613,15 @@ void play_rows() {
     }
     check(all == rule::kAll, "every rule has a row");
     check(std::string(play_lock(kPlayRows[0], false, true)) == "Online everybody plays with the new rules.", "the lock's words");
+    // Hidden local settings survive preset changes made online.
+    for (bool local : {false, true}) {
+        PlayOptions online;
+        online.form_sets = local;
+        set_play_preset(online, false, true);
+        check(online.form_sets == local && play_original(online, true), "online Original ignores the offline gear choice");
+        set_play_preset(online, true, true);
+        check(online.form_sets == local && !play_original(online, true), "online Modernized leaves local gear alone");
+    }
     // The presets.
     PlayOptions play;
     check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once, "a new game: the new rules, an exit still asks");
