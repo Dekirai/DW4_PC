@@ -802,6 +802,10 @@ void go_messages() {
         auto high = bytes;
         high[12] = 4;
         check(throws([&] { (void)w::decode_staff_op(high); }), "a STAFF_OP for slot 4 is refused");
+        const w::StaffLoad request{7, 2, 0x01020304, 28};
+        const w::StaffLoaded response{7, 2, 0x01020304, 1};
+        check(w::decode_staff_load(golden("STAFF_LOAD", w::encode(request))) == request, "STAFF_LOAD round trip");
+        check(w::decode_staff_loaded(golden("STAFF_LOADED", w::encode(response))) == response, "STAFF_LOADED round trip");
         const w::StaffDoneMsg done{5, 1, 2, 0x1234};
         const auto done_bytes = w::encode(done);
         golden("STAFF_DONE", done_bytes);
@@ -1173,10 +1177,10 @@ void messages() {
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
         check(known == "INPUT LOG HEADING BARRIER BARRIER_CHOICE SPLIT SNAPSHOT SNAPHASH READY JOIN_AT NETFP STATE INTENT STORY PRESENCE RESUME "
                        "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE GESTURE "
-                       "RUN_TOTALS WELCOME "
+                       "RUN_TOTALS STAFF_LOADED WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW GESTURE_OF RUN_TOTALS_OF",
+                       "STAFF_OP FOLLOW GESTURE_OF RUN_TOTALS_OF STAFF_LOAD",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).
@@ -1632,6 +1636,8 @@ void refused_payloads() {
         {"RUN_TOTALS", [](const Payload& p) { (void)w::decode_run_totals(p); }},
         {"RUN_TOTALS_OF", [](const Payload& p) { (void)w::decode_run_totals_of(p); }},
         {"SNAPSHOT_ASK", [](const Payload& p) { (void)w::decode_snapshot_ask(p); }},
+        {"STAFF_LOAD", [](const Payload& p) { (void)w::decode_staff_load(p); }},
+        {"STAFF_LOADED", [](const Payload& p) { (void)w::decode_staff_loaded(p); }},
         {"STAFF_DONE", [](const Payload& p) { (void)w::decode_staff_done(p); }},
         {"STAFF_OP", [](const Payload& p) { (void)w::decode_staff_op(p); }},
         {"STATE", [](const Payload& p) { (void)w::decode_state(p); }},

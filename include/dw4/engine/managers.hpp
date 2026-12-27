@@ -132,6 +132,7 @@ public:
     // them (seamless co-op: a member's own window hides layers in its own
     // picture only, Engine::scoped_picture_hidden).
     const Node* group(std::string_view name) const;
+    bool adopt(Node* root);
     std::vector<const Node*> groups() const;
     // Whether the layer switch shows that group (true without such a layer).
     bool shown(std::string_view name) const;
@@ -2518,6 +2519,12 @@ public:
     // their effects (its other targets are the host's or not loaded).
     void set_target_filter(const ObjectView& info, std::set<std::string, std::less<>> targets) {
         filters_[{info.document(), info.reference()}] = std::move(targets);
+    }
+    bool extend_target_filter(const ObjectView& info, const std::set<std::string, std::less<>>& targets) {
+        const auto it = filters_.find({info.document(), info.reference()});
+        if (it == filters_.end()) return false;
+        it->second.insert(targets.begin(), targets.end());
+        return true;
     }
     // The starter rows (tools: which action starts which effect sequence).
     const std::vector<std::unique_ptr<Ram>>& rams() const { return rams_; }

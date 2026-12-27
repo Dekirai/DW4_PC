@@ -239,7 +239,7 @@ std::vector<Mat4> Engine::spawn_spots(int slot, std::string_view model, int inde
     // the other, and a little slimmer than the player: a wall it touches
     // does not close the way along it.
     constexpr float kStep = 3.75f; // (an eighth of 30, a twelfth of 45)
-    const float slim = 0.9f * own->width;
+    const float slim = std::max(0.9f * own->width, monster->width);
     auto way_out = [&](const Vec3f& direction, float distance) -> std::optional<float> {
         float y = at.y;
         const int steps = int(distance / kStep);

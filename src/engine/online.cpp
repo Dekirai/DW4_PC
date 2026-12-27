@@ -1196,6 +1196,11 @@ void Engine::set_replay(bool on) {
 std::uint64_t Engine::net_fingerprint() {
     Fnv h;
     h.value(fingerprint());
+    if (!spawn_scripts_loaded_.empty()) {
+        h.text("staff donors");
+        for (const auto& name : spawn_scripts_loaded_) h.text(name);
+        for (const auto& name : spawn_donors_) h.text(name);
+    }
     {
         std::ostringstream random;
         random << fight::generator();

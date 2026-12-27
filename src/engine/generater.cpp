@@ -254,6 +254,7 @@ void GeneraterManager::prepare_shuffle(Engine& engine) {
     std::map<std::string, int, std::less<>> counts;
     std::set<std::string, std::less<>> named; // every e_ / f_ model info of the stage
     for (const auto& model : models->rams()) {
+        if (engine.spawn_donor(model->info_name)) continue;
         if (model->info_name.starts_with("e_") || model->info_name.starts_with("f_")) named.insert(model->info_name);
         if (model->info_name.starts_with("e_") && model->category == "ENEMY") ++counts[model->info_name];
     }

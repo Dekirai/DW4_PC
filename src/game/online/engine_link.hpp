@@ -9,6 +9,7 @@
 // Live steps run in the host loop (pictures, audio, achievements); the client
 // only runs replay steps itself (catch-up). Every call that changes the
 // simulation is made between steps, at a step every member makes it.
+#include "dw4/engine/online.hpp"
 #include "dw4/engine/online_departure.hpp"
 #include "dw4/engine/online_story.hpp"
 #include "dw4/pad.hpp"
@@ -250,6 +251,7 @@ public:
     // The 0.2.6 security round (relay-1, Engine::staff_hand_back): when a JOIN
     // or a co-arrival replaces this engine, the slot's waiting ops end as
     // moved (take_staff_results gives them); the count. The default: none.
+    virtual engine::SpawnRead prepare_spawn(int) { return engine::SpawnRead::present; }
     virtual int staff_hand_back(int slot) {
         (void)slot;
         return 0;

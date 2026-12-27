@@ -1,8 +1,5 @@
-// Release 0.3.0, the staff command /spawn inside the engine (op 18,
-// StaffOpKind::spawn): ordinary monsters of the running stage appear in front
-// of the op's player, at the same sealed tick on every engine of the stage
-// group. Which monsters, how strong, in which of the stage's own models and
-// where comes from shared state only; nothing is loaded for it.
+// /spawn in fields and dungeons. The sealed operation makes all decisions
+// from shared state, including which family to install (spawn_donor.cpp).
 //
 // They fight as any monster of the stage and pay experience only: just a
 // generator's enemies drop things, and a marked monster
@@ -26,19 +23,28 @@ namespace {
 using ModelRam = ModelCtrlManager::ModelRam;
 constexpr std::size_t kMonsters = kSpawnModels.size();
 
-// The stages without /spawn (hub and UI stages aside).
+// Story arenas and the opening have no safe stand-alone fights. All
+// supported places are field or dungeon packages, never a menu or hub.
 bool refused_stage(std::string_view stage) {
-    static constexpr std::string_view kRefused[] = {
-        // A kill counts for the quest's score.
-        "dngq2b1e", "dngq2b2e", "dngq2b2h",
-        // One player who falls takes the whole group out of the stage.
-        "dngq3b1e", "dngq3b2e", "dngq4b1e", "dngq4b1h", "dngq4b1v", "dngq4b2e", "dngq4b2h", "dngq4b2v", "stag0103",
-        // The same, and it is the ride on the moving train.
-        "stag0203",
-        // A scripted story fight, as every stagbs01-06.
-        "staggf03",
-    };
-    return stage.starts_with("stagbs") || std::find(std::begin(kRefused), std::end(kRefused), stage) != std::end(kRefused);
+    return !(stage.starts_with("stag0") || stage.starts_with("staggf") || stage.starts_with("dng")) ||
+           stage == "staggf03" || stage == "stag0000";
+}
+
+// Some scripts wait for any active model of this name, even outside the
+// fight itself. Refuse its guest version for that entire visit.
+bool reserved(std::string_view stage, std::string_view name) {
+    if (name == "e_mecha4") return stage == "dng308b3";
+    if (name == "e_mecha5") return stage == "dng411b3";
+    if (name == "e_pharaoh") return stage == "dng205b2";
+    if (name == "e_blosso") return stage == "dng101b2" || stage == "stag0102";
+    if (name == "e_mammos") return stage == "dng102b3" || stage == "dngq1b2e";
+    if (name == "e_skulgrey") return stage == "dng204b2" || stage == "stag0202";
+    if (name == "e_arachne") return stage == "stag0202";
+    if (name == "e_anomalo") return stage == "dng205b3" || stage.starts_with("dngq4b2");
+    if (name == "e_tonogeko") return stage == "dng307b2" || stage == "dngq7b2e" || stage == "stag0302";
+    if (name == "e_diabolo") return stage == "dng309b4";
+    if (name == "e_ldknight") return stage == "dng412b4" || stage.starts_with("dngq8b3");
+    return false;
 }
 
 // How many models of that enemy the stage has.
@@ -76,17 +82,10 @@ StageMonsters stage_monsters(const Engine& engine) {
     const auto* generators = engine.get<GeneraterManager>();
     const auto* db = engine.get<DatabaseManager>();
     if (!models || !generators || !db || Engine::hub_stage(stage) || refused_stage(stage)) return out;
-    // The families, by the enemy shuffle's test
-    // (GeneraterManager::prepare_shuffle): at least two models, a hit script
-    // (without one nobody could defeat it) and no end script (it is the boss
-    // here).
     std::array<bool, kMonsters> can{};
     for (std::size_t i = 0; i < kMonsters; ++i) {
-        const std::string name(kSpawnModels[i]);
-        // (dng205b2's Pharaohmon scene waits until any Pharaohmon runs: a
-        // spawned one would open it at once.)
-        if (stage == "dng205b2" && name == "e_pharaoh") continue;
-        can[i] = enemy_models(*models, name) >= 2 && engine.has_script("hit_" + name + ".lua") && !has_end_script(engine, name);
+        const auto model = kSpawnModels[i];
+        can[i] = !reserved(stage, model) && !has_end_script(engine, model);
     }
     // The strength: of the rows the stage's generators name for the family
     // (their pack is the difficulty's already) the one with the most HP, the
@@ -98,7 +97,7 @@ StageMonsters stage_monsters(const Engine& engine) {
     for (const int row : generators->enemy_rows()) {
         if (row < 0 || row >= int(names.size()) || row == 636 || row == 637) continue;
         const auto at = std::size_t(std::find(kSpawnModels.begin(), kSpawnModels.end(), names[std::size_t(row)]) - kSpawnModels.begin());
-        if (at == kMonsters || !can[at] || db->number("enemy", row, "RARITY").value_or(0) > 0) continue;
+        if (at == kMonsters || spawn_boss(int(at)) || !can[at] || db->number("enemy", row, "RARITY").value_or(0) > 0) continue;
         const int most = db->number("enemy", row, "HPMAX").value_or(0);
         if (most > hp[at]) {
             hp[at] = most;
@@ -109,12 +108,24 @@ StageMonsters stage_monsters(const Engine& engine) {
             best = row;
         }
     }
-    // A family no generator names (stag0104's Ogremon, a randomized room's
-    // families from other stages) gets the strongest row of the others, as
-    // the enemy shuffle puts a generator's row on another family's model.
+    // In a stage without ordinary waves use an ordinary regional pack:
+    // dng101b1, dng204b1, dng307b1, dng411b2. The boss rows belong to
+    // dng102b3, dng205b3, dng309b4 and dng412b4. Never import rewards from
+    // the monster's home stage.
+    static constexpr int ordinary[4][3]{{13,17,21}, {115,119,123}, {214,218,222}, {307,310,313}};
+    static constexpr int boss[4][3]{{97,100,103}, {196,199,202}, {289,292,295}, {348,351,354}};
+    const auto* sys = engine.get<GameSystem>();
+    const int difficulty = sys ? std::clamp(int(sys->difficulty), 0, 2) : 0;
+    const int area = std::clamp(randomizer::stage_tier(stage), 1, 4) - 1;
+    if (best < 0) best = ordinary[area][difficulty];
     for (std::size_t i = 0; i < kMonsters; ++i) {
-        if (can[i] && out.row[i] < 0) out.row[i] = best;
-        if (out.row[i] >= 0) out.mask |= 1u << i;
+        if (!can[i]) continue;
+        if (spawn_boss(int(i))) out.row[i] = boss[area][difficulty];
+        else if (out.row[i] < 0) out.row[i] = best;
+        const int row = out.row[i];
+        if (db->number("enemy", row, "HPMAX").value_or(0) > 0 && db->number("enemy", row, "RARITY").value_or(0) == 0)
+            out.mask |= 1u << i;
+        else out.row[i] = -1;
     }
     return out;
 }
@@ -124,6 +135,8 @@ StageMonsters stage_monsters(const Engine& engine) {
 // script and the white picture), and Pharaohmon's calls Mummymon. Their
 // SQ_NENTR is the ordinary one, as the stages' own waves use it.
 const char* entry_sequence(std::string_view model) {
+    if (model == "e_blosso" || model == "e_mammos" || model == "e_skulgrey" || model == "e_anomalo" ||
+        model == "e_diabolo" || model == "e_ldknight") return "SQ_NENTR";
     return model == "e_mecha4" || model == "e_mecha5" || model == "e_pharaoh" ? "SQ_NENTR" : "SQ_ENTR";
 }
 } // namespace
@@ -206,6 +219,17 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
     // The free models of the family, the highest first: FIND_SPACE gives the
     // stage's own waves the lowest. Not one a generator still lists.
     const std::string_view model = kSpawnModels[std::size_t(op.a)];
+    if (spawn_boss(op.a))
+        for (const auto& ram : models->rams()) {
+            if (!marked(*ram) || going(*ram)) continue;
+            const auto at = std::find(kSpawnModels.begin(), kSpawnModels.end(), ram->info_name);
+            if (spawn_boss(int(at - kSpawnModels.begin()))) return done(StaffResult::no_space, 3);
+        }
+    if (needs_spawn_donor(op.a)) {
+        if (spawn_donors_.size() >= kSpawnMaxBorrowed && !enemy_models(*models, model))
+            return done(StaffResult::no_space, 2);
+        if (!load_spawn_donor(op.a)) return done(StaffResult::no_space, 4);
+    }
     std::vector<ModelRam*> models_left;
     for (const auto& ram : models->rams())
         if (ram->category == "ENEMY" && ram->info_name == model && !ram->generated && !generators->lists_enemy(model, ram->index))
@@ -221,7 +245,9 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
         generate.matrices.push_back(spots[i]);
         generate.strings.emplace_back(entry_sequence(model));
         generate.ints = {row, db->number("enemy", row, "HPMAX").value_or(1)};
+        spawn_generating_ = true;
         messenger().send(*this, "MODELCTRL", model, ram.index, "GENERATE", generate);
+        spawn_generating_ = false;
         // GENERATE cleared the mark. It stands on a floor: on_ground still
         // says how the model's last life ended (ModelCtrlManager::command).
         ram.staff_spawned = 1;

@@ -3,7 +3,7 @@
 # is moved, inserted or removed.
 # One list, two languages: the engine compiles in the models (kSpawnModels, include/dw4/engine/online.hpp), the server
 # the names and the models (DW4Online.Domain/Gm/SpawnMonsters.cs). A test on each side compares its own list with this file.
-# They are the 21 ordinary families of the enemy shuffle (src/engine/randomizer.cpp), without bosses. The game has no
+# The 21 ordinary families, eight guest bosses, and Imperialdramon. The game has no
 # table of enemy names; the names are written by hand.
 0 e_nume Numemon
 1 e_goburi Goburimon
@@ -26,3 +26,12 @@
 18 e_megadra Megadramon
 19 e_rare Raremon
 20 e_mecha5 Mecha Rogue 05
+21 e_blosso Blossomon
+22 e_mammos Mammothmon
+23 e_skulgrey SkullGreymon
+24 e_arachne Arukenimon
+25 e_anomalo Scorpiomon
+26 e_tonogeko ShogunGekomon
+27 e_diabolo Diaboromon
+28 e_ldknight LordKnightmon
+29 e_impdra Imperialdramon

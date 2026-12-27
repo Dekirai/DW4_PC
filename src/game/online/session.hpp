@@ -1305,6 +1305,7 @@ private:
     static constexpr std::size_t kStaffUnsent = 64;
     std::vector<wire::StaffDoneMsg> staff_unsent_;
     std::vector<wire::StaffOpMsg> staff_held_; // STAFF_OP that came in a UI stage (stagIS*), at most kStaffUnsent
+    std::optional<wire::StaffLoad> staff_load_;
     bool staff_resend_due_ = false;
     // GM4b: take_staff_applied's ids (nobody takes them without an online character).
     static constexpr std::size_t kStaffApplied = 64;

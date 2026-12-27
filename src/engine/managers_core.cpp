@@ -195,6 +195,18 @@ void LayerManager::order(Engine& engine, Ram&) {
     }
 }
 
+// A donor arrives after ORDER. Its models use the same light and visibility
+// switches as the stage's own models. Never reorder any existing child.
+bool LayerManager::adopt(Node* root) {
+    if (layer_switch_ && root)
+        for (auto* target : layer_switch_->children)
+            if (target->name == root->name) {
+                target->children.push_back(root);
+                return true;
+            }
+    return false;
+}
+
 const Node* LayerManager::group(std::string_view name) const {
     if (!layer_switch_) return nullptr;
     for (const auto* child : layer_switch_->children)

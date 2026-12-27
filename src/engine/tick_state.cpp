@@ -916,6 +916,13 @@ void Engine::rerun(const TopologyEntry& e) {
     case TopologyEntry::window_copy:
         if (!make_window_copy(e.text, e.a, e.b)) throw TickStateError("topology", "the window copy " + e.text + " has no RAM");
         break;
+    case TopologyEntry::spawn_donor:
+        // Only the fixed table can select a package. A journal entry from
+        // another member is never interpreted as an asset path.
+        if (e.a < 0 || e.a >= int(kSpawnModels.size()) || e.text != kSpawnModels[std::size_t(e.a)] ||
+            !e.text2.empty() || e.b != 0 || !needs_spawn_donor(e.a) || !load_spawn_donor(e.a))
+            throw TickStateError("topology", "invalid staff donor");
+        break;
     case TopologyEntry::line_copies:
         if (auto* texts = get<TextCtlManager>()) texts->replay_copies(*this, e.b, e.a, e.text, e.text2);
         break;

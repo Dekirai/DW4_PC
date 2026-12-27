@@ -36,6 +36,7 @@
     "0x20": "STAFF_DONE",
     "0x21": "GESTURE",
     "0x22": "RUN_TOTALS",
+    "0x25": "STAFF_LOADED",
     "0x80": "WELCOME",
     "0x81": "SEALED",
     "0x82": "LIVE",
@@ -66,7 +67,8 @@
     "0x9F": "STAFF_OP",
     "0xA0": "FOLLOW",
     "0xA1": "GESTURE_OF",
-    "0xA5": "RUN_TOTALS_OF"
+    "0xA5": "RUN_TOTALS_OF",
+    "0xA7": "STAFF_LOAD"
   },
   "limits": {
     "carryBytes": 65532,
@@ -204,6 +206,8 @@
     "SNAPSHOT_ASK": "07000000 03000000",
     "SPLIT": "0700000002000000200300000201",
     "STAFF_DONE": "05000000 01 02 34120000",
+    "STAFF_LOAD": "07000000 02000000 04030201 1c",
+    "STAFF_LOADED": "07000000 02000000 04030201 01",
     "STAFF_OP": "07000000 02000000 04030201 02 01 00000000 0a000000 e8030000 ffffffff",
     "STATE": "07000000030000003d00000005050000000000000005",
     "STATE with no living member": "07000000 03000000 3d000000 12 0500000000000000 02",
@@ -338,6 +342,15 @@
     "STAFF_DONE": {
       "a byte too few": "05000000 01 02 341200",
       "a byte too many": "05000000 01 02 34120000 00"
+    },
+    "STAFF_LOAD": {
+      "short": "07000000 02000000 04030201",
+      "bad monster": "07000000 02000000 04030201 1e",
+      "no operation": "07000000 02000000 00000000 01"
+    },
+    "STAFF_LOADED": {
+      "trailing": "07000000 02000000 04030201 01 00",
+      "bad result": "07000000 02000000 04030201 03"
     },
     "STAFF_OP": {
       "a byte too few": "07000000 02000000 04030201 02 01 00000000 0a000000 e8030000 ffffff",

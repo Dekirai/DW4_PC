@@ -750,6 +750,11 @@ public:
     std::uint32_t spawnable_monsters() const;
     // The enemy row a spawned one gets here (its strength), -1 for none.
     int spawn_record(int monster) const;
+    // The prefetch is an optimization. A checkpoint and the sealed op work
+    // from the same immutable disc data without a running worker.
+    SpawnRead prepare_spawn(int monster);
+    bool spawn_donor(std::string_view name) const { return spawn_donors_.contains(name); }
+    bool staff_caller();
     // Whether a boss of the stage stands: no new ones, the spawned ones go.
     bool spawn_boss_here() const;
     // The spawned monsters that are generated, their copies included.
@@ -1052,7 +1057,7 @@ public:
     // (TextCtlManager's copies). apply_tick_state re-runs the entries the
     // reader lacks before it checks the topology hash.
     struct TopologyEntry {
-        enum Kind : std::uint8_t { package = 1, window_copy = 2, line_copies = 3 };
+        enum Kind : std::uint8_t { package = 1, window_copy = 2, line_copies = 3, spawn_donor = 4 };
         std::uint64_t frame{};
         std::uint8_t kind{};
         std::string text, text2;
@@ -1515,6 +1520,16 @@ private:
     std::vector<std::pair<ObjectView, std::set<std::string, std::less<>>>> donor_starters_;
     std::vector<ObjectView> donor_scripts_;
     void load_enemy_donors();
+    struct SpawnCache;
+    std::shared_ptr<SpawnCache> spawn_cache_;
+    std::set<std::string, std::less<>> spawn_donors_;
+    std::set<std::string, std::less<>> spawn_scripts_loaded_;
+    std::vector<ObjectView> spawn_scripts_;
+    std::set<std::pair<std::string, std::string>> registered_infos_;
+    std::set<std::pair<const void*, std::uint32_t>> registered_parts_;
+    bool spawn_registering_{}, spawn_generating_{};
+    bool needs_spawn_donor(int monster) const;
+    bool load_spawn_donor(int monster);
     // The targets (families and the effects they start) it registered.
     std::set<std::string, std::less<>> route_donor(const std::shared_ptr<const IgbDocument>& document, const std::vector<std::string>& families);
     std::unique_ptr<Lua4Vm> lua_;

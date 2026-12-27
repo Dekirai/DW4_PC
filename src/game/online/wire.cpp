@@ -35,6 +35,8 @@ const char* type_name(Type type) noexcept {
     case Type::checkpoint_ask: return "CHECKPOINT_ASK";
     case Type::snapshot_ask: return "SNAPSHOT_ASK";
     case Type::chat_send: return "CHAT_SEND";
+    case Type::staff_load: return "STAFF_LOAD";
+    case Type::staff_loaded: return "STAFF_LOADED";
     case Type::staff_done: return "STAFF_DONE";
     case Type::chat: return "CHAT";
     case Type::chat_result: return "CHAT_RESULT";
@@ -1799,6 +1801,42 @@ ChatResult decode_chat_result(std::span<const std::uint8_t> b) {
 }
 
 // Release 0.2.6, the GM tools (StaffMessages.cs).
+namespace {
+void check_hint(std::uint32_t id, unsigned value, unsigned limit) {
+    if (id == 0 || value >= limit) throw WireError("bad staff load hint");
+}
+std::vector<std::uint8_t> hint(std::uint32_t inst, std::uint32_t visit, std::uint32_t id, std::uint8_t value) {
+    Writer w;
+    w.u32(inst);
+    w.u32(visit);
+    w.u32(id);
+    w.u8(value);
+    return std::move(w.out);
+}
+} // namespace
+std::vector<std::uint8_t> encode(const StaffLoad& m) {
+    check_hint(m.id, m.monster, 30);
+    return hint(m.inst, m.visit, m.id, m.monster);
+}
+StaffLoad decode_staff_load(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    const StaffLoad m{r.u32(), r.u32(), r.u32(), r.u8()};
+    r.end();
+    check_hint(m.id, m.monster, 30);
+    return m;
+}
+std::vector<std::uint8_t> encode(const StaffLoaded& m) {
+    check_hint(m.id, m.result, 3);
+    return hint(m.inst, m.visit, m.id, m.result);
+}
+StaffLoaded decode_staff_loaded(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    const StaffLoaded m{r.u32(), r.u32(), r.u32(), r.u8()};
+    r.end();
+    check_hint(m.id, m.result, 3);
+    return m;
+}
+
 std::vector<std::uint8_t> encode(const StaffOpMsg& m) {
     if (m.slot > 3) throw WireError("STAFF_OP slot above 3");
     Writer w;

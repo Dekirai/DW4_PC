@@ -111,6 +111,7 @@ public:
     void set_guest_level(const engine::GuestLevel& level) override;
     void staff(const wire::Event& event, std::uint32_t late) override;
     std::vector<StaffFinished> take_staff_results() override;
+    engine::SpawnRead prepare_spawn(int monster) override;
     int staff_hand_back(int slot) override;
     std::vector<StaffFinished> staff_finished(int slot) const override;
     bool own_scene(int slot) const override;

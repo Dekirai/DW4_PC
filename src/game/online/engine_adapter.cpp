@@ -644,6 +644,8 @@ std::vector<EngineLink::StaffFinished> GameEngineLink::take_staff_results() {
     return out;
 }
 
+engine::SpawnRead GameEngineLink::prepare_spawn(int monster) { return e().prepare_spawn(monster); }
+
 int GameEngineLink::staff_hand_back(int slot) { return e().staff_hand_back(slot); }
 
 std::vector<EngineLink::StaffFinished> GameEngineLink::staff_finished(int slot) const {

@@ -395,7 +395,7 @@ std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<con
         }
     }
     // What the stage (and earlier donors) registers already.
-    std::set<std::pair<std::string, std::string>> known;
+    auto known = spawn_registering_ ? registered_infos_ : std::set<std::pair<std::string, std::string>>{};
     for (const auto& info : deferred_infos_) known.insert({info.type(), std::string(info.str(2))});
     for (const auto& info : donor_infos_) known.insert({info.type(), std::string(info.str(2))});
     auto script_wanted = [&](std::string_view script) {
@@ -411,7 +411,10 @@ std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<con
         const std::string name(info.str(2));
         if (type == "beLuaInfo") {
             for (const auto& data : info.list(7))
-                if (data && script_wanted(data.str(2)) && !has_script(data.str(2))) donor_scripts_.push_back(data);
+                if (data && script_wanted(data.str(2))) {
+                    if (spawn_registering_) spawn_scripts_.push_back(data);
+                    else if (!has_script(data.str(2))) donor_scripts_.push_back(data);
+                }
             continue;
         }
         if (type == "beActionStarterInfo") {
@@ -436,6 +439,7 @@ std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<con
         const auto root = info.ref(5);
         if (!root) continue;
         const std::string_view layer = root.str(2);
+        if (spawn_registering_ && registered_parts_.contains({info.document(), info.reference()})) continue;
         if (layer == "EM01" || (effect_models && (layer == "EF01" || layer == "EF02"))) donor_infos_.push_back(info);
     }
     return targets;

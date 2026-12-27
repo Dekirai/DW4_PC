@@ -11,7 +11,8 @@
 //  - a boss (dng101b2), stag0404's Imperialdramon, Infermon's copies, the hub;
 //  - two engines of one group side by side, step for step: a fight with a
 //    join and a fork, copies and a fall into nothing;
-//  - every monster of every stage once, and the stages that refuse them all.
+//  - the previous local sweep, all additional areas, all borrowed families,
+//    double checkpoint restore, and a complete matrix with DW4_SPAWN_SWEEP=1.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -74,10 +75,10 @@ void monster_list() {
         ++next;
     }
     check(next == kSpawnModels.size(), "the file has every monster of the engine's list");
-    std::set<std::string> list(kSpawnModels.begin(), kSpawnModels.end()), ordinary;
+    std::set<std::string> list(kSpawnModels.begin(), kSpawnModels.begin() + 21), ordinary;
     for (const auto& family : randomizer::families())
         if (!family.boss) ordinary.insert(std::string(family.name));
-    check(list.size() == kSpawnModels.size() && list == ordinary, "the list is the ordinary families of the enemy shuffle");
+    check(list.size() == 21 && kSpawnModels.size() == 30 && list == ordinary, "the list is the ordinary families of the enemy shuffle");
 }
 
 // ---------------------------------------------------------------------------
@@ -89,14 +90,16 @@ void op_numbers() {
     check(staff_presence_op(18) && !staff_presence_op(17) && !staff_presence_op(19), "spawn is a presence op");
     check(int(StaffSpawnMode::spawn) == 0 && int(StaffSpawnMode::clear) == 1 && int(StaffSpawnMode::list) == 2, "spawn 0, clear 1, list 2");
     check(kSpawnMaxCount == 5 && kSpawnMaxAlive == 10 && kSpawnMarkMax == 361, "5 a command, 10 at once, the mark up to 361");
-    check(kSpawnBossHere == 0x1000000 && kSpawnBossHere >= (1 << kSpawnModels.size()), "the boss bit is above the monsters' bits");
+    check(kSpawnBossHere == 0x40000000 && kSpawnBossHere >= (1 << kSpawnModels.size()), "the boss bit is above the monsters' bits");
 
     auto valid = [](std::int32_t a, std::int32_t b, std::int32_t c, std::int32_t d = 0) {
         return spawn_op_valid({.id = 1, .slot = 0, .op = std::uint8_t(StaffOpKind::spawn), .a = a, .b = b, .c = c, .d = d});
     };
     constexpr auto low = std::numeric_limits<std::int32_t>::min(), high = std::numeric_limits<std::int32_t>::max();
     check(valid(0, 1, 0) && valid(20, 5, 0) && valid(-1, 0, 1) && valid(-1, 0, 2), "a spawn, a clear and a list");
-    for (const std::int32_t a : {low, -1, 21, high}) check(!valid(a, 1, 0), "no monster " + std::to_string(a));
+    for (int a = 21; a <= 28; ++a) check(valid(a, 1, 0) && !valid(a, 2, 0), "only one guest boss");
+    check(valid(29, 5, 0), "Imperialdramon has the ordinary count");
+    for (const std::int32_t a : {low, -1, 30, high}) check(!valid(a, 1, 0), "no monster " + std::to_string(a));
     for (const std::int32_t b : {low, -1, 0, 6, high}) check(!valid(0, b, 0), "no count " + std::to_string(b));
     for (const std::int32_t c : {1, 2})
         check(!valid(0, 0, c) && !valid(-2, 0, c) && !valid(-1, 1, c) && !valid(-1, -1, c), "clear and list take no monster and no count");
@@ -434,15 +437,15 @@ std::uint32_t families_of(std::string_view stage) {
 void refusals(Rig& rig) {
     auto& engine = rig.engine;
     const auto here = std::int32_t(engine.spawnable_monsters());
-    check(here == std::int32_t(families_of("stag0101")), "stag0101 has Numemon, Goburimon and Ogremon: " + std::to_string(here));
-    constexpr std::array<std::array<std::int32_t, 4>, 7> wrong{{{21, 1, 0, 0}, {-1, 1, 0, 0}, {kGoburi, 0, 0, 0}, {kGoburi, 6, 0, 0},
+    check(here == kSpawnBossHere - 1, "stag0101 permits the entire roster: " + std::to_string(here));
+    constexpr std::array<std::array<std::int32_t, 4>, 7> wrong{{{30, 1, 0, 0}, {-1, 1, 0, 0}, {kGoburi, 0, 0, 0}, {kGoburi, 6, 0, 0},
                                                                 {kGoburi, 1, 3, 0}, {-1, 1, 1, 0}, {kGoburi, 1, 0, 1}}};
     for (const auto& [a, b, c, d] : wrong) {
         const auto done = rig.op(a, b, c, d);
         check(is(done, StaffResult::invalid, 0) && !engine.spawned_monsters(), "wrong numbers: " + text_of(done));
     }
     check(is(rig.list(), StaffResult::applied, here), "the list is the stage's monsters");
-    check(is(rig.spawn(kTyrano), StaffResult::not_here, here), "a monster of another stage: not here, and which ones are");
+    check(is(rig.spawn(21, 2), StaffResult::invalid, 0), "boss count checked by the engine");
     check(is(rig.clear(), StaffResult::applied, 0), "nothing to clear");
 
     // Somebody on every spot.
@@ -816,7 +819,7 @@ void boss(Rig& rig) {
     rig.load("dng101b2");
     rig.wait_ready();
     rig.quiet();
-    check(engine.spawnable_monsters() == families_of("dng101b2") && !engine.spawn_boss_here(), "the boss's floor without the boss");
+    check(engine.spawnable_monsters() == std::uint32_t(kSpawnBossHere - 1 - (1 << 21)) && !engine.spawn_boss_here(), "the boss's floor without the boss");
     check(rig.place(kNume, 1) == 1, "ordinary monsters come there");
     rig.wait_ready();
     rig.afflict(*rig.spawned().at(0));
@@ -1076,9 +1079,13 @@ constexpr std::array kStages{
     "dngq7b1e", "dngq7b2e", "dngq8b1e", "dngq8b2e", "dngq8b3e", "dngq8b3h", "dngq8b3v", "stag0001", "stag0101", "stag0102", "stag0104", "stag0201",
     "stag0202", "stag0204", "stag0301", "stag0302", "stag0303", "stag0304", "stag0401", "stag0403", "stag0404", "staggf01", "staggf02", "staggf04",
 };
+constexpr std::array kAdditionalStages{
+    "dngq2b1e", "dngq2b2e", "dngq2b2h", "dngq3b1e", "dngq3b2e", "dngq4b1e", "dngq4b1h", "dngq4b1v", "dngq4b2e", "dngq4b2h", "dngq4b2v",
+    "stag0103", "stag0203", "dngq5b1e", "dngq5b1h", "dngq5b1v", "stag0205",
+};
+static_assert(kStages.size() + kAdditionalStages.size() == 77);
 constexpr std::array kRefusedStages{
-    "dngq2b1e", "dngq2b2e", "dngq2b2h", "dngq3b1e", "dngq3b2e", "dngq4b1e", "dngq4b1h", "dngq4b1v", "dngq4b2e", "dngq4b2h", "dngq4b2v", "stag0000",
-    "stag0103", "stag0203", "staggf03", "stagbs01", "stagbs02", "stagbs03", "stagbs04", "stagbs05", "stagbs06",
+    "stag0000", "staggf03", "stagbs01", "stagbs02", "stagbs03", "stagbs04", "stagbs05", "stagbs06",
 };
 
 // One of them comes, runs and falls or is cleared: what was wrong, "" nothing.
@@ -1086,7 +1093,7 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     auto& engine = rig.engine;
     const std::string model(kSpawnModels[std::size_t(which)]);
     const bool mecha = model == "e_mecha4" || model == "e_mecha5", pharaohmon = model == "e_pharaoh";
-    const std::string_view entry = mecha || pharaohmon ? "SQ_NENTR" : "SQ_ENTR";
+    const std::string_view entry = mecha || pharaohmon || (spawn_boss(which) && model != "e_arachne" && model != "e_tonogeko") ? "SQ_NENTR" : "SQ_ENTR";
     rig.quiet();
     rig.wait_ready();
     // (The log keeps its last 400 lines: only those after this one are the monster's.)
@@ -1108,7 +1115,7 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     rig.steps(pharaohmon ? 900 : 60);
     if (!ram.generated || !ram.staff_spawned || !ram.seq || ram.seq_name == entry || ram.hp <= 0)
         return problem + " does not run: " + ram.seq_name + " after " + std::to_string(age) + " steps";
-    if (ram.label == "BOSS" || std::any_of(ram.labels.begin(), ram.labels.end(), [](const auto& label) { return label.second == "BOSS"; }))
+    if (!spawn_boss(which) && (ram.label == "BOSS" || std::any_of(ram.labels.begin(), ram.labels.end(), [](const auto& label) { return label.second == "BOSS"; })))
         problem += " is a boss";
     if (pharaohmon && std::any_of(rig.models->rams().begin(), rig.models->rams().end(),
                                   [](const auto& other) { return other->generated && other->info_name == "e_mummy"; }))
@@ -1129,6 +1136,95 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     return problem;
 }
 
+void extra_fields(Rig& rig) {
+    for (const std::string stage : kAdditionalStages) {
+        rig.load(stage);
+        const auto mask = rig.engine.spawnable_monsters();
+        check((mask & (1u << kGoburi)) != 0, "guest in " + stage);
+        if (stage.starts_with("dngq4b2")) check(!(mask & (1u << monster("e_anomalo"))), "resident Scorpiomon");
+        if (stage.starts_with("dngq2")) {
+            const auto before = rig.engine.script_mentions("hit_e_mummy.lua", "g_counter_total");
+            check(before, "quest has a scoring script");
+            const auto problem = try_monster(rig, monster("e_mummy"), true);
+            check(problem.empty(), stage + " neutral Mummymon: " + problem);
+            check(rig.engine.script_mentions("hit_e_mummy.lua", "g_counter_total"), "normal quest script still present");
+        } else {
+            const auto problem = try_monster(rig, kGoburi, true);
+            check(problem.empty(), stage + " Goburimon: " + problem);
+        }
+    }
+}
+
+void donor_matrix(Rig& rig, bool full) {
+    std::vector<std::string> stages{"stag0101", "dng101b1"};
+    if (full) {
+        stages.assign(kStages.begin(), kStages.end());
+        stages.insert(stages.end(), kAdditionalStages.begin(), kAdditionalStages.end());
+    }
+    int pairs = 0;
+    for (const auto& stage : stages) {
+        for (int m = 0; m < int(kSpawnModels.size()); ++m) {
+            if (m % 4 == 0) rig.load(stage);
+            if (!(rig.engine.spawnable_monsters() & (1u << m))) continue;
+            const auto problem = try_monster(rig, m, true);
+            check(problem.empty(), stage + " " + std::string(kSpawnModels[std::size_t(m)]) + ": " + problem);
+            check(rig.engine.stage_name() == stage && !rig.engine.pending_stage(), "no guest ends the stage");
+            ++pairs;
+        }
+    }
+    std::cout << "  " << pairs << " guest fights in " << stages.size() << " stages\n";
+    check(pairs >= 60, "every kind in both first-area fields");
+}
+
+void donor_checkpoint(const std::filesystem::path& data) {
+    std::vector<std::uint8_t> load, state;
+    std::vector<std::uint64_t> later;
+    {
+        Rig rig(data, "dng101b1", 2);
+        rig.arrive("dng101b1");
+        rig.wait_ready();
+        rig.quiet();
+        auto& e = rig.engine;
+        load = e.snapshot_bytes(SnapshotForm::raw);
+        const auto before = e.net_fingerprint();
+        auto status = e.prepare_spawn(kGoburi);
+        while (status == SpawnRead::pending) status = e.prepare_spawn(kGoburi);
+        check(status == SpawnRead::ready && before == e.net_fingerprint(), "prefetch changes no gameplay");
+        for (const auto k : {kGoburi, kOgre, kTyrano}) {
+            check(rig.place(k, 1) == 1, "a borrowed monster " + std::to_string(k));
+            check(e.spawn_donor(kSpawnModels[std::size_t(k)]), "borrowed model recorded");
+            check(e.prepare_spawn(k) == SpawnRead::present, "a repeated command needs no file");
+        }
+        check(rig.place(28, 1) == 1, "guest LordKnightmon");
+        check(is(rig.spawn(23), StaffResult::no_space, 3), "only one guest boss");
+        check(is(rig.spawn(kInfermo), StaffResult::no_space, 2), "four borrowed families per visit");
+        check(e.spawn_record(28) == 97, "first area boss strength");
+        check(std::count_if(e.topology_journal().begin(), e.topology_journal().end(), [](const auto& entry) {
+            return entry.kind == Engine::TopologyEntry::spawn_donor;
+        }) == 4, "journal names all four families");
+        rig.steps(90);
+        for (int i = 0; i < 500 && !e.state_safe(); ++i) rig.step();
+        state = e.save_tick_state();
+        for (int i = 0; i < 300; ++i) {
+            rig.step();
+            later.push_back(e.net_fingerprint());
+        }
+    }
+    for (int join = 0; join < 2; ++join) {
+        Rig rig(data, load);
+        rig.engine.apply_tick_state(state);
+        state = rig.engine.save_tick_state();
+        for (const auto expected : later) {
+            rig.step();
+            check(expected == rig.engine.net_fingerprint(), "checkpoint replay of borrowed families");
+        }
+    }
+    side_by_side(data, "dng101b1", true, [] {
+        return std::vector<Part>{in_the_open("e_nume"), order(kGoburi, 1, StaffSpawnMode::spawn),
+                                 order(kOgre, 1, StaffSpawnMode::spawn), order(kTyrano, 1, StaffSpawnMode::spawn), pause(400)};
+    });
+}
+
 void every_stage(Rig& rig) {
     auto& engine = rig.engine;
     std::vector<std::string> problems;
@@ -1139,11 +1235,11 @@ void every_stage(Rig& rig) {
         try {
             rig.load(stage);
             const auto here = engine.spawnable_monsters(), expected = families_of(stage);
-            if (here != expected) problems.push_back(stage + ": the monsters " + std::to_string(here) + ", not " + std::to_string(expected));
+            if ((here & expected) != expected) problems.push_back(stage + ": the monsters " + std::to_string(here) + ", not " + std::to_string(expected));
             doing = "start";
             rig.wait_ready();
             for (std::int32_t m = 0; m < std::int32_t(kSpawnModels.size()); ++m) {
-                if (!(here & (1u << m))) continue;
+                if (!(expected & (1u << m))) continue;
                 ++pairs;
                 doing = kSpawnModels[std::size_t(m)];
                 // (Each falls once, the three with an entrance of their own everywhere.)
@@ -1161,17 +1257,12 @@ void every_stage(Rig& rig) {
     for (const std::string stage : kRefusedStages) {
         rig.load(stage);
         if (const auto here = engine.spawnable_monsters()) problems.push_back(stage + " has monsters: " + std::to_string(here));
-        if (stage != "stag0103") continue;
-        rig.wait_ready();
-        const auto list = rig.list(), goburimon = rig.spawn(kGoburi);
-        if (!is(list, StaffResult::applied, 0) || !is(goburimon, StaffResult::not_here, 0))
-            problems.push_back(stage + ": the list " + text_of(list) + ", a spawn " + text_of(goburimon));
     }
     std::string all;
     for (const auto& problem : problems) all += "\n    " + problem;
     std::cout << "  " << pairs << " monsters in " << kStages.size() << " stages, " << problems.size() << " problems" << all << '\n';
     check(problems.empty(), std::to_string(problems.size()) + " problems, listed above");
-    check(pairs == 173 && fallen.size() == kSpawnModels.size(), "all 173 pairs, each monster fell once: " + std::to_string(pairs));
+    check(pairs == 173 && fallen.size() == 21, "all 173 pairs, each monster fell once: " + std::to_string(pairs));
 }
 } // namespace
 
@@ -1203,6 +1294,9 @@ int main(int argc, char** argv) {
             part("Imperialdramon and Infermon", [&] { imperialdramon_and_infermon(rig); });
             part("the hub", [&] { hub(rig); });
             part("every stage", [&] { every_stage(rig); });
+            part("new fields", [&] { extra_fields(rig); });
+            part("guest monsters", [&] { donor_matrix(rig, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
+            part("guest checkpoint", [&] { donor_checkpoint(data); });
         } else {
             std::cout << "the engine's part skipped (no game data: DW4_TEST_DATA)\n";
         }

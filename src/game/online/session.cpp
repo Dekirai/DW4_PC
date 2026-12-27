@@ -566,6 +566,19 @@ void Session::poll(double now) {
     tick_follow(now);
     chat_timers(now);
     staff_held_check();
+    if (staff_load_) {
+        const auto m = *staff_load_;
+        if (m.inst != inst_ || m.visit != visit_ || hub_ || !connected()) {
+            staff_load_.reset();
+        } else if (mode_ == Mode::solo || mode_ == Mode::sealed) {
+            const auto result = engine_.prepare_spawn(m.monster);
+            if (result != engine::SpawnRead::pending) {
+                staff_load_.reset();
+                trace("staff_loaded inst=%u visit=%u id=%u result=%u", m.inst, m.visit, m.id, unsigned(result));
+                send(w::Type::staff_loaded, w::encode(w::StaffLoaded{m.inst, m.visit, m.id, std::uint8_t(result)}));
+            }
+        }
+    }
     if (staff_resend_due_ && connected()) {
         staff_resend_due_ = false;
         for (const auto& done : std::exchange(staff_unsent_, {})) {
@@ -813,6 +826,11 @@ void Session::handle(const w::Frame& frame, double now) {
         delayed_.clear();
         own_pads_.rebase(tick_);
         send(w::Type::join_at, w::encode(w::JoinAt{inst_, visit_, j}));
+        break;
+    }
+    case w::Type::staff_load: {
+        const auto m = w::decode_staff_load(p);
+        if (m.inst == inst_ && m.visit == visit_ && !hub_) staff_load_ = m;
         break;
     }
     case w::Type::staff_op: on_staff_op(w::decode_staff_op(p)); break;

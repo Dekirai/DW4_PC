@@ -113,6 +113,9 @@ void Engine::for_each_script(const std::function<void(std::string_view name, std
 }
 
 bool Engine::run_script(std::string_view name) {
+    // The death of a borrowed boss never runs a stage completion script.
+    const bool staff = !spawn_scripts_.empty() && staff_caller();
+    if (staff && name.starts_with("ded_")) return true;
     if (!lua_) install_lua();
     // Seamless online co-op: the gate disc's user forks off first; the
     // members who stay do not run its script (online_exits.cpp).
@@ -157,6 +160,15 @@ bool Engine::run_script(std::string_view name) {
     // The first entry of that name in every script info; the randomizer's
     // donor scripts only when the stage has none.
     std::vector<ObjectView> matches;
+    // In particular, never run the quest's scoring hit script for a
+    // marked enemy. The stage's own enemies keep their usual script.
+    if (staff)
+        for (const auto& data : spawn_scripts_)
+            if (data.str(2) == name) {
+                matches.push_back(data);
+                break;
+            }
+    if (matches.empty())
     for (const auto& info : lua_infos_)
         for (const auto& data : info.list(7))
             if (data && data.str(2) == name) {

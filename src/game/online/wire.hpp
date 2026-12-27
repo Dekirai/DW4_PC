@@ -139,6 +139,7 @@ enum class Type : std::uint8_t {
     staff_done = 0x20,  // the client's report of a staff operation it applied
     // protocol 62 (release 0.4.0): presentation only, never sealed
     gesture = 0x21,     // the own Digimon starts or stops a gesture
+    staff_loaded = 0x25, // reply to a spawn asset hint
     run_totals = 0x22,  // the own row of a finished dungeon's result
     // (0x23 and 0x24 are kept for the timed runs of release 0.5.0.)
     // server -> client (0x80-0xBF)
@@ -185,6 +186,7 @@ enum class Type : std::uint8_t {
     follow = 0xA0,
     // protocol 62 (release 0.4.0), to protocol 62 clients only
     gesture_of = 0xA1,    // a member's gesture, or the relay's refusal of the own one
+    staff_load = 0xA7,   // prefetch only, never a simulation operation
     run_totals_of = 0xA5, // a member's row of the result
     // (0xA2 is free. 0xA3 and 0xA4, the looks, and 0xA6, the timed runs, are kept for release 0.5.0.)
 };
@@ -918,6 +920,18 @@ struct ChatResult {
 // STAFF_DONE (client): u32 op id | u8 result (engine::StaffResult) | u8
 // where (engine::StaffWhere) | i32 value (10 bytes): what the own engine did
 // with an op of the own slot (a STAFF event's or a STAFF_OP's), moved too.
+// Staff asset hints never enter the record. The original 22-byte STAFF
+// event is the only point that can change the stage.
+struct StaffLoad {
+    std::uint32_t inst{}, visit{}, id{};
+    std::uint8_t monster{};
+    bool operator==(const StaffLoad&) const = default;
+};
+struct StaffLoaded {
+    std::uint32_t inst{}, visit{}, id{};
+    std::uint8_t result{}; // ready, present, failed (engine::SpawnRead)
+    bool operator==(const StaffLoaded&) const = default;
+};
 struct StaffOpMsg {
     std::uint32_t inst{}, visit{};
     std::uint32_t id{};
@@ -1143,6 +1157,10 @@ std::vector<std::uint8_t> encode(const Chat&);
 std::vector<std::uint8_t> encode(const ChatResult&);
 std::vector<std::uint8_t> encode(const StaffOpMsg&);
 std::vector<std::uint8_t> encode(const StaffDoneMsg&);
+std::vector<std::uint8_t> encode(const StaffLoad&);
+std::vector<std::uint8_t> encode(const StaffLoaded&);
+StaffLoad decode_staff_load(std::span<const std::uint8_t>);
+StaffLoaded decode_staff_loaded(std::span<const std::uint8_t>);
 // Throw on the forms the relay refuses (an op outside 1-7 and 9-12, both or neither of
 // member and name, a field the op does not take; PARTY_STATE's rules).
 std::vector<std::uint8_t> encode(const PartyOp&);

@@ -256,6 +256,18 @@ std::size_t Messenger::dispatch(Engine& engine, std::string_view category, std::
     // member's own copies, its slot, or nobody (SEAMLESS.md 5.3; never offline).
     std::string scoped_name;
     if (engine.scene_scope() >= 0 && !engine.scope_message(category, name, index, command, packet, scoped_name)) return 0;
+    // A donor installed by /spawn does not add a free target for a
+    // sleeping generator or for a stage script (including index -2).
+    if (name && category == "MODELCTRL" && engine.spawn_donor(*name) &&
+        (command == "SEARCH" || command == "GENERATE" || command == "GENERATE_NDSP" || command == "FIND_SPACE") &&
+        !engine.staff_caller()) {
+        if (command == "SEARCH") {
+            packet.bools.push_back(false);
+            packet.ints.push_back(0);
+            if (model) objects_.append(false);
+        }
+        return 0;
+    }
     if (command == "SEARCH") {
         // 0x80305AE0..0x80305C40: a bool (any row) and the count answer.
         const auto n = count(category, name, index);
@@ -695,6 +707,8 @@ std::string Engine::loader_state() const {
 
 void Engine::attach_scene_root(Node* root) {
     if (!root) return;
+    if (spawn_registering_)
+        if (auto* layers = get<LayerManager>(); layers && layers->adopt(root)) return;
     if (std::find(global_root_.children.begin(), global_root_.children.end(), root) != global_root_.children.end()) return;
     global_root_.children.push_back(root);
 }
@@ -783,6 +797,12 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     lua_infos_.clear();
     common_queue_.clear();
     randomizer_pool_.clear();
+    spawn_cache_.reset();
+    spawn_donors_.clear();
+    spawn_scripts_loaded_.clear();
+    spawn_scripts_.clear();
+    registered_infos_.clear();
+    registered_parts_.clear();
     randomizer_donors_.clear();
     donor_infos_.clear();
     donor_starters_.clear();
@@ -1051,6 +1071,12 @@ bool Engine::load_common_now(const std::string& logical_path) {
 // manager that took it).
 void Engine::register_info(const ObjectView& info) {
     static const bool trace = std::getenv("DW4_TRACE_INFOS") != nullptr;
+    // Keep the identifiers, not a second copy of the loaded documents.
+    // The stage's deferred list is gone by the time a staff command runs.
+    if (online_.enabled) {
+        registered_infos_.emplace(info.type(), std::string(info.str(2)));
+        if (info.type() == "igSceneInfo") registered_parts_.emplace(info.document(), info.reference());
+    }
     // 8028A7DC offers the info to every module's +0x6C (802F251C) until one
     // takes it; a module takes only infos whose meta is exactly its own
     // (+0x80 == the info's +0x58). No module has the plain igInfo meta (its
