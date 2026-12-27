@@ -432,7 +432,7 @@ void guest_rejoins() {
     first.close();
 }
 
-// Protocol 51: a gesture reaches every other machine with its player's slot
+// Protocol 52: a gesture reaches every other machine with its player's slot
 // and its step, a guest's through the host; nobody hears its own.
 void gestures() {
     NetSession host, second, third;
@@ -458,6 +458,9 @@ void gestures() {
     check(passes([&] { return host.active() && second.active() && third.active(); }), "the session starts on all three");
     for (auto* machine : {&host, &second, &third}) check(machine->others_here() && machine->take_gestures().empty(), "others are here, no gesture yet");
 
+    // The host queues one join notice per guest before the first gesture.
+    check(host.take_message() == "Player 2 joined." && host.take_message() == "Player 3 joined." &&
+              host.take_message().empty(), "both joins arrive in order");
     std::array<std::vector<GestureMessage>, 3> heard;
     const auto listen_for = [&](std::size_t count) {
         heard = {};
@@ -487,7 +490,7 @@ void gestures() {
     listen_for(2);
     const std::vector<GestureMessage> third_left{{2, GestureOp::stop, 0, 21}};
     check(heard[0] == third_left && heard[1] == third_left, "a guest that left dances nowhere any more");
-    check(host.take_message().find("left the session") != std::string::npos, "the host hears that a guest left");
+    check(host.take_message() == "Player 3 left the session." && host.take_message().empty(), "the host hears exactly who left");
     check(host.others_here(), "one guest is still here");
     host.submit_local(30, {});
     host.send_gesture(GestureOp::stays, 3, 30);
