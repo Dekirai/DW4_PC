@@ -6484,6 +6484,9 @@ void staff_session() {
         auto& a = world.add("kim", 1);
         check(world.run_until(5, [&] { return a.session->mode() == Mode::solo && a.session->hub(); }), "kim is in the title's hub group");
         world.run(0.5);
+        world.hub.send_staff_load(1, 804, 21, world.now);
+        world.run(0.5);
+        check(a.engine.spawn_reads.empty() && world.hub.staff_loads.empty(), "no reads in the lobby");
         world.hub.send_staff_op(1, 40, 6, {0, 0, 0, 0}, world.now);
         world.run(0.5);
         check(a.engine.staff_calls.empty() && dones(world.hub, 40).empty(), "an op in a UI stage waits, unanswered");
@@ -6569,6 +6572,22 @@ void staff_session() {
         auto& b = guest_of_nine(world);
         world.run(2.0);
         check(b.session->mode() == Mode::solo && !b.session->hub(), "lee leads a field group alone");
+        using dw4::engine::SpawnRead;
+        world.hub.send_staff_load(2, 805, 21, world.now, true);
+        world.run(0.5);
+        check(b.engine.spawn_reads.empty() && world.hub.staff_loads.empty(), "no reads across stage visits");
+        b.engine.spawn_read = SpawnRead::pending;
+        const auto load = world.hub.send_staff_load(2, 806, 22, world.now);
+        world.run(0.5);
+        check(!b.engine.spawn_reads.empty() && b.engine.spawn_reads.front() == 22 && world.hub.staff_loads.empty(), "the read is still pending");
+        b.engine.spawn_read = SpawnRead::ready;
+        world.run(0.5);
+        check(world.hub.staff_loads == std::vector<w::StaffLoaded>{{load.inst, load.visit, load.id, 0}}, "one report of a completed read");
+        b.engine.spawn_read = SpawnRead::failed;
+        world.hub.send_staff_load(2, 807, 23, world.now);
+        world.run(0.5);
+        check(world.hub.staff_loads.size() == 2 && world.hub.staff_loads.back() == w::StaffLoaded{load.inst, load.visit, 807, 2} &&
+              b.engine.staff_calls.empty(), "a failed read is reported without a staff action");
         world.hub.send_staff_op(2, 51, 6, {0, 0, 0, 0}, world.now);
         world.run(0.5);
         check(b.engine.staff_calls.empty() && only(world.hub, 51, "lee", {51, moved, 0, 0}),

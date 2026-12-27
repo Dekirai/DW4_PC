@@ -245,9 +245,14 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
         generate.matrices.push_back(spots[i]);
         generate.strings.emplace_back(entry_sequence(model));
         generate.ints = {row, db->number("enemy", row, "HPMAX").value_or(1)};
-        spawn_generating_ = true;
-        messenger().send(*this, "MODELCTRL", model, ram.index, "GENERATE", generate);
-        spawn_generating_ = false;
+        {
+            struct Generate {
+                bool& active;
+                ~Generate() { active = false; }
+            } scope{spawn_generating_};
+            spawn_generating_ = true;
+            messenger().send(*this, "MODELCTRL", model, ram.index, "GENERATE", generate);
+        }
         // GENERATE cleared the mark. It stands on a floor: on_ground still
         // says how the model's last life ended (ModelCtrlManager::command).
         ram.staff_spawned = 1;

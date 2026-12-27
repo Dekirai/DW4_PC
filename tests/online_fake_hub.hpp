@@ -643,6 +643,12 @@ public:
         kuzuhamon_ = std::uint8_t(enabled ? kuzuhamon_ | bit : kuzuhamon_ & ~bit);
     }
     std::vector<StaffCall> staff_calls;
+    dw4::engine::SpawnRead spawn_read = dw4::engine::SpawnRead::present;
+    std::vector<int> spawn_reads;
+    dw4::engine::SpawnRead prepare_spawn(int monster) override {
+        spawn_reads.push_back(monster);
+        return spawn_read;
+    }
     void staff(const w::Event& event, std::uint32_t late) override {
         staff_calls.push_back({event.staff_id, event.slot, event.staff_op, event.staff_args, late, frame_, replay_});
         state_ = mix(state_, 0xA000 + event.staff_id);
@@ -1021,6 +1027,7 @@ public:
     std::vector<std::pair<std::uint32_t, w::InstanceOp>> instance_ops;
     std::vector<std::pair<std::uint32_t, w::Report>> reports;
     std::vector<std::pair<std::uint32_t, w::ChatSend>> chat_sends; // release 0.2.6: the chat lines that came (member, line)
+    std::vector<w::StaffLoaded> staff_loads;
     std::vector<std::pair<std::string, w::StaffDoneMsg>> staff_dones; // release 0.2.6 (GM4): STAFF_DONE as received (member name, message)
     // Release 0.2.6: the PARTY_OPs that came (member, op); with party_at_connect
     // every WELCOME ends with the member's PARTY_STATE in `party_states` (the
@@ -1699,6 +1706,12 @@ public:
     // (its instance and visit unless given), and JOIN_REQ kind staff to a solo
     // leader, whose JOIN_AT(J) seals J alone with the STAFF events and
     // LEAD_FROM(J + 1).
+    w::StaffLoad send_staff_load(std::uint32_t member, std::uint32_t id, std::uint8_t monster, double now, bool stale = false) {
+        const auto& inst = instances[members[member].inst];
+        const w::StaffLoad msg{inst.id, inst.visit + (stale ? 1u : 0u), id, monster};
+        send(member, w::Type::staff_load, w::encode(msg), now);
+        return msg;
+    }
     void send_staff_op(std::uint32_t member, std::uint32_t id, std::uint8_t op, std::array<std::int32_t, 4> args, double now,
                        std::optional<std::pair<std::uint32_t, std::uint32_t>> inst_visit = std::nullopt) {
         auto& m = members[member];
@@ -2328,6 +2341,7 @@ public:
         case w::Type::instance_op: instance_ops.emplace_back(id, w::decode_instance_op(f.payload)); break;
         case w::Type::report: reports.emplace_back(id, w::decode_report(f.payload)); break;
         case w::Type::chat_send: chat_sends.emplace_back(id, w::decode_chat_send(f.payload)); break;
+        case w::Type::staff_loaded: staff_loads.push_back(w::decode_staff_loaded(f.payload)); break;
         case w::Type::staff_done: {
             staff_dones.emplace_back(m.name, w::decode_staff_done(f.payload));
             log_lines.push_back("staff_done " + m.name + " " + std::to_string(staff_dones.back().second.id) + " result " +

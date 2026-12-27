@@ -904,6 +904,7 @@ Client to server (0x01-0x3F):
 | 0x20 | STAFF_DONE | below | a staff operation ended here |
 | 0x21 | GESTURE | "Round 040" | the own Digimon starts or stops a gesture (protocol 63) |
 | 0x22 | RUN_TOTALS | "Round 040" | the own row of a finished dungeon (protocol 63) |
+| 0x25 | STAFF_LOADED | 19.14.1 | reply to a guest monster read request |
 
 Server to client (0x80-0xBF):
 
@@ -932,6 +933,7 @@ Server to client (0x80-0xBF):
 | 0xA0 | FOLLOW | below | party follow (protocol 58) |
 | 0xA1 | GESTURE_OF | "Round 040" | a member's gesture (protocol 63) |
 | 0xA5 | RUN_TOTALS_OF | "Round 040" | a member's row of a dungeon's result (protocol 63) |
+| 0xA7 | STAFF_LOAD | 19.14.1 | read a monster family before its STAFF event |
 
 **Tick records and events.** A tick record is a mask, an event count, the pads
 of the mask's slots and the events. The events:
@@ -4472,9 +4474,9 @@ What the client does; who may do what is kept with the server project.
 
 The layouts are in 19.18.
 
-#### 19.14.1 `/spawn` (release 0.3.0)
+#### 19.14.1 `/spawn` (updated for release 0.5.0)
 
-An admin brings ordinary monsters into the running stage: `/spawn`, `/spawn
+An admin brings monsters into the running stage: `/spawn`, `/spawn
 list` and `/spawn clear`. Who may do it and how the command is read is kept with
 the server project. Here is what the engines do.
 
@@ -4484,7 +4486,7 @@ upload names it.
 
 | Command | a | b | c | d | Value when applied |
 | --- | --- | --- | --- | --- | --- |
-| spawn | monster 0-20 | count 1-5 | 0 | 0 | how many were placed: fewer than asked for by room, by the limit of ten or by the models left |
+| spawn | monster 0-29 | count 1-5 (guest bosses 1) | 0 | 0 | how many were placed: fewer than asked for by room, by the limit of ten or by the models left |
 | clear | -1 | 0 | 1 | 0 | how many were removed |
 | list | -1 | 0 | 2 | 0 | the stage's monsters, bit i for monster i |
 
@@ -4493,33 +4495,46 @@ Any other numbers are *invalid* (`spawn_op_valid`). A spawn is refused with
 | Result | Value | Meaning |
 | --- | --- | --- |
 | *not_here* (9) | the list's bits | the stage does not have this monster |
-| *not_here* (9) | bit 24 alone | a boss stands |
+| *not_here* (9) | bit 30 alone | a stage boss stands |
 | *full* (2) | how many are alive | ten or more spawned monsters are alive |
 | *no_space* (6) | 1 | every model of this monster is in use |
 | *no_space* (6) | 0 | no room near the player |
+| *no_space* (6) | 2 | four borrowed families are already installed for this visit |
+| *no_space* (6) | 3 | a guest boss is alive |
+| *no_space* (6) | 4 | the family could not be installed |
 
-The monsters are the 21 ordinary families of the randomizer's enemy shuffle.
-Their numbers, models and names stand in `data/online/spawn_monsters.txt`, the
-contract with the server. The engine has a copy (`kSpawnModels`), which a test
-compares with the file. Within a protocol no line moves.
+The roster in `data/online/spawn_monsters.txt` preserves IDs 0–20. IDs 21–28
+are guest bosses. Imperialdramon (29) is an ordinary enemy. Bosses allow
+one per command and one alive at a time. The list mask includes families
+that can be fetched.
+
+**Read round.** The server sends STAFF_LOAD (0xA7) to the current members
+of this stage group. A client answers STAFF_LOADED (0x25). Both carry
+`inst u32 | visit u32 | op_id u32 | value u8`. The request names a roster
+ID. The reply is 0 for ready, 1 for already present or 2 for a read failure.
+A failure cancels the command. The server waits at most five seconds
+before using the existing STAFF event, including the solo JOIN_AT path.
+A late arrival loads the same family at the tick or from its checkpoint.
+List and clear skip the read round.
 
 **In the engine** (`src/engine/online_spawn.cpp`). Every engine of the stage
 group applies the operation in the same step and takes each decision from shared
-state only. Nothing is loaded for it. In a hub or menu stage, which runs on one
+state only. Only the sealed event can add resources to the simulation. In a hub or menu stage, which runs on one
 machine alone, there is no `/spawn`.
 
 - *When.* A spawn waits until its player stands (`join_spawn_ready`). List and
   clear do not wait for that. An operation that waits too long expires.
-- *Which monsters.* A family with at least two models in the stage, a hit script
-  and no end script. None at all in the stages of the story fights
-  (`stagbs01`-`06`, `staggf03`), on the train ride (`stag0203`), where a kill
-  counts for a quest's score (`dngq2b1e`, `dngq2b2e`, `dngq2b2h`) and where one
-  fallen player takes the group out (`stag0103`, `dngq3b1e`, `dngq3b2e`,
-  `dngq4b1e/h/v`, `dngq4b2e/h/v`). `dng205b2` has no Pharaohmon, whose scene
-  there waits for one.
-- *How strong.* The row with the most HP among those the stage's generators name
-  for the family, without the crowned ones. The generators belong to the
-  difficulty, so the row does too.
+- *Which monsters.* No hub, menu or story fight (`stagbs01` through
+  `stagbs06` and `staggf03`). Guest bosses are barred in their own stages.
+  `dng205b2` excludes Pharaohmon because its own scene waits for one.
+  Score quests use neutral scripts for marked enemies only.
+- *How strong.* The strongest ordinary generator row in the stage, with a
+  fixed regional fallback when none exists. Bosses use the area's boss row.
+  Both follow the current difficulty.
+- *Replay.* The background read changes no simulation state. At the sealed
+  tick, install the family under the current stage's lighting. The topology
+  journal records kind 4 for each load. The fingerprint includes the loaded
+  families. Ordinary generators and the enemy shuffle ignore borrowed models.
 - *Which model.* A free one, the highest number first, and none that a generator
   still lists: the stage's own waves take the lowest.
 - *Where.* `spawn_spots` (`src/engine/online_travel.cpp`): 30 units ahead of the
@@ -4534,7 +4549,7 @@ machine alone, there is no `/spawn`.
 spawned monster on the ground and 1 + n after n steps in the air. A copy that a
 marked monster makes of itself (Infermon) is marked too, so more than ten can
 stand. The model's next GENERATE clears the mark. It is simulation state: part
-of the tick state (layout 4, 6.13.2), so a player who joins in the middle of a
+of the tick state (6.13.2), so a player who joins in the middle of a
 fight has it, and part of the net fingerprint only where it is not 0.
 
 **What a kill gives.** EXP and skill points in the game's own way. Items, Bits
@@ -4742,6 +4757,7 @@ appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,
 | 0x1F | CHAT_SEND | a chat line (19.34) |
 | 0x20 | STAFF_DONE | the answer to a STAFF_OP |
 | 0x21, 0x22 | GESTURE, RUN_TOTALS | 6.3 "Round 040" (release 0.4.0) |
+| 0x25 | STAFF_LOADED | result of a guest monster read (19.14.1) |
 
 **Server to client:**
 
@@ -4758,6 +4774,7 @@ appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,
 | 0x9F | STAFF_OP | a moderator's operation for an engine at home |
 | 0xA0 | FOLLOW | the party's follow offers, their status and end (19.36) |
 | 0xA1, 0xA5 | GESTURE_OF, RUN_TOTALS_OF | 6.3 "Round 040" (release 0.4.0, protocol 63) |
+| 0xA7 | STAFF_LOAD | guest monster read request (19.14.1) |
 
 **What else changed against the rooms' messages:**
 
@@ -5765,6 +5782,7 @@ An unknown event type is skipped; a slot above 3 is an error.
 | 0x20 | STAFF_DONE | id u32, result u8, where u8, value i32 |
 | 0x21 | GESTURE | op u8, gesture u8, inst, visit, tick u32 |
 | 0x22 | RUN_TOTALS | inst, visit u32, dungeon str, ticks u32, flags, players u8, damage, defeated, best hit u32 |
+| 0x25 | STAFF_LOADED | inst, visit, op id u32, result u8 (19.14.1) |
 
 In PLAN and the gate form's CHOICE `plan` names the question and inst and visit
 are 0; at a held barrier `plan` is 0 and inst and visit name the barrier.
@@ -5800,6 +5818,7 @@ are 0; at a held barrier `plan` is 0 and inst and visit name the barrier.
 | 0xA0 | FOLLOW | op u8, id, member, inst, visit u32, state u8, reason u8, seconds u16, name str, stage str (19.36.1) |
 | 0xA1 | GESTURE_OF | member u32, slot, op, gesture u8, inst, visit, tick u32, reason u8 |
 | 0xA5 | RUN_TOTALS_OF | member u32, slot u8, the row of RUN_TOTALS |
+| 0xA7 | STAFF_LOAD | inst, visit, op id u32, monster u8 (19.14.1) |
 
 WORLD_NOTICE's argument: for *ended* 1 the host left, 2 was defeated, 3 lost the
 connection, 4 a moderator, 5 empty, 6 a server stop; for *go refused* 1 closed,

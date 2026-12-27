@@ -92,7 +92,7 @@ class Engine;
 //   18 spawn         (release 0.3.0, /spawn) c what (StaffSpawnMode), d 0;
 //                    spawn_op_valid has the allowed numbers.
 //                    spawn: a the monster (an index of kSpawnModels), b count
-//                    1-5: ordinary monsters of the stage in front of the
+//                    1-5 ordinary monsters or 1 guest boss in front of the
 //                    slot's player, never more than its free models and the
 //                    free spots; value: how many.
 //                    clear (a -1, b 0): every spawned monster goes; value:
@@ -102,8 +102,9 @@ class Engine;
 //                    Refused: not_here (value: the list's bits, or
 //                    kSpawnBossHere alone while a boss stands), full
 //                    (kSpawnMaxAlive or more are alive; value: how many),
-//                    no_space (value 1: every model of the monster is in use,
-//                    0: no room in front of the player); presence op
+//                    no_space (0: no ground, 1: all models in use,
+//                    2: four extra families loaded, 3: a guest boss lives,
+//                    4: installation failed). Presence op.
 enum class StaffOpKind : std::uint8_t {
     give_device = 1, give_disk = 2, give_key_item = 3, set_bits = 4, set_level = 5, heal = 6, card = 7, form = 8,
     drop = 9, teleport = 10, one_hit = 11, god = 12, skill = 13, boost = 14, remove_device = 15, hp_mp = 16, disk_set = 17,

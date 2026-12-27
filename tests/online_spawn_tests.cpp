@@ -1089,6 +1089,21 @@ constexpr std::array kRefusedStages{
 };
 
 // One of them comes, runs and falls or is cleared: what was wrong, "" nothing.
+// Inspect open scene branches. A working collision body alone is insufficient.
+bool in_scene(Engine& engine, const Node* wanted) {
+    std::set<const Node*> seen;
+    std::vector<const Node*> todo{engine.global_root()};
+    while (!todo.empty()) {
+        const auto* node = todo.back();
+        todo.pop_back();
+        if (!node || node->hidden || !seen.insert(node).second) continue;
+        if (node == wanted) return true;
+        for (std::size_t i = 0; i < node->children.size(); ++i)
+            if (node->child_enabled(i)) todo.push_back(node->children[i]);
+    }
+    return false;
+}
+
 std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     auto& engine = rig.engine;
     const std::string model(kSpawnModels[std::size_t(which)]);
@@ -1112,9 +1127,15 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
         rig.step();
         ++age;
     }
-    rig.steps(pharaohmon ? 900 : 60);
+    bool visible = false;
+    const int wait = pharaohmon ? 900 : 60;
+    for (int i = 0; i < wait; ++i) {
+        rig.step();
+        if (!visible && i % 10 == 0) visible = in_scene(engine, ram.node);
+    }
     if (!ram.generated || !ram.staff_spawned || !ram.seq || ram.seq_name == entry || ram.hp <= 0)
         return problem + " does not run: " + ram.seq_name + " after " + std::to_string(age) + " steps";
+    if (!visible && !in_scene(engine, ram.node)) problem += " missing from the visible scene";
     if (!spawn_boss(which) && (ram.label == "BOSS" || std::any_of(ram.labels.begin(), ram.labels.end(), [](const auto& label) { return label.second == "BOSS"; })))
         problem += " is a boss";
     if (pharaohmon && std::any_of(rig.models->rams().begin(), rig.models->rams().end(),
@@ -1124,7 +1145,9 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
         const auto fall = rig.fell(ram);
         if (!fall.over || fall.defeats || fall.criticals || fall.items || (fall.exp <= 0 && rig.db->number("enemy", row, "EXP").value_or(0) > 0))
             problem += " falls with over " + std::to_string(fall.over) + " EXP " + std::to_string(fall.exp) + " defeats " + std::to_string(fall.defeats) +
-                       " critical " + std::to_string(fall.criticals) + " items " + std::to_string(fall.items);
+                       " critical " + std::to_string(fall.criticals) + " items " + std::to_string(fall.items) +
+                       " seq " + ram.seq_name + " hp " + std::to_string(ram.hp) + " ctrl " + std::to_string(ram.control_enabled) +
+                       " muteki " + std::to_string(ram.muteki) + " player " + rig.player()->seq_name + " pending " + std::to_string(bool(engine.pending_stage()));
     }
     (void)rig.clear();
     rig.steps(3);
@@ -1145,13 +1168,73 @@ void extra_fields(Rig& rig) {
         if (stage.starts_with("dngq2")) {
             const auto before = rig.engine.script_mentions("hit_e_mummy.lua", "g_counter_total");
             check(before, "quest has a scoring script");
+            // g_counter_total in the three quest scripts sums COUNTERget(3) through COUNTERget(6).
+            const auto counters = [&] { return std::array{rig.engine.counter(3), rig.engine.counter(4), rig.engine.counter(5), rig.engine.counter(6)}; };
+            const auto original = counters();
             const auto problem = try_monster(rig, monster("e_mummy"), true);
             check(problem.empty(), stage + " neutral Mummymon: " + problem);
+            check(original == counters(), stage + " gives no quest score for a marked kill");
             check(rig.engine.script_mentions("hit_e_mummy.lua", "g_counter_total"), "normal quest script still present");
         } else {
             const auto problem = try_monster(rig, kGoburi, true);
             check(problem.empty(), stage + " Goburimon: " + problem);
         }
+    }
+}
+
+void sleeping_waves(Rig& rig) {
+    for (const auto& [stage, name] : {std::pair{"stag0204", "e_mummy"}, std::pair{"stag0403", "e_mecha3"},
+                                      std::pair{"stag0403", "e_megadra"}, std::pair{"dng206f1", "e_mummy"}}) {
+        rig.load(stage);
+        rig.quiet();
+        rig.wait_ready();
+        check(rig.place(monster(name), 1) == 1 && rig.engine.spawn_donor(name), std::string(stage) + " can borrow " + name);
+        (void)rig.clear();
+        rig.steps(5);
+        // The generator's FIND_SPACE and an ordinary script's GENERATE must both see the pre-spawn inventory.
+        Packet free;
+        rig.engine.messenger().send(rig.engine, "MODELCTRL", name, -1, "FIND_SPACE", free);
+        check(free.ints.empty(), std::string(stage) + " keeps its sleeping waves");
+        Packet generate;
+        generate.matrices.push_back(rig.player()->node->matrix);
+        generate.strings.emplace_back("SQ_ENTR");
+        generate.ints = {rig.engine.spawn_record(monster(name)), 100};
+        check(!rig.send("MODELCTRL", name, 0, "GENERATE", std::move(generate)), "no stage script can take this family");
+    }
+}
+
+// Start the shuffle after the staff action to exercise the first wave's
+// scan of all loaded families. Neither the draw nor the pool may change.
+void shuffle_after_spawn(const std::filesystem::path& data) {
+    for (const char* stage : {"stag0001", "dngq6b01"}) {
+        const auto run = [&](bool borrow) {
+            Rig rig(data, stage, 1);
+            rig.arrive(stage);
+            rig.wait_ready();
+            rig.quiet();
+            if (borrow) {
+                check(rig.place(kTyrano, 1) == 1 && rig.engine.spawn_donor("e_tyrano"), "a guest before the first shuffled wave");
+                (void)rig.clear();
+            }
+            rig.quiet();
+            rig.engine.cheats().rand_seed = 617;
+            rig.engine.cheats().rand_enemies = 2;
+            std::vector<std::string> draws;
+            for (const auto& [name, cleared] : rig.generators->cleared()) {
+                if (name.empty()) continue;
+                rig.quiet();
+                rig.restart(name);
+                const auto wave = rig.wave(name);
+                if (wave.members.empty()) continue;
+                draws.push_back(name);
+                for (const auto& family : wave.models) draws.push_back(family);
+                if (draws.size() >= 16) break;
+            }
+            check(!draws.empty() && !rig.generators->shuffle_pool().empty(), std::string(stage) + " has shuffled waves");
+            return std::pair{rig.generators->shuffle_pool(), draws};
+        };
+        const auto control = run(false);
+        check(control == run(true), std::string(stage) + " staff families stay out of the shuffle");
     }
 }
 
@@ -1162,18 +1245,26 @@ void donor_matrix(Rig& rig, bool full) {
         stages.insert(stages.end(), kAdditionalStages.begin(), kAdditionalStages.end());
     }
     int pairs = 0;
+    std::vector<std::string> problems;
     for (const auto& stage : stages) {
         for (int m = 0; m < int(kSpawnModels.size()); ++m) {
             if (m % 4 == 0) rig.load(stage);
             if (!(rig.engine.spawnable_monsters() & (1u << m))) continue;
             const auto problem = try_monster(rig, m, true);
-            check(problem.empty(), stage + " " + std::string(kSpawnModels[std::size_t(m)]) + ": " + problem);
-            check(rig.engine.stage_name() == stage && !rig.engine.pending_stage(), "no guest ends the stage");
+            if (!problem.empty() || rig.engine.stage_name() != stage || rig.engine.pending_stage()) {
+                const auto message = stage + " " + std::string(kSpawnModels[std::size_t(m)]) + ": " + (problem.empty() ? "stage changed" : problem);
+                problems.push_back(message);
+                std::cout << message << std::endl;
+                rig.load(stage);
+            }
             ++pairs;
         }
     }
     std::cout << "  " << pairs << " guest fights in " << stages.size() << " stages\n";
     check(pairs >= 60, "every kind in both first-area fields");
+    std::string extra;
+    for (const auto& line : problems) extra += "\n   " + line;
+    check(problems.empty(), std::to_string(problems.size()) + " guest fight problems" + extra);
 }
 
 void donor_checkpoint(const std::filesystem::path& data) {
@@ -1288,14 +1379,18 @@ int main(int argc, char** argv) {
                 std::cout << "  (" << std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - begin).count() << " s)" << std::endl;
             };
             part("two engines", [&] { groups(data); });
-            Rig rig(data, "stag0101", 1);
-            part("one member in stag0101", [&] { one_member(rig); });
-            part("a boss", [&] { boss(rig); });
-            part("Imperialdramon and Infermon", [&] { imperialdramon_and_infermon(rig); });
-            part("the hub", [&] { hub(rig); });
-            part("every stage", [&] { every_stage(rig); });
-            part("new fields", [&] { extra_fields(rig); });
-            part("guest monsters", [&] { donor_matrix(rig, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
+            {
+                Rig rig(data, "stag0101", 1);
+                part("one member in stag0101", [&] { one_member(rig); });
+                part("a boss", [&] { boss(rig); });
+                part("Imperialdramon and Infermon", [&] { imperialdramon_and_infermon(rig); });
+                part("the hub", [&] { hub(rig); });
+                part("every stage", [&] { every_stage(rig); });
+                part("new fields", [&] { extra_fields(rig); });
+                part("sleeping waves", [&] { sleeping_waves(rig); });
+                part("guest monsters", [&] { donor_matrix(rig, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
+            }
+            part("shuffle after a staff spawn", [&] { shuffle_after_spawn(data); });
             part("guest checkpoint", [&] { donor_checkpoint(data); });
         } else {
             std::cout << "the engine's part skipped (no game data: DW4_TEST_DATA)\n";

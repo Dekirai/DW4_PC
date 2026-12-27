@@ -29,6 +29,20 @@ std::string donor_stage(int kind) {
     return family->donor;
 }
 
+std::vector<ObjectView> neutral_scripts(const IgbDocument& doc, const std::string& model) {
+    std::vector<ObjectView> scripts;
+    if (doc.info_list_reference)
+        for (const auto& element : doc.object_list(*doc.info_list_reference)) {
+            if (!element) continue;
+            const ObjectView info(&doc, *element);
+            if (info.type() != "beLuaInfo") continue;
+            for (const auto& data : info.list(7))
+                if (data && !data.str(2).starts_with("ded_") && data.str(2).ends_with("_" + model + ".lua"))
+                    scripts.push_back(data);
+        }
+    return scripts;
+}
+
 // AfsArchive and override reads open a private stream per read. Never use
 // the engine's object caches on this thread. Files already installed can
 // supply the very same document to a second family from the same package.
@@ -56,7 +70,20 @@ Bundle read_bundle(const MountedResources& resources, int kind, const std::vecto
         if (!out.separate.document)
             out.separate.document = std::make_shared<const IgbDocument>(read_igb_document(resources.read(out.separate.logical_path)));
     }
-    return out;
+    // Parsed files can still be incomplete. Reject them before reporting
+    // ready to the other members, never half way through registration.
+    const std::string model(name);
+    const auto scripts = neutral_scripts(*out.main.document, model);
+    if (std::none_of(scripts.begin(), scripts.end(), [&](const auto& s) { return s.str(2) == "hit_" + model + ".lua"; }))
+        throw std::runtime_error("missing enemy hit script");
+    const auto& art = out.separate.document ? out.separate : out.main;
+    if (art.document->info_list_reference)
+        for (const auto& element : art.document->object_list(*art.document->info_list_reference)) {
+            if (!element) continue;
+            const ObjectView info(art.document.get(), *element);
+            if (info.type() == "beModelCtrlInfo" && info.str(2) == model && !info.list(6).empty()) return out;
+        }
+    throw std::runtime_error("missing enemy model");
 }
 
 bool has_model(const ModelCtrlManager& models, std::string_view name) {
@@ -64,19 +91,6 @@ bool has_model(const ModelCtrlManager& models, std::string_view name) {
                        [&](const auto& ram) { return ram->category == "ENEMY" && ram->info_name == name; });
 }
 
-std::vector<ObjectView> neutral_scripts(const IgbDocument& doc, const std::string& model) {
-    std::vector<ObjectView> scripts;
-    if (doc.info_list_reference)
-        for (const auto& element : doc.object_list(*doc.info_list_reference)) {
-            if (!element) continue;
-            const ObjectView info(&doc, *element);
-            if (info.type() != "beLuaInfo") continue;
-            for (const auto& data : info.list(7))
-                if (data && !data.str(2).starts_with("ded_") && data.str(2).ends_with("_" + model + ".lua"))
-                    scripts.push_back(data);
-        }
-    return scripts;
-}
 } // namespace
 
 // At most one speculative package per client. The future is joined before
@@ -164,19 +178,7 @@ bool Engine::load_spawn_donor(int monster) {
     reuse(package.main);
     reuse(package.sound);
     reuse(package.separate);
-    const auto scripts = neutral_scripts(*package.main.document, model);
-    if (std::none_of(scripts.begin(), scripts.end(), [&](const auto& s) { return s.str(2) == "hit_" + model + ".lua"; })) return false;
     const auto& art = package.separate.document ? package.separate : package.main;
-    if (borrow) {
-        bool valid = false;
-        if (art.document->info_list_reference)
-            for (const auto& element : art.document->object_list(*art.document->info_list_reference)) {
-                if (!element) continue;
-                const ObjectView info(art.document.get(), *element);
-                if (info.type() == "beModelCtrlInfo" && info.str(2) == model && !info.list(6).empty()) valid = true;
-            }
-        if (!valid) return false;
-    }
     auto keep = [&](const LoadedFile& part) {
         if (!part.document) return;
         for (const auto& file : files_)
@@ -184,7 +186,10 @@ bool Engine::load_spawn_donor(int monster) {
         files_.push_back(part);
     };
     keep(package.main);
-    if (!borrow || package.separate.document) spawn_scripts_.insert(spawn_scripts_.end(), scripts.begin(), scripts.end());
+    if (!borrow || package.separate.document) {
+        const auto scripts = neutral_scripts(*package.main.document, model);
+        spawn_scripts_.insert(spawn_scripts_.end(), scripts.begin(), scripts.end());
+    }
     if (borrow) {
         keep(package.separate);
         keep(package.sound);

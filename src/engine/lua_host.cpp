@@ -169,12 +169,12 @@ bool Engine::run_script(std::string_view name) {
                 break;
             }
     if (matches.empty())
-    for (const auto& info : lua_infos_)
-        for (const auto& data : info.list(7))
-            if (data && data.str(2) == name) {
-                matches.push_back(data);
-                break;
-            }
+        for (const auto& info : lua_infos_)
+            for (const auto& data : info.list(7))
+                if (data && data.str(2) == name) {
+                    matches.push_back(data);
+                    break;
+                }
     if (matches.empty())
         for (const auto& data : donor_scripts_)
             if (data.str(2) == name) {

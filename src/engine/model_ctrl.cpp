@@ -575,8 +575,12 @@ void ModelCtrlManager::run_commands(Engine& engine, ModelRam& ram) {
         const auto& type = command.type();
         const std::string name(command.str(2));
         if (type == "beModelCtrlACTION") {
-            Packet packet;
-            engine.messenger().send(engine, "ACTION", ram.info_name, ram.index, name, packet);
+            // ShogunGekomon has no quiet entrance. Its death starts the arena fade immediately
+            // before the end script, even where that script is absent.
+            if (!(ram.staff_spawned && ram.info_name == "e_tonogeko" && name == "FADE01")) {
+                Packet packet;
+                engine.messenger().send(engine, "ACTION", ram.info_name, ram.index, name, packet);
+            }
             ++at;
         } else if (type == "beModelCtrlWCHECK") {
             // 8030BCFC: the wait name (ctrl +0x4C), returns 0.
