@@ -47,15 +47,16 @@ bool near(float a, float b, float tolerance = 1e-4f) { return std::abs(a - b) <=
 
 void table() {
     const auto rows = gesture_table();
-    check(rows.size() == 12, "twelve gestures");
+    check(rows.size() == 15, "twelve public and three extra gestures");
     std::set<std::string> codes;
     int id = 0;
     for (const auto& row : rows) {
         const auto name = "row " + std::to_string(row.id);
-        check(row.id == ++id, "the ids are 1 to 12, in order");
-        check(!row.extra(), name + " is everybody's");
+        if (id == 12) id = 127;
+        check(row.id == ++id, "stable ids, in order");
+        check(row.extra() == (id >= 128), name + " has the right permission class");
         check(find_gesture(int(row.id)) == &row, name + " is found by its id");
-        check(row.lobby == (row.id >= 9), "the first eight are for every stage, the rest for the lobby");
+        check(row.lobby == (row.id >= 9 && row.id <= 12), "only 9 to 12 are for the lobby");
         check(row.cues.empty(), name + " has no sounds yet");
         std::vector<const GestureShape*> shapes{&row.rookie, &row.digivolution};
         if (!row.other_classes.empty()) shapes.push_back(&row.other);
@@ -83,8 +84,8 @@ void table() {
         if (codes.insert(row.rookie.code).second && std::string(row.rookie.code) != row.digivolution.code)
             check(codes.insert(row.digivolution.code).second, "a code belongs to one row");
     }
-    check(codes.size() == 13, "thirteen codes, none twice");
-    for (const int unknown : {0, 13, 127, 128, 255, 256 + 1, -1}) check(!find_gesture(unknown), "id " + std::to_string(unknown) + " is unknown");
+    check(codes.size() == 16, "sixteen codes, none twice");
+    for (const int unknown : {0, 13, 127, 131, 255, 256 + 1, -1}) check(!find_gesture(unknown), "id " + std::to_string(unknown) + " is unknown");
     for (const char* unknown : {"", "waves", "wav", "wave ", "help"}) check(!find_gesture(std::string_view(unknown)), "an unknown word finds nothing");
 
     for (const char* word : {"breakdance", "Breakdance", "somersault", "SOMERSAULT"}) {
@@ -666,6 +667,9 @@ double expected_seconds(const GestureRow& row, int species) {
     case 5: return 1.3;
     case 6: return gesture_rookie(species) ? 2.8 : 1.2;
     case 7: return 1.5;
+    case 128: return 3.33;
+    case 129: return 3.67;
+    case 130: return 1.3 / 2 + 1.6 + 2.7;
     default: return 0;
     }
 }
@@ -744,6 +748,9 @@ void forms_pictures(const std::string& data) {
         check(own.has_value(), "the package of " + name);
         GestureForm form(info.species, own->document);
         check(form.valid() && form.species() == info.species && form.skeleton().names == own->skeleton().names, name + "'s clips");
+        check(!form.has_scene() && !form.keys("enjoy"), name + " starts without a scene");
+        form.attach_scene(std::make_shared<const dw4::IgbDocument>(dw4::read_igb_document(resources.read("_common/s_" + short_name + ".igb"))));
+        check(form.keys("enjoy") > 90 && form.keys("entr") > 125, name + " has both scene clips");
         lengths(form, name);
 
         dw4::engine::ActorPose stand;

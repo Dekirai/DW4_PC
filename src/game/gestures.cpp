@@ -234,7 +234,7 @@ struct Gestures::Impl {
     // The clock at which the run was over by itself (or was up again), once it is.
     std::optional<std::int64_t> over_at(const Run& run, std::int64_t clock) {
         const auto& shape = gesture_shape(*run.row, run.species, run.letter());
-        auto* form = figures.gesture_form(run.species);
+        auto* form = figures.gesture_form(run.species, run.row->id);
         if (form && !form->valid()) form = nullptr;
         const GestureClipKeys keys = [form](std::string_view clip) { return form ? form->keys(clip) : 0; };
         if (!run.up) {
@@ -389,7 +389,7 @@ void Gestures::Impl::draw(int slot, engine::Engine& engine, engine::ActionManage
     if (!s.run || !is_visible(slot)) return;
     auto& run = *s.run;
     if (!run.pictured && run.end) return; // (its form came too late: it was never seen)
-    auto* form = figures.gesture_form(run.species);
+    auto* form = figures.gesture_form(run.species, run.row->id);
     if (!form || !form->valid()) return; // (still loading: the engine's pose stays, the clock runs)
     // The figure's own skeleton: in the towns the m_ model's, with three or
     // four players the q_ model's.
@@ -452,6 +452,14 @@ Gestures::~Gestures() = default;
 
 void Gestures::set_place(const GesturePlace& place) {
     if (impl_->place == place) return;
+    if (impl_->place.extras && !place.extras) {
+        for (int i = 0; i < 4; ++i) {
+            if (!impl_->is_local(i)) continue;
+            auto& s = impl_->slots[std::size_t(i)];
+            if (s.request && s.request->id >= kGestureFirstExtra) impl_->drop_request(s);
+            if ((s.start && s.start->id >= kGestureFirstExtra) || (s.run && s.run->row->extra())) s.stop = true;
+        }
+    }
     impl_->place = place;
     impl_->key.reset(); // (who is shown may have changed)
 }
@@ -459,7 +467,8 @@ void Gestures::set_place(const GesturePlace& place) {
 GestureAnswer Gestures::request(int slot, int id, double now) {
     auto& d = *impl_;
     const auto* row = find_gesture(id);
-    if (!row || row->extra()) return GestureAnswer::unknown;
+    if (!row) return GestureAnswer::unknown;
+    if (row->extra() && !(d.place.online && d.place.extras)) return GestureAnswer::locked;
     if (row->lobby && !d.place.lobby) return GestureAnswer::lobby_only;
     if (slot < 0 || slot > 3 || !d.is_local(slot)) return GestureAnswer::no_figure;
     auto& s = d.slots[std::size_t(slot)];
@@ -500,7 +509,7 @@ void Gestures::apply_remote(const GestureMessage& message) {
     case GestureOp::stop: break;
     case GestureOp::by_itself:
     case GestureOp::stays:
-        if (const auto* row = find_gesture(message.id); !row || row->extra()) return; // (a later release's)
+        if (const auto* row = find_gesture(message.id); !row || (row->extra() && (!d.place.online || message.op == GestureOp::stays))) return;
         break;
     default: return;
     }

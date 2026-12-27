@@ -12,6 +12,7 @@
 #include "online/chat.hpp"
 #include "online/chat_page.hpp"
 #include "online/chat_ui.hpp"
+#include "online/look.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -858,7 +859,7 @@ void gestures() {
     const auto played = [](const chat::Parsed& p) { return p.action == A::gesture ? p.gesture : 0; };
     int rows = 0;
     for (const auto& row : dw4::game::gesture_table()) {
-        if (row.extra()) continue;
+
         ++rows;
         for (const std::string code : {row.rookie.code, row.digivolution.code}) {
             std::string upper = code;
@@ -871,7 +872,7 @@ void gestures() {
             }
         }
     }
-    check(rows == 12, "twelve gestures for everybody");
+    check(rows == 15, "three extra commands, with eligibility checked when the gesture starts");
     check(played(chat::parse("/wave", home, say)) == 2 && played(chat::parse("/helpme", home, say)) == 8, "/wave and /helpme");
     check(played(chat::parse("/breakdance", home, say)) == 6 && played(chat::parse("/somersault", home, say)) == 6, "both words of the pair, whatever the form");
     check(played(chat::parse("/gesture Shadow Box", home, say)) == 5 && played(chat::parse("/gesture fist up", home, say)) == 7, "the name as the wheel shows it");
@@ -931,6 +932,26 @@ int main(int argc, char** argv) {
     try {
         if (argc < 2) throw std::runtime_error("usage: dw4_chat_tests <data/online/chat_charset.txt>");
         charset(argv[1]);
+        {
+            chat::Line l;
+            l.sender_name = "lee";
+            l.channel = w::ChatChannel::room;
+            l.text = "hello";
+            l.style = 0x53;
+            std::size_t name = 0;
+            auto text = chat::box_text(l, false, &name);
+            check(name == 5 && text[3] == look::symbol_cell(l.style) && text[4] == look::mode_cell, "one cell each for Star and R");
+            check(chat::name_colour(l) == 0x60C0A8FFu && chat::name_colour(l, false) == chat::line_colour(l), "chosen ink and display switch");
+            l.flags = w::Chat::staff;
+            check(chat::name_colour(l) == 0xFFD24BFFu, "the staff colour wins over a chosen ink");
+            text = chat::box_text(l, false, &name, false);
+            check(name == 4 && text[3] == look::mode_cell, "the mode mark survives the display switch");
+            l.flags = w::Chat::own;
+            text = chat::box_text(l, false, &name, false);
+            check(name == 5 && text[3] == look::symbol_cell(l.style), "own look stays visible");
+            check(!look::symbol(0x3E) && !look::marks(0x300u) && look::floor(0xD2) == 3 && look::visible(0xD2, true, true) == 0x12,
+                  "an unknown colour, a private permission or a future floor do not draw a new mark");
+        }
         utf8();
         cleaning();
         parser();

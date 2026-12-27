@@ -900,6 +900,14 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             *remote.cost_max =
                 std::max(*remote.cost_max, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - ghost_draw_start).count());
     }
+    if (remote.lobby_floor && engine.presenting()) {
+        if (auto effect = remote.lobby_floor()) {
+            if (frame_items != &ghost_items) ghost_items = items;
+            const auto at = ghost_insert_points(ghost_items);
+            ghost_items.insert(ghost_items.begin() + std::ptrdiff_t(at.blended), std::move(*effect));
+            frame_items = &ghost_items;
+        }
+    }
     // What the port adds to the HUD (hud_insert.hpp): the Next LV line, the
     // charge bar, the weapon window and an item's needs go into one copy of
     // the list this picture presents, each right after the item of the
@@ -2043,6 +2051,7 @@ void settings_chat_section(HostView& view) {
         if (settings_choice("Line time", fade, names, n)) ops::set_chat_fade(host_ops(view), menu::kChatFadeValues[fade]);
     }
     if (bool on = settings.chat_timestamps; settings_toggle("Timestamps", on)) ops::set_chat_timestamps(host_ops(view), on);
+    if (bool on = settings.other_looks; settings_toggle("Looks of other players", on)) ops::set_other_looks(host_ops(view), on);
     if (bool on = settings.chat_name_colours; settings_toggle("Name colours", on)) ops::set_chat_name_colours(host_ops(view), on);
     if (bool on = settings.chat_hide_in_scenes; settings_toggle("Hide in scenes", on)) ops::set_chat_hide_in_scenes(host_ops(view), on);
     if (bool on = settings.chat_system_lines; settings_toggle("Join and leave lines", on)) ops::set_chat_system_lines(host_ops(view), on);

@@ -1,4 +1,5 @@
 #include "overhead_labels.hpp"
+#include "online/look.hpp"
 
 #include "presence_data.hpp"
 
@@ -339,6 +340,7 @@ void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name,
     label.name = online_member_name(slot, save_name, members);
     label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
     label.away = member && member->away;
+    label.style = member ? member->style : 0;
 }
 
 void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, std::string_view account) {
@@ -351,6 +353,8 @@ std::array<float, 3> label_name_colour(const OverheadLabel& label) {
     if (label.relation & 2) return {0.45f, 0.95f, 0.45f};
     if (label.relation & 1) return {0.55f, 0.78f, 1.0f};
     if (label.relation & 4) return {1.0f, 0.80f, 0.20f};
+    if (const auto ink = online::look::ink(label.style))
+        return {float(ink >> 24) / 255, float((ink >> 16) & 255) / 255, float((ink >> 8) & 255) / 255};
     return {1.0f, 1.0f, 1.0f};
 }
 
@@ -477,7 +481,10 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         label.feet = {ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)};
         // Online the account name (another member's with its relation
         // colour), else the save's name.
-        if (label.own) name_own_label(label, slot, ascii_player_name(player.name), own_name_);
+        if (label.own) {
+            name_own_label(label, slot, ascii_player_name(player.name), own_name_);
+            label.style = own_style_;
+        }
         else name_slot_label(label, slot, ascii_player_name(player.name), members);
         // (The level the HUD shows; a lowered player's own behind it, the level sync.)
         label.level = player.stats.fight_level();
@@ -520,6 +527,7 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
         label.mp = remote.mp;
         label.max_mp = remote.max_mp;
         label.relation = remote.relation;
+        label.style = remote.style;
         label.away = remote.away;
         label.mark_only = remote.busy; // (many leave with the menu open: the mark alone)
         current_.push_back(std::move(label));

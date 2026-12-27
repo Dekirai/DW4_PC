@@ -123,7 +123,7 @@ inline constexpr std::uint32_t kGlobalColour = 0xFF9A3CFFu;
 std::uint32_t line_colour(const Line& line);
 // The sender name's colour by relation ([chat] name_colours): staff gold,
 // friend blue, party green; else the line's colour.
-std::uint32_t name_colour(const Line& line);
+std::uint32_t name_colour(const Line& line, bool other_looks = true);
 
 // "18:42" of a wall clock time (seconds since 1970, the local zone).
 std::string clock_text(std::int64_t wall);
@@ -147,6 +147,7 @@ struct BoxInput {
     std::size_t rows_typing = 12;
     std::size_t scroll = 0;   // rows back from the newest
     double now = 0;
+    bool other_looks = true;
     bool lower_chat = false;  // the lower screen shows the Chat tab (BoxMode::automatic: brief)
 };
 struct BoxView {
@@ -158,7 +159,7 @@ struct BoxView {
 BoxView box_view(const Log& log, const BoxInput& in, float width, const std::function<float(std::u32string_view)>& measure);
 
 // The text a row of the box starts with ("18:42 kim: hello").
-std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_chars);
+std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_chars, bool other_looks = true);
 
 // The marker "2 new" (the chat design 5.1): whispers and party lines the
 // player did not see. A line is seen once a drawn box showed it (a row with

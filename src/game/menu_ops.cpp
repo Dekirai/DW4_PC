@@ -171,6 +171,11 @@ void set_chat_timestamps(Target t, bool on) {
     t.changed = true;
 }
 
+void set_other_looks(Target t, bool on) {
+    t.settings.other_looks = on;
+    t.changed = true;
+}
+
 void set_chat_name_colours(Target t, bool on) {
     t.settings.chat_name_colours = on;
     t.changed = true;

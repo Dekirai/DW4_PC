@@ -154,6 +154,7 @@ struct SlotMember {
     std::string name;
     std::uint8_t relation{};
     bool away{};
+    std::uint32_t style{};
 };
 // Seamless co-op notices for this machine's member (presentation only,
 // SEAMLESS.md 4.1 and 5.2; empty unless the instance has two or more
@@ -239,6 +240,7 @@ struct OverheadLabel {
     // that is away with a window open (busy: no tag).
     bool away{};
     bool mark_only{};
+    std::uint32_t style{};
 };
 // Whether a label's tag shows on this machine: label_visible, HP left (or a
 // capsule), no window open here (rule.window) and not `mark_only`.
@@ -292,6 +294,7 @@ public:
         bool busy{}; // a status / shop window is open: counted, but no tag
         std::uint8_t relation{}; // round I1a: 1 friend, 2 party, 4 staff tag (the name's colour)
         bool away{}; // release 0.3.0: the AFK mark; with `busy` a label of the mark alone (mark_only)
+        std::uint32_t style{};
     };
     void set_remote_players(std::vector<RemotePlayer> players) { remote_ = std::move(players); }
     const std::vector<RemotePlayer>& remote_players() const { return remote_; }
@@ -301,7 +304,7 @@ public:
     const std::optional<std::array<SlotMember, 4>>& slot_members() const { return slot_members_; }
     // Online: this member's own account name, for its own tag (name_own_label);
     // empty offline and on LAN.
-    void set_own_name(std::string account) { own_name_ = std::move(account); }
+    void set_own_name(std::string account, std::uint32_t style = 0) { own_name_ = std::move(account); own_style_ = style; }
     const std::string& own_name() const { return own_name_; }
     // Online: this machine's player is away (IdleTracker, not the relay's
     // word); false offline and on LAN.
@@ -363,6 +366,7 @@ private:
     std::vector<OverheadLabel> previous_, current_;
     std::vector<RemotePlayer> remote_;
     std::optional<std::array<SlotMember, 4>> slot_members_;
+    std::uint32_t own_style_{};
     std::string own_name_;
     bool own_away_{};
     struct Occlusion {

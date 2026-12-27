@@ -121,7 +121,7 @@ public:
     // parsed, or when it has none (unknown species, unreadable). Main
     // thread; kept until this object goes. The figures here and the players'
     // gestures (gestures.hpp) share it.
-    GestureForm* gesture_form(int species);
+    GestureForm* gesture_form(int species, int id = 0);
     // The towns' relaxed idle and run: there the game's own model plays
     // wait* / run* of _common/m_<form>.igb, not the p_ package's battle
     // stance of the same names. Off (the default): p_ everywhere. The
@@ -150,6 +150,8 @@ public:
     // in shown() for a moment, the new ones beside them).
     int staying() const;
     // Figures drawn by the last draw (alpha above 0) and loaded forms.
+    using Presented = std::pair<std::uint32_t, engine::Vec3f>;
+    const std::vector<Presented>& presented() const { return presented_; }
     std::size_t drawn() const { return drawn_; }
     std::size_t loaded_forms() const;
     // Weapon packages kept, and packages asked of the loader in all (forms
@@ -212,6 +214,7 @@ private:
     bool relaxed_{};                                            // set_relaxed
     std::vector<std::unique_ptr<Figure>> figures_;
     double last_update_{}, last_draw_{};
+    std::vector<Presented> presented_;
     std::size_t drawn_{};
 
     // The loader thread: logical paths in, parsed documents out. (A form's

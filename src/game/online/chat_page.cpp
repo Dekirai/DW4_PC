@@ -3,6 +3,7 @@
 #include "chat_page.hpp"
 
 #include "chat_ui.hpp"
+#include "look.hpp"
 
 #include <algorithm>
 
@@ -46,11 +47,12 @@ std::vector<PageLine> page_lines(const Log& log, const PageFilter& filter) {
         PageLine p;
         p.seq = line.seq;
         p.text = (filter.timestamps ? clock_text(line.wall) + " " : std::string()) + display(line);
-        if (line.text.find(':') != std::string::npos) {
-            auto text = box_text(line, filter.timestamps, nullptr);
-            if (std::any_of(text.begin(), text.end(), emote_at)) p.rich = std::move(text);
+        if (line.style || line.text.find(':') != std::string::npos) {
+            auto text = box_text(line, filter.timestamps, nullptr, filter.other_looks);
+            if (std::any_of(text.begin(), text.end(), [](char32_t c) { return emote_at(c) || look::cell(c); })) p.rich = std::move(text);
         }
         p.colour = line_colour(line);
+        p.style = look::visible(line.style, (line.flags & w::Chat::own) != 0, filter.other_looks);
         p.card = card_line(line);
         if (p.card) {
             p.sender = line.sender;

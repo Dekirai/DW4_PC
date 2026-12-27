@@ -127,6 +127,7 @@ struct RemotePresentation {
     GhostFigures* ghosts = nullptr;                             // drawn into a copy of the picture's list and shadow
     const std::vector<online::RemoteSample>* samples = nullptr; // the remote tags stand where their figures do
     std::optional<engine::Vec3f> own_position;                  // this machine's player (the figures' camera fade)
+    std::function<std::optional<engine::DrawItem>()> lobby_floor;
     double* cost_max = nullptr;                                 // DW4_TRACE_GHOSTS: the figures' own milliseconds a pass
 };
 

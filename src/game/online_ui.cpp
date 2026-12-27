@@ -7,6 +7,7 @@
 
 #include "button_prompts.hpp"
 #include "chat_draw.hpp"
+#include "look_draw.hpp"
 #include "menu_choices.hpp"
 
 #include "presence_data.hpp"
@@ -529,6 +530,7 @@ void home(online::OnlineLobby& lobby) {
     if (button("Log out", !lobby.busy())) lobby.logout();
     if (button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
     if (button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
+    if (button("Choose a look (website)")) online::open_website(online::WebPage::look, lobby.account());
     if (button("Player trade (website)")) online::open_website(online::WebPage::trade, lobby.account());
     website_buttons(lobby);
     ImGui::Spacing();
@@ -727,7 +729,7 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
         s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
         return;
     }
-    ImGui::SeparatorText(who->name.c_str());
+    { online::look::Name name(who->style); ImGui::SeparatorText(who->name.c_str()); }
     if (who->level > 0) ImGui::TextDisabled("Lv %d   %s", who->level, area_line(who->stage).c_str());
     const auto focus = [&] {
         if (s.card_focus && !ImGui::IsWindowAppearing()) {
@@ -954,6 +956,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                 ImGui::TableNextColumn();
                 const bool you = m.member == live->member;
                 const std::string tags = you && m.owner ? " (you, host)" : you ? " (you)" : m.owner ? " (host)" : "";
+                online::look::Name member_name(m.style);
                 if (you) wrapped_colored(kAccent, m.name + tags);
                 else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
                     // (A on another member's row: its player card below the table, round I1b.)
@@ -988,6 +991,10 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     }
     ImGui::SeparatorText("You");
     if (live && live->active) {
+        if (live->own_style & online::look::extras) {
+            { online::look::Name badge(live->own_style); ImGui::Text("Look: %s", online::look::label(live->own_style).c_str()); }
+            if (button("Change on the website")) online::open_website(online::WebPage::look, lobby.account());
+        }
         if (live->in_game) {
             if (!live->character.empty()) wrapped_disabled(live->character.c_str());
             if (!live->story.empty()) wrapped_disabled(live->story.c_str());
@@ -1286,6 +1293,7 @@ void draw_chat_section(OnlineUiState& s, ChatPlace place) {
                 const bool same = s.chat_card_member == line.sender;
                 s.chat_card_member = same ? 0 : line.sender;
                 s.chat_card_name = line.sender_name;
+                s.chat_card_style = line.style;
                 s.chat_card_step = 0;
                 s.chat_card_focus = !same;
             }
@@ -1309,7 +1317,7 @@ void draw_chat_section(OnlineUiState& s, ChatPlace place) {
                 s.chat_card_focus = false;
             }
         };
-        ImGui::SeparatorText(s.chat_card_name.c_str());
+        { online::look::Name badge(s.chat_card_style); ImGui::SeparatorText(s.chat_card_name.c_str()); }
         if (s.chat_card_step == 2) {
             wrapped(("Block " + s.chat_card_name + "? Neither of you sees the other's chat lines.").c_str());
             focus();
@@ -1543,8 +1551,11 @@ void draw_party_section(OnlineUiState& s, bool touch) {
         for (const auto& r : f.rows) {
             ImGui::PushID(int(r.member & 0x7FFFFFFF));
             const std::string name = r.name + (r.leader && r.you ? " (leader, you)" : r.leader ? " (leader)" : r.you ? " (you)" : "");
-            if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
-            else ImGui::TextUnformatted(name.c_str());
+            {
+                online::look::Name badge(r.style);
+                if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
+                else ImGui::TextUnformatted(name.c_str());
+            }
             std::string line = r.where;
             if (r.level > 0) line += "   Lv " + std::to_string(r.level);
             if (r.hp_max > 0) line += "   HP " + std::to_string(r.hp) + " / " + std::to_string(r.hp_max);
@@ -1587,8 +1598,11 @@ void draw_party_section(OnlineUiState& s, bool touch) {
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
                 const std::string name = r.name + (r.leader && r.you ? " (leader, you)" : r.leader ? " (leader)" : r.you ? " (you)" : "");
-                if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
-                else ImGui::TextUnformatted(name.c_str());
+                {
+                    online::look::Name badge(r.style);
+                    if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
+                    else ImGui::TextUnformatted(name.c_str());
+                }
                 ImGui::TableNextColumn();
                 ImGui::AlignTextToFramePadding();
                 if (r.connected) ImGui::TextUnformatted(r.where.c_str());

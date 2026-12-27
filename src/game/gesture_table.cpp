@@ -124,6 +124,14 @@ constexpr GestureShape kPlayDeadShape{.label = "Play Dead", .code = "playdead", 
 constexpr GestureShape kFightPoseShape{.label = "Fight Pose", .code = "fightpose", .parts = kFightPose};
 constexpr GestureShape kFightGuardShape{.label = "Fight Pose", .code = "fightpose", .parts = kFightGuard};
 
+// 128-129 use the digivolution scene clips, sampled without scene placement.
+constexpr std::array kShowOff{GesturePart{.clip = "enjoy", .blend = 8}};
+constexpr std::array kPowerUp{GesturePart{.clip = "entr", .first = 30, .blend = 8}};
+constexpr std::array kFinish{kShadowBox[0], kShadowBox[1], kShadowBox[2], kSpin[0], kSpin[1], kSpin[2], kVictory[0], kVictory[1]};
+constexpr GestureShape kShowOffShape{.label = "Show-off", .code = "showoff", .parts = kShowOff};
+constexpr GestureShape kPowerUpShape{.label = "Power Up", .code = "powerup", .parts = kPowerUp};
+constexpr GestureShape kFinishShape{.label = "Big Finish", .code = "bigfinish", .parts = kFinish};
+
 constexpr std::array kTable{
     GestureRow{.id = 1, .rookie = kVictoryShape, .digivolution = kVictoryShape},
     GestureRow{.id = 2, .weapon_hidden = true, .rookie = kWaveShape, .digivolution = kWaveShape},
@@ -138,6 +146,9 @@ constexpr std::array kTable{
     GestureRow{.id = 11, .stays = true, .lobby = true, .weapon_hidden = true, .hip_held = true, .rookie = kPlayDeadShape, .digivolution = kPlayDeadShape},
     GestureRow{.id = 12, .stays = true, .lobby = true, .rookie = kFightPoseShape, .digivolution = kFightPoseShape,
                .other = kFightGuardShape, .other_classes = kFightGuardClasses},
+    GestureRow{.id = 128, .weapon_hidden = true, .hip_held = true, .rookie = kShowOffShape, .digivolution = kShowOffShape},
+    GestureRow{.id = 129, .weapon_hidden = true, .hip_held = true, .rookie = kPowerUpShape, .digivolution = kPowerUpShape},
+    GestureRow{.id = 130, .weapon_hidden = true, .hip_held = true, .rookie = kFinishShape, .digivolution = kFinishShape},
 };
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; }

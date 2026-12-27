@@ -2746,10 +2746,24 @@ void chat_session() {
               world.hub.chat_sends[0].second.text == "hello room" && world.hub.chat_sends[0].second.target.empty(),
           "CHAT_SEND say with the cleaned line");
     const auto req0 = world.hub.chat_sends[0].second.req;
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{2, 0x153}), world.now);
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{1, 0x3D3}), world.now);
+    world.hub.send(2, w::Type::entrance_of, w::encode(w::EntranceOf{2}), world.now);
     world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::room, w::Chat::own, 2, "lee", "", "hello room"}), world.now);
+    world.hub.send(2, w::Type::look_of, {1, 2, 3}, world.now);
+    world.hub.send(2, w::Type::entrance_of, {1}, world.now);
     answer(req0, w::ChatResultCode::done);
     world.run(6.0);
     check(chat_count(s, "lee: hello room") == 1 && chat_count(s, chat::kNotSent) == 0, "the echo in the log, answered");
+    check(s.extra_gestures() && s.own_style() == 0x153 && s.style(1) == 0xD3, "look bits are private and a malformed style is harmless");
+    check(s.take_entrances() == std::vector<std::uint32_t>{2} && s.take_entrances().empty(), "an entrance is consumed once");
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{2, 1}), world.now);
+    world.run(.2);
+    check(!s.extra_gestures() && s.own_style() == 1, "an expired look keeps the mode mark");
+    bool preserved = false;
+    for (const auto& line : s.chat_log().lines())
+        if (line.text == "hello room" && line.style == 0x53) preserved = true;
+    check(preserved, "a change leaves the old chat line alone");
     // A whisper nobody can get: "kim is not available.".
     check(s.chat_enter("/w Kim psst", world.now), "a whisper");
     world.run(0.2);

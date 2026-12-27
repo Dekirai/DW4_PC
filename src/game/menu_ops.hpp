@@ -80,6 +80,7 @@ void set_follow_popup(Target t, bool on);
 void set_chat_box(Target t, const std::string& word); // "on", "whispers", "off"
 void set_chat_fade(Target t, int seconds);            // 5-30, 0: always
 void set_chat_timestamps(Target t, bool on);
+void set_other_looks(Target t, bool on);
 void set_chat_name_colours(Target t, bool on);
 void set_chat_hide_in_scenes(Target t, bool on);
 void set_chat_system_lines(Target t, bool on);

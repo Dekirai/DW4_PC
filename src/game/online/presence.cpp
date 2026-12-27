@@ -90,7 +90,7 @@ void PresenceTracks::read_gesture(const Track& track, Point& point) {
     point.presence.clip.clear();
     point.presence.flags |= wire::Presence::loop;
     const auto* row = find_gesture(name->id);
-    if (!track.v2 || !row || row->extra()) return;
+    if (!track.v2 || !row) return;
     point.gesture = name;
     if (!name->up) return;
     // A get-up fades in from the picture the gesture had when it was stopped:

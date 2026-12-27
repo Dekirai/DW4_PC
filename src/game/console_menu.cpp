@@ -1,5 +1,6 @@
 #include "console_internal.hpp"
 #include "chat_draw.hpp"
+#include "look_draw.hpp"
 
 #include "f1_lexicon.hpp"
 #include "host_view.hpp"
@@ -1543,8 +1544,10 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
         switch (r.kind) {
         case RowKind::section: {
             const std::string text = upper(r.label);
-            const ImVec2 ts = ink.size(15, text);
-            ink.text(15, tx, y1 - U(8) - ts.y, kDim, text);
+            ImVec2 ts = ink.size(15, text);
+            ink.text(15, tx, y1 - U(8) - ts.y, online::look::name_colour(r.name_style, kDim), text);
+            online::look::badges(ink.dl, r.name_style, {tx + ts.x, y1 - U(8) - ts.y}, U(15));
+            ts.x += U(15) * float(online::look::marks(r.name_style));
             if (r.side) draw_side(x1 - pad);
             else ink.dl->AddLine(ImVec2(tx + ts.x + U(10), y1 - U(8) - ts.y * 0.5f), ImVec2(x1 - pad, y1 - U(8) - ts.y * 0.5f), kHair, 1.0f);
             continue;
@@ -1686,7 +1689,7 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             cy = y0 + std::max(U(10), (g.h - block) * 0.5f);
         }
         if (r.chat_text.empty()) ink.text(19, lx, cy, label_col, r.label, g.label_w);
-        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {lx, cy}, label_col);
+        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {lx, cy}, online::look::name_colour(r.name_style, label_col));
         float ly = cy + g.label_h;
         if (!r.note.empty()) {
             if (g.note_below) {

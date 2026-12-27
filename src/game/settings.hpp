@@ -223,6 +223,7 @@ struct Settings {
     // a mode until 0.2.10, as auto without the own tag.
     std::string overhead_labels = "auto";
     bool own_label = true;
+    bool other_looks = true;
     int label_scale = 100;
     bool label_numbers = false;
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,

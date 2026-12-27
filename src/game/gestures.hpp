@@ -39,13 +39,16 @@ struct GesturePlace {
     int lead = 0;             // a start lies this many steps ahead (kGestureLead while others are in the instance)
     std::uint8_t local = 0xF; // a bit per slot played at this machine
     bool show_others = true;  // [gestures] show_others (the other slots only)
+    bool online = false;      // relay messages can carry another player's extras
+    bool extras = false;      // the relay grants permission to start extras here
     bool operator==(const GesturePlace&) const = default;
 };
 
 enum class GestureAnswer : std::uint8_t {
     accepted,   // it starts once the figure stands
     stopped,    // the same staying gesture again: it ends
-    unknown,    // no such gesture (or an extra)
+    unknown,    // no such gesture
+    locked,     // online boosters only
     lobby_only,
     wait,       // too many in a short time (wait_left)
     no_figure,  // no player of this machine in that slot

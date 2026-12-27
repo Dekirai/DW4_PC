@@ -1,5 +1,6 @@
 // The overhead name tags' ImGui drawing (overhead_labels.hpp).
 #include "overhead_labels.hpp"
+#include "look_draw.hpp"
 
 #include <imgui.h>
 
@@ -77,7 +78,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
     const auto boxes = layout_overhead_labels(labels, view, rule, players, [&](const OverheadLabel& label) {
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
-        const float name_width = name_size.x + level_size.x + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
+        const float name_width = name_size.x + level_size.x + float(online::look::marks(label.style)) * text_size + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
@@ -117,7 +118,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
         const float mark = label.slot >= 0 ? stripe + 3.0f * scale : 0.0f;
-        const float total = mark + name_size.x + level_size.x;
+        const float total = mark + name_size.x + level_size.x + float(online::look::marks(label.style)) * text_size;
         y = box.y + box.mark_height;
         if (!label.note.empty()) {
             const ImVec2 note = note_size(label);
@@ -133,7 +134,14 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         }
         const auto [red, green, blue] = label_name_colour(label);
         outlined_text(list, font, text_size, ImVec2(tx, y), colour(red, green, blue, alpha), alpha, label.name.c_str());
-        outlined_text(list, font, small_size, ImVec2(tx + name_size.x, y + name_size.y - level_size.y), colour(0.8f, 0.9f, 1.0f, alpha), alpha,
+        tx += name_size.x;
+        const auto mark_cell = [&](char32_t c) {
+            online::look::draw_cell(list, c, {tx + text_size * .5f, y + name_size.y * .5f}, text_size, alpha);
+            tx += text_size;
+        };
+        if (online::look::symbol(label.style)) mark_cell(online::look::symbol_cell(label.style));
+        if (label.style & online::look::randomizer) mark_cell(online::look::mode_cell);
+        outlined_text(list, font, small_size, ImVec2(tx, y + name_size.y - level_size.y), colour(0.8f, 0.9f, 1.0f, alpha), alpha,
                       level);
     }
 }

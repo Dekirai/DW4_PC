@@ -27,7 +27,8 @@ const char* grey_of(const GestureRow& row, int species, bool active, bool lobby,
 
 } // namespace
 
-void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown) {
+void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown,
+                     bool online, bool extras) {
     ui.active = active;
     const auto fill = [&](GestureButton& button, const GestureRow* row) {
         if (!row) {
@@ -38,16 +39,16 @@ void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool 
         button.label = gesture_shape(*row, species, 'D').label; // (the same with every weapon)
         button.playing = shown.id == int(row->id);
         button.stops = button.playing && row->stays && !shown.up;
-        button.grey = grey_of(*row, species, active, lobby, wait, button.stops);
+        button.grey = row->extra() && !(online && extras) ? kGestureBooster : grey_of(*row, species, active, lobby, wait, button.stops);
     };
     for (std::size_t place = 0; place < ui.wheel.size(); ++place) {
         const GestureRow* row = find_gesture(settings.gesture_wheel[place]);
-        fill(ui.wheel[place], row && !row->extra() ? row : nullptr);
+        fill(ui.wheel[place], row);
     }
     // (The buttons are filled in place: this runs every pass.)
     std::size_t count = 0;
     for (const GestureRow& row : gesture_table()) {
-        if (row.extra()) continue;
+        if (row.extra() && !online) continue;
         if (count == ui.all.size()) ui.all.emplace_back();
         fill(ui.all[count++], &row);
     }

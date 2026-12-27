@@ -1,0 +1,11 @@
+{
+  "format": "dw4-looks/1",
+  "bits": { "randomizer": 1, "symbol": 6, "colour": 56, "floor": 192, "extrasSelf": 256, "firstChoiceSelf": 512 },
+  "symbols": ["No look", "Star", "Egg"],
+  "colours": [
+    ["Sand", "C0A880"], ["Jade", "60C0A8"], ["Mint", "C0F0D8"],
+    ["Peach", "F4C0B0"], ["Steel", "8CB8C0"], ["Rose", "CC99A8"]
+  ],
+  "floor": ["Nothing", "Ring", "Trail"],
+  "gestures": { "128": "Show-off", "129": "Power Up", "130": "Big Finish" }
+}

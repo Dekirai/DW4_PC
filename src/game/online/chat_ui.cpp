@@ -1,5 +1,6 @@
 // The online chat's PC input line and the box's rules (chat_ui.hpp).
 #include "chat_ui.hpp"
+#include "look.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -13,7 +14,7 @@ std::u32string emote_text(std::u32string_view text) {
     out.reserve(text.size());
     while (!text.empty()) {
         std::size_t count = 1;
-        char32_t cell = emote_at(text.front()) ? U'?' : text.front();
+        char32_t cell = emote_at(text.front()) || look::cell(text.front()) ? U'?' : text.front();
         if (cell == U':') {
             for (std::size_t i = 0; i < kEmotes.size(); ++i) {
                 const auto code = kEmotes[i].code;
@@ -222,10 +223,11 @@ std::uint32_t line_colour(const Line& line) {
     return 0xFFFFFFFFu;
 }
 
-std::uint32_t name_colour(const Line& line) {
+std::uint32_t name_colour(const Line& line, bool other_looks) {
     if (line.flags & w::Chat::staff) return 0xFFD24BFFu;
     if (line.flags & w::Chat::friend_) return 0x6EB4FFFFu;
     if (line.flags & w::Chat::party) return 0x7DE67DFFu;
+    if (const auto ink = look::ink(look::visible(line.style, (line.flags & w::Chat::own) != 0, other_looks))) return ink;
     return line_colour(line);
 }
 
@@ -242,7 +244,7 @@ std::string clock_text(std::int64_t wall) {
     return text;
 }
 
-std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_chars) {
+std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_chars, bool other_looks) {
     std::string prefix = timestamps ? clock_text(line.wall) + " " : std::string();
     const std::string shown = display(line);
     // (The name comes first in a line of the lobby, room, instance or party;
@@ -254,7 +256,18 @@ std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_cha
     // (A Global line's "(G) " mark goes with the name.)
     if (named) name = length(line.sender_name) + (line.channel == C::global ? 4 : 0);
     auto text = w::decode_utf8(prefix + shown).value_or(U"?");
+    // A user-supplied string never creates a trusted mark.
+    std::replace_if(text.begin(), text.end(), look::cell, U'?');
     if (name_chars) *name_chars = named ? length(prefix) + name : 0;
+    if (line.style && (named || (line.channel == C::whisper_from && !line.sender_name.empty()))) {
+        auto after = length(prefix) + (named ? name : 5 + length(line.sender_name));
+        const auto style = look::visible(line.style, (line.flags & w::Chat::own) != 0, other_looks);
+        if (after <= text.size()) {
+            if (look::symbol(style)) text.insert(after++, 1, look::symbol_cell(style));
+            if (style & look::randomizer) text.insert(after, 1, look::mode_cell);
+            if (name_chars && named) *name_chars += std::size_t(look::marks(style));
+        }
+    }
     if (line.channel == C::system || line.channel == C::warn || line.channel == C::notice) return text;
     // Keep names, timestamps and channel marks literal (including their
     // colour ranges). Only the player's message can contain emotes.
@@ -288,7 +301,7 @@ BoxView box_view(const Log& log, const BoxInput& given, float width, const std::
             break;
         }
         std::size_t name = 0;
-        const auto parts = wrap(box_text(line, in.timestamps, &name), width, measure);
+        const auto parts = wrap(box_text(line, in.timestamps, &name, in.other_looks), width, measure);
         const bool full = in.typing || in.scroll > 0;
         const float alpha = full ? 1.0f : fade(in.now - line.at, in.show_seconds);
         for (std::size_t k = parts.size(); k-- > 0;) {

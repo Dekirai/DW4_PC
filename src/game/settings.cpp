@@ -465,6 +465,7 @@ Settings Settings::parse(IniFile document) {
         }
     }
     settings.overhead_labels = ini.get_or("hud", "overhead_labels", settings.overhead_labels);
+    settings.other_looks = ini.get_bool("hud", "other_looks", true);
     settings.own_label = ini.get_bool("hud", "own_label", settings.own_label);
     {
         // "others" (every tag but the own one) was a mode of its own until
@@ -654,6 +655,7 @@ void Settings::store() {
     }
     ini_.set("hud", "overhead_labels", overhead_labels);
     ini_.set_bool("hud", "own_label", own_label);
+    ini_.set_bool("hud", "other_looks", other_looks);
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set("hud", "next_level", next_level);

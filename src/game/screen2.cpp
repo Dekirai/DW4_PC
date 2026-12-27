@@ -12,6 +12,8 @@
 #include "dw4/engine/managers.hpp"
 
 #include <imgui.h>
+#include "look_draw.hpp"
+#include "online/website.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -253,6 +255,10 @@ void online_panel(const Screen2Online& online, Screen2Place place, Screen2Menu* 
     if (!lobby->error().empty()) ImGui::TextColored(ImVec4(1.0f, 0.5f, 0.4f, 1.0f), "%s", lobby->error().c_str());
     // The running instance (the relay's INSTANCE_INFO).
     if (const RoomLive* live = online.live; live && live->active) {
+        if (live->own_style & dw4::game::online::look::extras) {
+            const auto text = "Look: " + dw4::game::online::look::label(live->own_style) + " (website)";
+            if (ImGui::Button(text.c_str())) dw4::game::online::open_website(dw4::game::online::WebPage::look, {});
+        }
         ImGui::SeparatorText("Instance");
         if (live->wid == 0) ImGui::TextUnformatted("Your home instance");
         else if (live->is_host) ImGui::Text("Your instance (%s)", visibility_name(live->visibility));
@@ -271,6 +277,7 @@ void online_panel(const Screen2Online& online, Screen2Place place, Screen2Menu* 
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 const bool own = m.member == live->member;
+                dw4::game::online::look::Name badge(m.style);
                 if (own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", m.name.c_str());
                 else ImGui::TextUnformatted(m.name.c_str());
                 if (m.owner) {

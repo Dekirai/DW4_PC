@@ -265,7 +265,7 @@ engine::ObjectView find_info(const IgbDocument& document, std::string_view type,
     for (const auto& element : document.object_list(*document.info_list_reference)) {
         if (!element) continue;
         engine::ObjectView info(&document, *element);
-        if (info.type() == type && info.name() == name) return info;
+        if (info.type() == type && (name.empty() || info.name() == name)) return info;
     }
     return {};
 }
@@ -303,6 +303,13 @@ struct GestureForm::Impl {
     int species = 0;
     std::shared_ptr<const IgbDocument> document; // (the views below point into it)
     std::unique_ptr<engine::AnimationDatabase> database;
+    std::shared_ptr<const IgbDocument> scene_document;
+    std::unique_ptr<engine::AnimationDatabase> scene;
+    std::vector<int> scene_bones;
+
+    auto* source(std::string_view name) const {
+        return name == "enjoy" || name == "entr" ? scene.get() : database.get();
+    }
     engine::ObjectView model; // the model instance's node
     engine::Skeleton none;    // skeleton() of a package without a model
     int root = -1, hip = -1;
@@ -333,7 +340,8 @@ struct GestureForm::Impl {
     const engine::Skeleton& skeleton() const { return database->skeleton(); }
 
     ClipLength length(std::string_view name) const {
-        const auto* clip = database ? database->clip(name) : nullptr;
+        const auto* db = source(name);
+        const auto* clip = db ? db->clip(name) : nullptr;
         if (!clip) return {};
         // The stream has a key each 1/30 s and one, partial, at or behind the
         // end: that one is left out.
@@ -343,7 +351,9 @@ struct GestureForm::Impl {
 
     bool locals(std::string_view name, float key, std::vector<Mat4>& out) {
         if (!database) return false;
-        const auto* clip = database->clip(name);
+        auto* db = source(name);
+        if (!db) return false;
+        const auto* clip = db->clip(name);
         if (!clip) return false;
         // The clips of this database loop (no MOTIONSET ever set them): a clip
         // played once would hold at its duration - 1/30 s, before its last
@@ -355,7 +365,23 @@ struct GestureForm::Impl {
         motion.clip = name;
         // (Half a unit of the clock's 2^18 ns on top: to the nearest one, not down.)
         motion.clock.base = std::int64_t(at * (1e9 / 30.0)) + (1 << 17);
-        return engine::motion_locals(*database, motion, 0, out);
+        if (db == database.get()) return engine::motion_locals(*database, motion, 0, out);
+
+        // A scene has its own hierarchy, translation mask and travel (even
+        // through the floor). Keep the player's bone lengths and root. Copy
+        // rotations by name, and only the height of the hip. Imperialdramon
+        // FM never lands in enjoy, so its hip stays at its own idle height.
+        std::vector<Mat4> sampled;
+        if (!engine::motion_locals(*db, motion, 0, sampled) || !locals("waitD", 0, out) || out.size() != scene_bones.size()) return false;
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const int j = scene_bones[i];
+            if (j < 0 || std::size_t(j) >= sampled.size()) continue;
+            const auto& from = sampled[std::size_t(j)];
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c) out[i](r, c) = from(r, c);
+            if (int(i) == hip && !(species == 11 && name == "enjoy")) out[i](3, 1) = from(3, 1);
+        }
+        return true;
     }
 
     // The lowest point of the drawn mesh in actor space for bone locals of the
@@ -557,6 +583,24 @@ GestureForm::GestureForm(int species, std::shared_ptr<const IgbDocument> documen
 }
 
 GestureForm::~GestureForm() = default;
+
+bool GestureForm::has_scene() const { return bool(impl_->scene_document); }
+
+void GestureForm::attach_scene(std::shared_ptr<const IgbDocument> document) {
+    auto& d = *impl_;
+    if (!document || !d.database || d.scene_document) return;
+    d.scene_document = std::move(document);
+    try {
+        const auto action = find_info(*d.scene_document, "beAction2Info", {});
+        if (!action || !action.ref(8)) return;
+        auto db = std::make_unique<engine::AnimationDatabase>(action.ref(8));
+        if (!db->skeleton().valid || !db->clip("enjoy") || !db->clip("entr")) return;
+        for (const auto& name : d.skeleton().names) d.scene_bones.push_back(bone_of(db->skeleton().names, name));
+        d.scene = std::move(db);
+    } catch (const std::exception&) {
+        d.scene.reset(); // the base gestures are independent of this package
+    }
+}
 
 bool GestureForm::valid() const { return impl_->database != nullptr; }
 int GestureForm::species() const { return impl_->species; }

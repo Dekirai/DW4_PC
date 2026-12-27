@@ -69,7 +69,7 @@ std::string drawn(std::string_view utf8) {
 // version cannot play).
 int gesture_of(std::string_view word) {
     const GestureRow* row = find_gesture(word);
-    return row && !row->extra() ? int(row->id) : 0;
+    return row ? int(row->id) : 0;
 }
 } // namespace
 

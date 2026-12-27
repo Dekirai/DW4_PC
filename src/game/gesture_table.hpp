@@ -1,8 +1,8 @@
 #pragma once
 
-// Gestures: the table. Twelve body motions a player may ask his Digimon for,
-// all put together from clips that every player form already has (the 82
-// clips of its p_ package). A gesture is a picture only: in the simulation
+// Gestures: the table. Twelve public and three extra motions a player may ask his Digimon for,
+// all put together from clips that every player form already has (the p_ and
+// s_ packages). A gesture is a picture only: in the simulation
 // the Digimon stands (SQ_WAIT), so nothing of it is in a save, a snapshot, a
 // state hash or an input.
 //

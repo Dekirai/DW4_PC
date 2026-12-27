@@ -49,6 +49,8 @@ const char* type_name(Type type) noexcept {
     case Type::gesture: return "GESTURE";
     case Type::gesture_of: return "GESTURE_OF";
     case Type::run_totals: return "RUN_TOTALS";
+    case Type::look_of: return "LOOK_OF";
+    case Type::entrance_of: return "ENTRANCE_OF";
     case Type::run_totals_of: return "RUN_TOTALS_OF";
     case Type::plan: return "PLAN";
     case Type::choice: return "CHOICE";
@@ -2038,6 +2040,30 @@ GestureWire decode_gesture(std::span<const std::uint8_t> b) {
     r.end();
     return m;
 }
+std::vector<std::uint8_t> encode(const LookOf& m) {
+    Writer w;
+    w.u32(m.member);
+    w.u32(m.style);
+    return std::move(w.out);
+}
+LookOf decode_look_of(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    const LookOf m{r.u32(), r.u32()};
+    r.end();
+    return m;
+}
+std::vector<std::uint8_t> encode(const EntranceOf& m) {
+    Writer w;
+    w.u32(m.member);
+    return std::move(w.out);
+}
+EntranceOf decode_entrance_of(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    const EntranceOf m{r.u32()};
+    r.end();
+    return m;
+}
+
 std::vector<std::uint8_t> encode(const GestureOf& m) {
     Writer w;
     w.u32(m.member);

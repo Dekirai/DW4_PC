@@ -39,6 +39,7 @@ inline constexpr const char* randomizer_lock(bool session, bool online_world) {
 struct RoomLive {
     bool active = false;                 // the world session runs
     std::string code, name;              // (unused since round I1a)
+    std::uint32_t own_style = 0;
     std::uint32_t member = 0xFFFFFFFFu;  // the own member id
     int own_slot = 0;                    // the engine slot in the own instance
     std::uint32_t inst = 0;
@@ -62,6 +63,7 @@ struct RoomLive {
         std::uint32_t inst = 0;
         int level = 0, hp = 0, max_hp = 0;
         bool connected = false, lagging = false, owner = false; // owner: the instance's host
+        std::uint32_t style = 0;
     };
     std::vector<Member> members;         // the instance's players (INSTANCE_INFO)
     // Round I1b (19.30.6): the *Go along* box: one row per offer (newest
@@ -135,6 +137,7 @@ struct PartyFacts {
         // for this member runs (its line: `line`).
         bool out = false, following = false, cancellable = false;
         std::string join_grey, line;
+        std::uint32_t style = 0;
     };
     std::vector<Row> rows;               // in the order they joined
     // The follow popup while it shows (0: none), for the lower screen.
@@ -269,6 +272,7 @@ struct OnlineUiState {
     bool chat_phrases_open = false;
     std::uint32_t chat_card_member = 0;
     std::string chat_card_name;
+    std::uint32_t chat_card_style = 0;
     int chat_card_step = 0;
     bool chat_card_focus = false;
     // The place whose Write field takes the keyboard next (Whisper on a card;

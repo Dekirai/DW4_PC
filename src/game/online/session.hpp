@@ -1,5 +1,7 @@
 #pragma once
 
+#include "look.hpp"
+
 // The DW4R2 client (docs/SEAMLESS.md 3.4, 6.3-6.10; round I1a's world, 19):
 // one world session per account, over one relay connection, across all of the
 // member's stage groups (the wire's "instances", `inst`) at home and in the
@@ -364,6 +366,17 @@ public:
     // The relation flags of a member's last PRESENCE / MEMBER_INFO (wire::
     // MemberInfo: 1 friend, 2 party, 4 staff tag, 8 in the own instance).
     std::uint8_t member_flags(std::uint32_t member) const;
+    std::uint32_t own_style() const { return style(member_id_); }
+    bool extra_gestures() const { return (own_style() & look::extras) != 0; }
+    std::uint32_t style(std::uint32_t member) const {
+        const auto it = styles_.find(member);
+        return it == styles_.end() ? 0u : it->second;
+    }
+    std::vector<std::uint32_t> take_entrances() {
+        std::vector<std::uint32_t> result;
+        result.swap(entrances_);
+        return result;
+    }
     // Release 0.2.6 (the name tags): the member in a GameSystem slot of the
     // own instance (nullopt: none known yet), and a member's account name as
     // this session heard it (MEMBER_INFO, a notice, chat, the party; empty:
@@ -1200,6 +1213,8 @@ private:
     wire::Visibility arrival_visibility_{};
     std::optional<wire::InstanceInfo> instance_;
     std::map<std::uint32_t, std::uint8_t> member_flags_;
+    std::map<std::uint32_t, std::uint32_t> styles_;
+    std::vector<std::uint32_t> entrances_;
     bool instance_gone_ = false;      // the local way home is due (19.6.10)
     bool leave_wanted_ = false;       // a *Leave instance* waiting until the INTENT can go
     std::string gone_notice_;         // its text once the departure ran

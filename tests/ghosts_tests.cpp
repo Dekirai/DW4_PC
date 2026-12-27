@@ -7,6 +7,7 @@
 // gesture over its idle and back, and the towns' relaxed idle.
 #include "gesture_pose.hpp"
 #include "ghost_figures.hpp"
+#include "lobby_looks.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/resources.hpp"
@@ -585,10 +586,45 @@ void broken_packages(dw4::MountedResources resources) {
     }
     check(town.loaded_forms() == 1 && town.drawn() == 0 && town.requested_packages() == 3, "no figure, asked for once");
 }
+void lobby_looks() {
+    using namespace online::look;
+    LobbyLooks looks;
+    check(town("stagML02") && town("stagml11") && town("stagML14") && !town("stagIS08") && !town("stagML15"), "town floor stages");
+    const auto ring = [](auto) { return 0x52u; };
+    const auto path = [](auto) { return 0x92u; };
+    const auto plain = [](auto) { return 1u; };
+    const Vec3f p{0, 0, 0};
+    std::vector<LobbyLooks::Figure> figures;
+    for (std::uint32_t n = 2; n <= 35; ++n) figures.push_back({n, {float(n), 0, 0}});
+    check(!looks.draw("stag0101", 1, p, figures, {}, ring, true, false, 1), "no floor in a field");
+    check(!looks.draw("stagML02", 1, p, figures, {}, plain, true, false, 1), "no floor for R alone");
+    const auto one = looks.draw("stagML02", 1, p, figures, {}, ring, false, false, 2);
+    check(one && !one->state.depth_write && one->state.depth_test && one->state.blend_enabled && one->geometry->streamed, "a single depth-tested ring");
+    const auto size = one->geometry->positions.size();
+    check(size && one->geometry->colors.size() == size && (one->geometry->colors[0] & 0xFFFFFF) == 0xA8C060, "Jade in RGBA memory order");
+    check(looks.draw("stagML02", 1, p, figures, {}, ring, true, false, 3)->geometry->positions.size() == size * 31, "own and thirty guests");
+    check(looks.draw("stagML02", 1, p, figures, {}, ring, true, true, 4)->geometry->positions.size() == size * 11, "own and ten on handheld");
+    auto trail = [&](double now, float x, std::string_view stage = "stagML02") {
+        return looks.draw(stage, 1, Vec3f{x, 0, 0}, {}, {}, path, true, false, now)->geometry->positions.size();
+    };
+    check(trail(5, 0) == 4 && trail(5.2, 3) == 8 && trail(5.4, 80) == 4 && trail(5.6, 82, "stagML11") == 4 && trail(7, 85, "stagML11") == 4,
+          "one second, no line after warp or stage change");
+    const auto arrival = [](auto) { return 0x12u; };
+    const std::vector<std::uint32_t> ids{2, 3, 4, 5};
+    check(!looks.draw("stagML02", 1, p, {}, ids, arrival, true, false, 10), "wait for the actual figure");
+    (void)looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 11);
+    auto active = looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 11.5);
+    check(active && active->geometry->positions.size() == 3 * 18 * 4, "only three arrivals together");
+    check(!looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 13), "no replay");
+    (void)looks.draw("stagML02", 1, p, {}, ids, arrival, true, false, 14);
+    (void)looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 17.1);
+    check(!looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 17.5), "the three-second wait is bounded");
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
+        lobby_looks();
         placement();
         insert_points();
         camera_fade();

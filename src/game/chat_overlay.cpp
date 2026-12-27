@@ -2,6 +2,7 @@
 #include "chat_overlay.hpp"
 
 #include "chat_draw.hpp"
+#include "look_draw.hpp"
 #include "host_view.hpp"
 #include "online/session.hpp"
 #include "settings.hpp"
@@ -91,12 +92,16 @@ float chat_run(const ChatInk& ink, std::u32string_view text, ImDrawList* draw, I
     const auto alpha = (colour >> IM_COL32_A_SHIFT) & 255;
     float advance = 0;
     while (!text.empty()) {
-        if (const auto* emote = chat::emote_at(text.front())) {
+        if (online::look::cell(text.front())) {
+            if (draw) online::look::draw_cell(draw, text.front(), {at.x + advance + ink.px * .5f, at.y + ink.px * .5f}, ink.px, float(alpha) / 255);
+            advance += ink.px;
+            text.remove_prefix(1);
+        } else if (const auto* emote = chat::emote_at(text.front())) {
             if (draw) draw_chat_emote(draw, emote->face, {at.x + advance + ink.px * 0.5f, at.y + ink.px * 0.5f}, ink.px, float(alpha) / 255.0f);
             advance += ink.px;
             text.remove_prefix(1);
         } else {
-            const auto count = std::size_t(std::find_if(text.begin(), text.end(), chat::emote_at) - text.begin());
+            const auto count = std::size_t(std::find_if(text.begin(), text.end(), [](char32_t c) { return chat::emote_at(c) || online::look::cell(c); }) - text.begin());
             const std::string run = online::wire::encode_utf8(text.substr(0, count));
             if (draw) {
                 if (shadow) draw->AddText(ink.font, ink.px, {at.x + advance + 1, at.y + 1}, IM_COL32(0, 0, 0, alpha * 3 / 4), run.c_str());
@@ -284,6 +289,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     in.typing = typing;
     in.system_lines = settings.chat_system_lines;
     in.global = settings.chat_global;
+    in.other_looks = settings.other_looks;
     in.timestamps = settings.chat_timestamps;
     in.show_seconds = settings.chat_fade;
     in.scroll = scroll_;
@@ -315,7 +321,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
         float y = top + pad;
         for (const auto& r : view.rows) {
             const std::uint32_t colour = chat::line_colour(*r.line);
-            const std::uint32_t name = settings.chat_name_colours ? chat::name_colour(*r.line) : colour;
+            const std::uint32_t name = settings.chat_name_colours ? chat::name_colour(*r.line, settings.other_looks) : colour;
             const auto text = std::u32string_view(r.text);
             const auto prefix = text.substr(0, r.name);
             ImVec2 at{left + pad, std::round(y + (row - ink.px) * 0.5f)};

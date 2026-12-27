@@ -16,6 +16,7 @@
 #include "mods.hpp"
 #include "online/character_texts.hpp"
 #include "online/chat_ui.hpp"
+#include "online/look.hpp"
 #include "online/cpu_gate.hpp"
 #include "online/lobby.hpp"
 #include "online_ui.hpp"
@@ -1605,6 +1606,8 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
     b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
     b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
+    b.action("online.home.look", "Choose a look", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc =
+        "Open the website to choose your Discord booster look.";
     b.action("online.home.trade", "Player trade", [&lobby] { online::open_website(online::WebPage::trade, lobby.account()); }).desc =
         "Open the trading page. Leave the world before exchanging items or Bits.";
     // (0.2.6 W9: the website's pages in the system browser.)
@@ -1867,6 +1870,8 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
             const bool you = m.member == live->member;
             const std::string tags = you && m.owner ? " (you, host)" : you ? " (you)" : m.owner ? " (host)" : "";
             Row& r = b.add(RowKind::entry, "online.member." + std::to_string(m.member), m.name + tags);
+            r.name_style = m.style;
+            r.chat_text = online::look::marked(m.style, m.name, tags);
             r.desc = area_line(m.stage) + (m.level > 0 ? "   Lv " + std::to_string(m.level) : std::string());
             r.right = !m.connected ? "reconnecting" : m.lagging ? "lagging" : "online";
             r.right_tone = !m.connected || m.lagging ? InfoTone::warn : InfoTone::ok;
@@ -1903,6 +1908,10 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
         } else {
             b.info(std::string("Your online character starts new: Play takes you to Create Digimon (your save on ") + kThisMachine + " is not used).");
         }
+    }
+    if (live && live->active && (live->own_style & online::look::extras)) {
+        b.action("online.look", "Look: " + online::look::label(live->own_style),
+                 [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc = "Change on the website.";
     }
     world_counts(b, lobby);
     if (live && live->leave_prompt) {
@@ -2139,6 +2148,8 @@ void online_party(Builder& b) {
         for (const auto& m : f.rows) {
             const std::string marks = m.leader && m.you ? " (leader, you)" : m.leader ? " (leader)" : m.you ? " (you)" : "";
             Row& r = b.add(RowKind::entry, "party.member." + std::to_string(m.member), m.name + marks);
+            r.name_style = m.style;
+            r.chat_text = online::look::marked(m.style, m.name, marks);
             std::string desc = m.where;
             if (m.level > 0) desc += "   Lv " + std::to_string(m.level);
             if (m.hp_max > 0) desc += "   HP " + std::to_string(m.hp) + " / " + std::to_string(m.hp_max);
@@ -2207,6 +2218,7 @@ void online_party_member(Builder& b, std::uint32_t member) {
         menu_log("menu: page " + st.nav.path() + " (the party member's page closed)");
     };
     b.section(who->name);
+    b.page.rows.back().name_style = who->style;
     b.info(who->where + (who->level > 0 ? "   Lv " + std::to_string(who->level) : std::string()), InfoTone::normal);
     if (who->following) {
         b.info(who->line);
@@ -2266,6 +2278,7 @@ void online_card(Builder& b, std::uint32_t member, bool reasons) {
         menu_log("menu: page " + st.nav.path() + " (the player card closed)");
     };
     b.section(who->name);
+    b.page.rows.back().name_style = who->style;
     if (who->level > 0) b.info("Lv " + std::to_string(who->level) + "   " + area_line(who->stage), InfoTone::normal);
     if (reasons) {
         b.info("Report " + who->name + " for:", InfoTone::normal);
@@ -2521,7 +2534,8 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
         Row& r = b.add(RowKind::entry, "chat.line." + std::to_string(line.seq), line.text);
         r.chat_text = line.rich;
         r.ok_hint = "Player card";
-        r.run = [&st, &ui, member = line.sender, name = line.sender_name] {
+        r.run = [&st, &ui, member = line.sender, name = line.sender_name, style = line.style] {
+            ui.chat_card_style = style;
             ui.chat_card_member = member;
             ui.chat_card_name = name;
             st.nav.open_page("card");
@@ -2599,6 +2613,7 @@ void online_chat_card(Builder& b, bool reasons) {
     const std::uint32_t member = ui->chat_card_member;
     const std::string name = ui->chat_card_name;
     b.section(name);
+    b.page.rows.back().name_style = ui->chat_card_style;
     if (reasons) {
         b.info("Report " + name + " for:", InfoTone::normal);
         for (const auto& reason : online::chat::kReportReasons)
@@ -2662,6 +2677,8 @@ void online_chat(Builder& b) {
         .desc = "The time of each line in the box.";
     b.toggle("chat.name_colours", "Name colours", settings.chat_name_colours, [&view](bool on) { ops::set_chat_name_colours(host_ops(view), on); })
         .desc = "Staff gold, friends blue, party green.";
+    b.toggle("chat.other_looks", "Looks of other players", settings.other_looks, [&view](bool on) { ops::set_other_looks(host_ops(view), on); })
+        .desc = "Name colours, symbols and lobby effects. The R for Randomizer stays visible.";
     b.toggle("chat.hide_in_scenes", "Hide in scenes", settings.chat_hide_in_scenes,
              [&view](bool on) { ops::set_chat_hide_in_scenes(host_ops(view), on); })
         .desc = "No box during movies and story scenes.";

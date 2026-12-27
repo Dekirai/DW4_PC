@@ -18,6 +18,7 @@ enum class GesturePad : std::uint8_t;
 
 inline constexpr const char* kGesturesTitle = "Gestures";
 inline constexpr const char* kGestureWait = "Wait a moment";
+inline constexpr const char* kGestureBooster = "Discord boosters online only";
 inline constexpr const char* kGestureLobbyOnly = "Only in the lobby";
 inline constexpr const char* kGestureNotPlaying = "Only while you play"; // no stage runs (the title, a loading stage)
 inline constexpr const char* kGestureStandStill = "Stand still to use a gesture.";
@@ -49,7 +50,8 @@ struct GestureUi {
 };
 // `species`: the own form (-1 unknown); `wait`: Gestures::wait_left; `shown`: Gestures::shown.
 // (`play` stays as it is: the host takes it out.)
-void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown);
+void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown,
+                     bool online = false, bool extras = false);
 
 // ---- The texts both menus' pages share
 // How the wheel is opened, a line per device that has a button or key for it.

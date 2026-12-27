@@ -82,6 +82,9 @@ class GestureForm {
 public:
     GestureForm(int species, std::shared_ptr<const IgbDocument> document);
     ~GestureForm();
+    // Optional s_ document. Only requested for the two gestures made from scene clips.
+    bool has_scene() const;
+    void attach_scene(std::shared_ptr<const IgbDocument> document);
     GestureForm(const GestureForm&) = delete;
     GestureForm& operator=(const GestureForm&) = delete;
 

@@ -348,7 +348,21 @@ void GhostFigures::use_weapon(const std::string& name) {
     weapons_.emplace(name, std::move(entry));
 }
 
-GestureForm* GhostFigures::gesture_form(int species) {
+GestureForm* GhostFigures::gesture_form(int species, int id) {
+    if (id == 128 || id == 129) {
+        auto* clips = gesture_form(species);
+        if (!clips || clips->has_scene()) return clips;
+        const auto path = package("s_" + std::string(form_by_species(species)->model).substr(2));
+        if (!request(path)) return nullptr;
+        std::shared_ptr<const IgbDocument> document;
+        {
+            std::lock_guard lock(mutex_);
+            if (const auto found = done_.find(path); found != done_.end()) document = found->second;
+            else if (!failed_.contains(path)) return nullptr;
+        }
+        clips->attach_scene(std::move(document));
+        return clips;
+    }
     if (species == engine::extra_forms::kuzuhamon) return nullptr; // (its own playback draws it: no gesture)
     if (const auto found = gesture_forms_.find(species); found != gesture_forms_.end()) return found->second.get();
     const auto* form = form_by_species(species);
@@ -605,6 +619,7 @@ void GhostFigures::update(std::vector<GhostTarget> targets, std::optional<Vec3f>
 void GhostFigures::clear() {
     figures_.clear();
     drawn_ = 0;
+    presented_.clear();
 }
 
 void GhostFigures::pose(Figure& f, Model& m, double now) {
@@ -685,7 +700,7 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
     if (f.gesture == 0 && f.shown == 0 && f.from.empty() && f.last.empty()) return;
     const auto& own = m.database->skeleton();
     const auto* row = find_gesture(f.gesture);
-    GestureForm* form = row && !f.locals.empty() ? gesture_form(f.species) : nullptr;
+    GestureForm* form = row && !f.locals.empty() ? gesture_form(f.species, row->id) : nullptr;
     GestureSpot spot;
     bool asked = false;
     if (form) {
@@ -749,6 +764,7 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
 void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shadow, const engine::FrameCamera& camera,
                         std::optional<Vec3f> own, double now) {
     drawn_ = 0;
+    presented_.clear();
     if (figures_.empty()) return;
     // The scene's lights and fog: those of its first lit 3D item (every
     // model of the stage hangs below the same root light set).
@@ -863,6 +879,7 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         probe_costs_.items += int(out.size());
 #endif
         ++drawn_;
+        if (!f.leaving && !out.empty()) presented_.emplace_back(std::uint32_t(f.key), f.position);
         const std::uint64_t instance = 0x9e3779b97f4a7c15ull ^ (f.key * 0x100000001b3ull) ^ (std::uint64_t(f.segment) << 40);
         for (auto& item : out) item.instance ^= instance;
         if (alpha >= 0.999f) {

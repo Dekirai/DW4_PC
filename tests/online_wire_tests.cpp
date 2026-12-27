@@ -1180,7 +1180,7 @@ void messages() {
                        "RUN_TOTALS STAFF_LOADED WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW GESTURE_OF RUN_TOTALS_OF STAFF_LOAD",
+                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF STAFF_LOAD",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).
@@ -1606,6 +1606,12 @@ void round_040_messages() {
     check(w::decode_gesture(unhex("63" "ff" "02010000" "03000000" "e8030000")).op == 0x63, "an unknown GESTURE op decodes");
     const w::RunTotals row{0x102, 3, "dng103", 54321, w::RunTotals::from_start, 2, 123456, 87, 9999};
     check(w::decode_run_totals(golden("RUN_TOTALS", w::encode(row))) == row, "RUN_TOTALS decodes");
+    const w::LookOf style{7, 0x153};
+    const w::EntranceOf entrance{7};
+    check(w::decode_look_of(golden("LOOK_OF", w::encode(style))) == style, "LOOK_OF decodes");
+    check(w::decode_entrance_of(golden("ENTRANCE_OF", w::encode(entrance))) == entrance, "ENTRANCE_OF decodes");
+    check(throws([] { (void)w::decode_look_of(unhex("07000000")); }) &&
+              throws([] { (void)w::decode_entrance_of(unhex("0700000000")); }), "look messages require their exact length");
     const w::RunTotalsOf of{7, 1, row};
     check(w::decode_run_totals_of(golden("RUN_TOTALS_OF", w::encode(of))) == of, "RUN_TOTALS_OF decodes");
     check(w::encode(row).size() == 33, "RUN_TOTALS is 26 bytes and the dungeon");

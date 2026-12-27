@@ -34,6 +34,7 @@
 #include "chat_overlay.hpp"
 #include "idle_tracker.hpp"
 #include "ghost_figures.hpp"
+#include "lobby_looks.hpp"
 #include "gesture_ui.hpp"
 #include "gesture_wheel.hpp"
 #include "gesture_link.hpp"
@@ -1470,9 +1471,9 @@ public:
             if (ask.done || frame < ask.frame) continue;
             ask.done = true;
             const int slot = ask.slot >= 0 && ask.slot < 4 ? ask.slot : own_slot;
-            static constexpr const char* kAnswer[] = {"accepted", "stopped", "unknown", "only in the lobby", "wait a moment", "no figure"};
+            static constexpr const char* kAnswer[] = {"accepted", "stopped", "unknown", "locked", "only in the lobby", "wait a moment", "no figure", "extra form"};
             const auto answer = std::size_t(gestures.request(slot, ask.id, now));
-            dw4::game::menu_log(at + std::to_string(ask.id) + " asked for slot " + std::to_string(slot) + ": " + kAnswer[std::min<std::size_t>(answer, 5)]);
+            dw4::game::menu_log(at + std::to_string(ask.id) + " asked for slot " + std::to_string(slot) + ": " + kAnswer[std::min<std::size_t>(answer, 7)]);
         }
         for (int slot = 0; slot < 4; ++slot) {
             const auto shown = gestures.shown(slot);
@@ -2598,6 +2599,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // room members' presence samples of this loop pass (the figures and
         // the remote tags use the same ones).
         dw4::game::GhostFigures ghosts(extra_forms.ghost_playback(engine));
+        dw4::game::online::look::LobbyLooks lobby_looks;
+        bool look_hint = false;
         const bool ghosts_enabled = !std::getenv("DW4_GHOSTS") || std::string_view(std::getenv("DW4_GHOSTS")) != "0";
         const int trace_ghosts = options.smoke_frames && std::getenv("DW4_TRACE_GHOSTS") ? std::atoi(std::getenv("DW4_TRACE_GHOSTS")) : 0;
         std::vector<dw4::game::online::RemoteSample> present_remote;
@@ -2637,6 +2640,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             case dw4::game::GestureAnswer::accepted:
             case dw4::game::GestureAnswer::stopped:
             case dw4::game::GestureAnswer::unknown: break;
+            case dw4::game::GestureAnswer::locked: gesture_say(dw4::game::kGestureBooster); break;
             case dw4::game::GestureAnswer::lobby_only: gesture_say(dw4::game::kGestureLobbyOnly); break;
             case dw4::game::GestureAnswer::wait: gesture_say(dw4::game::kGestureWait); break;
             case dw4::game::GestureAnswer::no_figure: gesture_say(dw4::game::kGestureStandStill); break;
@@ -4361,6 +4365,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 place.lead = online ? dw4::game::gesture_lead(online->session()) : dw4::game::gesture_lead(net);
                 place.local = together ? std::uint8_t(1u << own) : std::uint8_t(0xF);
                 place.show_others = settings.gesture_show_others;
+                place.online = bool(online);
+                place.extras = online && online->session().extra_gestures();
                 gestures.set_place(place);
                 // (A scripted test run reads no device here, but the menu script's pad.)
                 const bool devices = !options.smoke_frames || menu_script.active();
@@ -5627,16 +5633,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::vector<dw4::game::OverheadLabels::RemotePlayer> remote;
                 for (const auto& tag : present_remote)
                     remote.push_back({tag.member, tag.name, tag.stage, {tag.x, tag.y, tag.z}, tag.species, tag.level, tag.hp, tag.max_hp, tag.mp,
-                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member)), tag.away});
+                                      tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member)), tag.away,
+                                      dw4::game::online::look::visible(session.style(std::uint32_t(tag.member)), false, settings.other_looks)});
                 labels.set_remote_players(std::move(remote));
                 // Release 0.2.6 (owner decision 19.12): the members in this engine's slots by their account
                 // names and relation colours, as chat, the party page and the player card name them.
                 std::array<dw4::game::SlotMember, 4> slot_members;
                 for (int s = 0; s < 4; ++s)
                     if (const auto member = session.slot_member(s))
-                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member), session.member_away(*member)};
+                        slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member), session.member_away(*member),
+                                                        dw4::game::online::look::visible(session.style(*member), false, settings.other_looks)};
                 labels.set_slot_members(slot_members);
-                labels.set_own_name(session.own_name()); // (the own tag: this account, whatever the slots say)
+                labels.set_own_name(session.own_name(), session.own_style()); // (the own tag: this account, whatever the slots say)
                 labels.set_own_away(session.away());     // (the own AFK mark: this machine's devices, not the relay's word)
                 // The audio device follows the simulation's pace (6.4).
                 if (audio) {
@@ -5971,7 +5979,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 dw4::game::fill_gesture_ui(gesture_ui, settings, standing.species,
                                            standing.present && engine.stage_active() && !engine.loading() && !dw4::game::is_menu_stage(stage) &&
                                                !title_driver.covering(),
-                                           dw4::game::online::is_hub_stage(stage), gestures.wait_left(steady_seconds()), gestures.shown(slot));
+                                           dw4::game::online::is_hub_stage(stage), gestures.wait_left(steady_seconds()), gestures.shown(slot),
+                                           bool(online), online && online->session().extra_gestures());
             }
             const dw4::engine::PictureOverrides* const gesture_poses = engine.held() ? nullptr : gestures.overrides(engine);
             // Smooth motion: the picture is drawn between the previous step
@@ -6048,7 +6057,30 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 dw4::game::RemotePresentation remote_view;
                 remote_view.ghosts = &ghosts;
                 remote_view.samples = &present_remote;
-                if (ghosts.active() && engine.presenting()) remote_view.own_position = own_position();
+                if ((online || ghosts.active()) && engine.presenting()) remote_view.own_position = own_position();
+                if (online && online->session().hub() && dw4::game::online::look::town(engine.stage_name())) {
+                    const bool shown = !dw4::game::OverheadLabels::hidden(engine, false);
+                    if (shown && !look_hint && (online->session().own_style() & dw4::game::online::look::first_choice)) {
+                        look_hint = true;
+                        toasts.push_back({"Thank you for boosting!", "Choose your look on the website under Account > Look.",
+                                          std::chrono::steady_clock::now() + std::chrono::seconds(9)});
+                    }
+                    remote_view.lobby_floor = [&, shown] {
+                        auto& s = online->session();
+#if defined(SDL_PLATFORM_ANDROID)
+                        constexpr bool handheld = true;
+#else
+                        constexpr bool handheld = false;
+#endif
+                        return lobby_looks.draw(engine.stage_name(), s.member_id(), shown ? remote_view.own_position : std::nullopt,
+                                                ghosts.presented(), s.take_entrances(), [&](std::uint32_t id) { return s.style(id); },
+                                                settings.other_looks, handheld, steady_seconds());
+                    };
+                } else {
+                    lobby_looks.clear();
+                    if (online) (void)online->session().take_entrances();
+                    else look_hint = false;
+                }
                 remote_view.cost_max = &ghost_cost_max;
 #ifdef DW4_GHOST_PROBE
                 if (probe_report) ghost_cost_max = 0; // (this pass's figure draw alone, read after present_scene)
@@ -6171,6 +6203,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     auto& session = online->session();
                     room_live.active = true;
                     room_live.member = session.member_id();
+                    room_live.own_style = session.own_style();
                     room_live.wid = session.wid();
                     room_live.host = session.host();
                     room_live.is_host = session.is_host();
@@ -6216,7 +6249,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             room_live.members.push_back({e.member, session.member_name(e.member), e.stage, 0, e.level, 0, 0,
                                                          (e.flags & dw4::game::online::wire::InstanceMember::connected) != 0,
                                                          (e.flags & dw4::game::online::wire::InstanceMember::lagging) != 0,
-                                                         (e.flags & dw4::game::online::wire::InstanceMember::host) != 0});
+                                                         (e.flags & dw4::game::online::wire::InstanceMember::host) != 0,
+                                                         dw4::game::online::look::member_style(session.style(e.member), e.member == session.member_id(),
+                                                                                              settings.other_looks, session.member_flags(e.member))});
                 }
                 last_room_live = room_live;
                 // CH4: what the chat pages asked for last frame (the F1 Online
@@ -6237,10 +6272,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     ask = {};
                     auto& facts = online_ui.chat;
                     const auto& log = session.chat_log();
-                    const chat::PageFilter filter{settings.chat_global, settings.chat_system_lines, true};
+                    const chat::PageFilter filter{settings.chat_global, settings.chat_system_lines, true, settings.other_looks};
                     const std::uint64_t last = log.size() ? log.lines().back().seq : 0;
                     if (!facts.active || facts.source != &log || facts.last_seq != last || facts.lines.size() != log.size() ||
-                        facts.filter.global != filter.global || facts.filter.system_lines != filter.system_lines) {
+                        facts.filter.global != filter.global || facts.filter.system_lines != filter.system_lines ||
+                        facts.filter.other_looks != filter.other_looks) {
                         facts.lines = chat::page_lines(log, filter);
                         facts.source = &log;
                         facts.filter = filter;
@@ -6297,6 +6333,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         row.connected = (r.flags & pw::PartyRow::connected) != 0;
                         row.leader = (r.flags & pw::PartyRow::leader) != 0;
                         row.you = (r.flags & pw::PartyRow::you) != 0;
+                        row.style = dw4::game::online::look::member_style(session.style(r.member), row.you, settings.other_looks,
+                                                                           session.member_flags(r.member));
                         row.where = !row.connected ? std::string("Offline")
                                                    : dw4::game::area_line(r.stage) + (r.wid == 0 && !r.stage.empty() ? ", at home" : "");
                         row.level = r.level;

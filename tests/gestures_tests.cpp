@@ -129,8 +129,27 @@ GesturePlace online_place(int lead = 0) {
 }
 
 void answers() {
+    {
+        auto place = online_place();
+        place.online = true;
+        Bench locked(place);
+        check(locked.ask(128) == GestureAnswer::locked, "no grant");
+        locked.gestures.apply_remote({1, GestureOp::by_itself, 129, locked.tick});
+        locked.step(3);
+        check(locked.id(1) == 129, "any online player sees another member's extra");
+        place.extras = true;
+        Bench active(place);
+        check(active.ask(130) == GestureAnswer::accepted, "a grant works without any visible symbol");
+        active.step(3);
+        check(active.id(0) == 130, "an extra runs on an ordinary form");
+        place.extras = false;
+        active.gestures.set_place(place);
+        active.step(20);
+        check(active.id(0) == 0 && active.ask(128) == GestureAnswer::locked, "revocation closes an extra and forbids another");
+    }
     Bench b(online_place());
-    for (const int unknown : {0, -1, 13, 127, 128, 255, 1000}) check(b.ask(unknown) == GestureAnswer::unknown, "no gesture " + std::to_string(unknown));
+    for (const int id : {128, 129, 130}) check(b.ask(id) == GestureAnswer::locked, "an extra cannot be started offline");
+    for (const int unknown : {0, -1, 13, 127, 131, 255, 1000}) check(b.ask(unknown) == GestureAnswer::unknown, "no gesture " + std::to_string(unknown));
     for (const int only : {9, 10, 11, 12}) check(b.ask(only) == GestureAnswer::lobby_only, "gesture " + std::to_string(only) + " outside the lobby");
     for (const int slot : {-1, 1, 2, 3, 4}) check(b.ask(wave, slot) == GestureAnswer::no_figure, "slot " + std::to_string(slot) + " is not this machine's");
     check(b.id() == 0 && b.gestures.wait_left(b.now) == 0, "none of these costs anything");

@@ -139,9 +139,9 @@ enum class Type : std::uint8_t {
     staff_done = 0x20,  // the client's report of a staff operation it applied
     // protocol 62 (release 0.4.0): presentation only, never sealed
     gesture = 0x21,     // the own Digimon starts or stops a gesture
-    staff_loaded = 0x25, // reply to a spawn asset hint
     run_totals = 0x22,  // the own row of a finished dungeon's result
-    // (0x23 and 0x24 are kept for the timed runs of release 0.5.0.)
+    // 0x23 and 0x24 are reserved for timed runs.
+    staff_loaded = 0x25, // reply to a spawn asset hint
     // server -> client (0x80-0xBF)
     welcome = 0x80,
     sealed = 0x81,
@@ -186,9 +186,11 @@ enum class Type : std::uint8_t {
     follow = 0xA0,
     // protocol 62 (release 0.4.0), to protocol 62 clients only
     gesture_of = 0xA1,    // a member's gesture, or the relay's refusal of the own one
-    staff_load = 0xA7,   // prefetch only, never a simulation operation
+    look_of = 0xA3,       // member and name style
+    entrance_of = 0xA4,   // lobby arrival, once
     run_totals_of = 0xA5, // a member's row of the result
-    // (0xA2 is free. 0xA3 and 0xA4, the looks, and 0xA6, the timed runs, are kept for release 0.5.0.)
+    // 0xA2 is free. 0xA6 is reserved for timed runs.
+    staff_load = 0xA7,    // prefetch only, never a simulation operation
 };
 const char* type_name(Type type) noexcept;
 
@@ -1069,6 +1071,15 @@ struct RunTotals {
     static constexpr std::uint8_t from_start = 1;
     bool operator==(const RunTotals&) const = default;
 };
+struct LookOf {
+    std::uint32_t member{}, style{};
+    bool operator==(const LookOf&) const = default;
+};
+struct EntranceOf {
+    std::uint32_t member{};
+    bool operator==(const EntranceOf&) const = default;
+};
+
 struct RunTotalsOf {
     std::uint32_t member{};
     std::uint8_t slot{};
@@ -1170,6 +1181,10 @@ std::vector<std::uint8_t> encode(const Offer&);
 std::vector<std::uint8_t> encode(const GestureWire&);
 std::vector<std::uint8_t> encode(const GestureOf&);
 std::vector<std::uint8_t> encode(const RunTotals&); // throws on a row the other side refuses (dungeon, players)
+std::vector<std::uint8_t> encode(const LookOf&);
+std::vector<std::uint8_t> encode(const EntranceOf&);
+LookOf decode_look_of(std::span<const std::uint8_t>);
+EntranceOf decode_entrance_of(std::span<const std::uint8_t>);
 std::vector<std::uint8_t> encode(const RunTotalsOf&);
 std::vector<std::uint8_t> encode(const Ping&);
 std::vector<std::uint8_t> encode(const NetStat&);

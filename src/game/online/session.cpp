@@ -792,7 +792,8 @@ bool Session::informational(w::Type type) noexcept {
     return type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
            type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state ||
-           type == w::Type::follow || type == w::Type::gesture_of || type == w::Type::run_totals_of;
+           type == w::Type::follow || type == w::Type::gesture_of || type == w::Type::look_of ||
+           type == w::Type::entrance_of || type == w::Type::run_totals_of;
 }
 
 void Session::handle(const w::Frame& frame, double now) {
@@ -1094,6 +1095,19 @@ void Session::handle(const w::Frame& frame, double now) {
     // Protocol 58: party follow and the knock at a START window (an undecodable one is skipped as well).
     case w::Type::follow: on_follow(w::decode_follow(p), now); break;
     // Protocol 62: the members' gestures and their rows of a dungeon's result (drawing only).
+    case w::Type::look_of: {
+        const auto value = w::decode_look_of(p);
+        if (value.member == kNoMember) break;
+        const auto bits = value.style & (value.member == member_id_ ? 0x3FFu : 0xFFu);
+        if (!bits) styles_.erase(value.member);
+        else if (styles_.size() < 8192 || value.member == member_id_ || styles_.contains(value.member)) styles_[value.member] = bits;
+        break;
+    }
+    case w::Type::entrance_of: {
+        const auto value = w::decode_entrance_of(p);
+        if (entrances_.size() < 64 && style(value.member)) entrances_.push_back(value.member);
+        break;
+    }
     case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;
     case w::Type::run_totals_of: on_run_totals_of(w::decode_run_totals_of(p)); break;
     default: break;                  // unknown frames from a newer server are skipped
@@ -1156,6 +1170,8 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     if (!hello_seen_) welcome_at_ = now;
     hello_seen_ = true;
     member_id_ = m.member;
+    styles_.clear();
+    entrances_.clear();
     // (Every WELCOME: a reconnect may reach another hub build.)
     presence_v2_ = (m.flags & w::Welcome::presence_v2) != 0;
     hub_checkpoints_ = (m.flags & w::Welcome::checkpoints) != 0;

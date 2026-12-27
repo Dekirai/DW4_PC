@@ -145,6 +145,7 @@ struct Line {
     bool toast = false;    // a WORLD_NOTICE toast's line (the box hides them with [chat] system_lines off)
     double at = 0;         // the session clock at arrival (the fade)
     std::int64_t wall = 0; // seconds since 1970 at arrival (the timestamps)
+    std::uint32_t style = 0; // a later welcome or style change does not rewrite old lines
 };
 class Log {
 public:
