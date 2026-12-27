@@ -22,7 +22,12 @@ inline constexpr const char* kGestureLobbyOnly = "Only in the lobby";
 inline constexpr const char* kGestureNotPlaying = "Only while you play"; // no stage runs (the title, a loading stage)
 inline constexpr const char* kGestureStandStill = "Stand still to use a gesture.";
 inline constexpr const char* kGestureExtraForm = "Kuzuhamon Maid Mode has no gestures";
-inline constexpr const char* kGestureBackNote = "View / Back opens the wheel now. It closes this menu, but does not open it."; // (host_view.cpp back_button_free)
+// Under *Wheel button* with View / Back chosen (host_view.cpp back_button_free). `toggles_menu`: without the wheel the button
+// opens and closes the F1 menu. The AYN Thor's SELECT never does (console_menu.hpp back_toggles_menu), its Back key goes on.
+inline constexpr const char* gesture_back_note(bool toggles_menu) {
+    return toggles_menu ? "View / Back opens the wheel now. It closes this menu, but does not open it."
+                        : "SELECT opens the wheel now. The Back key opens and closes this menu as before.";
+}
 // The menus' first line on the page.
 inline constexpr const char* kGestureIntro =
     "Your Digimon moves for the picture only and is not protected meanwhile. Walking, fighting or talking ends a gesture.";

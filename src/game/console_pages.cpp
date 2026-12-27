@@ -480,6 +480,7 @@ void general_updates(Builder& b) {
              [&view](bool on) { ops::set_auto_update(host_ops(view), on); })
         .desc = android ? "Check GitHub at startup. Android asks to install at the title screen."
                         : "Check GitHub at startup and install updates when the game closes.";
+    if (const auto text = missing_model_text(view); !text.empty()) b.info(text);
     if (!view.settings.auto_update || view.test_run) return;
     b.info(view.updates.status());
     if (android && view.updates.ready()) {
@@ -983,7 +984,7 @@ void gestures_page(Builder& b) {
         Row& r = b.choice("gestures.pad", "Wheel button", std::move(names), int(settings.gesture_pad),
                           [&view](int i) { ops::set_gesture_pad(host_ops(view), GesturePad(i)); });
         r.desc = pad_clash                                   ? gesture_clash_text(pad_clash, false)
-                 : settings.gesture_pad == GesturePad::back ? std::string(kGestureBackNote)
+                 : settings.gesture_pad == GesturePad::back ? std::string(gesture_back_note(back_button_toggles_menu(view)))
                                                             : std::string("The controller's button that opens the wheel.");
     }
     if (keyboard) {
@@ -1057,7 +1058,8 @@ void cheats_randomizer(Builder& b) {
     const bool off = a.cheats_online && a.cheats_online();
     if (a.randomizer_status) b.infos_of(a.randomizer_status());
     // (Online the PC shows them disabled: the same reason as the rows below.)
-    const std::string lock = off ? "Online, the host's settings apply." : "";
+    const auto* lobby = a.online_lobby ? a.online_lobby() : nullptr;
+    const std::string lock = randomizer_lock(off, lobby && lobby->in_world());
     if (a.randomizer_can_unbind && a.randomizer_can_unbind()) {
         Row& r = b.action("cheats.unbind", "Play this save without the randomizer", {});
         r.locked = lock;
@@ -1328,7 +1330,7 @@ void lobby_account(Builder& b, online::OnlineLobby& lobby) {
             b.info("Played: " + online_play_time(c->play_seconds));
             b.info("Story clears: " + online_clears_text(c->clears));
         } else {
-            b.info("No online character yet: your first online game starts a new one at level 1 (your local save stays as it is).");
+            b.info(lobby.no_character_text());
         }
         b.info(std::string("Difficulty: up to ") + online_difficulty_name(lobby.max_difficulty()) + " (chosen at the Game Start)");
     } else {

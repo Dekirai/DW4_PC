@@ -487,6 +487,8 @@ int f1_tree_flags(int flags = 0);
 // ---- The F1 menu's settings sections (inside the Settings tab)
 void settings_map_section(HostView& view);
 void settings_updates_section(HostView& view);
+// What the Updates pages say while the extra form's model is missing (Windows; "" when it is there).
+std::string missing_model_text(const HostView& view);
 void settings_display_section(HostView& view);
 // General > Lobby fast travel: the switch and its button (`refusal`: why the
 // window cannot open now, empty when it can; f1_actions.hpp).

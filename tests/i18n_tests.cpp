@@ -500,6 +500,9 @@ void test_shipped() {
               std::to_string(fan.rejected) + " rejected");
     const auto travel = fan.catalog->resolve(u"Go to the destination.");
     check(travel && !travel->text.empty(), "The fan translation has the travel dialog's line (its rendered picture)");
+    // The panel after a boss is one picture in the game's font: a text without a row would stand in it in English.
+    for (const std::string line : {"Time", "Damage", "Defeated", "Best hit", "Since you joined", "New best time", "joined later"})
+        check(fan.catalog->resolve(std::u16string(line.begin(), line.end())).has_value(), "The fan translation has every text of the results panel: " + line);
 #endif
 }
 

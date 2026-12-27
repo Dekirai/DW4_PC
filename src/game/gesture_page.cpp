@@ -5,6 +5,7 @@
 // and the settings change through menu_ops.hpp.
 #include "gesture_ui.hpp"
 
+#include "console_menu.hpp"
 #include "host_view.hpp"
 #include "menu_choices.hpp"
 #include "menu_ops.hpp"
@@ -120,7 +121,7 @@ void draw_gesture_page(HostView& view, GestureUi& ui) {
     if (int pad = int(settings.gesture_pad); ImGui::Combo("Wheel button", &pad, menu::kGesturePadNames, int(std::size(menu::kGesturePadNames))))
         ops::set_gesture_pad(host_ops(view), GesturePad(pad));
     if (const char* clash = gesture_button_clash(view)) ImGui::TextDisabled("%s", gesture_clash_text(clash, false).c_str());
-    else if (settings.gesture_pad == GesturePad::back) ImGui::TextDisabled("%s", kGestureBackNote);
+    else if (settings.gesture_pad == GesturePad::back) ImGui::TextDisabled("%s", gesture_back_note(back_button_toggles_menu(view)));
 #ifndef SDL_PLATFORM_ANDROID
     if (SDL_Scancode key = settings.gesture_key; key_combo("Wheel key", menu::kGestureKeyNames, key)) ops::set_gesture_key(host_ops(view), key);
     if (const char* clash = gesture_key_clash(settings)) ImGui::TextDisabled("%s", gesture_clash_text(clash, true).c_str());

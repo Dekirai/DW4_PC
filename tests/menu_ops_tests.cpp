@@ -9,6 +9,7 @@
 #include "../src/game/gesture_ui.hpp"
 #include "../src/game/menu_choices.hpp"
 #include "../src/game/menu_ops.hpp"
+#include "../src/game/online_ui.hpp"
 
 #include <algorithm>
 #include <array>
@@ -562,9 +563,19 @@ void comfort_switches() {
     check(Settings::parse(dw4::IniFile::parse(stored(shown))).travel_hint_shown, "the travel hint: once");
 }
 
+// Texts that hold for one place only.
+void notes() {
+    const auto has = [](std::string_view text, std::string_view part) { return text.find(part) != text.npos; };
+    check(!*randomizer_lock(false, false) && has(randomizer_lock(true, false), "the host's settings apply"), "the randomizer on LAN: the host's");
+    check(has(kOnlineRandomizerNote, randomizer_lock(true, true)), "in the online world there is none, as Online > Settings says");
+    check(has(gesture_back_note(true), "closes this menu, but does not open it"), "View / Back opens the wheel");
+    check(has(gesture_back_note(false), "Back key opens and closes this menu") && !has(gesture_back_note(false), "View / Back"), "the Thor's SELECT");
+}
+
 int main() {
     try {
         ops_match_direct_assignment();
+        notes();
         comfort_switches();
         gesture_settings();
         gesture_choices();

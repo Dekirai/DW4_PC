@@ -314,7 +314,7 @@ void account(online::OnlineLobby& lobby) {
             label_cell("Story clears");
             ImGui::TextUnformatted(clears_text(c->clears).c_str());
         } else {
-            wrapped("No online character yet: your first online game starts a new one at level 1 (your local save stays as it is).");
+            wrapped(lobby.no_character_text().c_str());
         }
         label_cell("Difficulty");
         ImGui::Text("up to %s (chosen at the Game Start)", kDifficulties[lobby.max_difficulty()]);

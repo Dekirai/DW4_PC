@@ -105,6 +105,8 @@ SDL_Keycode console_key_of(int imgui_key);
 // with the AYN Thor's controller (its Back key does; SELECT stays a game
 // button), everywhere else as before.
 bool back_toggles_menu(MenuPlatform platform, PadFamily family);
+// The same for the pads that are here now: false with the Thor's own.
+bool back_button_toggles_menu(const HostView& view);
 
 // The console menu's log lines: printed to stdout, and kept for the menu
 // script's "expect log" while menu_log_keep(true) (a script runs; else no

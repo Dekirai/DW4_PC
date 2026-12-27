@@ -280,6 +280,13 @@ std::string OnlineLobby::play_label() const {
     return "Play: " + (character_->digimon.empty() ? std::string("your character") : character_->digimon) + " Lv " + std::to_string(character_->level) + box;
 }
 
+std::string OnlineLobby::no_character_text() const {
+    const int box = chosen_box();
+    if (shows_boxes() && characters_->boxes[std::size_t(box - 1)].state == characters_api::BoxState::taken)
+        return "Box " + std::to_string(box) + ": a new character, not started yet.";
+    return "No online character yet: your first online game starts a new one at level 1 (your local save stays as it is).";
+}
+
 void OnlineLobby::update(double now, bool shown) {
     now_ = now;
     while (auto done = http_->poll()) {

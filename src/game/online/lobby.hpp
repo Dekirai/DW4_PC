@@ -197,6 +197,9 @@ public:
     bool in_world() const { return playing_; }
     // "Play: <form> Lv <n> (Box <b>)" (19.5.6), "Play: new character (Box 1)".
     std::string play_label() const;
+    // The Account pages' line while character() does not exist: a chosen box whose character is not started yet says so,
+    // because the account's other boxes can hold characters.
+    std::string no_character_text() const;
     // Play: the server is open, the account logged in, this PC may play online.
     bool can_play() const { return gate_ == Gate::open && logged_in() && config_.refusal.empty(); }
     const std::string& refusal() const { return config_.refusal; }

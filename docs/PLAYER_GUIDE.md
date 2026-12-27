@@ -771,7 +771,8 @@ to *Place 8* are the wheel's places, clockwise from the top; a gesture that
 another place has swaps the two. *Reset the wheel* puts the first eight back.
 *Wheel button* is D-pad up, the left or the right stick pressed, View / Back
 (it no longer opens the F1 menu then, it only closes it; F1 opens it, on
-Android the Back key) or off. *Wheel key* (on the PC) is B, another free key or off, and under *Direct
+Android the Back key. On the AYN Thor this button is SELECT, which never opens
+or closes the menu; the Back key does both as before) or off. *Wheel key* (on the PC) is B, another free key or off, and under *Direct
 keys* each place can have a key that plays its gesture at once, without the
 wheel. When a control of the game, or for a key also the chat, has the same
 button or key, that one wins and the page says so.
@@ -1106,6 +1107,9 @@ where you pressed D-pad Down (also in a window), or into which you came by
 in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
+
+A loaded state never changes your saves: a save you made in that stage before F5
+is not written a second time, and the box keeps what you saved in it last.
 
 A replay repeats purchases too. So a state from release 0.2.10 or older keeps
 the old prices and windows of the
