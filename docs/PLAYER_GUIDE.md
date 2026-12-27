@@ -33,6 +33,7 @@ in [Android](#android-ayn-thor)); every later release installs over it.
 - [Fast loading](#fast-loading)
 - [Controls](#controls)
 - [Controllers and button pictures](#controllers-and-button-pictures)
+- [Play options](#play-options)
 - [Gestures](#gestures)
 - [The START menu: loadout and discards](#the-start-menu-loadout-and-discards)
 - [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
@@ -692,6 +693,46 @@ settings.ini keeps the choices in `[gamepad]`:
 | `gc_adapter` | `true` / `false` |
 | `thor_style` | `auto` / `standard` / `xbox` (the AYN Thor's controller style) |
 
+## Play options
+
+Open *F1 > General > Play*. Shared rules take effect when the next stage loads.
+The *Original* preset keeps the original rules offline. The host chooses the
+shared rules in a LAN game. Online the new fights, fast menus, Security Hole
+services and full bag rule apply to everybody. Aim help is your own choice.
+
+### Fighting and healing
+
+- A charged attack deals 25% more damage. While attacking or guarding you can
+  turn slowly. Move slowly while charging and keep the direction of your attack.
+- *Aim help for shots* turns guns, cutters and bombs a little towards an enemy.
+  It is off in the Numenume River.
+- You can act sooner after a buff. Assign *Cast buffs* and *Rapid attack (hold)*
+  to spare buttons or keys in Controls. Hold the latter for repeated attacks.
+- *Easy special attacks* starts off. Turn it on and hold guard, then press attack
+  to spin. Add a direction for a shield dash.
+- *Emergency heal* tries a disk first by default. Choose *Technique first*
+  to spend MP first when a suitable healing technique is available.
+
+### Equipment, bank and travel
+
+- Press D-pad Down on an open Security Hole. Choose *Sell*, *Item Bank*, *Bits*
+  or *Digivolve*. Changing form there does not heal you or restore MP.
+  You can also choose *Digivolve* in the lobby travel window.
+- *Gear per Digimon* remembers what your character wore just before each change.
+  Returning to that form equips pieces you still own, including pieces in the
+  bank. If the bag is full, an eligible piece you just took off may go to the
+  bank in exchange. A missing piece stays off. You keep a usable weapon.
+  The list belongs to this device. A new device learns it as you change forms.
+- Each equipped weapon can have its own first Mod. The remaining places are shared.
+- *Full bag* sends equipment picked up from the ground to the bank when the
+  bag's 36 places are taken. If the bank's 96 places are also taken, the item
+  stays on the ground. Leave room in the bag for purchases and quest items.
+- Use Y in the bank to sort equipment or select the full amount of Bits.
+  *Bank Bits on departure* puts your Bits in the bank before you leave the
+  lobby and takes them back on return, up to the space available.
+- Choose *Go at once* under *Area changes* to skip the question at an exit.
+  *Digivolution film* controls the scene after changing form at the Digi-Lab.
+
 ## Gestures
 
 A gesture is a movement you ask your Digimon for: it waves, dances or falls
@@ -759,9 +800,7 @@ Kuzuhamon Maid Mode has no gestures.
 the other players where you are: in the lobby, in a field, in a dungeon. Who
 joins later sees a gesture that stays, too. While others are with you, yours
 starts a tenth of a second after you chose it, so that it starts for all of
-you together. Online everybody needs game version 0.4.0 or newer for it;
-players with an older one see your Digimon standing, and you see theirs
-standing. Online and in a LAN game you can start three at once, then one every
+you together. Online and in a LAN game you can start three at once, then one every
 3 seconds ("Wait a moment"); offline there is no limit. *Show other players'
 gestures* switches the others' off: their Digimon then just stand there. If
 one of you blocked the other, neither sees the other's gestures; a chat mute
@@ -987,9 +1026,8 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** On LAN everybody needs release 0.4.0, online 0.3.2 or
-later. Players on an earlier release update before they join; offline their game
-goes on as before.
+**Playing together.** Update every device to 0.4.0 for online or LAN play.
+Older releases can still play offline.
 
 ## The X-Data shop: raising values
 
@@ -1109,6 +1147,8 @@ where you pressed D-pad Down (also in a window), or into which you came by
 in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
+
+Keep 0.4.0 for new save states. The rules of a stage are stored with its inputs.
 
 A loaded state never changes your saves: a save you made in that stage before F5
 is not written a second time, and the box keeps what you saved in it last.
@@ -1246,8 +1286,7 @@ there do not count. In Barbarian Cave it is the original's own clock.
   were on different floors. The longest time counts: if you follow the others to
   the next floor, the time you were on your way counts, too. Behind the name of
   somebody who came later stands *joined later*.
-- **A dash** stands for a player whose game does not report its numbers (0.3.2 or 0.3.3)
-  and of whom this game did not see the whole run: they came later, left for a
+- **A dash** means a player's results are incomplete. For example, they came later, left for a
   while or were on another floor, or your game lost sync with the group and had
   to catch up. Nothing is gold while a dash stands. If nobody tells you the
   numbers from before you came, *Since you joined* stands in the difficulty's
@@ -1259,6 +1298,9 @@ there do not count. In Barbarian Cave it is the original's own clock.
   game.
 
 ### Best times
+
+Times under the new fight rules have a separate list. Your earlier records
+remain available with the original rules.
 
 *F1 > Achievements > Results* also lists the best times on this device, below
 the last results: a line for each dungeon and difficulty, with a time for one,
@@ -2182,9 +2224,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.4.0 uses online protocol 62. Releases 0.3.2 and 0.3.3 (protocol 61) may still
-  join. All older releases, including 0.3.1
-  (protocol 60), get "Update required". The Android version
+- Release 0.4.0 uses online protocol 63. Older releases, including 0.3.2 and
+  0.3.3, receive "Update required". The Android version
   plays online, LAN and the cloud backup with the same rules and the same
   server as the PC; its *Remember me* keeps the login protected by the
   device's Android Keystore.
@@ -2311,12 +2352,12 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.4.0 plays LAN version 52, because its new things have to be the same
-  on every machine of a LAN game (the gestures, and Kuzuhamon Maid Mode from each
+- Release 0.4.0 plays LAN version 53, because its new things have to be the same
+  on every machine of a LAN game (the play rules, gestures and Kuzuhamon Maid Mode from each
   player's own save): every machine needs 0.4.0. A game of LAN version 51 (0.3.2 or 0.3.3)
   or older gets the update text above. If the host has the older game, yours says
   "The host's game is older than yours: the host needs an update to play
-  together (LAN version 52, the host's 51)."
+  together (LAN version 53, the host's 51)."
 
 ## Content mods
 

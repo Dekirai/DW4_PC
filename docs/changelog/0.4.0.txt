@@ -1,8 +1,7 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.4.0
 
-The game's own version is 0.57.0, with online protocol 62 and LAN version 52. You can play online with friends on
-0.3.2 and 0.3.3. They will only see features supported by their version. LAN needs 0.4.0 on every device. Older saves
-load as they are.
+Update before playing online or on LAN. This release uses game 0.57.0, online protocol 63 and LAN version 53.
+Everyone in a LAN game needs 0.4.0. Your existing saves still load.
 
 ## New
 * Up to four online characters. At launch you keep playing with one character as before. We plan to open the other
@@ -20,9 +19,20 @@ load as they are.
 * Best times. The results after a boss now tell you when you beat your best time and by how much, and F1 > Achievements >
   Results lists your best times on this device for each dungeon, difficulty and number of players.
 * Online the results after a boss show everybody's numbers from their own game: the table is the same for the whole group,
-  also when you were on different floors. You may see a dash for a friend on 0.3.2 or 0.3.3.
+  also when you were on different floors.
+* Charged attacks deal 25% more damage. Turn a little while attacking or blocking and move slowly while charging.
+  Buffs let you act sooner. Aim help is a personal choice. The old best times have their own list.
+* Give each form its equipment back when you digivolve, including pieces in the bank. Set a different first Mod
+  for each weapon. Found equipment can go to the bank when the bag is full.
+* Press D-pad Down at an open Security Hole to sell equipment, use the bank or digivolve. Changing form there
+  does not refill HP or MP. The travel window in the lobby also lets you digivolve.
+* Sort the bank and select all Bits with one button. Store Bits when leaving the lobby and take them back on return.
+* New display options for item and technique values and remaining effect times. Assign buttons for repeated attacks
+  and casting buffs. Choose whether emergency healing tries a disk or a technique first.
 
 ## Changed
+* In F1, General > Play controls the faster menus, fights, area changes, digivolution film and other play options.
+  The Original preset keeps the old rules offline. Online everyone uses the same fight rules.
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
   original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
   Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.
@@ -35,6 +45,5 @@ load as they are.
   skills and boosts are each character's own. Offline she belongs to each save by itself. She has no gestures.
 * A gesture is a picture only. It protects nobody, and walking, fighting or talking ends it.
 * A save of another box that did not reach the server before goes up at your next Play, whichever character you start.
-* Returning to 0.3.2 or 0.3.3. Regular saves still work. After clearing Normal, save states made in 0.4.0 need
-  0.4.0 to load. If you play multiple online characters, stay on 0.4.0. Older versions only know box 1 and can
-  lose pending achievements and counters for other characters.
+* Keep 0.4.0 to load new save states. Regular memory card saves are separate. Older online clients know only
+  the first character and cannot join the updated game.

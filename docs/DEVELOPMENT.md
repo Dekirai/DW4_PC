@@ -744,10 +744,10 @@ switch on. ctest `comfort_*` holds the rules.
 the simulation hangs on one byte, `Cheats::play_rules`. A stage load latches it
 (`Engine::play_rules()`), so a change in the menu waits for the next stage, a
 save state and its replay keep theirs (snapshot 49; an older state plays the
-original), and everybody in a stage has the same one: online always the three
+original), and everybody in a stage has the same one: online always the four
 bits of `kOnline`, on LAN the host's (`SessionStart::play_rules`). With the byte
 0 the original rules apply. The film's bit is never shared online: the own
-choice (`Engine::set_own_skip_film`) counts only while its player is alone. The
+choice (the personal lobby options) counts only while its player is alone. The
 aim help is each player's own and part of their pad (`pad_button::aim`);
 `Engine::step` takes the bit out before anything reads the buttons, or no check
 for one button alone would hold any more, and keeps it for the step
@@ -1048,7 +1048,7 @@ Tests: `gesture_pose`, `gestures`, `gesture_wheel`, `gesture_name` and
 The members of an instance see each other's gestures through
 `Gestures::take_outgoing` and `apply_remote`; `gesture_link.hpp` ties them to
 the online session (protocol 63: GESTURE, GESTURE_OF) or to the LAN session
-(LAN protocol 52: message 9, `kGesture`, slot u8 | op u8 | gesture u8 | step
+(LAN protocol 53: message 9, `kGesture`, slot u8 | op u8 | gesture u8 | step
 u64). A LAN message carries the player's slot like an input, because the host
 passes a guest's on to the other guests; it believes a guest its own slot
 only. No step waits for a gesture: a message that comes late starts its
