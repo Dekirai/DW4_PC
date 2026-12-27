@@ -16,12 +16,12 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.56.1). It sets the APK's versionName
-and versionCode (560100), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.56.2). It sets the APK's versionName
+and versionCode (560200), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
 late, and it stayed 0.56.1). A client release that keeps both protocols
-raises its patch version, as 0.2.7 did with game 0.51.1.
+raises its patch version, as 0.2.7 did with game 0.51.1 and 0.3.3 with 0.56.2.
 The snapshot version (`kSnapshotVersion` in `src/engine/save_state.cpp`) follows
 the snapshot format. It was 44 from 0.2.0 through 0.2.5 and 45 from 0.2.6 through
 0.2.7. Release 0.2.8 used snapshot 46. Scheduled bonuses in 0.2.9 require snapshot 47. Snapshot 48 of
@@ -46,6 +46,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.3.0 | 0.55.0 | 59 | 50 | Windows zip, Android APK: a new protocol, every player updates; LAN needs 0.3.0 on every machine |
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
+| 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she
@@ -80,6 +81,12 @@ unchanged (the det gates' reference stays). So 0.2.6 (0.51.0) and 0.2.7
 (0.51.1) play together: online in one instance (the relay's hello names the
 protocol, the data hash and the settings, never the game's version), and on LAN
 (the hello compares the LAN version, the game's tag and the data hash).
+
+0.3.3 is another one (online 61, LAN 51, the same data): a model that ends in the
+step in which a window freezes the stage no longer stays frozen, which had stopped
+the lobby fast travel. That changes the simulation, so it holds only where nobody
+else computes the step (`Engine::steps_shared`): offline and online in the lobby.
+In a dungeon online and on LAN the steps stay those of 0.3.2 until the next protocol.
 
 0.2.4 fixes the sounds of a member's own windows online (docs/ROUND_FIX_OWS_NOTES.md),
 which changes the online tick state: a 0.2.3 client and a 0.2.4 client in one

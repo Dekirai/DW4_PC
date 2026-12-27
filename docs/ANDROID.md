@@ -145,9 +145,12 @@ protocol 60 and LAN protocol 50. Update all clients and the server together.
 protocol 61 and LAN protocol 51. Update all clients and the server together;
 LAN needs 0.3.2 on every device.
 
+**Release 0.3.3** uses game 0.56.2, versionCode 560200, arm64-v8a, with the
+protocols of 0.3.2. It is optional and needs nothing from the server.
+
 **Release 0.4.0** uses game 0.57.0, versionCode 570000, arm64-v8a, online
-protocol 62 (0.3.2 may still join) and LAN protocol 52; LAN needs 0.4.0 on
-every device.
+protocol 62 (0.3.2 and 0.3.3 may still join) and LAN protocol 52. LAN needs
+0.4.0 on every device.
 
 ## Decisions this port follows
 

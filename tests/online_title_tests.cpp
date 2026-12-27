@@ -7,6 +7,7 @@
 
 #include "dw4/card_store.hpp"
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/save_menu.hpp"
@@ -216,7 +217,9 @@ void exit_scripts() {
 
 // ---------------------------------------------------------------------------
 // With the game data.
-CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared) {
+// The extra form's progress (every account that may have it carries it from the first load on), and playing her.
+enum class Extra { none, progress, active };
+CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared, Extra extra) {
     dw4::save::Record r;
     r.blank = false;
     r.used = true;
@@ -237,9 +240,19 @@ CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared)
     // (flag 77, found by bisecting the 1,024 story flags against the dialog;
     // flag 711 alone does too).
     if (cleared) r.flags[77] = 1;
+    if (extra != Extra::none) {
+        r.extra = dw4::save::ExtraForm{extra == Extra::active, 7, 111};
+        r.extra->skill.fill(1);
+        if (extra == Extra::active) { // (the retail record beside her: Agumon's, at her level)
+            r.digimon = "p_agumon";
+            r.base_isuse[0] = 1;
+            r.extra->level = r.level;
+        }
+    }
     CharacterRecord out{};
     const auto bytes = dw4::save::encode(r);
     std::copy(bytes.begin(), bytes.end(), out.begin());
+    out.extra = r.extra;
     return out;
 }
 
@@ -250,6 +263,7 @@ struct Drive {
     std::uint32_t unique = 0;
     std::string phase, note;
     bool dialog = false;
+    int species = -1;
 };
 
 // From the online lobby, save the called character over its own box and
@@ -294,13 +308,13 @@ void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
 // character) and the online rules; `idle` steps before the driver starts;
 // `player` answers the dialog as a player would when the driver hands it over.
 Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<int> difficulty, bool cleared,
-            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr) {
+            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr, Extra extra = Extra::none) {
     Drive out;
     const auto folder = std::filesystem::temp_directory_path() / ("dw4_title_tests_" + std::to_string(box) + "_" + std::to_string(idle));
     std::filesystem::create_directories(folder);
     const auto card_a = folder / "online_card.dat", card_b = folder / "never_written.dat";
     std::filesystem::remove(card_b);
-    const auto gci = card_with_record(nullptr, record_for(4242u + std::uint32_t(box), "Kim", cleared), box, false, 0);
+    const auto gci = card_with_record(nullptr, record_for(4242u + std::uint32_t(box), "Kim", cleared, extra), box, false, 0);
     {
         auto store = dw4::save::CardStore::single_file(card_a, card_b);
         std::string error;
@@ -315,17 +329,19 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
     dw4::engine::OnlineRules rules;
     rules.enabled = true;
     rules.present = 0b0001;
+    rules.kuzuhamon = extra == Extra::none ? 0 : 0b0001;
     engine.set_online(rules);
     engine.set_split_identity(0);
     engine.set_view_slot(0);
     engine.request_stage("stagis10");
     TitleDriver driver;
+    const auto found = character_box(gci, 0); // (as Play asks it)
     int player_step = 0;
     for (int i = 0; i < 9000; ++i) {
         std::array<dw4::PadSample, 4> pads{};
         pads[0].connected = true;
         const auto view = read_title(engine);
-        if (i == idle) driver.start({box, difficulty, 5400});
+        if (i == idle) driver.start({found, difficulty, 5400});
         if (i >= idle) {
             pads[0].buttons = driver.step(view);
             if (driver.phase() == TitleDriver::Phase::player) {
@@ -347,9 +363,10 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
     if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
         out.reached = driver.phase() == TitleDriver::Phase::done && sys->game_started && sys->players[0].joined;
         out.unique = sys->players[0].unique;
+        out.species = sys->players[0].stats.species;
         out.difficulty = sys->difficulty;
     }
-    if (out.reached && box == 0 && idle == 0) save_and_return(engine, driver);
+    if (out.reached && box == 0 && idle == 0 && extra == Extra::none) save_and_return(engine, driver);
     engine.set_online(dw4::engine::OnlineRules{});
     std::filesystem::remove_all(folder);
     return out;
@@ -458,6 +475,19 @@ void with_data(const std::filesystem::path& data) {
                   << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
         check(r.reached && r.unique == 4242u + std::uint32_t(box) && (r.stage == "stagML11" || r.stage == "stagml11") && !r.dialog,
               "Play's drive reaches the lobby with box " + std::to_string(box) + "'s character (start after " + std::to_string(idle) + ")");
+    }
+    // Kuzuhamon Maid Mode: her progress beside another form, and she herself.
+    for (const auto extra : {Extra::progress, Extra::active}) {
+        const auto r = drive(data, extra == Extra::active ? 0 : 1, 0, std::nullopt, false, nullptr, extra);
+        std::cout << "  the extra form's " << (extra == Extra::active ? "own character" : "progress") << ": " << r.phase << " (" << r.note << ") in " << r.stage
+                  << ", species " << r.species << ", unique " << r.unique << '\n';
+        check(r.reached && !r.dialog && r.unique == (extra == Extra::active ? 4242u : 4243u) &&
+                  (r.species == dw4::engine::extra_forms::kuzuhamon) == (extra == Extra::active),
+              "Play's drive reaches the lobby with a character that has the extra form");
+    }
+    {   // The usual one: who may play her has finished the story, so the difficulty dialog comes too.
+        const auto r = drive(data, 1, 0, 1, true, nullptr, Extra::progress);
+        check(r.reached && r.dialog && r.difficulty == 1 && r.unique == 4243u, "Play's drive with the extra form's progress and the difficulty dialog");
     }
     // The difficulty dialog of a box with the story's end: a test run's
     // answer (Hard), and the player's (down, A) while the loading screen

@@ -152,6 +152,24 @@ void card_layout() {
     std::copy(file.begin(), file.end(), gci.begin() + dw4::save::kGciEntrySize);
     check(!record_of_box(gci, 0) && !record_of_box(gci, 0, true) && record_of_box(gci, 1),
           "Offline form progress cannot be sent as an online character, even in a normal form or by an account that has the form");
+    check(!character_box(gci, 0), "Play skips a save that uses the offline unlock");
+    // All four positions must work with a server grant. The in-memory card
+    // may also have an earlier character when the player opens a different box.
+    for (int i = 0; i < int(dw4::save::kRecordsPerCopy); ++i) {
+        auto granted = b;
+        granted.extra = dw4::save::ExtraForm{false, 9, 111};
+        granted.extra->skill.fill(1);
+        const auto single = card_with_record(nullptr, granted, i, false, 0);
+        const auto several = card_with_record(&only, granted, i, true, 0);
+        check(character_box(single, 0) == i && character_box(single, 3) == i, "Play finds the form in every position");
+        check(character_box(several, i) == i && record_of_box(several, i, true) == granted,
+              "Play prefers the selected character with extra progress");
+    }
+    check(character_box(both, 0) == 0 && character_box(both, 1) == 2 && character_box(both, 3) == 0, "the first used box, asked from the online character's on");
+    const auto none = dw4::save::write_file({}, {});
+    auto unused = gci;
+    std::copy(none.begin(), none.end(), unused.begin() + dw4::save::kGciEntrySize);
+    check(!character_box(unused, 0), "no character on a card without one");
 }
 
 void cache_state() {
@@ -239,6 +257,11 @@ void extra_form_saves() {
     const auto loaded = card.read();
     check(loaded && record_of_box(*loaded, 0, true) == local && !record_of_box(*loaded, 0),
           "the card restores the active level, original row, HP, MP and extra stats");
+    for (int i = 0; i < int(save::kRecordsPerCopy); ++i) {
+        const auto active_card = card_with_record(nullptr, local, i, false, 0);
+        check(character_box(active_card, i) == i && character_box(active_card, 0) == i,
+              "Play finds the active extra form in each card position");
+    }
     sync.auto_save(local, Why::stage_change);
     check(http.sent.empty(), "an identical extra form save is skipped");
 

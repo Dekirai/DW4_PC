@@ -428,6 +428,14 @@ std::optional<CharacterRecord> record_of_box(std::span<const std::uint8_t> gci, 
     return r;
 }
 
+std::optional<int> character_box(std::span<const std::uint8_t> gci, int first) {
+    for (int k = 0; k < int(save::kRecordsPerCopy); ++k) {
+        const int box = (std::max(first, 0) + k) % int(save::kRecordsPerCopy);
+        if (const auto record = record_of_box(gci, box, true); record && record_used(*record)) return box;
+    }
+    return std::nullopt;
+}
+
 std::uint32_t record_unique(const CharacterRecord& r) { return be32(r, kUnique); }
 bool record_used(const CharacterRecord& r) { return r[kUsed] != 0; }
 std::string record_digest(const CharacterRecord& r) {

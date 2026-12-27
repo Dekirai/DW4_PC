@@ -185,7 +185,9 @@ point is 100 or more (the stage was entered by a travel into another area).
 change the files are version 2 again. Step flag bit 8, in both versions, says
 that the step ran with the repairs of 0.3.2 (`Engine::repairs`): a file without
 it replays as 0.3.1 played it. 0.3.1 does not look at the bit, so a state of 0.3.2
-can end otherwise there; it then says that the replay differs. The arrival point is 100 + the place's id
+can end otherwise there; it then says that the replay differs. In the same way a
+state of 0.3.2 can end otherwise in 0.3.3, and one of 0.3.3 in 0.3.2, when a window
+opened in the very step in which a model ended (0.3.3 thaws its action). The arrival point is 100 + the place's id
 (`lobby_travel.cpp`): the ids are part of the format and never used twice.
 
 ### Online character and cloud backup (server)

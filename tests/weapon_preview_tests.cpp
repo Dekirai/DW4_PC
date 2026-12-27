@@ -1356,6 +1356,17 @@ struct Damaged {
 // An object of the package and where a field's bytes lie in the file.
 std::size_t offset_of(const dw4::IgbDocument& document, const dw4::IgbObject& object, std::uint16_t slot) { return document.field(object, slot)->offset; }
 
+// Another program (a virus scanner) may hold a file that was just written.
+void drop(const std::filesystem::path& file) {
+    std::error_code error;
+    for (int i = 0; i < 100; ++i) {
+        std::filesystem::remove(file, error);
+        if (!error) return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    std::filesystem::remove(file);
+}
+
 void damaged(Rig& s) {
     Damaged d(s);
     const auto whole = d.read(d.model);
@@ -1434,7 +1445,7 @@ void damaged(Rig& s) {
                         if (const auto refs = list.memory(4); refs.size() >= 4) put(form, std::size_t(refs.data() - figure.bytes().data()), 0x00FFFFFF);
             d.write("p_agumon", form);
             check(d.drawn(60) && s.preview->failures() == 1, "a damaged form: tried once, the weapon alone instead");
-            std::filesystem::remove(d.folder / "p_agumon.igb");
+            drop(d.folder / "p_agumon.igb");
         }
     }
     // The unidentified weapon (its model is not on the disc): the frame alone,
@@ -1450,7 +1461,7 @@ void damaged(Rig& s) {
     // Random damage: a few bytes anywhere.
     std::mt19937 random(20261222);
     std::size_t parsed = 0, refused = 0;
-    std::filesystem::remove(d.folder / (d.model + ".igb"));
+    drop(d.folder / (d.model + ".igb"));
     for (const std::string package : {"w_axe06", "w_sword02", "w_arm05", "p_agumon"}) {
         const auto good = d.read(package);
         s.look = WeaponLook::held;
@@ -1468,7 +1479,7 @@ void damaged(Rig& s) {
             (void)d.drawn(12);
             refused += s.preview->failures() > 0;
         }
-        std::filesystem::remove(d.folder / (package + ".igb"));
+        drop(d.folder / (package + ".igb"));
     }
     check(parsed > 100 && refused > 0, std::to_string(parsed) + " damaged packages parse, " + std::to_string(refused) + " cannot be drawn");
     std::cout << "damaged: " << parsed << " randomly damaged packages that still parse, " << refused << " of them refused, no picture lost\n";

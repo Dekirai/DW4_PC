@@ -18,6 +18,8 @@
 //    the page Players to a figure, and to one that went meanwhile;
 //  - signs: after a jump from keeper to keeper the sign (arrow, panel, text)
 //    is the one an arrival there shows;
+//  - ways: every way inside a part, with nobody pressing anything on it;
+//  - quick: the window opened at each step around the end of a trip;
 //  - states: the steps of a travel replayed bit by bit, with the
 //    permission as it was recorded; the state file's version;
 //  - couch: two to four players.
@@ -843,6 +845,129 @@ void couch(const std::filesystem::path& data) {
     }
 }
 
+// Every way inside a part, from standing at one place to standing at another,
+// and nobody presses anything on the way: settle() would page a scene through
+// that a floor trigger started. The wait before the next trip differs, so the
+// old sign's arrow is just coming, there, or long there.
+void ways(const std::filesystem::path& data) {
+    if (!travel::offered()) return;
+    const std::array<int, 3> waits{0, 12, 90};
+    int trips = 0;
+    for (const auto part : {Part::terminal, Part::central, Part::shops}) {
+        for (const int wait : waits) {
+            Rig rig(data, "travel_ways");
+            tell(rig, {"", 4, kSide, true});
+            const std::string start = std::string("ways, ") + travel::part_title(part) + ", " + std::to_string(wait) + " steps";
+            if (!check(rig.enter(travel::part_stage(part), travel::script_point(travel::part_stage(part), travel::kFirstPoint)), start + ": the part")) continue;
+            const auto list = travel::open_places(*rig.engine, part);
+            // (Every ordered pair once: a walk along all edges.)
+            std::vector<const travel::Place*> route;
+            for (std::size_t a = 0; a < list.size(); ++a)
+                for (std::size_t b = a + 1; b < list.size(); ++b) {
+                    route.push_back(list[a]);
+                    route.push_back(list[b]);
+                    route.push_back(list[a]);
+                }
+            const travel::Place* from = nullptr;
+            for (const auto* to : route) {
+                if (to == from) continue;
+                const std::string what = start + ": " + (from ? from->name : "the entrance") + " to " + to->name;
+                if (!check(choose(rig, *to), what + ": the window opened and lists it")) return;
+                int calm = 0, steps = 0;
+                for (; steps < 900 && calm < 30; ++steps) {
+                    rig.step();
+                    calm = rig.settled() ? calm + 1 : 0;
+                }
+                const auto at = rig.position();
+                if (!check(calm >= 30, what + ": control is back by itself (demo " + std::to_string(rig.engine->demo().running()) + ", pads " +
+                                           std::to_string(rig.engine->pad_input_enabled()) + ", " + rig.model()->seq_name + ", at " + std::to_string(at.x) + " " +
+                                           std::to_string(at.y) + " " + std::to_string(at.z) + ")"))
+                    return;
+                check(stands_on(rig, to->spots[0], 0, 6.5f), what + ": at the place");
+                ++trips;
+                rig.idle(wait);
+                from = to;
+            }
+        }
+    }
+    check(trips > 400, "ways: " + std::to_string(trips) + " trips");
+}
+
+// The window freezes the stage. Opened in the very step in which the light of
+// the last trip had ended, it met the fade between its end and its removal,
+// and the fade stayed frozen: the next trip waited for it without end, the
+// pads off (0.3.2; one wait of all of these).
+void quick_presses(const std::filesystem::path& data) {
+    if (!travel::offered()) return;
+    const auto *room = place_named(Part::terminal, "Commander Room Gate"), *heal = place_named(Part::terminal, "Heal Circle");
+    if (!check(room && heal, "quick presses: the places")) return;
+    std::string bad;
+    bool before = false, after = false;
+    for (int wait = 0; wait < 30; ++wait) {
+        Rig rig(data, "travel_quick");
+        tell(rig, {"", 4, kSide, true});
+        const auto trip = [&](const travel::Place& place) {
+            if (!choose(rig, place)) return false;
+            for (int i = 0; i < 200 && rig.window(); ++i) rig.step();
+            rig.idle(5);
+            for (int i = 0; i < 600; ++i, rig.step())
+                if (!rig.window() && !rig.engine->demo().running() && rig.engine->pad_input_enabled()) return true;
+            return false;
+        };
+        if (!check(rig.enter("stagml11", 1) && trip(*room), "quick presses: the first trip")) return;
+        rig.idle(wait);
+        const auto* fade = rig.engine->get<ModelCtrlManager>()->find("i_fadewn01", 0);
+        if (!check(fade != nullptr, "quick presses: the fade")) return;
+        (fade->generated ? before : after) = true;
+        if (!trip(*heal)) {
+            bad += " " + std::to_string(wait);
+            continue;
+        }
+        rig.idle(120);
+        check(stands_on(rig, heal->spots[0], 0, 6.5f), "quick presses: at the Heal Circle after a wait of " + std::to_string(wait));
+    }
+    check(bad.empty(), "quick presses: control is back after the second trip; not after a wait of" + bad);
+    check(before && after, "quick presses: the waits reach from before the fade's removal to after it");
+
+    // The repair itself: an action left frozen by a model that is gone thaws
+    // with the window, but not in a step another machine computes too (0.3.2
+    // plays with 0.3.3), nor in the steps of an older state's log.
+    const auto thaws = [&](const char* stage, bool lan, std::uint8_t present, bool repairs) {
+        Rig rig(data, "travel_quick");
+        tell(rig, {"", 4, kSide, true});
+        if (!check(rig.enter(stage, 0), std::string("quick presses: ") + stage)) return false;
+        auto& engine = *rig.engine;
+        // (Any model of the stage that is not there, its action as the window left it.)
+        ActionManager::ActionRam* action = nullptr;
+        for (const auto& ram : engine.get<ModelCtrlManager>()->rams()) {
+            if (ram->generated) continue;
+            if ((action = const_cast<ActionManager::ActionRam*>(engine.get<ActionManager>()->find(ram->info_name, ram->index)))) break;
+        }
+        if (!check(action != nullptr, std::string("quick presses: a model that is gone in ") + stage)) return false;
+        engine.set_lan_game(lan);
+        engine.step({}, false, false, repairs);
+        if (present) {
+            OnlineRules rules;
+            rules.enabled = true;
+            rules.present = present;
+            engine.set_online(rules);
+        }
+        action->frozen = true;
+        Packet packet;
+        engine.messenger().send(engine, "MODELCTRL", std::nullopt, -1, "OFFREEZE", packet);
+        const bool still = action->frozen;
+        if (present) engine.set_online({});
+        return !still;
+    };
+    check(thaws("stagml11", false, 0, true), "thaw: offline");
+    check(thaws("stagml11", false, 1, true), "thaw: online, alone in the lobby");
+    check(thaws("stag0101", false, 0, true), "thaw: offline in a field");
+    check(!thaws("stagml11", true, 0, true), "no thaw on LAN");
+    check(!thaws("stagml11", false, 3, true), "no thaw with two members");
+    check(!thaws("stag0101", false, 1, true), "no thaw online in a field, where somebody may join and replay the step");
+    check(!thaws("stagml11", false, 0, false), "no thaw in the log of a state before the repairs");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -856,7 +981,7 @@ int main(int argc, char** argv) {
     }
     if (!travel::offered()) check(false, "the table of places is empty: this build offers no travel");
     const std::pair<const char*, void (*)(const std::filesystem::path&)> sections[] = {
-        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"buttons", buttons}, {"window", window}, {"signs", signs}, {"states", states}, {"couch", couch}};
+        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"buttons", buttons}, {"window", window}, {"signs", signs}, {"ways", ways}, {"quick", quick_presses}, {"states", states}, {"couch", couch}};
     try {
         for (const auto& [name, run] : sections) {
             if (!only.empty() && only != name) continue;

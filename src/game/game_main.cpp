@@ -2801,13 +2801,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // The card box holding the online character (none: a new account's
             // first character, the original new-character flow).
             if (auto* character = online->character())
-                if (const auto gci = character->card().read(); gci && dw4::save::valid_save_gci(*gci)) {
-                    for (int k = 0; k < 4 && !config.box; ++k) {
-                        const int box = (character->box() + k) % 4;
-                        if (const auto record = dw4::game::online::record_of_box(*gci, box); record && dw4::game::online::record_used(*record))
-                            config.box = box;
-                    }
-                }
+                if (const auto gci = character->card().read(); gci && dw4::save::valid_save_gci(*gci))
+                    config.box = dw4::game::online::character_box(*gci, character->box());
             config.difficulty = online->room().difficulty; // (--online-difficulty, development builds)
             title_driver.start(config);
             welcome_at = -1; // (an earlier session's welcome that never came: gone)
@@ -5092,6 +5087,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (The lobby fast travel's permission for this step, logged with it.)
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
+                engine.set_lan_game(net.active());
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 // The gestures look at every step (a pass runs up to four), before
