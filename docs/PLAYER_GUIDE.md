@@ -1246,7 +1246,7 @@ there do not count. In Barbarian Cave it is the original's own clock.
   were on different floors. The longest time counts: if you follow the others to
   the next floor, the time you were on your way counts, too. Behind the name of
   somebody who came later stands *joined later*.
-- **A dash** stands for a player whose game does not tell its numbers (0.3.2)
+- **A dash** stands for a player whose game does not report its numbers (0.3.2 or 0.3.3)
   and of whom this game did not see the whole run: they came later, left for a
   while or were on another floor, or your game lost sync with the group and had
   to catch up. Nothing is gold while a dash stands. If nobody tells you the
