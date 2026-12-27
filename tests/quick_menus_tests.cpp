@@ -106,7 +106,37 @@ Timing bank(Rig& rig, bool fast) {
     for (; t.open < 180 && cursor(rig, list, 12) != 0; ++t.open) rig.step(t.open < 3 ? b::a : 0u);
     check(t.open < 180, "bank list opens");
     rig.idle(30);
-    for (; t.scroll < 180 && cursor(rig, list) != 7; ++t.scroll) rig.step(b::down);
+    if (fast) {
+        auto tap = [&](int steps, std::uint32_t button, float stick) {
+            auto pads = rig.pads(button);
+            pads[0].left.y = stick;
+            for (int i = 0; i < steps; ++i) rig.step(pads);
+            rig.step(); // one neutral sample must allow an immediate second tap
+        };
+        for (int steps : {5, 6, 9}) { // 80 to 150 ms, including the online script's six-step press
+            tap(steps, b::down, steps == 6 ? -1.f : 0.f);
+            check(cursor(rig, list) == 1, "one row per D-pad tap");
+            tap(steps, 0, 1.f);
+            check(cursor(rig, list) == 0, "one row per stick tap");
+        }
+        tap(9, b::up, 0.f);
+        check(cursor(rig, list) == 11, "a held tap wraps only once");
+        tap(9, 0, -1.f);
+        check(cursor(rig, list) == 0, "a held stick tap wraps only once");
+        tap(5, b::down, 0.f);
+        tap(5, b::down, 0.f);
+        check(cursor(rig, list) == 2, "two distinct taps take two steps");
+        tap(5, b::up, 0.f);
+        tap(5, b::up, 0.f);
+        check(cursor(rig, list) == 0, "two taps back to the start");
+        rig.idle(12);
+    }
+    for (; t.scroll < 180 && cursor(rig, list) != 7; ++t.scroll) {
+        rig.step(b::down);
+        if (fast && t.scroll == 9) check(cursor(rig, list) == 1, "no repeat in the first ten samples");
+        if (fast && t.scroll == 10) check(cursor(rig, list) == 2, "first repeat after ten steps");
+        if (fast && t.scroll == 16) check(cursor(rig, list) >= 3, "fast scrolling resumes after the first repeat");
+    }
     check(t.scroll < 180, "hold Down through seven rows");
     rig.idle(30);
     rig.press(b::right);

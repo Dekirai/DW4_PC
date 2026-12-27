@@ -861,14 +861,20 @@ void SelectCtrlManager::update(Engine& engine) {
             }
         } else if (ram.state == 1) {
             if (ram.sub == 0) {
-                // A wrap selects its destination directly. SQ_LINESL is the
-                // resting pose, so use a short repeat delay in place of
-                // waiting for an adjacent-line animation that cannot run.
-                if (ram.counter > 0) --ram.counter;
-                if ((sticks || dpad) && !ram.counter) {
+                // Only a fast list delays its first repeat. Merge stick and D-pad
+                // on the cursor axis, so diagonals and overlapping inputs count once.
+                // In this state 0 means no move yet, 1 means repeating, >1 waits.
+                const bool fast = ram.items > 1 && quick_menus::enabled(engine) && quick_menus::window_model(ram.info_name);
+                const auto direction = (sticks | (dpad >> 4)) & (ram.vertical ? 5u : 10u);
+                const auto previous = pad.left_directions.previous | (pad.buttons.previous >> 4);
+                const bool first = fast && direction && (!ram.counter || !(direction & previous));
+                const int ready = fast ? 1 : 0;
+                if (first) ram.counter = ram.busy = 0;
+                else if (ram.counter > ready) --ram.counter;
+                if (sticks || dpad) {
                     if (ram.busy) {
                         if (!is_seq(ram, ram.sequence)) ram.busy = 0;
-                    } else {
+                    } else if (ram.counter <= ready) {
                         const bool up = (sticks & 1) || (dpad & 0x10);
                         const bool right = (sticks & 2) || (dpad & 0x20);
                         const bool down = (sticks & 4) || (dpad & 0x40);
@@ -888,17 +894,17 @@ void SelectCtrlManager::update(Engine& engine) {
                                 moved = true;
                             }
                         }
-                        if (!moved && ram.items > 1 && quick_menus::enabled(engine) && quick_menus::window_model(ram.info_name) &&
-                            (ram.vertical ? up || down : left || right)) {
+                        if (!moved && fast && direction) {
                             ram.cursor = ram.cursor == 0 ? ram.items - 1 : 0;
                             std::snprintf(buffer, sizeof buffer, "SQ_LINESL%02d", ram.cursor);
                             seq(ram, buffer);
-                            ram.counter = 4;
+                            ram.counter = ready + 4; // No adjacent-line animation at a wrap.
                         } else if (moved) {
                             ram.cursor = next;
                             seq(ram, buffer);
                             ++ram.busy;
                         }
+                        if (first) ram.counter = ready + 10; // Same initial delay as update_mask in pad.cpp.
                     }
                 }
                 if (trigger & dw4::pad_button::b) {
