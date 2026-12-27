@@ -37,6 +37,12 @@ pad down
 pad down
 pad down
 pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+pad down
 expect focus general.open_travel
 waitms 500
 shot c1_00_row

@@ -69,6 +69,7 @@ void set_next_level(Target t, NextLevelMode mode); // [hud] next_level
 void set_weapon_preview(Target t, WeaponLook look); // [hud] weapon_preview
 void set_map_option(Target t, bool MapOptions::*field, bool on);
 void set_comfort(Target t, bool ComfortOptions::*field, bool on); // the comfort update's switches (comfort_options.hpp)
+void set_play(Target t, bool PlayOptions::*field, bool on);       // F1 > General > Play (play_options.hpp)
 void set_map_scale(Target t, MapScale scale, int value);
 void set_auto_update(Target t, bool on);
 void set_achievements(Target t, bool on);

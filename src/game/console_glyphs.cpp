@@ -49,7 +49,7 @@ std::vector<PromptFace> console_faces(ConsoleGlyph glyph, PadFamily family, cons
         if (platform == MenuPlatform::android && family == PadFamily::thor) return {face_only(Face::back_key)};
         return {prompt_face(family, settings, PromptControl::menu)};
     }
-    const bool layout = settings.menu_buttons == MenuButtons::layout;
+    const bool layout = settings.menu_buttons != MenuButtons::bindings;
     switch (glyph) {
     // (prompt_face's confirm / back / erase are the menus' own buttons with
     // menu_buttons=layout and the game's A / B / X bindings otherwise.)

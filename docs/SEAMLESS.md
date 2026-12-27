@@ -6,8 +6,8 @@ online. The full design is kept with the server project. The section numbers
 are the same in both, because comments in the code cite them; a section that
 concerns the server alone keeps its heading and one line here.*
 
-This text describes protocol 62 (release 0.4.0). Releases 0.3.2 and 0.3.3
-speak 61 and may still join. Release 0.3.1 speaks 60: the same
+This text describes protocol 63 (release 0.4.0). Releases 0.3.2 and 0.3.3
+speak 61, without gestures, result rows or multiple characters. Release 0.3.1 speaks 60, with the same
 messages, without the simulation's repairs of 0.3.2. Release 0.3.0 speaks
 59: it has no extra form (6.12). Release 0.2.10 speaks 58: its event rates have
 8 bytes, its snapshot is version 47, an instance's host may shuffle the item
@@ -902,8 +902,8 @@ Client to server (0x01-0x3F):
 | 0x1E | REPORT | member, reason (1 griefing, 2 cheating, 3 name, 4 other, 5 chat), wid | *Report* on the player card (19.16) |
 | 0x1F | CHAT_SEND | below | chat |
 | 0x20 | STAFF_DONE | below | a staff operation ended here |
-| 0x21 | GESTURE | "Round 040" | the own Digimon starts or stops a gesture (protocol 62) |
-| 0x22 | RUN_TOTALS | "Round 040" | the own row of a finished dungeon (protocol 62) |
+| 0x21 | GESTURE | "Round 040" | the own Digimon starts or stops a gesture (protocol 63) |
+| 0x22 | RUN_TOTALS | "Round 040" | the own row of a finished dungeon (protocol 63) |
 
 Server to client (0x80-0xBF):
 
@@ -930,8 +930,8 @@ Server to client (0x80-0xBF):
 | 0x9D, 0x9E | CHAT, CHAT_RESULT | below | chat |
 | 0x9F | STAFF_OP | below | a staff operation outside a sealed group |
 | 0xA0 | FOLLOW | below | party follow (protocol 58) |
-| 0xA1 | GESTURE_OF | "Round 040" | a member's gesture (protocol 62) |
-| 0xA5 | RUN_TOTALS_OF | "Round 040" | a member's row of a dungeon's result (protocol 62) |
+| 0xA1 | GESTURE_OF | "Round 040" | a member's gesture (protocol 63) |
+| 0xA5 | RUN_TOTALS_OF | "Round 040" | a member's row of a dungeon's result (protocol 63) |
 
 **Tick records and events.** A tick record is a mask, an event count, the pads
 of the mask's slots and the events. The events:
@@ -1074,10 +1074,8 @@ LAN and local co-op have no level sync.
 Who may write where, all limits, the filter, blocks, staff commands and what
 is kept of a chat are decided by the server; the client shows the answers.
 
-**Round 040 (release 0.4.0, protocol 62): gestures and result rows.** Both
-are drawing only: never sealed, in no snapshot, tick state or hash. The floor
-stays 61: a 61 and a 62 client play together, and only protocol 62 members get
-the new messages. The bytes are in `data/online/wire.json`, the types in
+**Round 040 (release 0.4.0, protocol 63): gestures and result rows.** Both
+are drawing only: never sealed, in no snapshot, tick state or hash. Both ends require protocol 63. The bytes are in `data/online/wire.json`, the types in
 `wire.hpp`.
 
 - GESTURE (client 0x21, 14 bytes): op u8 (0 stop, 1 ends by itself, 2 stays)
@@ -1106,16 +1104,16 @@ the new messages. The bytes are in `data/online/wire.json`, the types in
   each row that comes take the place of what it counted for that member itself
   (`take_totals`): every table of the group is the same then, with the longest
   clock and *joined later* behind who came later. A row waits up to 30 s for
-  the own result. A member whose game tells none (protocol 61) keeps what this
+  the own result. A member whose game tells none keeps what this
   machine saw of the whole run, or a dash. Shown only: nothing of it reaches the
   simulation, the server's counters or another member's best times.
 - Free after this: client 0x25-0x3F, server 0xA2 and 0xA7-0xBF. Kept for
   release 0.5.0: client 0x23 and 0x24 and server 0xA6 (timed runs), server
   0xA3 and 0xA4 (looks).
 
-**Up to four online characters** come with protocol 62, too, and change
+**Up to four online characters** come with protocol 63, too, and change
 nothing in the messages: which one a login plays is fixed at `POST
-/world/enter` (`box`, `character`), and only a client from protocol 62 on may
+/world/enter` (`box`, `character`), and only a client from protocol 63 on may
 play a box above 1. The addresses are in `characters_api.hpp`, every body in
 `data/online/characters.json` (9.3).
 
@@ -1559,8 +1557,8 @@ decides for them.
 `src/game/online_run.hpp`), the LAN protocol (`netplay.cpp`) and the snapshot
 version change with every simulation change. The server names the newest and
 the oldest protocol it takes in `GET /status`; an older client shows "Update
-required" before it enters. Protocol 62 admits games speaking 61 (0.3.2 and
-0.3.3). Release 0.3.1 speaks 60, whose engine computes a few things otherwise
+required" before it enters. Protocol 63 requires release 0.4.0 on every machine.
+Releases 0.3.2 and 0.3.3 speak 61. Release 0.3.1 speaks 60, whose engine computes a few things otherwise
 (below); release 0.3.0 speaks 59, without the extra form; release 0.2.10
 speaks 58, with event rates of 8 bytes (EXP, bits, drops,
 blue) in BARRIER_OK and BONUS, snapshot 47, and the randomizer's item drops
@@ -1585,16 +1583,17 @@ online too. What each number brought:
 | 58 | party follow and BARRIER_WAIT's flag 2; nothing in the ticks changed, so 57 and 58 play together |
 | 59 | event rates of 24 bytes that belong to the stage group's difficulty and area, a boss's extra weapon, no shuffled item drops online, always fast loading, spawned monsters (19.14.1), the AFK mark (12), the level sync (6.3); snapshot 48, tick state layout 4 |
 | 60 | the extra form beside the original sixteen: the right to it for each slot in WELCOME, BARRIER_OK, JOIN and STATE_DATA, and its row in the character's record; snapshot 48 and layout 4 as before |
-| 62 | Four character slots, gestures and result rows. Peers on protocol 61 keep slot one and do not receive the new messages. The shared simulation and snapshot stay unchanged. |
 | 61 | no message changed its layout; the session context is the quest and its step alone, and a dungeon stays with its world (3.7); the simulation's repairs (`Engine::repairs`): a model's status effects end with it, the last boss's mechas walk to where they merge, a drop lies in front of a barrier that only stops players; the floor switch of a player who left turns on; snapshot 48 and layout 4 as before |
+| 63 | Four online characters, gestures and dungeon result rows. the play rules (`Cheats::play_rules`, `dw4/engine/play_rule.hpp`): the new fights, the game's windows at double speed and the services at a Security Hole hold for everybody online, whatever their own settings say; the aim help is each player's own and travels as the pad bit `pad_button::aim` (0x0100), which `Engine::step` takes out before anything reads the buttons; no digivolution film is each device's own choice while its player is alone in the lobby and in no state; snapshot 49, tick state 49004 |
 
 Every change of what the simulation does with the same ticks raises the
 number, also when no message changed: machines that would compute differently
 must never meet. A repair that has to go out sooner stays out of every step
 another machine computes (`Engine::steps_shared`, 0.3.3).
 
-The LAN version is a number of its own (`netplay.cpp`). Version 52 adds
-gestures and result rows in 0.4.0. Version 51 brought the repairs of protocol 61 in 0.3.2. 50 came with 0.3.0: the X-Data shop asks other
+The LAN version is a number of its own (`netplay.cpp`). Version 53 adds
+gestures, result rows and the host's play rules to the session. Version 51
+brought the repairs of protocol 61 in 0.3.2. 50 came with 0.3.0: the X-Data shop asks other
 prices there (`include/dw4/engine/boost_price.hpp`), and the LAN's desync check
 sees neither X-Data nor boosts. The hello refuses an older game.
 
@@ -1784,7 +1783,8 @@ every simulation change (6.12), and a decoder refuses another version. Layout
 bytes per MODELCTRL hitbox and an empty second box list per model RAM; layout 4
 (protocol 59) adds the mark of a spawned monster (19.14.1), two bytes per model
 RAM, and the level sync's order with the slots' caps (6.3). So 0.3.0 writes
-48004; only its development builds wrote 48003. Every serialized struct has a
+48004; only its development builds wrote 48003. 0.4.0 writes 49004: the play
+rules, latched and wished for (`Cheats::play_rules`). Every serialized struct has a
 size guard next to its `io()` (`static_assert(sizeof(ModelRam) == ...)`), so a
 new field fails the build until the serializer and the version follow.
 
@@ -4757,7 +4757,7 @@ appendix "DW4R2 wire layout"; the code is `src/game/online/wire.hpp`,
 | 0x9D, 0x9E | CHAT, CHAT_RESULT | the chat log and the answer to an own line (19.34) |
 | 0x9F | STAFF_OP | a moderator's operation for an engine at home |
 | 0xA0 | FOLLOW | the party's follow offers, their status and end (19.36) |
-| 0xA1, 0xA5 | GESTURE_OF, RUN_TOTALS_OF | 6.3 "Round 040" (release 0.4.0, protocol 62) |
+| 0xA1, 0xA5 | GESTURE_OF, RUN_TOTALS_OF | 6.3 "Round 040" (release 0.4.0, protocol 63) |
 
 **What else changed against the rooms' messages:**
 

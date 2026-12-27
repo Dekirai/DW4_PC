@@ -17,6 +17,13 @@ pad down
 pad down
 expect focus general.loading
 pad down
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus general.area_question
+pad down
 expect focus general.volume
 pad left
 expect setting audio.volume 95

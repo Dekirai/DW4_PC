@@ -444,6 +444,12 @@ player's quick panel flag).
   menu's Saves > *Import a GameCube save* page),
   `DW4_MIGRATE_FROM=<GCI root>` (with `--save-file`) copies that root's
   `Card A` / `Card B` saves in as a first start copies `saves/GC/USA`.
+- `DW4_PLAY_RULES=0..15` sets the play rules of the next stage load (the bits of
+  `dw4/engine/play_rule.hpp`: 1 the new fight rules, 2 the fast game menus, 4
+  the services at Security Holes, 8 no digivolution film). A test run
+  without it plays the original (0), whatever settings.ini says. Online it is
+  refused: everybody plays 7 there. `DW4_AIM_HELP=1` sets the aim help's bit in
+  the players' pads, `DW4_AREA_QUESTION=1` leaves an exit's question out.
 - `DW4_FAST_LOADING=1` loads with the fast loading option (`--loading
   original|fast` overrides it), `DW4_TRACE_LOADTIME=1` prints for every stage
   load the frames to the stage start and to player 1's control and the real
@@ -733,6 +739,21 @@ switch on. ctest `comfort_*` holds the rules.
   players also to a keeper's sign (`i_stpnl06`, `sign_box_stands`). The cells are
   read once per press. `weapon_element` repeats the element rule of `recalc_player`
   (`combat.cpp`) for each weapon's own rank: a change there belongs here too.
+
+**Play rules** (0.4.0; `dw4/engine/play_rule.hpp`): what the update changes in
+the simulation hangs on one byte, `Cheats::play_rules`. A stage load latches it
+(`Engine::play_rules()`), so a change in the menu waits for the next stage, a
+save state and its replay keep theirs (snapshot 49; an older state plays the
+original), and everybody in a stage has the same one: online always the three
+bits of `kOnline`, on LAN the host's (`SessionStart::play_rules`). With the byte
+0 the original rules apply. The film's bit is never shared online: the own
+choice (`Engine::set_own_skip_film`) counts only while its player is alone. The
+aim help is each player's own and part of their pad (`pad_button::aim`);
+`Engine::step` takes the bit out before anything reads the buttons, or no check
+for one button alone would hold any more, and keeps it for the step
+(`Engine::aim_help(slot)`). The settings, both menus, the presets, the first
+start after the update and the locks stand in one table, `kPlayRows`
+(`play_options.hpp`); ctest `play_rules` and `menu_ops` hold the contract.
 
 **Results after a boss** (0.3.2; `run_tracker.hpp` counts, `hud_results.hpp`
 shows; `DW4_RESULTS=1`): the panel is a port HUD part like the others, but it
@@ -1026,7 +1047,7 @@ Tests: `gesture_pose`, `gestures`, `gesture_wheel`, `gesture_name` and
 
 The members of an instance see each other's gestures through
 `Gestures::take_outgoing` and `apply_remote`; `gesture_link.hpp` ties them to
-the online session (protocol 62: GESTURE, GESTURE_OF) or to the LAN session
+the online session (protocol 63: GESTURE, GESTURE_OF) or to the LAN session
 (LAN protocol 52: message 9, `kGesture`, slot u8 | op u8 | gesture u8 | step
 u64). A LAN message carries the player's slot like an input, because the host
 passes a guest's on to the other guests; it believes a guest its own slot

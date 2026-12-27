@@ -76,6 +76,13 @@ struct F1Actions {
     std::function<std::vector<InfoLine>()> preset_notes;          // the randomizer's coloured lines under the preset
     std::function<bool()> loading_fast;                           // as shown (LAN: the host's; an online world: the offline choice)
     std::function<void(bool fast)> set_loading;                   // [gameplay] loading, from the next stage change (a session keeps its own)
+    // The Play rows (play_options.hpp): what a row shows, why it is locked
+    // (null: it is not), its choice, and the play rules of the running stage
+    // (engine::Engine::play_rules).
+    std::function<bool(const PlayRow& row)> play_shown;
+    std::function<const char*(const PlayRow& row)> play_lock;
+    std::function<void(const PlayRow& row, bool on)> set_play;
+    std::function<std::uint8_t()> play_rules;
     std::function<bool()> net_active;                             // a direct session runs
     std::function<bool()> online_room;                            // a world (room) session runs
     // Lobby fast travel's second way in (dw4/engine/lobby_travel.hpp): the

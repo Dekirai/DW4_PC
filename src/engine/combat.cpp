@@ -700,7 +700,33 @@ constexpr std::int16_t kSkillUpTable[4][21][3] = {
 constexpr std::int16_t kSkillRanks[21] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 100, 300, 500, 1000, 2000, 3000, 4000, 6000, 10000};
 // 804EB13C: the shinka growth column of each weapon skill.
 constexpr const char* kSkillGrow[6] = {"BLUNT_GROW", "SLASH_GROW", "STAB_GROW", "BASH_GROW", "SHOT_GROW", "CRUSH_GROW"};
+
+// The chance in 100000 below the level's limit: a technique's from the table
+// alone, a weapon's scaled by the form's growth for that skill.
+int skill_chance(Engine& engine, const GameSystem::Stats& stats, int skill_type, bool technique, bool critical) {
+    const int level = stats.level;
+    const int skill = stats.skill[std::size_t(skill_type)];
+    const int bracket = level <= 36 ? 0 : level <= 107 ? 1 : level <= 227 ? 2 : 3;
+    int rank = 20;
+    for (int i = 0; i < 21; ++i)
+        if (skill <= kSkillRanks[i]) {
+            rank = i;
+            break;
+        }
+    const int value = kSkillUpTable[bracket][rank][critical ? 2 : 0];
+    if (technique) return value * 100;
+    const int grow = skill_type < 6 ? database(engine, "shinka", playable_forms::stat_row(stats.species), kSkillGrow[skill_type]) : 0;
+    return value * grow * 500 / 1000;
+}
 } // namespace
+
+int skill_up_chance(Engine& engine, int slot, int type, bool critical) {
+    const auto* sys = engine.get<GameSystem>();
+    if (!sys || slot < 0 || slot > 3 || type < 0 || type > 8) return 0;
+    const auto& stats = sys->players[std::size_t(slot)].stats;
+    if (stats.skill[std::size_t(type)] >= GameSystem::skill_limit(stats.level)) return 0;
+    return skill_chance(engine, stats, type, type >= 6, critical);
+}
 
 // P2ESKILLUP (803736C8): below the level's skill limit the weapon skill (or a
 // technique's skill) may grow by one; weapons scale the chance by the form's
@@ -719,21 +745,7 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
     const int skill_type = std::clamp(technique ? database(engine, "pcTech", technique_row(player, kind), "SKILL") : stats.weapon_skill_no, 0, 8);
     const int skill = stats.skill[std::size_t(skill_type)];
     if (skill >= limit) return;
-    const int bracket = level <= 36 ? 0 : level <= 107 ? 1 : level <= 227 ? 2 : 3;
-    int rank = 20;
-    for (int i = 0; i < 21; ++i)
-        if (skill <= kSkillRanks[i]) {
-            rank = i;
-            break;
-        }
-    const int value = kSkillUpTable[bracket][rank][critical == 1 ? 2 : 0];
-    int chance;
-    if (technique) {
-        chance = value * 100;
-    } else {
-        const int grow = skill_type < 6 ? database(engine, "shinka", playable_forms::stat_row(stats.species), kSkillGrow[skill_type]) : 0;
-        chance = value * grow * 500 / 1000;
-    }
+    const int chance = skill_chance(engine, stats, skill_type, technique, critical == 1);
     static const bool trace = std::getenv("DW4_TRACE_SKILL") != nullptr;
     if (trace)
         engine.log("skill up chance " + std::to_string(chance) + "/100000 for skill " + std::to_string(skill_type) + " = " +

@@ -331,6 +331,7 @@ Settings Settings::parse(IniFile document) {
         for (auto& c : loading) c = char(std::tolower(static_cast<unsigned char>(c)));
         settings.fast_loading = loading == "fast";
     }
+    settings.hole_hints = std::clamp(ini.get_int("gameplay", "hole_hints", settings.hole_hints), 0, Settings::kHoleHints);
     // [keyboard]: the controls the file names, then the old direction
     // inputs: their keys go to the main stick, except the arrow keys, which
     // stay the D-pad's (the new default) unless a direction had only arrow
@@ -394,8 +395,10 @@ Settings Settings::parse(IniFile document) {
         else if (wii == "off" || wii == "0" || wii == "false" || wii == "no") settings.wii_driver = WiiDriver::off;
         else settings.wii_driver = WiiDriver::automatic;
     }
-    settings.menu_buttons =
-        ini.get_or("gamepad", "menu_buttons", "layout") == "bindings" ? MenuButtons::bindings : MenuButtons::layout;
+    {
+        const std::string buttons = ini.get_or("gamepad", "menu_buttons", "layout");
+        settings.menu_buttons = buttons == "bindings" ? MenuButtons::bindings : buttons == "everywhere" ? MenuButtons::everywhere : MenuButtons::layout;
+    }
     settings.gc_adapter = ini.get_bool("gamepad", "gc_adapter", settings.gc_adapter);
     {
         const std::string style = ini.get_or("gamepad", "thor_style", "auto");
@@ -434,6 +437,15 @@ Settings Settings::parse(IniFile document) {
             if (original || modernized) g = preset_graphics(modernized, g);
         }
     }
+    // F1 > General > Play: the first start of 0.4.0 finds no key and takes the
+    // new rules, for a player of the preset Original the console's.
+    settings.play = first_play_options(original_presentation(settings));
+    for (const auto& row : kPlayRows)
+        if (auto word = ini.get("gameplay", row.key)) {
+            for (auto& c : *word) c = char(std::tolower(static_cast<unsigned char>(c)));
+            if (*word == row.words[0]) settings.play.*row.on = false;
+            else if (*word == row.words[1]) settings.play.*row.on = true;
+        }
     settings.texture_pack = ini.get_or("mods", "textures", "");
     settings.dump_textures = ini.get_bool("mods", "dump_textures", settings.dump_textures);
     {
@@ -566,6 +578,8 @@ void Settings::store() {
     ini_.set("randomizer", "enemies", rand_enemies == 2 ? "wave" : rand_enemies == 1 ? "each" : "off");
     ini_.set("randomizer", "zones", rand_zones ? "dungeons" : "off");
     ini_.set("gameplay", "loading", fast_loading ? "fast" : "original");
+    for (const auto& row : kPlayRows) ini_.set("gameplay", row.key, row.words[play.*row.on ? 1 : 0]);
+    if (hole_hints > 0) ini_.set_int("gameplay", "hole_hints", hole_hints);
     // The old combined direction inputs are migrated (parse) and dropped.
     for (const char* legacy : kLegacyDirections) {
         ini_.remove("keyboard", legacy);
@@ -595,7 +609,9 @@ void Settings::store() {
     ini_.set("gamepad", "gamecube_layout", gamecube_layout == GameCubeLayout::bindings ? "bindings" : "original");
     ini_.set("gamepad", "prompts", prompts);
     ini_.set("gamepad", "wii_driver", wii_driver == WiiDriver::on ? "on" : wii_driver == WiiDriver::off ? "off" : "auto");
-    ini_.set("gamepad", "menu_buttons", menu_buttons == MenuButtons::bindings ? "bindings" : "layout");
+    ini_.set("gamepad", "menu_buttons", menu_buttons == MenuButtons::bindings     ? "bindings"
+                                           : menu_buttons == MenuButtons::everywhere ? "everywhere"
+                                                                                     : "layout");
     ini_.set_bool("gamepad", "gc_adapter", gc_adapter);
     // [screen2]: a key only while it is not its default, the section only
     // with a key in it (a PC's or a device's settings.ini without them stays
@@ -691,6 +707,11 @@ void Settings::store() {
 bool Settings::save() {
     store();
     return ini_.save(file);
+}
+
+bool original_presentation(const Settings& s) {
+    return !s.widescreen && !s.smooth_motion && s.msaa == 0 && !s.skip_intro && !s.fast_loading && s.exp_rate == 100 && s.damage_dealt == 100 &&
+           s.damage_taken == 100 && s.rand_seed == 0 && is_original_graphics(s.graphics);
 }
 
 void use_safer_graphics(Settings& settings) {

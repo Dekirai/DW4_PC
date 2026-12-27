@@ -160,7 +160,7 @@ const std::vector<std::string_view>& online_forbidden_env() {
         // test run starts
         "DW4_COUNTERS", "DW4_DIFFICULTY", "DW4_ENTRY", "DW4_PLAYERS",
         // the randomizer, load timing, data and cards (the room's settings decide them online)
-        "DW4_RANDOMIZER", "DW4_RANDOMIZER_SWEEP", "DW4_FAST_LOADING", "DW4_MODS", "DW4_CARD_DIR", "DW4_CARD_A",
+        "DW4_RANDOMIZER", "DW4_RANDOMIZER_SWEEP", "DW4_FAST_LOADING", "DW4_PLAY_RULES", "DW4_MODS", "DW4_CARD_DIR", "DW4_CARD_A",
         "DW4_CARD_B",
         // the cameras-exits test switches (game_main.cpp: rules, forks and intents of offline test runs)
         "DW4_CAMERAS", "DW4_CAM_LOCAL", "DW4_LEASH_OFF", "DW4_ONLINE", "DW4_TEST_RULES", "DW4_TEST_GATEDISC",
@@ -190,6 +190,10 @@ const std::vector<std::string_view>& online_presentation_env() {
         "DW4_TEXTURE_PACK", "DW4_WIDESCREEN", "DW4_WINDOW",
         // the comfort update's pictures in a test run (comfort_options.hpp's table: this machine's HUD and text lines only)
         "DW4_CHARGE_BAR", "DW4_WEAPON_WINDOW", "DW4_STAT_ICONS", "DW4_ITEM_NEEDS", "DW4_TEAM_ARROWS",
+        "DW4_ITEM_VALUES", "DW4_STATUS_TIME", "DW4_STATUS_TIME_OTHERS", "DW4_TECHNIQUE_VALUES",
+        // F1's Play rows of the own player in a test run (play_options.hpp): the aim help's bit in the own pad and the A
+        // pressed at an exit's question, both in the pad every machine gets, as a real controller's
+        "DW4_AIM_HELP", "DW4_AREA_QUESTION",
         // the panel with the results after a boss, and invented ones for its pictures (hud_results.hpp)
         "DW4_RESULTS", "DW4_RESULTS_PREVIEW", "DW4_TEST_BEST_TIMES",
         // the lobby fast travel in a test run (lobby_travel.hpp: a window in the member's own private lobby, never in a
@@ -323,6 +327,10 @@ Cheats online_cheats(const Cheats& room) {
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
     cheats.fast_loading = true;
+    // The same play rules for everybody. The film bit stays out: it is each
+    // device's own choice (Engine::skip_film), and this byte is in the state
+    // the members compare.
+    cheats.play_rules = play_rule::kOnline;
     return cheats;
 }
 

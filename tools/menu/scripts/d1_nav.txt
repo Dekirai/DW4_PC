@@ -29,6 +29,26 @@ expect focus general.loading
 pad x
 pad left
 pad down
+expect focus general.fight_rules
+pad left
+expect setting gameplay.fight_rules original
+pad right
+expect setting gameplay.fight_rules new
+pad down
+expect focus general.quick_menus
+pad down
+expect focus general.hole_services
+pad down
+expect focus general.aim_help
+pad down
+expect focus general.digivolution_film
+pad down
+expect focus general.area_question
+pad right
+expect setting gameplay.area_question go
+pad left
+expect setting gameplay.area_question ask
+pad down
 expect focus general.volume
 pad left
 expect setting audio.volume 95
@@ -164,6 +184,14 @@ pad a
 expect setting hud.item_needs false
 pad a
 expect setting hud.item_needs true
+pad down
+expect focus display.item_values
+pad down
+expect focus display.status_time
+pad down
+expect focus display.status_time_others
+pad down
+expect focus display.technique_values
 pad down
 expect focus display.results
 pad a

@@ -16,8 +16,8 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.56.2). It sets the APK's versionName
-and versionCode (560200), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.57.0). It sets the APK's versionName
+and versionCode (570000), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
 late, and it stayed 0.56.1). A client release that keeps both protocols
@@ -29,7 +29,8 @@ the snapshot format. It was 44 from 0.2.0 through 0.2.5 and 45 from 0.2.6 throug
 the players' caps.
 The online tick state's version
 is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
-0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9 and 48004 for 0.3.0.
+0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9, 48004 for 0.3.0
+and 49004 for 0.4.0 (snapshot 49: the play rules, `Cheats::play_rules`).
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -47,6 +48,7 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 | 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
+| 0.4.0 | 0.57.0 | 63 | 53 | Windows zip and Android APK. Four online characters, gestures, results, new combat and menu options and Security Hole services. All players must update. |
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she

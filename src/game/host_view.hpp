@@ -13,11 +13,15 @@
 #include "gl_renderer.hpp"
 #include "hud_charge_bar.hpp"
 #include "hud_insert.hpp"
+#include "hud_item_values.hpp"
 #include "hud_next_level.hpp"
 #include "hud_results.hpp"
+#include "hud_status_time.hpp"
+#include "hud_technique.hpp"
 #include "hud_weapon_window.hpp"
 #include "hud_zones.hpp"
 #include "weapon_preview.hpp"
+#include "window_pads.hpp"
 #include "game_updates.hpp"
 #include "global_map.hpp"
 #include "interpolation.hpp"
@@ -286,9 +290,13 @@ struct HostView {
     ChargeBarHud charge_bar;
     WeaponWindowHud weapon_window;
     ItemNeedsHud item_needs;
+    ItemValuesHud item_values;     // Mods, +N and prices in lists and on the ground
+    StatusTimeHud status_time;     // the seconds at the icons of buffs and status effects
+    TechniqueHud technique_values; // the Techniques page's values
     HudResults results; // the panel after a boss or a dungeon
     StatIcons stat_icons;
     TeamArrows arrows;
+    WindowPads window_pads; // the controllers' own buttons in the game's windows (Menu buttons)
     HudZones zones; // what the overlays take of the screen in this picture
     WeaponPreview weapon_preview; // the panel with the selected weapon's 3D model
     LexiconPictures lexicon_pictures; // the Digimon Lexicon's small and turning figures
@@ -490,6 +498,10 @@ void settings_updates_section(HostView& view);
 // What the Updates pages say while the extra form's model is missing (Windows; "" when it is there).
 std::string missing_model_text(const HostView& view);
 void settings_display_section(HostView& view);
+// General > Play: the rows of play_options.hpp (f1_actions.hpp: what a row
+// shows, why it is locked, its choice).
+void settings_play_section(HostView& view, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
+                           const std::function<void(const PlayRow&, bool)>& set);
 // General > Lobby fast travel: the switch and its button (`refusal`: why the
 // window cannot open now, empty when it can; f1_actions.hpp).
 void settings_travel_section(HostView& view, const std::function<std::string()>& refusal, const std::function<void()>& open);

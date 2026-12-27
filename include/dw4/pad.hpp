@@ -14,6 +14,11 @@ inline constexpr std::uint32_t up = 0x0010;
 inline constexpr std::uint32_t right = 0x0020;
 inline constexpr std::uint32_t down = 0x0040;
 inline constexpr std::uint32_t left = 0x0080;
+// (The port's own, on no controller: the player has the aim help on. The host
+// sets it on a player's samples and Engine::step takes it out again before
+// anything reads the buttons, Engine::aim_help. 16 bits, so it travels in the
+// pads of LAN, online and save states without a field of its own.)
+inline constexpr std::uint32_t aim = 0x0100;
 inline constexpr std::uint32_t z = 0x0200;
 inline constexpr std::uint32_t l = 0x0400;
 inline constexpr std::uint32_t r = 0x0800;

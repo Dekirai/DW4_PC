@@ -131,13 +131,14 @@ namespace dw4::game {
 // effects end with their model, the last boss's mechas find the place they
 // merge at, and no drop lies behind a barrier that only stops players. A 60
 // client would part at the first of them and gets "Update required".
-// 62 (0.4.0): up to four online characters per account (every request about
-// one names its box and number, and only a client from 62 on may play a box
-// above 1), the members' gestures (GESTURE 0x21, GESTURE_OF 0xA1) and rows of
-// a dungeon's result (RUN_TOTALS 0x22, RUN_TOTALS_OF 0xA5). Nothing in the
-// ticks, the snapshot or the simulation changed: a 61 client still plays with
-// a 62 one, and the relay admits both.
-inline constexpr std::uint32_t kOnlineProtocol = 62;
+// 63 (0.4.0): up to four online characters per account, gestures
+// (GESTURE 0x21, GESTURE_OF 0xA1), dungeon results (RUN_TOTALS 0x22,
+// RUN_TOTALS_OF 0xA5) and a new simulation with shared play rules
+// (Cheats::play_rules, the same for everybody online: the new fights, the
+// game's windows at double speed, the services at a Security Hole) and the aim
+// help's bit in a pad (pad_button::aim). Snapshot 49. An earlier client gets
+// "Update required".
+inline constexpr std::uint32_t kOnlineProtocol = 63;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

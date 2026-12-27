@@ -203,7 +203,7 @@ void own_label_setting() {
         check(shown(carried) == "auto -own", "others: auto without the own tag");
         carried.store();
         const std::string written = carried.ini().text();
-        check(written.find("others") == std::string::npos, "others is written no more");
+        check(carried.ini().get("hud", "overhead_labels") == "auto", "others is written no more");
         Settings again = read(written);
         check(shown(again) == "auto -own", "carried over once: the new form reads back");
         // Turned on later, it stays on.
@@ -572,11 +572,118 @@ void notes() {
     check(has(gesture_back_note(false), "Back key opens and closes this menu") && !has(gesture_back_note(false), "View / Back"), "the Thor's SELECT");
 }
 
+// F1 > General > Play (0.4.0; play_options.hpp): one table for the file, both
+// menus and the presets; the first start after the update; what a row shows and
+// why it is locked online and on LAN.
+void play_rows() {
+    namespace rule = dw4::engine::play_rule;
+    check(std::size(kPlayRows) == sizeof(PlayOptions) / sizeof(bool), "every choice has its row");
+    std::set<std::string> keys, ids;
+    std::uint8_t all = 0;
+    for (const auto& row : kPlayRows) {
+        check(keys.insert(row.key).second && ids.insert(row.row).second && (all & row.rule) == 0, std::string(row.key) + ": once");
+        all |= row.rule;
+        same(row.key, [&](ops::Target t) { ops::set_play(t, row.on, false); }, [&](Settings& by_hand) { by_hand.play.*row.on = false; });
+        for (const bool on : {false, true}) {
+            Settings s;
+            for (const auto& other : kPlayRows) s.play.*other.on = !on;
+            s.play.*row.on = on;
+            check(Settings::parse(dw4::IniFile::parse(stored(s))).play == s.play, std::string(row.key) + ": round trip, no other row moves");
+            const auto written = Settings::parse(dw4::IniFile::parse("[gameplay]\n" + std::string(row.key) + "=" + row.words[on ? 1 : 0] + "\n"));
+            check(written.play.*row.on == on, std::string(row.key) + ": read by its word");
+        }
+        PlayOptions own;
+        for (const bool on : {false, true}) {
+            own.*row.on = on;
+            check(play_shown(row, own, false, false, 0) == on && !play_lock(row, false, false), std::string(row.key) + ": offline the own choice");
+            const bool shared = (row.rule & rule::kOnline) != 0;
+            check(play_shown(row, own, false, true, 0) == (shared || on) && (play_lock(row, false, true) != nullptr) == shared,
+                  std::string(row.key) + ": online the shared rules are on and locked");
+            for (const std::uint8_t host : {std::uint8_t(0), rule::kAll})
+                check(play_shown(row, own, true, false, host) == (row.rule ? host != 0 : on) && (play_lock(row, true, false) != nullptr) == (row.rule != 0),
+                      std::string(row.key) + ": on LAN the host's rules");
+        }
+    }
+    check(all == rule::kAll, "every rule has a row");
+    check(std::string(play_lock(kPlayRows[0], false, true)) == "Online everybody plays with the new rules.", "the lock's words");
+    // The presets.
+    PlayOptions play;
+    check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once, "a new game: the new rules, an exit still asks");
+    set_play_preset(play, false);
+    check(play_rules_of(play) == 0 && !play.aim_help && !play.area_at_once && play_original(play), "Original: all six as on the console");
+    set_play_preset(play, true);
+    check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once && !play_original(play), "Modernized: the first five new");
+    play.area_at_once = true;
+    set_play_preset(play, true);
+    check(play.area_at_once, "Modernized leaves the area question as it is");
+    for (const auto& row : kPlayRows) {
+        PlayOptions one;
+        set_play_preset(one, false);
+        one.*row.on = true;
+        check(play_original(one) == (row.on == &PlayOptions::aim_help), std::string(row.key) + ": the preset Original asks for it");
+    }
+    // The first start of 0.4.0: no key in the file.
+    const std::string original = "[window]\nwidth=1280\nwidescreen=false\nsmooth_motion=false\nmsaa=0\n[preferences]\nskip_intro=false\n"
+                                 "[gameplay]\nloading=original\n[graphics]\ntexture_quality=original\ntexture_filter=original\n";
+    auto first = Settings::parse(dw4::IniFile::parse(original));
+    first.graphics = preset_graphics(false, first.graphics);
+    first.store();
+    std::string text = first.ini().text();
+    for (const auto& row : kPlayRows) { // (as 0.4.0 left it)
+        const auto at = text.find(std::string("\n") + row.key);
+        check(at != std::string::npos, std::string(row.key) + ": written");
+        text.erase(at, text.find('\n', at + 1) - at);
+    }
+    const auto kept = Settings::parse(dw4::IniFile::parse(text));
+    check(original_presentation(kept) && play_original(kept.play) && play_rules_of(kept.play) == 0 && !kept.play.area_at_once,
+          "a player of the preset Original keeps the console's game");
+    check(kept.play.aim_help, "and has the aim help on for online play");
+    for (const char* other : {"msaa=4", "smooth_motion=true"}) {
+        auto changed = text;
+        const std::string key(other, std::string(other).find('='));
+        const auto at = changed.find("\n" + key);
+        changed.replace(at + 1, changed.find('\n', at + 1) - at - 1, other);
+        const auto s = Settings::parse(dw4::IniFile::parse(changed));
+        check(!original_presentation(s) && play_rules_of(s.play) == rule::kAll && s.play.aim_help && !s.play.area_at_once,
+              std::string(other) + ": everybody else starts with the new rules");
+    }
+    check(play_rules_of(Settings::parse(dw4::IniFile::parse("")).play) == rule::kAll, "a new player starts with the new rules");
+    auto chosen = Settings::parse(dw4::IniFile::parse(text + "\n[gameplay]\nfight_rules=new\n"));
+    check(play_rules_of(chosen.play) == rule::kFightRules, "a key in the file decides for its row");
+    // A test run's variable and the bit in the own pad.
+    check(play_rules_env("0") == std::uint8_t(0) && play_rules_env("15") == std::uint8_t(15) && !play_rules_env("16") && !play_rules_env("x") &&
+              !play_rules_env("") && !play_rules_env(nullptr) && !play_rules_env("-1"),
+          "DW4_PLAY_RULES: 0 to 15");
+    dw4::PadSample pad;
+    set_aim_help(pad, true);
+    check(pad.buttons == 0, "no bit without a player");
+    pad.connected = true;
+    pad.buttons = dw4::pad_button::a;
+    set_aim_help(pad, true);
+    check(pad.buttons == (dw4::pad_button::a | dw4::pad_button::aim), "the bit beside the buttons");
+    set_aim_help(pad, false);
+    check(pad.buttons == dw4::pad_button::a, "and out again");
+    // The hint at a Security Hole counts to three.
+    Settings hints;
+    check(stored(hints).find("hole_hints") == std::string::npos, "no hint yet, no key");
+    hints.hole_hints = 2;
+    check(Settings::parse(dw4::IniFile::parse(stored(hints))).hole_hints == 2 &&
+              Settings::parse(dw4::IniFile::parse("[gameplay]\nhole_hints=99\n")).hole_hints == Settings::kHoleHints,
+          "the hints are counted");
+    // The third way of the menus' buttons.
+    same("menu buttons everywhere", [](ops::Target t) { ops::set_menu_buttons(t, MenuButtons::everywhere); },
+         [](Settings& s) { s.menu_buttons = MenuButtons::everywhere; });
+    Settings buttons;
+    buttons.menu_buttons = MenuButtons::everywhere;
+    check(Settings::parse(dw4::IniFile::parse(stored(buttons))).menu_buttons == MenuButtons::everywhere, "round trip");
+}
+
 int main() {
     try {
         ops_match_direct_assignment();
         notes();
         comfort_switches();
+        play_rows();
         gesture_settings();
         gesture_choices();
         gesture_buttons();

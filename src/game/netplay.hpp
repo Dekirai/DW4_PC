@@ -39,6 +39,7 @@ struct SessionStart {
     bool fast_loading{};                                        // PC fast loading (Cheats::fast_loading)
     std::uint32_t rand_seed{};                                  // randomizer master seed (Cheats::rand_seed)
     std::uint8_t rand_enemies{}, rand_zones{};                  // enemy / loading zone shuffle modes
+    std::uint8_t play_rules{};                                  // the host's play rules (Cheats::play_rules)
     std::vector<CardFile> card_a, card_b;
 };
 

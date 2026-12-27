@@ -1,7 +1,7 @@
 #pragma once
 
-// The switches of 0.3.2, the comfort update's and the one of the results
-// after a boss: one table for settings.ini, both F1 menus (the classic one and
+// The switches of 0.3.2 and 0.4.0, the comfort updates' and the one of the
+// results after a boss: one table for settings.ini, both F1 menus (the classic one and
 // the console menu, which is also the Thor's lower screen), the test runs'
 // variables and the tests.
 //
@@ -27,6 +27,10 @@ struct ComfortOptions {
     bool results = kComfortDefault;       // hud_results.hpp
     bool team_arrows = kComfortDefault;   // team_arrows.hpp
     bool lobby_travel = kComfortDefault;  // dw4/engine/lobby_travel.hpp
+    bool item_values = kComfortDefault;        // hud_item_values.hpp (0.4.0)
+    bool status_time = kComfortDefault;        // hud_status_time.hpp (0.4.0)
+    bool status_time_others = kComfortDefault; // the same for the other players
+    bool technique_values = kComfortDefault;   // hud_technique.hpp (0.4.0)
 };
 
 // Where a switch stands in the menus.
@@ -56,6 +60,14 @@ inline constexpr ComfortSwitch kComfortSwitches[] = {
      ComfortPage::screen},
     {&ComfortOptions::item_needs, "hud", "item_needs", "DW4_ITEM_NEEDS", "display.item_needs", "Show my value next to an item's needs", "",
      ComfortPage::screen},
+    {&ComfortOptions::item_values, "hud", "item_values", "DW4_ITEM_VALUES", "display.item_values", "Mods, +N and prices in lists and on the ground",
+     "", ComfortPage::screen},
+    {&ComfortOptions::status_time, "hud", "status_time", "DW4_STATUS_TIME", "display.status_time", "Time left of buffs and status effects",
+     "In seconds, at their icons.", ComfortPage::screen},
+    {&ComfortOptions::status_time_others, "hud", "status_time_others", "DW4_STATUS_TIME_OTHERS", "display.status_time_others",
+     "The other players' time left, too", "", ComfortPage::screen},
+    {&ComfortOptions::technique_values, "hud", "technique_values", "DW4_TECHNIQUE_VALUES", "display.technique_values",
+     "Skill values and chances on the Techniques page", "", ComfortPage::screen},
     {&ComfortOptions::results, "hud", "results", "DW4_RESULTS", "display.results", "Results after a boss",
      "Also under Achievements > Results.", ComfortPage::screen},
     {&ComfortOptions::team_arrows, "hud", "team_arrows", "DW4_TEAM_ARROWS", "general.team_arrows", "Arrows to team mates",

@@ -6,6 +6,7 @@
 #include "comfort_options.hpp"
 #include "graphics_options.hpp"
 #include "map_options.hpp"
+#include "play_options.hpp"
 
 #include "dw4/ini.hpp"
 #include "dw4/pad.hpp"
@@ -86,8 +87,9 @@ enum class WiiDriver : std::uint8_t { automatic, on, off };
 // controller's own A / Cross confirms and B / Circle goes back, whatever the
 // game's bindings (a Nintendo pad as its Nintendo layout reads it, a
 // GameCube pad's A and B); bindings: the game's A binding confirms and its
-// B binding goes back.
-enum class MenuButtons : std::uint8_t { layout, bindings };
+// B binding goes back; everywhere: as layout, and also in the game's own
+// windows, whatever the bindings (window_pads.hpp).
+enum class MenuButtons : std::uint8_t { layout, bindings, everywhere };
 // [gamepad] thor_style: the AYN Thor's own controller setting "Controller
 // style" (Thor Settings, or its quick settings tile), which decides the key
 // codes of its face buttons, printed in the Nintendo layout (A right, B
@@ -176,6 +178,10 @@ struct Settings {
     // [gameplay] loading = original / fast: stage loads with the GameCube's
     // disc and loading-thread time, or without it (engine::Cheats::fast_loading).
     bool fast_loading = false;
+    // [gameplay] fight_rules and the other rows of F1 > General > Play
+    // (play_options.hpp). A file without the keys (before 0.4.0): the new
+    // rules, for a player of the preset Original the console's.
+    PlayOptions play;
     // [keyboard]: up to three keys per control (PadKey).
     static constexpr std::size_t kKeysPerButton = 3;
     std::array<std::array<SDL_Scancode, kKeysPerButton>, kPadKeyCount> keys{};
@@ -221,6 +227,10 @@ struct Settings {
     // notice about fast travel came once and never again.
     ComfortOptions comfort;
     bool travel_hint_shown = false;
+    // [gameplay] hole_hints: how often the hint about the services at a
+    // Security Hole came (kHoleHints at most).
+    static constexpr int kHoleHints = 3;
+    int hole_hints = 0;
     bool auto_update = true;
     // [chat] (release 0.2.6, the chat design 5.6; online only, chat_overlay.hpp):
     // the box on / whispers (whispers, party, notices) / off, the seconds a
@@ -328,6 +338,9 @@ struct Settings {
 private:
     IniFile ini_;
 };
+
+// The settings before the Play rows are those of F1's preset Original.
+bool original_presentation(const Settings& settings);
 
 // What a start after trouble with the graphics driver offers (game_main.cpp):
 // a window, vsync, 60 pictures per second, no anti-aliasing, no smooth motion

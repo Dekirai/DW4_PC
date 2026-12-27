@@ -121,6 +121,11 @@ void set_comfort(Target t, bool ComfortOptions::*field, bool on) {
     t.changed = true;
 }
 
+void set_play(Target t, bool PlayOptions::*field, bool on) {
+    t.settings.play.*field = on;
+    t.changed = true;
+}
+
 void set_map_scale(Target t, MapScale scale, int value) {
     t.settings.minimap.*scale.value = std::clamp(value, scale.low, scale.high);
     t.changed = true;

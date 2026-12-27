@@ -147,6 +147,10 @@ void DevPresent::apply(Settings& settings) const {
         settings.msaa = file.msaa;
         settings.smooth_motion = file.smooth_motion;
         settings.fast_loading = file.fast_loading;
+        settings.play = file.play;
+        // A copy that names none of the play options was made before they came: such a run plays the original.
+        for (const auto& row : kPlayRows)
+            if (!file.ini().get(kPlaySection, row.key)) settings.play.*row.on = false;
         settings.skip_intro = file.skip_intro;
         settings.minimap = file.minimap;
     }

@@ -1,5 +1,8 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/lobby_travel.hpp"
+#include "dw4/engine/quick_menus.hpp"
+#include "dw4/engine/security_hole.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
@@ -1516,6 +1519,12 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             finish();
             return;
         }
+        // The services at a Security Hole (0.4.0), only with their play rule.
+        if ((engine.play_rules() & play_rule::kHoleServices) && trigger == hole::kButton && pad.buttons.held == trigger &&
+            (ram.seq_name == "SQ_WAIT" || ram.seq_name == "SQ_WALK") && hole::press(engine, ram.index)) {
+            finish();
+            return;
+        }
         if (has_panel && (trigger & dw4::pad_button::y)) {
             if (!panel("GENEEMGHEAL").bools.empty()) ram.panel_open = true;
             finish();
@@ -1670,6 +1679,8 @@ bool ModelCtrlManager::advance_motion(Engine& engine, ModelRam& ram) {
             ram.turn_rate_y = 1.25f * (turn < 0.0f ? -turn : turn);
         }
     }
+    // The new fight rules (0.4.0): slow turning and walking in an attack or a guard.
+    if (ram.is_player && (engine.play_rules() & play_rule::kFightRules)) fight::steer(engine, ram, step);
     // Turning (8030C85C at 0x8030A50C, not forced; turn_step): every axis
     // with a rate steps toward its wanted angle by rate * KEIKATIMER frames.
     // Only when an applied angle changed (fcmpu 0x8030C9D0..0x8030CA0C) does
@@ -3784,6 +3795,8 @@ void ActionManager::update(Engine& engine) {
     for (auto& owned : rams_) {
         auto& ram = *owned;
         if (!ram.action_active || ram.frozen) { continue; }
+        // The game's windows at double speed (0.4.0), only with their play rule.
+        if (engine.play_rules() & play_rule::kQuickMenus) quick_menus::advance(engine, ram);
         // 802F0EB0, the first phase of 802F16CC: after a MOTIONSET the motion
         // work waits one frame (1 -> 2), then, while the combiner holds other
         // than one state, updates it at node time (801CFFB4 at 0x802F0F50) and

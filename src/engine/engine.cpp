@@ -814,6 +814,7 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // cheats are in place by now).
     loader_fast_ = cheats_.fast_loading;
     if (loader_fast_ && std::getenv("DW4_TRACE_LOADER")) log("loader: fast loading");
+    play_rules_ = cheats_.play_rules;
     if (!restoring) grant_story_forms();
     // What survives into this stage, for save states.
     StageSnapshot snapshot;
@@ -1990,11 +1991,26 @@ const std::map<std::uint64_t, std::int64_t>& clock_file() {
 }
 } // namespace
 
-void Engine::step(const std::array<PadSample, 4>& samples, bool legacy_controls, bool travel, bool repairs) {
+bool Engine::skip_film() const {
+    if (online_.enabled) return own_skip_film_ && std::popcount(unsigned(online_.present)) == 1;
+    return (play_rules_ & play_rule::kSkipFilm) != 0;
+}
+
+void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs) {
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
     travel_allowed_ = travel;
     repairs_ = repairs;
+    // The aim help's bit is no button: it goes into the step's flags and out of
+    // the samples before anything reads them (a chord check, the console reset,
+    // the pads a barrier keeps).
+    std::array<PadSample, 4> samples = pads;
+    for (int slot = 0; slot < 4; ++slot) {
+        auto& pad = samples[std::size_t(slot)];
+        const bool plays = online_.enabled ? ((online_.present & ~online_.leaving) >> slot & 1) != 0 : pad.connected;
+        aim_help_[std::size_t(slot)] = plays && (pad.buttons & pad_button::aim) != 0;
+        pad.buttons &= ~pad_button::aim;
+    }
     if (!online_.enabled) {
         step_impl(samples);
         return;

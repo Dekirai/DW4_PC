@@ -3,6 +3,7 @@
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_departure.hpp"
+#include "dw4/engine/play_rule.hpp"
 #include "dw4/engine/port_events.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/engine/tick_state.hpp"
@@ -450,6 +451,9 @@ struct Cheats {
     std::uint32_t rand_seed = 0;
     std::uint8_t rand_enemies = 0;
     std::uint8_t rand_zones = 0;
+    // The play rules (play_rule bits) of the next stage load. They are no
+    // cheat: original() does not ask for them.
+    std::uint8_t play_rules = 0;
     bool enemy_shuffle() const { return rand_seed != 0 && rand_enemies != 0; }
     bool zone_shuffle() const { return rand_seed != 0 && rand_zones != 0; }
     bool original() const {
@@ -1081,6 +1085,12 @@ public:
     void set_lan_game(bool on) { lan_game_ = on; }
     bool steps_shared() const { return lan_game_ || scenes_scoped() || std::popcount(online_.present) > 1; }
     bool travel_allowed() const { return travel_allowed_; }
+    // The player of `slot` has the aim help on in this step (pad_button::aim in
+    // its sample; an absent or leaving slot has not) and the stage runs with the
+    // new fight rules.
+    bool aim_help(int slot) const {
+        return slot >= 0 && slot < 4 && aim_help_[std::size_t(slot)] && (play_rules_ & play_rule::kFightRules) != 0;
+    }
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
     // while it is set. Never in a snapshot, a tick state or a fingerprint.
@@ -1372,6 +1382,16 @@ public:
     // driver's disc reads end at its next tick (DiscDrive::instant), so ADX
     // streams are ready a few fields after they start.
     bool fast_loading() const { return loader_fast_; }
+    // The play rules of the running stage (play_rule bits): Cheats::play_rules
+    // as it was when the stage's load started, so a change applies from the
+    // next load on.
+    std::uint8_t play_rules() const { return play_rules_; }
+    // No digivolution film after the Digi-Lab: offline and on LAN the stage's
+    // rule, online this device's own choice while its player is alone in the
+    // lobby (set_own_skip_film, the host's; kept out of every state, because
+    // the members' states must stay equal).
+    bool skip_film() const;
+    void set_own_skip_film(bool skip) { own_skip_film_ = skip; }
     const std::vector<LoadedFile>& loaded_files() const { return files_; }
     std::vector<std::string>& common_file_queue() { return common_queue_; }
     // Loads a common package now and registers its infos (a direct stage
@@ -1548,6 +1568,8 @@ private:
     bool reloading_{};                       // the module reload before the pending stage's teardown has begun (Engine::step)
     bool loader_common_{true};               // see StageSnapshot::loader_common
     bool loader_fast_{};                     // see fast_loading()
+    std::uint8_t play_rules_{};              // see play_rules()
+    bool own_skip_film_{};                   // see skip_film(); the host's, in no state
     bool stage_active_{}; // beSystem +0x2C, see stage_active()
     bool classic_keeper_{}; // see classic_keeper()
     bool classic_xdata_{}; // see classic_xdata()
@@ -1608,6 +1630,7 @@ private:
     bool travel_allowed_{};  // the same
     bool repairs_ = true;    // the same
     bool lan_game_ = false;  // set_lan_game
+    std::array<bool, 4> aim_help_{}; // the same (aim_help)
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;

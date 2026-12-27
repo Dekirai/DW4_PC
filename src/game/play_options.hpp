@@ -1,0 +1,131 @@
+#pragma once
+
+// F1 > General > Play (0.4.0): how the game plays, one table for settings.ini,
+// both F1 menus (the classic one and the console menu, which is also the
+// Thor's lower screen), the presets and the tests.
+//
+// Four rows are play rules (dw4::engine::play_rule, Cheats::play_rules): the
+// simulation reads them, a stage load latches them. Online three of those are
+// the same for everybody; in a LAN game the host's choice holds for all four.
+// The aim help is the player's own everywhere: a bit in the own pad
+// (pad_button::aim). Area changes are this device's alone: the host presses the
+// own A (exit_answer.hpp).
+#include "dw4/engine/play_rule.hpp"
+#include "dw4/pad.hpp"
+
+#include <array>
+#include <cstdint>
+#include <cstdlib>
+#include <iterator>
+#include <optional>
+#include <string_view>
+
+namespace dw4::game {
+
+struct PlayOptions {
+    bool fight_rules = true;   // the new fights
+    bool quick_menus = true;   // the game's windows at double speed
+    bool hole_services = true; // the window at a Security Hole
+    bool aim_help = true;      // shots turn a little to the nearest enemy (with the new fights only)
+    bool skip_film = true;     // no digivolution film
+    bool area_at_once = false; // no question at an exit
+    bool operator==(const PlayOptions&) const = default;
+};
+
+struct PlayRow {
+    bool PlayOptions::*on;
+    const char* key;      // settings.ini [gameplay]
+    const char* words[2]; // the key's words: the original, the new
+    const char* row;      // the console menu's row
+    const char* label;
+    const char* names[2]; // the choices: the original, the new
+    const char* note;     // what the new choice does
+    std::uint8_t rule;    // the play_rule bit, 0: no rule of the simulation
+};
+
+inline constexpr PlayRow kPlayRows[] = {
+    {&PlayOptions::fight_rules, "fight_rules", {"original", "new"}, "general.fight_rules", "Fight rules", {"Original", "New"},
+     "New: charged attacks do 25% more damage, you turn and walk slowly while you attack, guard or charge, and buffs hold you up less.",
+     engine::play_rule::kFightRules},
+    {&PlayOptions::quick_menus, "quick_menus", {"original", "fast"}, "general.quick_menus", "Game menus", {"Original", "Fast"},
+     "Fast: the game's own windows open and scroll at double speed and ask less.", engine::play_rule::kQuickMenus},
+    {&PlayOptions::hole_services, "hole_services", {"off", "on"}, "general.hole_services", "Services at Security Holes", {"Off", "On"},
+     "D-pad Down on an open Security Hole: sell, item bank, Bits and digivolving.", engine::play_rule::kHoleServices},
+    {&PlayOptions::aim_help, "aim_help", {"off", "on"}, "general.aim_help", "Aim help for shots", {"Off", "On"},
+     "Guns, cutters and bombs turn a little to the nearest enemy. Only with the new fight rules, never in the Numenume River.", 0},
+    {&PlayOptions::skip_film, "digivolution_film", {"play", "skip"}, "general.digivolution_film", "Digivolution film", {"Play", "Skip"},
+     "Skip: no film after you digivolve in the Digi-Lab.", engine::play_rule::kSkipFilm},
+    {&PlayOptions::area_at_once, "area_question", {"ask", "go"}, "general.area_question", "Area changes", {"Ask", "Go at once"},
+     "Go at once: no question when you step on an exit.", 0},
+};
+inline constexpr const char* kPlaySection = "Play"; // both menus' heading
+
+inline constexpr const char* kPlayOnlineLock = "Online everybody plays with the new rules.";
+inline constexpr const char* kPlayLanLock = "Online, the host's choice applies."; // (a LAN game, the words of the Loading row)
+
+// Where a choice of the row is not the player's now: online the rules that are
+// the same for everybody, in a LAN game every rule. Null: it can be changed.
+inline const char* play_lock(const PlayRow& row, bool lan, bool online) {
+    if (lan && row.rule) return kPlayLanLock;
+    if (online && (row.rule & engine::play_rule::kOnline)) return kPlayOnlineLock;
+    return nullptr;
+}
+// What the row shows: the own choice, under a lock what holds (`session`: the
+// LAN session's rules, the engine's Cheats::play_rules).
+inline bool play_shown(const PlayRow& row, const PlayOptions& own, bool lan, bool online, std::uint8_t session) {
+    if (lan && row.rule) return (session & row.rule) != 0;
+    if (online && (row.rule & engine::play_rule::kOnline)) return true;
+    return own.*row.on;
+}
+
+// The play rules' byte of a player's own choices.
+inline std::uint8_t play_rules_of(const PlayOptions& options) {
+    std::uint8_t rules = 0;
+    for (const auto& row : kPlayRows)
+        if (options.*row.on) rules |= row.rule;
+    return rules;
+}
+
+// F1's presets. Original turns every row to the original; Modernized takes the
+// new ones and leaves Area changes as they are (a matter of taste).
+inline void set_play_preset(PlayOptions& options, bool modernized) {
+    const bool at_once = options.area_at_once;
+    for (const auto& row : kPlayRows) options.*row.on = modernized;
+    if (modernized) options.area_at_once = at_once;
+}
+// Whether the game plays as the console's with them. The aim help is not asked
+// for: without the new fights it does nothing, and online it is on at the start
+// for everybody, also for who plays the preset Original offline.
+inline bool play_original(const PlayOptions& options) {
+    for (const auto& row : kPlayRows)
+        if (row.on != &PlayOptions::aim_help && options.*row.on) return false;
+    return true;
+}
+// What a settings.ini without these keys starts with (the first start of
+// 0.4.0): the new rules, for the preset Original (`original`) the console's.
+inline PlayOptions first_play_options(bool original) {
+    PlayOptions options;
+    if (original) {
+        set_play_preset(options, false);
+        options.aim_help = true; // (as above)
+    }
+    return options;
+}
+
+// DW4_PLAY_RULES of a test run: the byte, 0 to 15; nothing for another text.
+inline std::optional<std::uint8_t> play_rules_env(const char* text) {
+    if (!text || !*text) return std::nullopt;
+    char* end = nullptr;
+    const long value = std::strtol(text, &end, 0);
+    if (*end || value < 0 || value > engine::play_rule::kAll) return std::nullopt;
+    return std::uint8_t(value);
+}
+
+// The aim help's bit into the pad of a player of this machine, right before
+// the pad goes to the session or into the step.
+inline void set_aim_help(PadSample& pad, bool on) {
+    if (on && pad.connected) pad.buttons |= pad_button::aim;
+    else pad.buttons &= ~pad_button::aim;
+}
+
+} // namespace dw4::game

@@ -160,7 +160,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 48 && tick_state_version() == 48004, "snapshot version 48, the tick state's with it");
+    check(snapshot_version() == 49 && tick_state_version() == 49004, "snapshot version 49, the tick state's with it");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -251,8 +251,8 @@ void snapshot_bytes() {
         // one more without classic_xdata. Its blue is today's for weapons,
         // bound to the level.
         const auto v47 = encode_snapshot_as(s, 47);
-        // (48 also has the level sync: the order and every slot's cap.)
-        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes == bytes.size() &&
+        // (48 also has the level sync: the order and every slot's cap. 49 has the play rules' byte.)
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes + 1 == bytes.size() &&
                   decode_snapshot(v47).online.bonus == BonusRates{},
               "a 47 state without an event");
         // A 47 state (0.2.9, 0.2.10) replays its purchases at the X-Data
@@ -346,9 +346,28 @@ void snapshot_bytes() {
         check(encode_snapshot(from44) == encode_snapshot(expect), "a version 44 snapshot re-encodes with no boxes, the old list and the old prices");
         check(decode_snapshot(encode_snapshot(from44)).classic_keeper, "saved again, a 44 state's old list stays");
     }
-    for (std::uint32_t version = 43; version < snapshot_version(); ++version)
+    for (std::uint32_t version = 43; version < 48; ++version)
         check(decode_snapshot(encode_snapshot_as(s, version)).classic_xdata,
               "a version " + std::to_string(version) + " snapshot has the X-Data shop's old prices");
+    // A 48 state (release 0.4.0) is a 49 state without the play rules' byte, and plays the original ones.
+    {
+        auto ruled = s;
+        ruled.cheats.play_rules = play_rule::kAll;
+        const auto v48 = encode_snapshot_as(ruled, 48);
+        const auto from48 = decode_snapshot(v48);
+        check(v48.size() + 1 == bytes.size() && from48.cheats.play_rules == 0 && !from48.classic_xdata, "a version 48 snapshot has no play rules");
+        check(encode_snapshot(ruled).size() == bytes.size() && decode_snapshot(encode_snapshot(ruled)).cheats.play_rules == play_rule::kAll,
+              "one byte of a 49 state");
+        auto relabelled48 = v48;
+        relabelled48[0] = 49;
+        bool refused48 = false;
+        try {
+            (void)decode_snapshot(relabelled48);
+        } catch (const std::exception&) {
+            refused48 = true;
+        }
+        check(refused48, "a 48 state under the number 49 is refused");
+    }
     // A version 43 state (before round I1b's integration: no minimum at the end) still loads, with the minimum 0.
     auto v43 = v44;
     v43[0] = 43;

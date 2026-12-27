@@ -378,9 +378,10 @@ void general_root(Builder& b) {
             const std::string name = menu::kPresetNames[target];
             auto c = confirm("Apply " + name + "?",
                              modern ? "Modernized: widescreen, smooth motion, 4x anti-aliasing, a texture pack's 4x textures, 16x anisotropic filtering, "
-                                      "a 4x shadow map, straight to the title and fast loading. Anti-aliasing and the intro apply at the next start."
+                                      "a 4x shadow map, straight to the title, fast loading and the new choices under Play. Anti-aliasing and the "
+                                      "intro apply at the next start."
                                     : "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load "
-                                      "times, the original EXP and damage rates, and the randomizer off.",
+                                      "times, the original EXP and damage rates, the randomizer off, and everything under Play as on the GameCube.",
                              {"Apply", "Cancel"}, {[&a, modern] { a.apply_preset(modern); }, {}}, 1);
             if (!modern && a.preset_notes)
                 for (auto line : a.preset_notes()) {
@@ -402,8 +403,9 @@ void general_root(Builder& b) {
     }
     b.more("general.preset_info", "About the presets",
            "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load times, the original "
-           "EXP and damage rates, and the randomizer off. Modernized: widescreen, smooth motion, anti-aliasing, a texture pack's 4x textures, "
-           "sharper filtering and shadows, straight to the title, fast loading.");
+           "EXP and damage rates, the randomizer off, and everything under Play as on the GameCube. Modernized: widescreen, smooth motion, "
+           "anti-aliasing, a texture pack's 4x textures, sharper filtering and shadows, straight to the title, fast loading and the new "
+           "choices under Play.");
     if (a.preset_notes)
         for (const auto& line : a.preset_notes()) b.info(line.text, InfoTone::warn);
     {
@@ -417,6 +419,16 @@ void general_root(Builder& b) {
                  : fast ? "A stage change skips the GameCube's disc reads and loading waits."
                         : "A stage change takes as long as on the GameCube.";
         if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
+    }
+    if (a.play_shown && a.play_lock && a.set_play) {
+        // (How the game plays: play_options.hpp.)
+        b.section(kPlaySection);
+        for (const auto& row : kPlayRows) {
+            Row& r = b.choice(row.row, row.label, {row.names[0], row.names[1]}, a.play_shown(row) ? 1 : 0, [&a, &row](int i) { a.set_play(row, i == 1); });
+            r.desc = row.note;
+            if (const char* why = a.play_lock(row)) r.locked = why;
+            else if (row.rule) r.badge = "Next stage";
+        }
     }
     b.section("Sound");
     b.values(RowKind::stepper, "general.volume", "Master volume", menu::grid(0, 100, 5), settings.volume, percent,
@@ -829,9 +841,9 @@ void controls_root(Builder& b) {
         b.choice("controls.nintendo_layout", "Nintendo layout", {menu::kLayoutNames[0], menu::kLayoutNames[1]},
                  settings.nintendo_layout == NintendoLayout::by_position ? 1 : 0,
                  [&view](int i) { ops::set_nintendo_layout(host_ops(view), i ? NintendoLayout::by_position : NintendoLayout::by_label); });
-        Row& menu_row = b.choice("controls.menu_buttons", "Menu buttons", {menu::kMenuButtonNames[0], menu::kMenuButtonNames[1]},
-                                 settings.menu_buttons == MenuButtons::bindings ? 1 : 0,
-                                 [&view](int i) { ops::set_menu_buttons(host_ops(view), i ? MenuButtons::bindings : MenuButtons::layout); });
+        Row& menu_row = b.choice("controls.menu_buttons", "Menu buttons",
+                                 {menu::kMenuButtonNames[0], menu::kMenuButtonNames[1], menu::kMenuButtonNames[2]}, int(settings.menu_buttons),
+                                 [&view](int i) { ops::set_menu_buttons(host_ops(view), MenuButtons(i)); });
         (void)menu_row;
         if (gc_pad || settings.gamecube_layout != GameCubeLayout::original)
             b.choice("controls.gamecube_layout", "GameCube controller", {menu::kGameCubeNames[0], menu::kGameCubeNames[1]},

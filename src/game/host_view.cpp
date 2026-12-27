@@ -539,7 +539,12 @@ std::array<HostPadInput, 4> read_live_input(HostView& view) {
     // [gamepad] and the sticks.
     live[0] = keyboard_input(view.settings, SDL_GetKeyboardState(nullptr));
     for (std::size_t i = 0; i < view.gamepads.size() && i < 4; ++i) {
-        const auto pad = pad_input(view, view.gamepads[i]);
+        auto pad = pad_input(view, view.gamepads[i]);
+        if (view.settings.menu_buttons == MenuButtons::everywhere) {
+            const PadFamily family = view.family_of(view.gamepads[i]);
+            const bool clicks = family != PadFamily::gamecube || trigger_clicks(view.gamepads[i]);
+            pad = view.window_pads.apply(i, pad, menu_keys(view.settings, family, read_pad(view.gamepads[i], family), clicks));
+        }
         if (i == 0) merge(live[0], pad);
         else live[i] = pad;
     }
@@ -895,6 +900,12 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         view.weapon_window.collect(hud, inserts);
     } else if (view.weapon_window.open()) view.weapon_window.reset();
     if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
+    if (view.comfort(&ComfortOptions::item_values)) view.item_values.collect(hud, inserts);
+    else view.item_values.reset();
+    if (view.comfort(&ComfortOptions::status_time)) view.status_time.collect(hud, view.comfort(&ComfortOptions::status_time_others), inserts);
+    else view.status_time.reset();
+    if (view.comfort(&ComfortOptions::technique_values)) view.technique_values.collect(hud, inserts);
+    else view.technique_values.reset();
     // The results after a boss (a go-along offer and a staff message come first).
     if (view.comfort(&ComfortOptions::results)) {
         view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
@@ -1491,6 +1502,23 @@ static void comfort_checkboxes(HostView& view, ComfortPage page) {
     }
 }
 
+void settings_play_section(HostView&, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,
+                           const std::function<void(const PlayRow&, bool)>& set) {
+    if (!shown || !lock || !set) return;
+    ImGui::SeparatorText(kPlaySection);
+    ImGui::PushTextWrapPos(0.0f);
+    for (const auto& row : kPlayRows) {
+        const char* why = lock(row);
+        int choice = shown(row) ? 1 : 0;
+        ImGui::BeginDisabled(why != nullptr);
+        if (ImGui::Combo(row.label, &choice, row.names, 2)) set(row, choice == 1);
+        ImGui::EndDisabled();
+        if (why) ImGui::TextDisabled("%s", why);
+        else ImGui::TextDisabled("%s%s", row.note, row.rule ? " From the next stage change." : "");
+    }
+    ImGui::PopTextWrapPos();
+}
+
 void settings_travel_section(HostView& view, const std::function<std::string()>& refusal, const std::function<void()>& open) {
     if (!engine::travel::offered()) return;
     ImGui::PushTextWrapPos(0.0f);
@@ -1983,9 +2011,9 @@ void settings_controllers_section(HostView& view) {
             int gc = settings.gamecube_layout == GameCubeLayout::bindings ? 1 : 0;
             if (ImGui::Combo("GameCube controller", &gc, menu::kGameCubeNames, 2))
                 ops::set_gamecube_layout(host_ops(view), gc ? GameCubeLayout::bindings : GameCubeLayout::original);
-            int menu = settings.menu_buttons == MenuButtons::bindings ? 1 : 0;
-            if (ImGui::Combo("Menu buttons", &menu, menu::kMenuButtonNames, 2))
-                ops::set_menu_buttons(host_ops(view), menu ? MenuButtons::bindings : MenuButtons::layout);
+            int menu = int(settings.menu_buttons);
+            if (ImGui::Combo("Menu buttons", &menu, menu::kMenuButtonNames, int(std::size(menu::kMenuButtonNames))))
+                ops::set_menu_buttons(host_ops(view), MenuButtons(menu));
             prompt_text_disabled("This menu and the online screens: {OK} confirms, {BACK} goes back.");
 #ifndef SDL_PLATFORM_ANDROID
             int wii = settings.wii_driver == WiiDriver::on ? 1 : settings.wii_driver == WiiDriver::off ? 2 : 0;

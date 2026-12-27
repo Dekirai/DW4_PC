@@ -2984,6 +2984,10 @@ int support_magic(Engine& engine, int target, int shooter, int kind);
 std::uint32_t random();
 // P2ESKILLUP (803736C8): the shooter's weapon or technique skill may grow.
 void skill_up(Engine& engine, int shooter, int kind, int hit, int critical);
+// The chance, in 100000, that a hit with skill `type` (0..5 the weapon skills,
+// 6..8 the technique skills) raises it by one now; 0 at the level's limit. The
+// same number skill_up draws against (reads only, for the picture).
+int skill_up_chance(Engine& engine, int slot, int type, bool critical);
 } // namespace fight
 
 } // namespace dw4::engine

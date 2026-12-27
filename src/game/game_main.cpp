@@ -58,6 +58,7 @@
 #include "screen2.hpp"
 #include "title_entry.hpp"
 #include "travel_host.hpp"
+#include "exit_answer.hpp"
 #include "travel_players.hpp"
 #include "app_paths.hpp"
 #include "online/lobby.hpp"
@@ -87,6 +88,7 @@
 #include "dw4/engine/enemy_watch.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/lobby_travel.hpp"
+#include "dw4/engine/security_hole.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/disc.hpp"
@@ -1617,6 +1619,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
         }
         return settings.fast_loading;
     };
+    // F1 > General > Play (play_options.hpp): the play rules' byte of the next
+    // stage load (Engine::play_rules), and the own player's two choices, which
+    // go into the own pad. Test runs: the original without DW4_PLAY_RULES=0..15,
+    // DW4_AIM_HELP=1, DW4_AREA_QUESTION=1 (or a settings file of theirs).
+    auto play_rules_choice = [&]() -> std::uint8_t {
+        if (options.smoke_frames) {
+            if (const char* text = std::getenv("DW4_PLAY_RULES")) return dw4::game::play_rules_env(text).value_or(0);
+            if (dev.settings_file.empty()) return 0;
+        }
+        return dw4::game::play_rules_of(settings.play);
+    };
+    auto own_play_choice = [&](bool dw4::game::PlayOptions::*on, const char* variable) {
+        if (options.smoke_frames) {
+            if (const char* text = std::getenv(variable)) return dw4::game::comfort_env(text);
+            if (dev.settings_file.empty()) return false;
+        }
+        return settings.play.*on;
+    };
     // The randomizer of new games (settings.ini [randomizer]; test runs:
     // DW4_RANDOMIZER=seed[,enemies[,zones[,drops]]], or the old
     // DW4_GAMEPLAY drop seed) and the one bound to player 1's save once a
@@ -1650,6 +1670,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // DW4_GAMEPLAY=exp,dealt,taken,seed), the randomizer and the load timing.
     auto apply_gameplay = [&](dw4::engine::Cheats& cheats) {
         cheats.fast_loading = fast_loading_choice();
+        cheats.play_rules = play_rules_choice();
         dw4::game::apply_randomizer(randomizer_bound.value_or(randomizer_settings()), cheats);
         if (options.smoke_frames) {
             if (const char* text = std::getenv("DW4_GAMEPLAY")) {
@@ -1740,6 +1761,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         start.rand_seed = engine.cheats().rand_seed;
         start.rand_enemies = engine.cheats().rand_enemies;
         start.rand_zones = engine.cheats().rand_zones;
+        start.play_rules = engine.cheats().play_rules;
         std::string status, shown;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(options.smoke_frames ? 1 : 30);
         SDL_Init(SDL_INIT_VIDEO);
@@ -1794,6 +1816,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
         engine.cheats().rand_enemies = started.rand_enemies;
         engine.cheats().rand_zones = started.rand_zones;
+        engine.cheats().play_rules = started.play_rules;    // and the host's play rules
         // Every machine plays from the same card copies.
         session_cards = std::filesystem::temp_directory_path() /
                         ("dw4_session_" + std::to_string(net.local_slot()) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -2776,6 +2799,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Presses this program makes on player 1's pad: F1's "Open fast travel"
         // and a UI test run's.
         dw4::game::FedPress fed_press;
+        dw4::game::ExitAnswer exit_answer; // Area changes: Go at once
+        std::string hole_hint_stage;       // the stage the Security Hole hint came in last
         std::string ui_shot;            // a screenshot the script asked for this frame
         dw4::game::OnlineUiScript ui_script;
         if (!options.online_ui.empty()) {
@@ -3230,11 +3255,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (No achievement counts in the rest of this stage.)
             ++engine_generation;
             fed_press.clear();
+            exit_answer.clear();
             state_loaded_stage = stage_key();
             labels.reset();
-            // The replay loaded with the state's load timing; from the next
-            // stage load on the current choice applies again.
+            // The replay loaded with the state's load timing and play rules;
+            // from the next stage load on the current choices apply again.
             engine.cheats().fast_loading = fast_loading_choice();
+            engine.cheats().play_rules = play_rules_choice();
             input_log = state.inputs;
             load_step_drawn = state.load_step_drawn;
             last_step_loaded = false;
@@ -3275,6 +3302,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
             engine.cheats().rand_enemies = started.rand_enemies;
             engine.cheats().rand_zones = started.rand_zones;
+            engine.cheats().play_rules = started.play_rules;    // and the host's play rules
             session_cards = std::filesystem::temp_directory_path() /
                             ("dw4_session_" + std::to_string(net.local_slot()) + "_" +
                              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3288,6 +3316,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             net_submitted = std::uint64_t(started.delay);
             ++engine_generation;
             fed_press.clear();
+            exit_answer.clear();
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -3343,6 +3372,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
             fed_press.clear();
+            exit_answer.clear();
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -3360,6 +3390,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         auto restart_presentation = [&] {
             ++engine_generation;
             fed_press.clear();
+            exit_answer.clear();
             gestures_over();
             labels.reset();
             input_log.clear();
@@ -3537,11 +3568,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // instance host's randomizer: not this player's choice, so it
             // does not count here.)
             const bool randomized = !online && dw4::game::randomizer_from_cheats(engine.cheats()).active();
-            const bool original_graphics = dw4::game::is_original_graphics(settings.graphics);
+            // (The Play rows: Original asks for them, Modernized does not, so
+            // the update made nobody's Modernized a Custom.)
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
-            const bool original = !settings.widescreen && !settings.smooth_motion && settings.msaa == 0 && !settings.skip_intro &&
-                                  !settings.fast_loading && settings.exp_rate == 100 && settings.damage_dealt == 100 &&
-                                  settings.damage_taken == 100 && settings.rand_seed == 0 && !randomized && original_graphics;
+            const bool original = dw4::game::original_presentation(settings) && dw4::game::play_original(settings.play) && !randomized;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
@@ -3552,6 +3582,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             settings.msaa = modern ? 4 : 0;
             settings.skip_intro = modern;
             settings.fast_loading = modern;
+            dw4::game::set_play_preset(settings.play, modern);
             // Graphics: Original is the GameCube's look (no pack, bilinear,
             // the game's shadow map); Modernized a pack's 4x textures, 16x
             // anisotropic filtering and a 4x shadow map (sharpening is left
@@ -3591,6 +3622,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
             apply_own_gameplay(); // (offline; an online world always loads fast)
             settings_changed = true;
         };
+        // F1 > General > Play (play_options.hpp).
+        f1.play_shown = [&](const dw4::game::PlayRow& row) {
+            return dw4::game::play_shown(row, settings.play, net.active(), online != nullptr, engine.cheats().play_rules);
+        };
+        f1.play_lock = [&](const dw4::game::PlayRow& row) { return dw4::game::play_lock(row, net.active(), online != nullptr); };
+        f1.set_play = [&](const dw4::game::PlayRow& row, bool on) {
+            dw4::game::ops::set_play(dw4::game::host_ops(view), row.on, on);
+            apply_own_gameplay(); // (offline; a session's rules stay)
+        };
+        f1.play_rules = [&] { return engine.play_rules(); };
         f1.net_active = [&] { return net.active(); };
         // Lobby fast travel's second way in: the menu closes and player 1
         // presses its button for three steps, recorded like any press.
@@ -4397,6 +4438,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 start.rand_seed = engine.cheats().rand_seed;
                 start.rand_enemies = engine.cheats().rand_enemies;
                 start.rand_zones = engine.cheats().rand_zones;
+                start.play_rules = engine.cheats().play_rules;
                 std::string error;
                 if (net.lobby(start, lobby_status, error)) {
                     begin_session();
@@ -4950,6 +4992,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (options.smoke_frames && online && !driven &&
                     (pads[0].buttons || pads[0].left.x != 0 || pads[0].left.y != 0 || pads[0].right.x != 0 || pads[0].right.y != 0))
                     idle.input(dw4::game::IdleInput::pad, steady_seconds());
+                // The Play rows that travel in the own pad: Area changes' A at
+                // an exit's question and the aim help's bit, which is no button
+                // (pad_button::aim), so it comes after every look at the pad.
+                const bool one_pad = net.active() || online;
+                if (own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION") && !driven)
+                    for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
+                        if (pads[i].connected) pads[i].buttons |= exit_answer.step(engine, one_pad ? own_slot() : int(i));
+                const bool aim_help = own_play_choice(&dw4::game::PlayOptions::aim_help, "DW4_AIM_HELP");
+                if (!online)
+                    for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) dw4::game::set_aim_help(pads[i], aim_help);
                 if (net.active()) {
                     // This machine's controller plays its slot; the others
                     // come from the session.
@@ -4974,6 +5026,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         online->leave_prompt = !online->leave_prompt;
                         std::cout << "online: leave prompt " << (online->leave_prompt ? "at" : "closed at") << " frame " << frame << '\n';
                     }
+                    dw4::game::set_aim_help(pads[0], aim_help);
                     pads = online->session().before_step(pads[0], steady_seconds());
                 }
                 if (!pad_replay.empty())
@@ -5106,6 +5159,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
                 engine.set_lan_game(net.active());
+                engine.set_own_skip_film((play_rules_choice() & dw4::engine::play_rule::kSkipFilm) != 0);
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
                 // The gestures look at every step (a pass runs up to four), before
@@ -5311,6 +5365,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // A catch-up or co-arrival restored another engine.
                 if (session.take_engine_replaced()) {
                     fed_press.clear();
+                    exit_answer.clear();
                     gesture_wheel.close(); // (the gestures went with the engine: hooks.fresh_engine)
                     labels.reset();
                     input_log.clear();
@@ -5666,6 +5721,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (Which slots play here: also in a pass without a step. The arrows
             // to team mates read the labels too, with the name tags off as well.)
             view.slots = dw4::game::local_slots(bool(online), net.active(), own_slot());
+            // (Whose window of the game is open, for the controllers' own buttons in it.)
+            if (settings.menu_buttons == dw4::game::MenuButtons::everywhere)
+                for (std::size_t i = 0; i < view.window_pads.open.size(); ++i)
+                    view.window_pads.open[i] = net.active() || online ? i == 0 && dw4::game::game_window_open(engine, own_slot())
+                                                                      : dw4::game::game_window_open(engine, int(i));
             if (steps > 0 && (label_rule().mode != dw4::game::LabelMode::off || trace_labels || view.arrows_on())) labels.capture(engine, own_slot());
             if (discord) {
                 discord->configure(options.smoke_frames ? true : settings.discord, settings.discord_client_id);
@@ -5916,6 +5976,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                       dw4::game::travel_hint(dw4::game::prompt_face(view.prompt_family(), settings, dw4::game::PromptControl::dpad_down),
                                                              view.console_menu),
                                       std::chrono::steady_clock::now() + std::chrono::seconds(10)});
+                }
+                // The way into the services at a Security Hole: on the pad, the
+                // first times, once a stage.
+                if (settings.hole_hints < dw4::game::Settings::kHoleHints && !view.test_run && engine.presenting() && engine.stage_active() &&
+                    !engine.loading() && hole_hint_stage != engine.stage_name() &&
+                    (engine.play_rules() & dw4::engine::play_rule::kHoleServices) && dw4::engine::hole::offered(engine, own_slot())) {
+                    hole_hint_stage = engine.stage_name();
+                    ++settings.hole_hints;
+                    settings_changed = true;
+                    toasts.push_back({"Security Hole",
+                                      dw4::game::hole_hint(dw4::game::prompt_face(view.prompt_family(), settings, dw4::game::PromptControl::dpad_down)),
+                                      std::chrono::steady_clock::now() + std::chrono::seconds(8)});
                 }
                 // Display only the rates the simulation actually adopted. The
                 // relay owns the schedule, including during replay and travel.
@@ -6398,7 +6470,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
                             ImGui::PushTextWrapPos(0.0f);
                             ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
-                                                "intro, GameCube load times, the original EXP and damage rates, and the randomizer off.");
+                                                "intro, GameCube load times, the original EXP and damage rates, the randomizer off, and "
+                                                "everything under Play as on the GameCube.");
                             for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             ImGui::PopTextWrapPos();
                             // Loading: the original's disc and loading-thread time or none
@@ -6421,6 +6494,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 ImGui::TextDisabled("Original: a stage change takes as long as on the GameCube (about 7-15 seconds). "
                                                     "Applies from the next stage change.");
                             ImGui::PopTextWrapPos();
+                            dw4::game::settings_play_section(view, f1.play_shown, f1.play_lock, f1.set_play);
                         }
                         // Display, audio, name tags / Discord / achievements
                         // (host_view.hpp; the controls have their own tab).

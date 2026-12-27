@@ -149,8 +149,8 @@ LAN needs 0.3.2 on every device.
 protocols of 0.3.2. It is optional and needs nothing from the server.
 
 **Release 0.4.0** uses game 0.57.0, versionCode 570000, arm64-v8a, online
-protocol 62 (0.3.2 and 0.3.3 may still join) and LAN protocol 52. LAN needs
-0.4.0 on every device.
+protocol 63 and LAN protocol 53. Update all clients and the server together;
+LAN needs 0.4.0 on every device.
 
 ## Decisions this port follows
 

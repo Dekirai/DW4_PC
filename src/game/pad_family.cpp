@@ -486,7 +486,7 @@ PromptFace prompt_face(PadFamily family, const Settings& settings, PromptControl
         }
         return result;
     }
-    if (settings.menu_buttons == MenuButtons::layout && (control == PromptControl::confirm || control == PromptControl::back ||
+    if (settings.menu_buttons != MenuButtons::bindings && (control == PromptControl::confirm || control == PromptControl::back ||
                                                          control == PromptControl::erase || control == PromptControl::option)) {
         // The menus' own buttons (menu_keys): the binding space's bottom,
         // right, left and top face buttons whatever the game's bindings.

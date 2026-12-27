@@ -82,4 +82,10 @@ inline std::string travel_hint(const PromptFace& button, bool console_menu) {
     return std::string("Fast travel: F1 > ") + (console_menu ? "General" : "Settings") + " > Open fast travel";
 }
 
+// The hint on a Security Hole (dw4/engine/security_hole.hpp), the first times.
+inline std::string hole_hint(const PromptFace& button) {
+    if (button.face != Face::none || !button.key.empty()) return "{DDOWN} Sell, item bank and more";
+    return "D-pad Down (F1 > Controls): sell, item bank and more";
+}
+
 } // namespace dw4::game

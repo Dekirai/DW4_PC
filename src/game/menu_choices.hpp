@@ -74,7 +74,8 @@ inline constexpr const char* kLayoutNames[] = {"By label (the A button is A)", "
 // (The first entry, "As the Thor's setting (...)", is made with the device's style.)
 inline constexpr const char* kThorStyleNames[] = {"Standard", "Xbox"};
 inline constexpr const char* kGameCubeNames[] = {"Original (every button is its own)", "Use the bindings below"};
-inline constexpr const char* kMenuButtonNames[] = {"The controller's own A / B", "The game's A / B bindings"};
+// (MenuButtons order.)
+inline constexpr const char* kMenuButtonNames[] = {"The controller's own A / B", "The game's A / B bindings", "The controller's own, in the game's windows too"};
 inline constexpr const char* kWiiNames[] = {"Automatic (while one is connected)", "On", "Off"};
 
 // ---- Cheats

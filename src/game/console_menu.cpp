@@ -833,7 +833,7 @@ void ConsoleMenu::update(HostView& view, const ConsoleInput& input) {
         set(k.l1, Button::l1);
         set(k.r1, Button::r1);
         // (L2 / R2 page only with the controller's own layout.)
-        if (view.settings.menu_buttons == MenuButtons::layout) {
+        if (view.settings.menu_buttons != MenuButtons::bindings) {
             set(k.l2 > 0.5f, Button::l2);
             set(k.r2 > 0.5f, Button::r2);
         }

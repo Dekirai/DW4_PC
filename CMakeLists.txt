@@ -73,6 +73,9 @@ target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
   src/engine/equipment_needs.cpp
   src/engine/text_fixes.cpp)
+# The play rules (0.4.0, Cheats::play_rules): the new fights, the game's
+# windows at double speed and the services at a Security Hole.
+target_sources(dw4_engine PRIVATE src/engine/fight_rules.cpp src/engine/quick_menus.cpp src/engine/security_hole.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -444,6 +447,10 @@ if(BUILD_TESTING)
   add_test(NAME pause_loadout COMMAND dw4_pause_loadout_tests "${DW4_TEST_DATA}")
   # The weapon of the open list's row, which the host's 3D preview asks for: every window that shows weapons,
   # step by step against its own text lines, and the same presses with and without the questions (game data).
+  # The play rules' contract (release 0.4.0): the byte, its latch, the save states, the aim help's bit in a pad.
+  add_executable(dw4_play_rules_tests tests/play_rules_tests.cpp)
+  target_link_libraries(dw4_play_rules_tests PRIVATE dw4_engine)
+  add_test(NAME play_rules COMMAND dw4_play_rules_tests "${DW4_TEST_DATA}")
   add_executable(dw4_weapon_row_tests tests/weapon_row_tests.cpp)
   target_link_libraries(dw4_weapon_row_tests PRIVATE dw4_engine)
   add_test(NAME weapon_row COMMAND dw4_weapon_row_tests "${DW4_TEST_DATA}")
@@ -787,6 +794,9 @@ if(DW4_BUILD_APP)
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
     src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
+  # The comfort of 0.4.0: values in lists and at icons, the controllers' own
+  # buttons in the game's windows.
+  target_sources(dw4_game PRIVATE src/game/hud_item_values.cpp src/game/hud_status_time.cpp src/game/hud_technique.cpp src/game/window_pads.cpp)
   # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp

@@ -479,6 +479,7 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     a.io(loader_teardown_);
     a.io(loader_common_);
     a.io(loader_fast_);
+    a.io(play_rules_);
     a.io(cheats_);
     a.io(flags_);
     a.io(counters_);
