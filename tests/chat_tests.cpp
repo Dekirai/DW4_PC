@@ -942,6 +942,13 @@ int main(int argc, char** argv) {
             auto text = chat::box_text(l, false, &name);
             check(name == 5 && text[3] == look::symbol_cell(l.style) && text[4] == look::mode_cell, "one cell each for Star and R");
             check(chat::name_colour(l) == 0x60C0A8FFu && chat::name_colour(l, false) == chat::line_colour(l), "chosen ink and display switch");
+            chat::Log page;
+            page.add(l);
+            const auto with = chat::page_lines(page, {true, true, false});
+            check(with.size() == 1 && with[0].rich == text && with[0].name_chars == name && with[0].sender_colour == 0x60C0A8FFu,
+                  "chat page shares the overlay's style");
+            const auto without = chat::page_lines(page, {true, true, false, true, false});
+            check(without.size() == 1 && without[0].rich == text && !without[0].sender_colour, "name colours off keeps the marks");
             l.flags = w::Chat::staff;
             check(chat::name_colour(l) == 0xFFD24BFFu, "the staff colour wins over a chosen ink");
             text = chat::box_text(l, false, &name, false);

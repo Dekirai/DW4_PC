@@ -126,6 +126,8 @@ struct Row {
     // label) and for a row's own B (default: "Close").
     std::string ok_hint, back_hint;
     std::uint32_t name_style = 0;
+    std::uint32_t chat_sender_colour = 0;
+    std::size_t chat_name_chars = 0;
     std::u32string chat_text; // display cells for chat rows with inline emotes
     bool no_ok = false; // A does nothing on it: the hint bar leaves A out
     // A square picture before the label (the Digimon Lexicon's rows), asked

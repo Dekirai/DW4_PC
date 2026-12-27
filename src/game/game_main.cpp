@@ -6314,11 +6314,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     ask = {};
                     auto& facts = online_ui.chat;
                     const auto& log = session.chat_log();
-                    const chat::PageFilter filter{settings.chat_global, settings.chat_system_lines, true, settings.other_looks};
+                    const chat::PageFilter filter{settings.chat_global, settings.chat_system_lines, true, settings.other_looks, settings.chat_name_colours};
                     const std::uint64_t last = log.size() ? log.lines().back().seq : 0;
                     if (!facts.active || facts.source != &log || facts.last_seq != last || facts.lines.size() != log.size() ||
                         facts.filter.global != filter.global || facts.filter.system_lines != filter.system_lines ||
-                        facts.filter.other_looks != filter.other_looks) {
+                        facts.filter.other_looks != filter.other_looks || facts.filter.name_colours != filter.name_colours) {
                         facts.lines = chat::page_lines(log, filter);
                         facts.source = &log;
                         facts.filter = filter;

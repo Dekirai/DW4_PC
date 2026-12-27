@@ -2527,12 +2527,11 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
     if (f.lines.empty()) b.info("No chat lines yet.");
     for (std::size_t i = f.lines.size() > kChatPageLines ? f.lines.size() - kChatPageLines : 0; i < f.lines.size(); ++i) {
         const auto& line = f.lines[i];
-        if (!line.card) {
-            b.info(line.text, InfoTone::normal).chat_text = line.rich;
-            continue;
-        }
-        Row& r = b.add(RowKind::entry, "chat.line." + std::to_string(line.seq), line.text);
+        Row& r = line.card ? b.add(RowKind::entry, "chat.line." + std::to_string(line.seq), line.text) : b.info(line.text, InfoTone::normal);
         r.chat_text = line.rich;
+        r.chat_sender_colour = line.sender_colour;
+        r.chat_name_chars = line.name_chars;
+        if (!line.card) continue;
         r.ok_hint = "Player card";
         r.run = [&st, &ui, member = line.sender, name = line.sender_name, style = line.style] {
             ui.chat_card_style = style;

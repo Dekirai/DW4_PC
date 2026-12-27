@@ -277,16 +277,18 @@ void online_panel(const Screen2Online& online, Screen2Place place, Screen2Menu* 
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
                 const bool own = m.member == live->member;
-                dw4::game::online::look::Name badge(m.style);
-                if (own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", m.name.c_str());
-                else ImGui::TextUnformatted(m.name.c_str());
-                if (m.owner) {
-                    ImGui::SameLine();
-                    ImGui::TextDisabled("(host)");
-                }
-                if (!m.connected || m.lagging) {
-                    ImGui::SameLine();
-                    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", m.connected ? "lagging" : "away");
+                {
+                    dw4::game::online::look::Name badge(m.style);
+                    if (own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", m.name.c_str());
+                    else ImGui::TextUnformatted(m.name.c_str());
+                    if (m.owner) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(host)");
+                    }
+                    if (!m.connected || m.lagging) {
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "%s", m.connected ? "lagging" : "away");
+                    }
                 }
                 ImGui::TableNextColumn();
                 ImGui::TextUnformatted(area_line(m.stage).c_str());

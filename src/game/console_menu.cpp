@@ -1617,7 +1617,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             }
             // (A path wider than the row: broken after its separators.)
             if (r.chat_text.empty()) ink.text(16, tx, y0 + U(6), tone_colour(r.tone), break_paths(ink, 16, r.label, g.label_w), g.label_w);
-            else ChatInk{ink.font, U(16)}.block(r.chat_text, g.label_w, ink.dl, {tx, y0 + U(6)}, tone_colour(r.tone));
+            else ChatInk{ink.font, U(16)}.block(r.chat_text, g.label_w, ink.dl, {tx, y0 + U(6)}, tone_colour(r.tone),
+                                                r.chat_name_chars, r.chat_sender_colour);
             float ey = y0 + U(6) + g.label_h;
             // (Checks: what is drawn stays in its row, menu_layout_check.py.)
             if (st.layout_log && r.chat_text.empty())
@@ -1689,7 +1690,8 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             cy = y0 + std::max(U(10), (g.h - block) * 0.5f);
         }
         if (r.chat_text.empty()) ink.text(19, lx, cy, label_col, r.label, g.label_w);
-        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {lx, cy}, online::look::name_colour(r.name_style, label_col));
+        else ChatInk{ink.font, U(19)}.block(r.chat_text, g.label_w, ink.dl, {lx, cy}, online::look::name_colour(r.name_style, label_col),
+                                            r.chat_name_chars, r.chat_sender_colour);
         float ly = cy + g.label_h;
         if (!r.note.empty()) {
             if (g.note_below) {

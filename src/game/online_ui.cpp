@@ -956,13 +956,15 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                 ImGui::TableNextColumn();
                 const bool you = m.member == live->member;
                 const std::string tags = you && m.owner ? " (you, host)" : you ? " (you)" : m.owner ? " (host)" : "";
-                online::look::Name member_name(m.style);
-                if (you) wrapped_colored(kAccent, m.name + tags);
-                else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
-                    // (A on another member's row: its player card below the table, round I1b.)
-                    s.card_member = s.card_member == m.member ? 0 : m.member;
-                    s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
-                    s.card_focus = s.card_member != 0;
+                {
+                    online::look::Name member_name(m.style);
+                    if (you) wrapped_colored(kAccent, m.name + tags);
+                    else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
+                        // (A on another member's row: its player card below the table, round I1b.)
+                        s.card_member = s.card_member == m.member ? 0 : m.member;
+                        s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
+                        s.card_focus = s.card_member != 0;
+                    }
                 }
                 ImGui::TableNextColumn();
                 wrapped(area_line(m.stage).c_str());
@@ -1303,7 +1305,7 @@ void draw_chat_section(OnlineUiState& s, ChatPlace place) {
         if (ImGui::IsItemVisible()) {
             const auto colour = ImGui::ColorConvertFloat4ToU32(chat_colour(line.colour));
             if (line.rich.empty()) ImGui::GetWindowDrawList()->AddText(ink.font, ink.px, at, colour, line.text.c_str(), nullptr, width);
-            else ink.block(line.rich, width, ImGui::GetWindowDrawList(), at, colour);
+            else ink.block(line.rich, width, ImGui::GetWindowDrawList(), at, colour, line.name_chars, line.sender_colour);
         }
         ImGui::PopID();
     }

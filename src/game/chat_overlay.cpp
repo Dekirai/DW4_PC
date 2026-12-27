@@ -121,11 +121,22 @@ void ChatInk::row(ImDrawList* draw, std::u32string_view text, ImVec2 at, ImU32 c
     chat_run(*this, text, draw, at, colour, shadow);
 }
 
-float ChatInk::block(std::u32string_view text, float width_px, ImDrawList* draw, ImVec2 at, ImU32 colour) const {
+float ChatInk::block(std::u32string_view text, float width_px, ImDrawList* draw, ImVec2 at, ImU32 colour,
+                     std::size_t name_chars, std::uint32_t sender_colour) const {
     const auto lines = chat::wrap(text, width_px, [&](std::u32string_view run) { return width(run); });
     if (draw)
         for (const auto& line : lines) {
-            row(draw, line, at, colour);
+            auto body = std::u32string_view(line);
+            auto cursor = at;
+            if (name_chars && sender_colour) {
+                const auto prefix = body.substr(0, name_chars);
+                const auto alpha = (colour >> IM_COL32_A_SHIFT) & 255;
+                row(draw, prefix, at, im_colour(sender_colour, float(alpha) / 255), false);
+                cursor.x += width(prefix);
+                body.remove_prefix(prefix.size());
+                name_chars = 0;
+            }
+            row(draw, body, cursor, colour);
             at.y += px;
         }
     return float(lines.size()) * px;
