@@ -117,6 +117,9 @@ void bonus_rates() {
 // ---------------------------------------------------------------------------
 // A host of level 30 in slot 0, margin 10 percent, the item caps for every guest.
 constexpr GuestLevel kOrder{33, 30, 0, GuestLevel::gear_for_all};
+// Version 49 adds the play byte and, for each slot, two recovery
+// remainders, the deposit, two flags and 17 sets of 15 references.
+constexpr std::size_t kRuleBytes = 1 + 4 * (2 + 4 + 2 + 17 * 15 * (4 + 1));
 constexpr std::size_t kOrderBytes = 6;                 // in a snapshot, behind the event rates
 constexpr std::size_t kCapBytes = 4 * 4 + 4;           // per player slot: four numbers and the (empty) own technique list
 
@@ -251,8 +254,8 @@ void snapshot_bytes() {
         // one more without classic_xdata. Its blue is today's for weapons,
         // bound to the level.
         const auto v47 = encode_snapshot_as(s, 47);
-        // (48 also has the level sync: the order and every slot's cap. 49 has the play rules' byte.)
-        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes + 1 == bytes.size() &&
+        // (48 also has the level sync: the order and every slot's cap. 49 also has the trip and equipment data.)
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes + kRuleBytes == bytes.size() &&
                   decode_snapshot(v47).online.bonus == BonusRates{},
               "a 47 state without an event");
         // A 47 state (0.2.9, 0.2.10) replays its purchases at the X-Data
@@ -349,13 +352,19 @@ void snapshot_bytes() {
     for (std::uint32_t version = 43; version < 48; ++version)
         check(decode_snapshot(encode_snapshot_as(s, version)).classic_xdata,
               "a version " + std::to_string(version) + " snapshot has the X-Data shop's old prices");
-    // A 48 state (release 0.4.0) is a 49 state without the play rules' byte, and plays the original ones.
+    // A version 48 state loads with original rules, empty sets and no pending deposit.
     {
         auto ruled = s;
         ruled.cheats.play_rules = play_rule::kAll;
         const auto v48 = encode_snapshot_as(ruled, 48);
         const auto from48 = decode_snapshot(v48);
-        check(v48.size() + 1 == bytes.size() && from48.cheats.play_rules == 0 && !from48.classic_xdata, "a version 48 snapshot has no play rules");
+        const auto* system48 = static_cast<const GameSystem*>(from48.system.get());
+        check(v48.size() + kRuleBytes == bytes.size() && from48.cheats.play_rules == 0 && !from48.classic_xdata &&
+                  system48 && std::all_of(system48->players.begin(), system48->players.end(), [](const auto& p) {
+                      return p.hp_rest == 0 && p.mp_rest == 0 && p.stowed_bits == 0 && !p.stow_if_redirected && !p.form_sets_on &&
+                             p.form_sets == gear::FormSets{};
+                  }),
+              "a version 48 snapshot has no new play rules or form data");
         check(encode_snapshot(ruled).size() == bytes.size() && decode_snapshot(encode_snapshot(ruled)).cheats.play_rules == play_rule::kAll,
               "one byte of a 49 state");
         auto relabelled48 = v48;

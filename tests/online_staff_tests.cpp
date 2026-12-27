@@ -147,6 +147,7 @@ void staff_bytes() {
         check(encode_snapshot(from44) == encode_snapshot(old_list), "and encodes as a current state");
     }
     // A full staff state survives the bytes.
+    s.cheats.play_rules = play_rule::kOnline;
     s.online.staff.one_hit = 0b0001;
     s.online.staff.god = 0b0010;
     s.online.staff.pending.push_back(op_of(70, 1, StaffOpKind::give_device, 0, 10, 50, 2));
@@ -159,12 +160,19 @@ void staff_bytes() {
     const auto back = decode_snapshot(bytes);
     check(back.online == s.online && back.online.staff == s.online.staff, "the staff state survives the bytes (pending, rings, flags)");
     check(encode_snapshot(back) == bytes, "decode + encode gives the same bytes");
-    check(bytes.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24 + 1 + 6,
+    const auto v48 = encode_snapshot_as(s, 48);
+    check(v48.size() == v44.size() + staff_bytes_of(s.online.staff).size() + 2 + 24 + 1 + 6,
           "staff state and keeper in 45, equipment mask in 46, event rates in 47 and 48, the X-Data shop's prices and the level sync's order in 48");
-    // Its 44 form reads empty, the rest the same.
-    auto old = bytes;
+    // No GameSystem here. Version 49 adds just the play byte in Cheats,
+    // before the pads, so only the older layout can be shortened to 44.
+    const auto from48 = decode_snapshot(v48);
+    check(bytes.size() == v48.size() + 1 && back.cheats.play_rules == play_rule::kOnline &&
+              from48.cheats.play_rules == 0 && from48.online.staff == s.online.staff,
+          "the play byte in 49 leaves the 48 staff state intact");
+    auto old = v48;
     old.resize(v44.size());
     old[0] = 44;
+    check(old == v44, "the populated staff tail leaves the 44 prefix intact");
     const auto old_back = decode_snapshot(old);
     check(old_back.online.staff.empty() && old_back.stage == "stag0101" && old_back.online.present == 0b0011, "its 44 form reads the staff state empty");
     // Damaged staff bytes are refused: a ring above 16, an op of slot 4.

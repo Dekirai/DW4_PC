@@ -26,8 +26,64 @@ inline float ink_width(const engine::GeometryData& geometry) {
     return right;
 }
 
+// The menu fonts can lack '/' and '%'. Reserve one digit for either:
+// the font's upright stroke, tilted, and for '%' two little zeroes.
+// Compose in the same mesh so the field stays a single measured column.
+struct Column {
+    const engine::FontImage* face{};
+    const engine::Attribute* binding{};
+    std::u16string key;
+    std::unique_ptr<engine::GeometryData> mesh;
+
+    const engine::GeometryData* get(const engine::FontImage& font, std::u16string_view text) {
+        if (mesh && face == &font && binding == font.binding.get() && key == text) return mesh.get();
+        std::u16string plain(text);
+        const auto pos = plain.find_first_of(u"/%");
+        const bool compose = pos != plain.npos && !font.glyphs.contains(plain[pos]);
+        if (compose) plain[pos] = u'0';
+        if (missing_glyph(font, plain)) return nullptr;
+        auto out = std::make_unique<engine::GeometryData>(engine::layout_text(font, plain, 0, 0.0f));
+        if (compose) {
+            // The suffix is all digits (rank) or empty (chance). Count
+            // from the end since the prefix can have a zero-ink space.
+            const auto stroke = overlay_text(font, font.glyphs.contains(u'|') ? u"|" : u"I");
+            const auto count = text.size() - pos;
+            if (stroke.quads.empty() || count > out->positions.size() / 4) return nullptr;
+            const auto start = out->positions.size() - count * 4;
+            const auto top = out->positions[start];
+            const float w = out->positions[start + 1].x - top.x;
+            const float h = top.y - out->positions[start + 3].y;
+            if (text[pos] == u'%') {
+                for (const float offset : {0.0f, 0.62f}) {
+                    const auto base = std::uint32_t(out->positions.size());
+                    for (std::size_t v = start; v < start + 4; ++v) {
+                        auto point = out->positions[v];
+                        point.x = top.x + w * offset + (point.x - top.x) * 0.38f;
+                        point.y = top.y - h * offset + (point.y - top.y) * 0.38f;
+                        out->positions.push_back(point);
+                        out->texcoords.insert(out->texcoords.end(), {out->texcoords[2 * v], out->texcoords[2 * v + 1]});
+                    }
+                    out->indices.insert(out->indices.end(), {base, base + 2, base + 1, base, base + 3, base + 2});
+                }
+            }
+            constexpr float x[] = {0.74f, 1, 0.26f, 0};
+            for (std::size_t j = 0; j < 4; ++j) {
+                out->positions[start + j].x = top.x + x[j] * w;
+                const auto& uv = stroke.quads.front().uv[j];
+                out->texcoords[2 * (start + j)] = uv[0];
+                out->texcoords[2 * (start + j) + 1] = uv[1];
+            }
+        }
+        face = &font;
+        binding = font.binding.get();
+        key = text;
+        mesh = std::move(out);
+        return mesh.get();
+    }
+};
+
 struct Cache {
-    std::array<GameTextLine, 3> columns;
+    std::array<Column, 3> columns;
     std::uint64_t serial{};
     float space{};
     std::unique_ptr<engine::GeometryData> caption;
@@ -108,8 +164,8 @@ inline void append(const engine::DrawItem& name, const engine::FontImage& font, 
         const auto& text = columns[i];
         if (text.empty()) continue;
         const std::u16string wide(text.begin(), text.end());
-        if (missing_glyph(font, wide)) continue;
-        geometry[i] = &cache.columns[i].get(font, wide);
+        geometry[i] = cache.columns[i].get(font, wide);
+        if (!geometry[i]) continue;
         spans[i] = ink_width(*geometry[i]);
         if (spans[i] <= 0) continue;
         minimum[i] = spans[i] * min_value + gap;

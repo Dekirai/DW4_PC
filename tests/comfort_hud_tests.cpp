@@ -21,6 +21,20 @@ void columns() {
         check(item_values({type, unknown[type], false, 5, 800}, 23600, false) == Columns{}, "unidentified device stays unknown");
     check(technique_values(18, 30, 1, 11500) == Columns{"18/30", "N 0.001%", "C 11.5%"}, "per-hit chances out of 100000");
     check(technique_values(30, 30, 0, 0) == Columns{"30/30", "N 0%", "C 0%"}, "limit reached");
+
+    eng::FontImage font;
+    font.glyphs[u'0'] = {1, 0, 0, 1, 1, 0, 0, 0.5f, 1};
+    font.glyphs[u'I'] = {1, 0, 0, 1, 1, 0.5f, 0, 1, 1};
+    font.glyphs[u' '].advance = 0.5f;
+    value_line::Column column;
+    const auto* rank = column.get(font, u"0/0");
+    check(rank && rank->positions.size() == 12 && rank->positions[4].x > rank->positions[7].x &&
+              rank->texcoords[8] == 0.5f, "a missing slash is a tilted stroke between the digits");
+    const auto* chance = column.get(font, u"0 0%");
+    check(chance && chance->positions.size() == 20 && chance->texcoords.size() == 40 && chance->indices.size() == 30 &&
+              value_line::ink_width(*chance) == 3.5f, "a missing percent sign fits its two small zeroes into one digit");
+    check(column.get(font, u"0 0%") == chance, "unchanged odds reuse their mesh");
+    check(!column.get(font, u"?"), "unknown signs still suppress the column");
 }
 
 void times() {
