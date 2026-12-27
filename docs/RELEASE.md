@@ -181,8 +181,10 @@ goes out as a file of its own, `kuzuhamon.dw4form`:
 
 **One release this way** (the steps of section 2, with these differences):
 
-1. The release commit is on `main` and pushed. Then the tag: `git tag v<release>`,
-   `git push origin v<release>`. The workflow starts by itself (about an hour).
+1. Only use this path if the owner has enabled hosted builds. Keep the candidate
+   and tag local until the publication check in section 2 passes. Check that the
+   tag and local `main` name the same reviewed commit. With the owner's approval
+   push that branch and tag. Publishing the tag starts the workflow.
 2. The owner's PC, in the checkout of that commit:
 
        powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -WithoutServerCheck -FromGitHub
@@ -197,8 +199,13 @@ goes out as a file of its own, `kuzuhamon.dw4form`:
    `CHANGELOG_<release>.txt`. Then publish as in section 2 step 4. The updaters
    read the published release only.
 
-A run that failed, or a det gate that failed: delete the draft and the tag, mend
-the commit, tag again. Players have seen nothing.
+If a run or its determinism check fails, leave the draft unpublished. A pushed
+commit is already public. The owner can use a new version. To reuse a number,
+first verify the release is still a draft and has never been published. Only
+the owner may delete that draft and its remote tag on the website, then remove
+the matching local tag with `git tag -d v<release>`. Verify that both tags are
+gone before tagging the corrected commit and repeating all checks. Keep every
+published tag intact. Never force a push.
 
 A trial without a release: *Actions* > *Release* > *Run workflow* on a branch. It
 builds and tests; the two files stay with the run for 14 days. GitHub shows that
@@ -272,7 +279,11 @@ slipped in between the code and the download.
    (never a merge commit, which would be another commit), then the tag on
    that commit, then the push; and its `dist/release/<release>/` is copied
    to the main worktree's `dist/release/`, where the next release's run gets
-   its `manifest.json` from (below). The push publishes
+   its `manifest.json` from (below). Before pushing either ref, review every
+   new commit and run the local publication check on the exact candidate
+   and tag against the last published branch. Continue only on `RESULT ok`.
+   Repeat after any change to the candidate, tag or published base.
+   The push publishes
    every commit between the last pushed `main` and the release commit, older
    states of files included (`git log -p origin/main..HEAD` shows them): when
    one must not become public, squash the branch before the run, since the
