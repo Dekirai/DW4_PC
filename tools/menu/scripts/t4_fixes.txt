@@ -22,8 +22,19 @@ shot t4_01_card_details
 pad b
 pad r1
 expect page general
+expect focus general.play
+pad down
+pad down
+pad down
+expect focus general.system
+pad a
+expect page general/system
+expect focus general.language
 shot t4_02_general
-pad up
+pad b
+expect focus general.system
+key end
+expect focus general.updates
 pad up
 expect focus general.files
 pad a

@@ -106,12 +106,20 @@ wait 2
 expect log menu: edit cheats.seed cancel
 expect setting randomizer.seed 12345
 pad b
-# ---- General > Preset: Modernized after its confirm (Cancel first)
+# ---- General > System > Preset: Modernized after its confirm (Cancel first)
 pad l1
 pad l1
 pad l1
 pad l1
 expect page general
+expect focus general.play
+pad down
+pad down
+pad down
+expect focus general.system
+pad a
+expect page general/system
+expect focus general.language
 pad down
 pad down
 expect focus general.preset

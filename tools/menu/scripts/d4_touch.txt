@@ -9,10 +9,15 @@ tap 120 161.2
 expect page display
 tap 400 171.9
 expect setting window.widescreen true
-tap 781 226.8
+tap 400 226.8
+expect page display/hud
+tap 781 90
 expect setting hud.next_level everywhere
-tap 605 226.8
+tap 605 90
 expect setting hud.next_level online
+tap 55 25
+expect page display
+expect focus display.hud
 tap 690 117.7
 wait 2
 expect dialog picker

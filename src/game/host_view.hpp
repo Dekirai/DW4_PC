@@ -134,6 +134,8 @@ struct RemotePresentation {
 // state and the pictures' state of the process (one, for the story engine).
 class ExtraFormView;
 
+enum class SettingsPage { general, play, states, display, graphics, hud, minimap, audio, players, chat, updates, mods };
+
 struct HostView {
     ExtraFormView* extra_forms{};
     HostView(Settings& host_settings, const DevPresent& host_dev) : settings(host_settings), dev(host_dev) {}
@@ -206,7 +208,8 @@ struct HostView {
     // that.
     bool menu_on_screen2 = false;
     std::string menu_tab; // a tab to select when it first shows (DW4_MENU_TAB)
-    std::string menu_section; // a Settings section scrolled to when it first shows (DW4_MENU_SECTION: Graphics)
+    std::string menu_section; // One-shot page request (DW4_MENU_SECTION).
+    SettingsPage settings_page = SettingsPage::general;
     std::optional<KeyCapture> capture;
     // The console F1 menu (console_menu.hpp) shows F1: set while F1 is
     // closed for its next opening (Android; a PC test run with
@@ -494,7 +497,13 @@ bool menu_still();
 // DW4_MENU_EXPAND also DefaultOpen.
 int f1_tree_flags(int flags = 0);
 
-// ---- The F1 menu's settings sections (inside the Settings tab)
+// ---- The classic F1 settings. Each page scrolls independently of the
+// category list. A small or short window uses a single page selector.
+SettingsPage begin_settings_page(HostView& view, float scroll_y);
+void end_settings_page();
+void settings_label(const char* label);
+void settings_help(const char* text);
+void settings_hud_section(HostView& view);
 void settings_map_section(HostView& view);
 void settings_updates_section(HostView& view);
 // What the Updates pages say while the extra form's model is missing (Windows; "" when it is there).

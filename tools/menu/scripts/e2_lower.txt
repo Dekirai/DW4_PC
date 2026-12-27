@@ -9,10 +9,18 @@ shot e2_00_lower
 tap 300 253.2 lower
 wait 6
 expect setting window.widescreen true
-tap 486.6 315.2 lower
+tap 300 315 lower
 wait 6
-expect setting window.fps_limit 30
+expect page display/hud
 pad down
+expect focus display.next_level
+pad b
+expect focus display.hud
+pad down
+pad down
+expect focus display.frame_limit
+pad right
+expect setting window.fps_limit 30
 pad left
 expect setting window.fps_limit 0
 pad r1

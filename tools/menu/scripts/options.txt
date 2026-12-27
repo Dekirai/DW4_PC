@@ -1,0 +1,52 @@
+# Full F1, a fresh profile and an old row bookmark.
+# DW4_MENU_STYLE=console DW4_OPEN_MENU=1 DW4_MENU_PAGE=general#general.fight_rules
+wait 3
+expect open
+expect page general/play
+expect focus general.fight_rules
+pad down
+expect focus general.quick_menus
+shot options_00_play
+pad b
+expect page general
+expect focus general.play
+pad down
+expect focus general.audio
+pad a
+expect page general/audio
+expect focus general.volume
+pad left
+expect setting audio.volume 95
+shot options_01_audio
+pad b
+expect focus general.audio
+pad right
+expect page general/audio
+expect value general.volume 95 %
+pad right
+expect setting audio.volume 100
+pad b
+expect focus general.audio
+pad up
+pad a
+expect page general/play
+expect focus general.quick_menus
+pad r1
+expect page display
+expect focus display.ui_scale
+pad down
+pad down
+expect focus display.hud
+pad a
+expect page display/hud
+expect focus display.next_level
+pad down
+expect focus display.weapon_preview
+shot options_02_hud
+pad b
+expect focus display.hud
+pad a
+expect page display/hud
+expect focus display.weapon_preview
+pad start
+expect closed

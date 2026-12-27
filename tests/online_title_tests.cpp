@@ -8,6 +8,8 @@
 #include "dw4/card_store.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
+#include "dw4/engine/game_options.hpp"
+#include "dw4/engine/scene_graph.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/save_menu.hpp"
@@ -19,6 +21,7 @@
 #include "title_entry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <chrono>
@@ -27,6 +30,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using namespace dw4::game::online;
 namespace button = dw4::pad_button;
@@ -217,6 +221,153 @@ void exit_scripts() {
 
 // ---------------------------------------------------------------------------
 // With the game data.
+// Read the active line's source text from the game's title scene. A label
+// left behind on a disabled switch does not count as a visible row.
+const dw4::engine::GeometryData* title_geometry(const dw4::engine::Node* node, int depth = 0) {
+    if (!node || depth > 8) return nullptr;
+    if (node->runtime_geometry) return node->runtime_geometry.get();
+    for (auto* child : node->children)
+        if (const auto* found = title_geometry(child, depth + 1)) return found;
+    return nullptr;
+}
+
+bool title_visible(const dw4::engine::Node* at, const dw4::engine::Node* target, int depth = 0) {
+    if (!at || depth > 64) return false;
+    if (at == target) return true;
+    for (std::size_t i = 0; i < at->children.size(); ++i)
+        if (at->child_enabled(i) && title_visible(at->children[i], target, depth + 1)) return true;
+    return false;
+}
+
+// Open both pages on the original j_optionwin02. Test the same sequence
+// with different local settings and with and without a host observing it.
+std::vector<std::uint64_t> title_options(const std::filesystem::path& data, bool observe) {
+    using namespace dw4::engine;
+    using game_options::Key;
+    Engine engine(data);
+    engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_title_tests_cards");
+    CardSetting none;
+    none.mode = CardSetting::Mode::none;
+    engine.set_card_setting(0, none);
+    engine.set_card_setting(1, none);
+    engine.set_port_events(observe);
+    engine.request_stage("stagis10");
+    const auto* title = engine.get<Title2Manager>();
+    auto* text = engine.get<TextCtlManager>();
+    const auto step = [&](std::uint32_t buttons) {
+        std::array<dw4::PadSample, 4> pads{};
+        pads[0].connected = true;
+        pads[0].buttons = buttons;
+        engine.step(pads);
+        if (!engine.held()) engine.traverse_scene();
+    };
+    for (int i = 0; i < 3000 && !title->menu_waiting(); ++i)
+        step(title->state() == 1 && title->sub() == 2 && title->step() == 1 ? button::start : 0);
+    check(title->menu_waiting(), "options: title ready");
+    std::vector<std::string> values(static_cast<std::size_t>(Key::count));
+    values[int(Key::quick_menus)] = observe ? "Fast" : "Original";
+    values[int(Key::map_enabled)] = observe ? "On" : "Off";
+    values[int(Key::volume)] = observe ? "60%" : "80%";
+    text->set_option_values(engine, values);
+    std::vector<std::uint64_t> prints;
+    const auto press = [&](std::uint32_t buttons, int wait = 40) {
+        for (int i = 0; i < 3; ++i) step(buttons);
+        for (int i = 0; i < wait; ++i) step(0);
+        prints.push_back(engine.net_fingerprint());
+    };
+    const auto changes = [&](Key key = Key::count, int delta = 0) {
+        int count = 0;
+        for (const auto& event : engine.take_port_events()) {
+            if (event.kind != PortEvent::Kind::option_changed) continue;
+            check(event.slot == -1 && event.value == int(key) && event.extra == delta, "options: title key and direction");
+            ++count;
+        }
+        check(count == int(observe && key != Key::count), "options: exactly one change per adjustment and none on navigation");
+    };
+    const auto line = [&](int index) -> std::u16string {
+        const auto* node = text->line_node("TITLEFONT01", "font10" + std::to_string(index));
+        check(node != nullptr, "options: original title font line " + std::to_string(index));
+        if (!title_visible(engine.global_root(), node)) return {};
+        const auto* geometry = title_geometry(node);
+        const auto source = text->line_of(geometry);
+        check(source && source->text && !geometry->positions.empty(), "options: visible text geometry " + std::to_string(index));
+        return *source->text;
+    };
+    const auto main_page = [&] {
+        return title->state() == 4 && title->sub() == 1 && title->step() == 0 &&
+               line(0) == u"Dungeon camera" && line(1) == u"Light" && line(2) == u"More options" &&
+               line(5) == u"Open" && line(6) == u"Return to Menu";
+    };
+    const auto more_page = [&] {
+        check(title->state() == 4 && title->step() == 0 && line(0) == u"Game menus" &&
+                  line(1) == u"Global map" && line(2) == u"Master volume" && line(6) == u"Return",
+              "options: all four native rows on page two");
+        int index = 3;
+        for (const auto key : {Key::quick_menus, Key::map_enabled, Key::volume}) {
+            const auto token = game_options::token(key, true);
+            check(line(index++) == std::u16string(token.begin(), token.end()), "options: right field holds only the shared value token");
+        }
+    };
+    press(button::down);
+    press(button::a, 180);
+    check(main_page(), "options: More options on the unused language row");
+    const auto camera = line(3), light = line(4);
+    press(button::right);
+    press(button::down);
+    press(button::left);
+    press(button::down);
+    const auto edited_camera = line(3), edited_light = line(4);
+    check(edited_camera != camera && edited_light != light, "options: original edits still work");
+    press(button::right);
+    check(main_page(), "options: no language selector on More options");
+    press(button::a);
+    changes();
+    more_page();
+    if (observe) {
+        const auto* label = text->line_node("TITLEFONT01", "font103");
+        const auto size = title_geometry(label)->positions.size();
+        values[int(Key::quick_menus)] = "Original";
+        text->set_option_values(engine, values);
+        check(title_geometry(label)->positions.size() > size, "options: live value changed from Fast to Original");
+        more_page();
+    }
+    for (const auto key : {Key::quick_menus, Key::map_enabled, Key::volume}) {
+        press(button::a);
+        changes(key, 1);
+        press(button::left);
+        changes(key, -1);
+        press(button::right);
+        changes(key, 1);
+        press(button::down);
+    }
+    press(button::right); // Return is not a value
+    press(button::a);
+    changes();
+    check(main_page() && line(3) == edited_camera && line(4) == edited_light, "options: Return restores the original edits");
+    press(button::a); // back on More options
+    more_page();
+    press(button::down);
+    press(button::b);
+    changes();
+    check(main_page() && line(3) == edited_camera && line(4) == edited_light, "options: B only closes page two");
+    press(button::down);
+    press(button::a, 180);
+    changes();
+    check(title->menu_waiting(), "options: Return to Menu still works");
+    for (int i = 0; i <= 6; ++i) check(line(i).empty(), "options: title lines close");
+
+    step(0);
+    press(button::down);
+    press(button::a, 180);
+    check(main_page() && line(3) == edited_camera && line(4) == edited_light, "options: camera and light edits committed");
+    press(button::down);
+    press(button::down);
+    press(button::b, 180);
+    changes();
+    check(title->menu_waiting(), "options: B leaves the original option menu");
+    return prints;
+}
+
 // The extra form's progress (every account that may have it carries it from the first load on), and playing her.
 enum class Extra { none, progress, active };
 CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared, Extra extra) {
@@ -463,6 +614,7 @@ void with_data(const std::filesystem::path& data) {
         check(floor.first >= 1 && floor.second.find("matz02.lua (home)") != std::string::npos && away >= 1,
               "dng101b2: matz02 leads home, another mat elsewhere");
     }
+    check(title_options(data, true) == title_options(data, false), "options: local choices and event observers leave the same fingerprints");
     gate_disk_cursor(data);
     // Box 0 and box 3 (the grid's far corner), at once and after the title
     // idled for a while (the press-start prompt's own timing, the attract

@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/game_options.hpp"
 #include "dw4/engine/save_menu.hpp"
 #include "menu_text.hpp"
 
@@ -346,10 +347,16 @@ void Title2Manager::update_ram(Engine& engine, TitleRam& ram) {
 
 void Title2Manager::update_option(Engine& engine, TitleRam& ram, bool up, bool down, bool left, bool right,
                                   std::uint32_t trigger) {
-    // Option window (80369284 case 4). Row 0 camera mode, row 1 light mode,
-    // row 2 language (kind 1/2 windows of the other regions only), row 3 exit.
+    // Option window (80369284 case 4): camera, light, language, exit.
+    // Row 2 is the language selector in other regions. In the US window
+    // it leads to a second page on the same model, with the same cursors.
+    using game_options::Key;
+    constexpr Key keys[] = {Key::quick_menus, Key::map_enabled, Key::volume};
+    constexpr int more_page = 4;
+    const bool more = ram.sub == more_page;
     auto& models = ram.models;
     auto& o = ram.option;
+    const auto adjustable = [&](int row) { return row == 0 || row == 1 || (row == 2 && (more || o.kind != 0)); };
     // 8036A0E4 / 8036A8EC: the values (TEXTORDER 0xF0002..0xF000D).
     auto show_values = [&] {
         if (o.kind != 0) {
@@ -359,6 +366,33 @@ void Title2Manager::update_option(Engine& engine, TitleRam& ram, bool up, bool d
         }
         menu::text_order_show(engine, o.edit_camera == 0 ? 0xF0002 : 0xF0003);
         menu::text_order_show(engine, o.edit_light == 0 ? 0xF0004 : 0xF0005);
+    };
+    auto show_page = [&] {
+        if (more) {
+            // The font manager draws the local values. No machine's own
+            // settings enter the shared title state or the input stream.
+            for (int i = 0; i < 3; ++i) {
+                menu::text_set_literal(engine, "TITLEFONT01", 1, i, game_options::row(keys[i])->label);
+                menu::text_set_literal(engine, "TITLEFONT01", 1, i + 3, game_options::token(keys[i], true));
+            }
+            menu::text_set_literal(engine, "TITLEFONT01", 1, 6, "Return");
+        } else {
+            menu::text_order_show(engine, 0xF0001);
+            if (o.kind == 0) {
+                menu::text_set_literal(engine, "TITLEFONT01", 1, 2, "More options");
+                menu::text_set_literal(engine, "TITLEFONT01", 1, 5, "Open");
+            }
+            show_values();
+        }
+    };
+    auto change_page = [&] {
+        // Keep both original edits until the player leaves Option itself.
+        // On the way back the cursor lands on More options again.
+        ram.sub = more ? 1 : more_page;
+        o.row = more ? 2 : 0;
+        models.set(engine, 0, "j_optioncursor11", "SQ_MOVE", true);
+        ram.step = 2; // refresh labels and values after moving
+        ram.detail = 0;
     };
     auto enter = [&](int state) {
         ram.state = state;
@@ -372,26 +406,22 @@ void Title2Manager::update_option(Engine& engine, TitleRam& ram, bool up, bool d
             o.edit_light = o.light_mode ? 1 : 0;
             o.keep = true;
             o.edit_language = 1;
-            models.open(engine, 0, "j_optionwin02", o.kind ? "SQ_AOPEN" : "SQ_BOPEN", true);
+            models.open(engine, 0, "j_optionwin02", "SQ_AOPEN", true);
             models.open(engine, 0, "j_optioncursor11", "SQ_OPEN", true);
             models.open(engine, 0, "j_optioncursor12", "SQ_OPEN", true);
             o.row = 0;
             o.confirmed = false;
             next_step();
         } else if (ram.step == 1 && models.sequences_done()) {
-            menu::text_order_show(engine, 0xF0001);
-            show_values();
+            show_page();
             next_sub();
         }
-    } else if (ram.sub == 1) {
+    } else if (ram.sub == 1 || more) {
         if (ram.step == 0) {
             int row = o.row;
             bool moved = false;
             if (up) {
-                if (o.kind == 0) {
-                    if (row == 3) { row = 1; moved = true; }
-                    else if (row) { row = 0; moved = true; }
-                } else if (row - 1 >= 0) {
+                if (row > 0) {
                     --row;
                     moved = true;
                 } else {
@@ -401,18 +431,17 @@ void Title2Manager::update_option(Engine& engine, TitleRam& ram, bool up, bool d
                 o.row = row;
                 if (moved) next_step();
             } else if (down) {
-                if (o.kind == 0 && row == 1) { row = 3; moved = true; }
-                else if (++row <= 3) moved = true;
+                if (++row <= 3) moved = true;
                 else row = 3;
                 if (moved) models.set(engine, 0, "j_optioncursor11", "SQ_MOVE", true);
                 o.row = row;
                 if (moved) next_step();
-            } else if (right || left) {
-                const char* prefix = right ? "SQ_LINERT" : "SQ_LINELF";
-                const int delta = right ? 1 : -1;
-                if (row >= 0 && row <= 2) {
-                    models.set(engine, 0, "j_optioncursor12", numbered(prefix, row), true);
-                    if (row == 0) o.edit_camera = o.edit_camera ? 0 : 1;
+            } else if (right || left || (more && row != 3 && (trigger & dw4::pad_button::a))) {
+                const int delta = left && !right ? -1 : 1;
+                if (adjustable(row)) {
+                    models.set(engine, 0, "j_optioncursor12", numbered(delta > 0 ? "SQ_LINERT" : "SQ_LINELF", row), true);
+                    if (more) engine.port_event({PortEvent::Kind::option_changed, -1, int(keys[row]), delta, {}});
+                    else if (row == 0) o.edit_camera = o.edit_camera ? 0 : 1;
                     else if (row == 1) o.edit_light = o.edit_light ? 0 : 1;
                     else {
                         const int low = o.kind == 1 ? 2 : 0;
@@ -424,37 +453,41 @@ void Title2Manager::update_option(Engine& engine, TitleRam& ram, bool up, bool d
                     next_step();
                 }
             } else if (trigger & dw4::pad_button::a) {
-                if (row == 3) {
+                if (more || (row == 2 && o.kind == 0)) {
+                    change_page();
+                } else if (row == 3) {
                     o.confirmed = true;
                     next_sub();
                 }
             } else if (trigger & dw4::pad_button::b) {
-                o.confirmed = true;
-                next_sub();
+                if (more) change_page();
+                else {
+                    o.confirmed = true;
+                    next_sub();
+                }
             }
-        } else if (ram.step == 1 && models.sequences_done()) {
+        } else if ((ram.step == 1 || ram.step == 2) && models.sequences_done()) {
             const int row = o.row;
             models.set(engine, 0, "j_optioncursor11", numbered("SQ_LINESL", row), false);
-            if (row <= 2) {
+            if (adjustable(row)) {
                 const auto seq = numbered("SQ_LINESL", row);
                 if (models.is_live(engine, 0, "j_optioncursor12")) models.set(engine, 0, "j_optioncursor12", seq, false);
                 else models.open(engine, 0, "j_optioncursor12", seq, false);
             } else if (models.is_live(engine, 0, "j_optioncursor12")) {
                 models.close(engine, 0, "j_optioncursor12", "SQ_CLOSE", false);
             }
-            show_values();
+            if (ram.step == 2) show_page();
+            else if (!more) show_values();
             ram.step = 0;
             ram.detail = 0;
         }
     } else if (ram.sub == 2) {
         if (ram.step == 0) {
             models.close(engine, 0, "j_optioncursor11", numbered("SQ_LINEON", o.row), true);
-            if (o.row != 3) models.close(engine, 0, "j_optioncursor12", "SQ_CLOSE", true);
+            if (adjustable(o.row)) models.close(engine, 0, "j_optioncursor12", "SQ_CLOSE", true);
             menu::text_order_clear(engine, 0xF0001);
-            if (o.kind != 0) {
-                menu::text_order_clear(engine, 0xF0006);
-                menu::text_order_clear(engine, 0xF000D);
-            }
+            menu::text_order_clear(engine, 0xF0006);
+            menu::text_order_clear(engine, 0xF000D);
             menu::text_order_clear(engine, 0xF0002);
             menu::text_order_clear(engine, 0xF0005);
             next_step();

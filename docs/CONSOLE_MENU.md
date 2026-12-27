@@ -1,13 +1,29 @@
-# The console F1 menu (Android)
+# In-game Options and the console F1 menu
 
 Android's F1 menu in console style: the categories as large entries on the
 left, a list of large rows on the right, everything reachable with the D-pad
 and A / B (L1 / R1 change the category, Left / Right change a value), touch
-with large targets, taps on release, drags and flings. The same settings as
-the PC's F1 menu through the same apply layer; a different presentation, one
-source of truth. The PC's F1 menu is unchanged (the proof: P0 / P1 below); on
-the PC the console menu shows only in a test run with
-`DW4_MENU_STYLE=console`.
+with large targets, taps on release, drags and flings. All three views share the same settings and apply layer.
+
+Status > Options uses the game's original folder, cursor, arrows and
+message window, as Fast Travel does. The US title has three quick settings
+on its second Option page. Both windows run on the original input path.
+A change sends a port event. Only its local owner applies it through
+`game_options_host.hpp`. The text manager expands the shared row keys
+to local values only when laying out the game's own glyphs. The snapshot
+and the replay keep the original keys.
+
+The `pause_loadout` test covers the seven Status pages, two simultaneous
+online windows and the fingerprints with different display languages.
+The `online_title` test covers the title's second page and the return to
+the camera and light values.
+
+On Android the full menu groups Play, Audio, Names and System under General.
+Display links to HUD and Minimap. On PC the Settings tab shows one category
+at a time. Test runs can still select the full console menu on PC with
+`DW4_MENU_STYLE=console`. The script `tools/menu/scripts/options.txt` opens
+a former focus target with `DW4_MENU_PAGE=general#general.fight_rules`
+and `DW4_OPEN_MENU=1` to check the navigation after regrouping.
 
 ## Files
 

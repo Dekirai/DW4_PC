@@ -33,11 +33,13 @@
 //    committed German catalog (its row shown, no DW4_L10N_MISSES line): the
 //    same net fingerprints.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/game_options.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/i18n/game_text.hpp"
 #include "dw4/save_data.hpp"
 #include "../src/engine/subwnd_windows.hpp"
+#include "comfort_rig.hpp"
 
 #include <algorithm>
 #include <array>
@@ -202,6 +204,162 @@ Picks set_up(Rig& rig) {
 }
 
 namespace b = dw4::pad_button;
+
+std::shared_ptr<const dw4::i18n::GameTextCatalog> german();
+bool shown(Rig& rig, const char* layer, const char* line);
+
+// The host sees a stable key on A. The native UI and the next input must
+// stay identical with no observer, and with different display languages.
+std::vector<std::uint64_t> status_options(const std::filesystem::path& data, bool observe, bool in_german = false) {
+    Rig rig;
+    start(rig, data, "dng101b1");
+    auto& engine = *rig.engine;
+    engine.set_port_events(observe);
+    if (in_german) engine.set_display_text(german());
+    auto cursor_at = [&](int row) {
+        for (const auto& menu : engine.get<SelectCtrlManager>()->open_selects())
+            if (menu.name == "i_stcursor02" && menu.items == 4 && menu.taking_input && menu.cursor == row) return true;
+        return false;
+    };
+    const auto pages = game_options::pages(false);
+    check(pages.size() >= 2 && pages.front().rows.size() >= 2, "options: real pages and rows to navigate");
+    auto changes = [&](std::optional<game_options::Key> expected = std::nullopt, int delta = 1) {
+        int count = 0;
+        for (const auto& event : engine.take_port_events()) {
+            if (event.kind != PortEvent::Kind::option_changed) continue;
+            check(expected && event.slot == 0 && event.value == int(*expected) && event.extra == delta,
+                  "options: the owner, key and step of the selected row");
+            ++count;
+        }
+        check(count == int(observe && expected.has_value()), "options: one event per observed change only");
+    };
+    auto list_at = [&](std::size_t page, int row) {
+        for (const auto& menu : engine.get<SelectCtrlManager>()->open_selects())
+            if (menu.name == "i_stcursor01" && menu.items == int(pages[page].rows.size()) && menu.taking_input &&
+                menu.cursor == row) return true;
+        return false;
+    };
+    rig.press(b::start, 120);
+    check(rig.window() && cursor_at(0), "options: status starts on Equipment");
+    for (const char* line : {"font000", "font001", "font002", "font003"})
+        check(shown(rig, "STWINFONT09", line), "options: visible native status row");
+    check(rig.tap.has("text STWINFONT09/font000: Equipment") && rig.tap.has("text STWINFONT09/font001: Folder") &&
+              rig.tap.has("text STWINFONT09/font002: Techniques") && rig.tap.has("text STWINFONT09/font003: Options"),
+          "options: all four native status labels");
+    if (in_german)
+        check(rig.tap.has("text shown STWINFONT09/font000: Ausr<00fc>stung") &&
+                  rig.tap.has("text shown STWINFONT09/font001: Ordner") && rig.tap.has("text shown STWINFONT09/font002: Techniken") &&
+                  rig.tap.has("text shown STWINFONT09/font003: Optionen"),
+              "options: all four German labels on the status window");
+    rig.presses(b::down, 3);
+    check(cursor_at(3), "options: fourth status row");
+    changes();
+    rig.press(b::a, 120);
+    check(list_at(0, 0) && !shown(rig, "STWINFONT09", "font003") && shown(rig, "STWINFONT14", "font000"),
+          "options: A opens the native list in place of the status choices");
+    check(shown(rig, "STWINFONT12", "font000") && shown(rig, "STWINFONT13", "font000") &&
+              shown(rig, "STWINFONT23", "font000") && shown(rig, "STWINFONT23", "font001") &&
+              shown(rig, "STWINFONT29", "font001") && shown(rig, "STWINFONT29", "font002"),
+          "options: title, page, page numbers and controls are visible");
+    check(rig.tap.has("text STWINFONT14/font000: " + game_options::token(pages[0].rows[0].key)),
+          "options: TEXTSET stores the key independently of the local value");
+    rig.tap.lines.clear();
+    rig.press(b::down);
+    check(list_at(0, 1) && rig.tap.has(std::string("text STWINFONT29/font000: ") + pages[0].rows[1].hint),
+          "options: the hint follows the selected row");
+    changes();
+    for (int repeat = 0; repeat < 2; ++repeat) {
+        rig.press(b::a, 90);
+        changes(pages[0].rows[1].key);
+        check(list_at(0, 1), "options: A preserves the row");
+    }
+    for (std::size_t page = 1; page < pages.size(); ++page) {
+        rig.tap.lines.clear();
+        rig.press(b::right, 45);
+        check(list_at(page, 0) && rig.tap.has(std::string("text STWINFONT13/font000: ") + pages[page].title) &&
+                  rig.tap.has("text STWINFONT23/font000: " + std::to_string(page + 1)),
+              "options: right turns the native page and returns to the first row");
+        if (pages[page].rows.size() < std::size(subwnd::DeviceList::lines))
+            check(!shown(rig, "STWINFONT14", subwnd::DeviceList::lines[pages[page].rows.size()]),
+                  "options: no previous item remains under a shorter page");
+        changes();
+    }
+    rig.press(b::x, 45);
+    changes(pages.back().rows.front().key, -1);
+    check(list_at(pages.size() - 1, 0), "options: X steps back without moving the cursor");
+    rig.press(b::left, 45);
+    check(list_at(pages.size() - 2, 0), "options: left returns one page");
+    rig.press(b::a, 90);
+    changes(pages[pages.size() - 2].rows.front().key);
+    rig.press(b::b, 120);
+    check(rig.window() && cursor_at(3) && shown(rig, "STWINFONT09", "font003") &&
+              !shown(rig, "STWINFONT14", "font000") && !shown(rig, "STWINFONT29", "font002"),
+          "options: B closes the list and returns to the fourth status row");
+    rig.press(b::a, 120);
+    check(list_at(0, 0), "options: a fresh visit starts on the first page");
+    rig.press(b::b, 120);
+    rig.press(b::up);
+    check(cursor_at(2), "options: back to Techniques");
+    rig.press(b::b, 120);
+    check(!rig.window(), "options: B closes status normally");
+    changes();
+    for (const char* line : {"font000", "font001", "font002", "font003"})
+        check(!shown(rig, "STWINFONT09", line), "options: each native status row is off after B");
+    return rig.prints;
+}
+
+// Two members can be in different native pages. The view here belongs
+// to the host, but the guest's button still names the guest in the event.
+void member_options(const std::filesystem::path& data) {
+    comfort::Rig rig(data, "status_options", 2);
+    auto& engine = *rig.engine;
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = rules.player_cameras = 3;
+    rules.leash_off = true;
+    rules.guest_level = {2, 1, 0, 0};
+    engine.set_online(rules);
+    engine.set_split_identity(1);
+    engine.flags()[505] = engine.flags()[507] = 1;
+    engine.cheats().play_rules = play_rule::kOnline;
+    check(rig.enter("stag0101", 3), "options: two online characters in Goblin Pass");
+    for (int slot : {0, 1}) {
+        rig.press(b::start, 120, false, slot);
+        for (int i = 0; i < 3; ++i) rig.press(b::down, 20, false, slot);
+        rig.press(b::a, 90, false, slot);
+    }
+    const auto pages = game_options::pages(true);
+    check(pages.size() >= 2 && pages[1].rows.size() >= 2, "options: online pages");
+    for (const auto& page : pages)
+        for (const auto& row : page.rows)
+            check(row.key != game_options::Key::form_sets, "options: no online form gear row");
+    rig.press(b::right, 45, false, 1);
+    rig.press(b::down, 30, false, 1);
+    bool host = false, guest = false;
+    for (const auto& menu : engine.get<SelectCtrlManager>()->open_selects()) {
+        if (!menu.taking_input) continue;
+        if (menu.name == "i_stcursor01@0") host = menu.cursor == 0 && menu.items == int(pages[0].rows.size());
+        if (menu.name == "i_stcursor01@1") guest = menu.cursor == 1 && menu.items == int(pages[1].rows.size());
+    }
+    check(host && guest, "options: the guest turned a page while the host stayed on the first row");
+    int changed = 0;
+    for (int i = 0; i < 90; ++i) {
+        rig.step(i < 3 ? b::a : 0u, false, 1);
+        for (const auto& event : rig.events)
+            if (event.kind == PortEvent::Kind::option_changed) {
+                ++changed;
+                check(event.slot == 1 && event.value == int(pages[1].rows[1].key) && event.extra == 1,
+                      "options: the guest's own option event");
+            }
+    }
+    check(changed == 1, "options: one event from one member");
+    rig.press(b::b, 90, false, 1);
+    rig.press(b::b, 120, false, 1);
+    check(!engine.own_window_open(1) && engine.own_window_open(0), "options: the guest leaves the host's window open");
+    rig.press(b::b, 90);
+    rig.press(b::b, 120);
+    check(!rig.window(), "options: both members have returned to play");
+}
 
 // In play the D-pad rotates only equipped, usable weapons. A chip remains
 // installed across rank changes and a save round trip, even at capacity.
@@ -948,6 +1106,14 @@ int main(int argc, char** argv) {
         setenv("DW4_L10N_MISSES", misses.c_str(), 1);
 #endif
         const std::string only = argc > 2 ? argv[2] : "";
+        if (only.empty() || only == "options") {
+            const auto observed = status_options(data, true);
+            check(observed == status_options(data, false), "options: same net fingerprints with and without a viewer");
+            member_options(data);
+#ifdef DW4_SOURCE_DIR
+            check(observed == status_options(data, true, true), "options: same net fingerprints in English and German");
+#endif
+        }
         if (only.empty() || only == "cycle") cycle(data);
         if (only.empty() || only == "admin") admin_equipment(data);
         if (only.empty() || only == "walk") {

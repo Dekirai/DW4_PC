@@ -1331,8 +1331,12 @@ public:
     // (Engine::set_display_text, between two steps): originals, seamless
     // copies and hidden lines. Presentation only.
     void relayout_all(Engine& engine);
+    // Only the rendered glyphs of the original Options windows use the
+    // host's values. Their stored text, snapshots and inputs stay shared.
+    void set_option_values(Engine& engine, std::vector<std::string> values);
 
 private:
+    std::vector<std::string> option_values_;
     struct Line {
         const IgbDocument* document{};
         std::uint32_t info{};

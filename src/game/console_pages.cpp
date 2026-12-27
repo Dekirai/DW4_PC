@@ -334,6 +334,79 @@ void comfort_rows(Builder& b, ComfortPage page) {
 
 void general_root(Builder& b) {
     auto& a = b.a;
+    const auto& settings = b.view.settings;
+    if (a.play_shown && a.play_lock && a.set_play)
+        b.link("general.play", kPlaySection, "play", "Combat, equipment and area changes");
+    b.link("general.audio", "Audio", "audio", "Music, voices, effects and movies");
+    b.link("general.labels", "Names", "labels", "Name tags, HP, MP and team arrows");
+    b.link("general.system", "System", "system", "Language, presets, loading and pause");
+    if (engine::travel::offered()) {
+        b.section("Lobby");
+        comfort_rows(b, ComfortPage::general);
+        if (a.open_travel) {
+            // (The way in without D-pad keys and by touch: F1Actions.)
+            // Grey with its reason while the window can't open; the page is
+            // built again at every draw, so the row follows the game.
+            Row& r = b.action("general.open_travel", kOpenTravel, [&a] { a.open_travel(); });
+            if (const std::string why = a.travel_refusal ? a.travel_refusal() : std::string(); !why.empty()) r.locked = why;
+        }
+    }
+    b.section("Game files");
+    if (a.mods && !a.mods->empty()) {
+        std::size_t on = 0;
+        for (const auto& mod : *a.mods) on += settings.disabled_mods.count(mod.id) ? 0 : 1;
+        b.link("general.mods", "Mods", "mods", std::to_string(a.mods->size()) + " mods, " + std::to_string(on) + " on");
+    }
+    b.link("general.files", "Files", "files");
+    b.link("general.updates", "Updates", "updates");
+}
+
+void general_play(Builder& b) {
+    auto& a = b.a;
+    if (!a.play_shown || !a.play_lock || !a.set_play) return;
+    const bool online = a.online_room && a.online_room();
+    for (const auto& row : kPlayRows) {
+        if (!play_visible(row, online)) continue;
+        Row& r = b.choice(row.row, row.label, {row.names[0], row.names[1]}, a.play_shown(row) ? 1 : 0, [&a, &row](int i) { a.set_play(row, i == 1); });
+        r.desc = row.note;
+        if (const char* why = a.play_lock(row)) r.locked = why;
+        else if (row.rule) r.badge = "Next stage";
+    }
+}
+
+void general_audio(Builder& b) {
+    HostView& view = b.view;
+    Settings& settings = view.settings;
+    b.values(RowKind::stepper, "general.volume", "Master volume", menu::grid(0, 100, 5), settings.volume, percent,
+             [&view](double v) { ops::set_volume(host_ops(view), int(std::lround(v))); });
+    // (Under the master volume: the BGM, the sound effects and voices, the movies' sound.)
+    b.values(RowKind::stepper, "general.music_volume", "Music", menu::grid(0, 100, 5), settings.music_volume, percent,
+             [&view](double v) { ops::set_music_volume(host_ops(view), int(std::lround(v))); });
+    b.values(RowKind::stepper, "general.effects_volume", "Effects and voices", menu::grid(0, 100, 5), settings.effects_volume, percent,
+             [&view](double v) { ops::set_effects_volume(host_ops(view), int(std::lround(v))); });
+    b.values(RowKind::stepper, "general.movie_volume", "Movies", menu::grid(0, 100, 5), settings.movie_volume, percent,
+             [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
+}
+
+void general_labels(Builder& b) {
+    HostView& view = b.view;
+    Settings& settings = view.settings;
+    {
+        const LabelMode mode = parse_label_mode(settings.overhead_labels);
+        b.choice("general.label_mode", "Name tags", {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2]}, int(mode),
+                 [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
+        Row& own = b.toggle("general.own_label", menu::kOwnLabel, settings.own_label, [&view](bool on) { ops::set_own_label(host_ops(view), on); });
+        own.desc = menu::kOwnLabelNote;
+        if (mode == LabelMode::off) own.locked = menu::kOwnLabelLocked;
+    }
+    b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
+             [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });
+    b.toggle("general.label_numbers", "HP / MP numbers", settings.label_numbers, [&view](bool on) { ops::set_label_numbers(host_ops(view), on); });
+    comfort_rows(b, ComfortPage::name_tags);
+}
+
+void general_system(Builder& b) {
+    auto& a = b.a;
     State& st = b.st;
     Settings& settings = b.view.settings;
     HostView& view = b.view;
@@ -361,13 +434,14 @@ void general_root(Builder& b) {
             r.desc = status;
         } else {
             Row& r = b.action("general.pal_import", "Import from a PS2 PAL disc...", [&a] { a.import_pal(); });
-            r.desc = status.empty() || failed ? "The official German, Spanish and Italian text from your own European PlayStation 2 disc image (SLES-53405)."
+            r.desc = status.empty() || failed ? "German, Spanish and Italian text from your European PS2 disc (SLES-53405)."
                                               : status;
             if (failed) b.info(status, InfoTone::error);
             else if (const auto outdated = a.languages ? a.languages->outdated_imports() : std::string(); status.empty() && !outdated.empty())
                 b.info(outdated, InfoTone::warn);
         }
     }
+    b.section("Presets and loading");
     {
         const int current = a.preset_index ? a.preset_index() : 2;
         Row& r = b.choice("general.preset", "Preset", {menu::kPresetNames[0], menu::kPresetNames[1], menu::kPresetNames[2]}, current, {});
@@ -415,58 +489,12 @@ void general_root(Builder& b) {
         // (An online world always loads fast, engine::online_cheats: the choice is saved for offline play, as a preset's.)
         const bool world = a.online_room && a.online_room();
         if (!world) r.badge = "Next stage";
-        r.desc = world  ? "Online always loads fast; this choice is for offline play."
-                 : fast ? "A stage change skips the GameCube's disc reads and loading waits."
-                        : "A stage change takes as long as on the GameCube.";
+        r.desc = world  ? "Online always loads fast. This sets offline loading."
+                 : fast ? "Skip the original loading waits."
+                        : "Use the original loading times.";
         if (a.net_active && a.net_active()) r.locked = "On LAN, the host's choice applies.";
     }
-    if (a.play_shown && a.play_lock && a.set_play) {
-        // (How the game plays: play_options.hpp.)
-        b.section(kPlaySection);
-        const bool online = a.online_room && a.online_room();
-        for (const auto& row : kPlayRows) {
-            if (!play_visible(row, online)) continue;
-            Row& r = b.choice(row.row, row.label, {row.names[0], row.names[1]}, a.play_shown(row) ? 1 : 0, [&a, &row](int i) { a.set_play(row, i == 1); });
-            r.desc = row.note;
-            if (const char* why = a.play_lock(row)) r.locked = why;
-            else if (row.rule) r.badge = "Next stage";
-        }
-    }
-    b.section("Sound");
-    b.values(RowKind::stepper, "general.volume", "Master volume", menu::grid(0, 100, 5), settings.volume, percent,
-             [&view](double v) { ops::set_volume(host_ops(view), int(std::lround(v))); });
-    // (Under the master volume: the BGM, the sound effects and voices, the movies' sound.)
-    b.values(RowKind::stepper, "general.music_volume", "Music", menu::grid(0, 100, 5), settings.music_volume, percent,
-             [&view](double v) { ops::set_music_volume(host_ops(view), int(std::lround(v))); });
-    b.values(RowKind::stepper, "general.effects_volume", "Effects and voices", menu::grid(0, 100, 5), settings.effects_volume, percent,
-             [&view](double v) { ops::set_effects_volume(host_ops(view), int(std::lround(v))); });
-    b.values(RowKind::stepper, "general.movie_volume", "Movies", menu::grid(0, 100, 5), settings.movie_volume, percent,
-             [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
-    b.section("Name tags");
-    {
-        const LabelMode mode = parse_label_mode(settings.overhead_labels);
-        b.choice("general.label_mode", "Name tags", {menu::kLabelModeNames[0], menu::kLabelModeNames[1], menu::kLabelModeNames[2]}, int(mode),
-                 [&view](int i) { ops::set_label_mode(host_ops(view), LabelMode(i)); });
-        Row& own = b.toggle("general.own_label", menu::kOwnLabel, settings.own_label, [&view](bool on) { ops::set_own_label(host_ops(view), on); });
-        own.desc = menu::kOwnLabelNote;
-        if (mode == LabelMode::off) own.locked = menu::kOwnLabelLocked;
-    }
-    b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
-             [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });
-    b.toggle("general.label_numbers", "HP / MP numbers", settings.label_numbers, [&view](bool on) { ops::set_label_numbers(host_ops(view), on); });
-    comfort_rows(b, ComfortPage::name_tags);
-    if (engine::travel::offered()) {
-        b.section("Lobby");
-        comfort_rows(b, ComfortPage::general);
-        if (a.open_travel) {
-            // (The way in without D-pad keys and by touch: F1Actions.)
-            // Grey with its reason while the window can't open; the page is
-            // built again at every draw, so the row follows the game.
-            Row& r = b.action("general.open_travel", kOpenTravel, [&a] { a.open_travel(); });
-            if (const std::string why = a.travel_refusal ? a.travel_refusal() : std::string(); !why.empty()) r.locked = why;
-        }
-    }
-    b.section("Pause");
+    b.section("Pause and startup");
     b.toggle("general.pause", "Pause while the menu is open", settings.pause_in_menu, [&view](bool on) { ops::set_pause_in_menu(host_ops(view), on); });
     {
         // ([menu] pause_unfocused on both platforms: default on Android, off on the PC.)
@@ -475,15 +503,7 @@ void general_root(Builder& b) {
         r.desc = st.platform == MenuPlatform::android ? "While notifications, quick settings or another window are in front."
                                                       : "While another window is in front (Alt+Tab) or the game is minimized.";
     }
-    b.section("Start");
     b.toggle("general.skip_intro", "Skip intro", settings.skip_intro, [&view](bool on) { ops::set_skip_intro(host_ops(view), on); }).badge = "Next start";
-    if (a.mods && !a.mods->empty()) {
-        std::size_t on = 0;
-        for (const auto& mod : *a.mods) on += settings.disabled_mods.count(mod.id) ? 0 : 1;
-        b.link("general.mods", "Mods", "mods", std::to_string(a.mods->size()) + " mods, " + std::to_string(on) + " on");
-    }
-    b.link("general.files", "Files", "files");
-    b.link("general.updates", "Updates", "updates");
 }
 
 void general_updates(Builder& b) {
@@ -567,18 +587,9 @@ void display_root(Builder& b) {
     }
     b.toggle("display.widescreen", "Widescreen", settings.widescreen, [&view](bool on) { ops::set_widescreen(host_ops(view), on); }).desc =
         "3D fills the screen, 2D stays 4:3.";
-    {
-        // (Not locked online: it is this machine's picture only.)
-        Row& r = b.choice("display.next_level", "Next level in the HUD",
-                          {menu::kNextLevelNames[0], menu::kNextLevelNames[1], menu::kNextLevelNames[2]},
-                          int(parse_next_level_mode(settings.next_level)), [&view](int i) { ops::set_next_level(host_ops(view), NextLevelMode(i)); });
-        r.desc = "The EXP each player still needs, under the level. Online: only while you play online.";
-        if (view.next_level.known_missing()) r.locked = menu::kNextLevelLocked;
-    }
-    b.choice("display.weapon_preview", menu::kWeaponPreview, {menu::kWeaponLookNames[0], menu::kWeaponLookNames[1], menu::kWeaponLookNames[2]},
-             int(parse_weapon_look(settings.weapon_preview)), [&view](int i) { ops::set_weapon_preview(host_ops(view), WeaponLook(i)); })
-        .desc = menu::kWeaponPreviewNote;
-    comfort_rows(b, ComfortPage::screen);
+    b.link("display.hud", "HUD", "hud", "Level, weapons, item details and timers");
+    b.link("display.minimap", "Minimap", "minimap", "Size, zoom and markers");
+    b.section("Motion and quality");
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
         b.values(RowKind::choice, "display.frame_limit", "Frame limit", list, settings.fps_limit,
@@ -614,8 +625,24 @@ void display_root(Builder& b) {
     }
     b.toggle("display.screen2_overlay", "Panels over the game", settings.screen2_overlay, [&view](bool on) { ops::set_screen2_overlay(host_ops(view), on); })
         .desc = "The Status, Online and Gestures panels as a window over the game.";
-    b.link("display.minimap", "Minimap", "minimap");
     b.link("display.advanced", "Advanced", "advanced");
+}
+
+void display_hud(Builder& b) {
+    HostView& view = b.view;
+    Settings& settings = view.settings;
+    {
+        // (Not locked online: it is this machine's picture only.)
+        Row& r = b.choice("display.next_level", "Next level in the HUD",
+                          {menu::kNextLevelNames[0], menu::kNextLevelNames[1], menu::kNextLevelNames[2]},
+                          int(parse_next_level_mode(settings.next_level)), [&view](int i) { ops::set_next_level(host_ops(view), NextLevelMode(i)); });
+        r.desc = "Show the EXP needed for the next level.";
+        if (view.next_level.known_missing()) r.locked = menu::kNextLevelLocked;
+    }
+    b.choice("display.weapon_preview", menu::kWeaponPreview, {menu::kWeaponLookNames[0], menu::kWeaponLookNames[1], menu::kWeaponLookNames[2]},
+             int(parse_weapon_look(settings.weapon_preview)), [&view](int i) { ops::set_weapon_preview(host_ops(view), WeaponLook(i)); })
+        .desc = menu::kWeaponPreviewNote;
+    comfort_rows(b, ComfortPage::screen);
 }
 
 void display_minimap(Builder& b) {
@@ -2631,6 +2658,13 @@ void developer_root(Builder& b) {
 }
 
 const char* sub_title(const std::string& id) {
+    if (id == "play") return kPlaySection;
+    if (id == "system") return "System";
+    if (id == "updates") return "Updates";
+    if (id == "audio") return "Audio";
+    if (id == "labels") return "Names";
+    if (id == "hud") return "HUD";
+    if (id == "minimap") return "Minimap";
     if (id == "card") return "Where the save lives";
     if (id == "cloud") return "Cloud backup";
     if (id == "import") return "Import a GameCube save";
@@ -2747,12 +2781,17 @@ void build_page(State& st, HostView& view, Page& page) {
         else page.valid = false;
     } else if (root == "general") {
         if (sub.empty()) general_root(b);
+        else if (sub == "play") general_play(b);
+        else if (sub == "audio") general_audio(b);
+        else if (sub == "labels") general_labels(b);
+        else if (sub == "system") general_system(b);
         else if (sub == "mods") general_mods(b);
         else if (sub == "files") general_files(b);
         else if (sub == "updates") general_updates(b);
         else page.valid = false;
     } else if (root == "display") {
         if (sub.empty()) display_root(b);
+        else if (sub == "hud") display_hud(b);
         else if (sub == "minimap") display_minimap(b);
         else if (sub == "advanced" && sub2.empty()) display_advanced(b);
         else if (sub == "advanced" && sub2 == "performance") display_performance(b);

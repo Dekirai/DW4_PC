@@ -51,6 +51,7 @@
 #include "online_ui_script.hpp"
 #include "console_glyphs.hpp"
 #include "console_menu.hpp"
+#include "game_options_host.hpp"
 #include "menu_script.hpp"
 #include "f1_actions.hpp"
 #include "f1_lexicon.hpp"
@@ -3001,11 +3002,27 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
         };
+        // The native menu moves on every peer. Only its owner changes local
+        // settings. The actions are bound below, before the first step.
+        dw4::game::F1Actions f1;
+        bool refresh_options = true;
+        bool previous_lan = false, previous_world = false;
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {
             auto events = engine.take_port_events();
             for (const auto& event : events) {
                 using Kind = dw4::engine::PortEvent::Kind;
+                if (event.kind == Kind::option_changed) {
+                    using Key = dw4::engine::game_options::Key;
+                    const int slot = event.slot == -1 ? 0 : event.slot;
+                    if (slot < 0 || slot >= 4 || ((online || net.active()) && slot != own_slot()) || engine.replay()) continue;
+                    if (event.value < 0 || event.value >= int(Key::count)) continue;
+                    if (dw4::game::game_options_host::change(view, f1, Key(event.value), event.extra)) {
+                        refresh_options = true;
+                        if (!options.smoke_frames && view.settings_changed && view.settings.save()) view.settings_changed = false;
+                    }
+                    continue;
+                }
                 if (event.kind != Kind::character_called && event.kind != Kind::new_character && event.kind != Kind::digivolution) continue;
                 // Only local cards and LAN games own equipment sets. Never read or
                 // write an online character's sidecar, even after an offline session.
@@ -3571,7 +3588,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // ---- The F1 menu's actions (f1_actions.hpp): the classic menu calls
         // them where it ran the code inline, the console menu
         // (console_menu.hpp) calls the same ones.
-        dw4::game::F1Actions f1;
         f1.languages = &languages;
         f1.gestures = &gesture_ui;
         f1.select_language = [&](const std::string& code) {
@@ -5097,9 +5113,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // Port events only while achievements, the event trace, the
                 // randomizer's bond (new games), the online character
                 // (card_written), the weapon window or the full-folder notice
-                // (folder_notice.hpp: every game but a test run) want them.
-                if (const bool collect = achievements_on() || trace_events || gear_enabled() || net.active() || (!net.active() && randomizer_settings().active()) || online ||
-                                             !options.smoke_frames || view.comfort(&dw4::game::ComfortOptions::weapon_window);
+                // (folder_notice.hpp), or the game options window want them.
+                if (const bool collect = achievements_on() || trace_events || gear_enabled() || net.active() || (!net.active() && randomizer_settings().active()) ||
+                                             online || window || !options.smoke_frames || view.comfort(&dw4::game::ComfortOptions::weapon_window);
                     engine.port_events_enabled() != collect)
                     engine.set_port_events(collect);
                 // Seamless co-op, a defeated local member (SEAMLESS.md 4.1,
@@ -5257,6 +5273,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
                 if (engine.port_events_enabled()) observe_step();
+                if (refresh_options || previous_lan != net.active() || previous_world != bool(online)) {
+                    if (auto* text = engine.get<dw4::engine::TextCtlManager>()) {
+                        using Key = dw4::engine::game_options::Key;
+                        std::vector<std::string> values;
+                        values.reserve(std::size_t(Key::count));
+                        for (int i = 0; i < int(Key::count); ++i) {
+                            if (online && Key(i) == Key::form_sets) values.emplace_back();
+                            else values.push_back(dw4::game::game_options_host::value(view, f1, Key(i)));
+                        }
+                        text->set_option_values(engine, std::move(values));
+                        previous_lan = net.active();
+                        previous_world = bool(online);
+                        refresh_options = false;
+                    }
+                }
                 if (!net.active() && !online) bind_randomizer();
                 if (net.active() && (frame_base + engine.frame()) % 60 == 0) net.report_fingerprint(frame_base + engine.frame(), engine.fingerprint());
                 // The input since the running stage's load, for save states.
@@ -6364,7 +6395,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
                 }
-                if (!show_menu && menu_shown_before) dw4::game::online_menu_closed(online_ui);
+                if (!show_menu && menu_shown_before) {
+                    dw4::game::online_menu_closed(online_ui);
+                    refresh_options = true;
+                }
                 menu_shown_before = show_menu;
                 // The console menu: opened (the one-shots), closed (its modals
                 // lost), and once per pass player 1's buttons and the keys.
@@ -6437,29 +6471,38 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         console.draw(view, on_screen2 ? dw4::game::ConsolePlace::lower : dw4::game::ConsolePlace::top);
                         return;
                     }
+                    const float scroll_y = menu_scroll_px >= 0 ? menu_scroll_px
+                        : menu_scroll_page >= 0 ? float(menu_scroll_page) * menu_scroll_page_height : -1.f;
                     if (!on_screen2) {
-                    if (const float s = dw4::game::ui_scale(); s == 1.0f) {
-                        ImGui::SetNextWindowSize(ImVec2(560, 560), ImGuiCond_FirstUseEver);
-                    } else {
-                        // (A larger menu size: the window as large as the
-                        // display allows, centred, at every opening and when
-                        // the size changes; it scrolls inside.)
-                        static float sized_for = 0;
-                        const ImGuiCond cond = sized_for != s ? ImGuiCond_Always : ImGuiCond_Appearing;
-                        sized_for = s;
-                        const ImVec2 display = ImGui::GetIO().DisplaySize;
-                        const float margin = dw4::game::ui_px(8.0f);
-                        const ImVec2 room(std::max(display.x - 2 * margin, 200.0f), std::max(display.y - 2 * margin, 200.0f));
-                        ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(room.x, dw4::game::ui_px(300.0f)), std::min(room.y, dw4::game::ui_px(200.0f))), room);
-                        ImGui::SetNextWindowSize(ImVec2(std::min(room.x, dw4::game::ui_px(620.0f)), std::min(room.y, dw4::game::ui_px(560.0f))), cond);
-                        ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), cond, ImVec2(0.5f, 0.5f));
+                        if (const float s = dw4::game::ui_scale(); s == 1.0f) {
+                            const auto display = ImGui::GetIO().DisplaySize;
+                            const float width = std::max(200.f, display.x - 16.f);
+                            const float height = std::max(200.f, display.y - 16.f);
+                            ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(300.f, width), 200.f), ImVec2(width, height));
+                            ImGui::SetNextWindowSize(ImVec2(std::min(620.f, width), std::min(560.f, height)), ImGuiCond_FirstUseEver);
+                        } else {
+                            // (A larger menu size: the window as large as the
+                            // display allows, centred, at every opening and when
+                            // the size changes; it scrolls inside.)
+                            static float sized_for = 0;
+                            const ImGuiCond cond = sized_for != s ? ImGuiCond_Always : ImGuiCond_Appearing;
+                            sized_for = s;
+                            const ImVec2 display = ImGui::GetIO().DisplaySize;
+                            const float margin = dw4::game::ui_px(8.0f);
+                            const ImVec2 room(std::max(display.x - 2 * margin, 200.0f), std::max(display.y - 2 * margin, 200.0f));
+                            ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(room.x, dw4::game::ui_px(300.0f)), std::min(room.y, dw4::game::ui_px(200.0f))), room);
+                            ImGui::SetNextWindowSize(ImVec2(std::min(room.x, dw4::game::ui_px(620.0f)), std::min(room.y, dw4::game::ui_px(560.0f))), cond);
+                            ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), cond, ImVec2(0.5f, 0.5f));
+                        }
+                        if (scroll_y >= 0) ImGui::SetNextWindowScroll(ImVec2(0, scroll_y));
+                        ImGui::Begin("DW4 PC (F1)");
                     }
-                    if (menu_scroll_page >= 0 || menu_scroll_px >= 0.0f)
-                        ImGui::SetNextWindowScroll(ImVec2(0.0f, menu_scroll_px >= 0.0f ? menu_scroll_px : float(menu_scroll_page) * menu_scroll_page_height));
-                    ImGui::Begin("DW4 PC (F1)");
-                    if (menu_scroll_page >= 0) {
-                        // (The page height and the last page from this frame's window.)
-                        menu_scroll_page_height = ImGui::GetContentRegionAvail().y;
+                    // Settings scrolls in the page child. The other tabs still
+                    // use the parent window for DW4_MENU_SCROLL.
+                    const float window_height = ImGui::GetContentRegionAvail().y;
+                    const auto report_scroll = [&](float height) {
+                        if (on_screen2 || menu_scroll_page < 0) return;
+                        menu_scroll_page_height = height;
                         const float max_y = ImGui::GetScrollMaxY();
                         const int last = menu_scroll_page_height > 0 ? int(std::ceil(max_y / menu_scroll_page_height - 1e-3f)) : 0;
                         const std::string line = "menu-scroll: page " + std::to_string(menu_scroll_page) + " of " + std::to_string(last);
@@ -6467,11 +6510,38 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             menu_scroll_logged = line;
                             std::cout << line << std::endl;
                         }
-                    }
-                    }
+                    };
                     if (ImGui::BeginTabBar("menu")) {
                     if (ImGui::BeginTabItem("Settings", nullptr, tab_flags("Settings"))) {
-                        {
+                        using Page = dw4::game::SettingsPage;
+                        const auto page = dw4::game::begin_settings_page(view, scroll_y);
+                        report_scroll(ImGui::GetWindowHeight() - 2 * ImGui::GetStyle().WindowPadding.y);
+                        if (page == Page::general) {
+                            int preset = f1.preset_index();
+                            dw4::game::settings_label("Preset");
+                            if (ImGui::Combo("##preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2)
+                                f1.apply_preset(preset == 1);
+                            dw4::game::settings_help("Original restores GameCube graphics, intro, loading times, EXP, damage and Play settings, and turns off randomization. "
+                                                     "Modernized enables widescreen, smoother motion, fast loading and new play rules.");
+                            for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
+                            int loading = f1.loading_fast() ? 1 : 0;
+                            ImGui::BeginDisabled(net.active());
+                            dw4::game::settings_label("Loading");
+                            if (ImGui::Combo("##loading", &loading, dw4::game::menu::kLoadingNames, 2)) f1.set_loading(loading == 1);
+                            ImGui::EndDisabled();
+                            if (net.active()) ImGui::TextDisabled("On LAN, the host chooses loading times.");
+                            else if (online) ImGui::TextDisabled("Online always loads fast. This choice applies offline.");
+                            else dw4::game::settings_help("Fast skips the GameCube loading delays from the next stage change.");
+                            bool skip = settings.skip_intro;
+                            if (ImGui::Checkbox("Skip intro at startup", &skip))
+                                dw4::game::ops::set_skip_intro(dw4::game::host_ops(view), skip);
+                            bool pause = settings.pause_in_menu;
+                            if (ImGui::Checkbox("Pause while this menu is open", &pause))
+                                dw4::game::ops::set_pause_in_menu(dw4::game::host_ops(view), pause);
+                            bool unfocused = settings.pause_unfocused;
+                            if (ImGui::Checkbox("Pause when unfocused", &unfocused))
+                                dw4::game::ops::set_pause_unfocused(dw4::game::host_ops(view), unfocused);
+                            ImGui::SeparatorText("Game text");
                             // The game text's language (docs/L10N.md): English and
                             // the language packs in lang/, each named in its own
                             // language; it changes at once (between two steps).
@@ -6481,7 +6551,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 if (entries[i].code == languages.selected()) current = i;
                             // (A pack without its game.tsv swaps pictures only.)
                             ImGui::BeginDisabled(!languages.has_packs());
-                            if (ImGui::BeginCombo("Language", entries[current].menu_label().c_str())) {
+                            dw4::game::settings_label("Language");
+                            if (ImGui::BeginCombo("##language", entries[current].menu_label().c_str())) {
                                 for (std::size_t i = 0; i < entries.size(); ++i) {
                                     ImGui::PushID(int(i));
                                     if (ImGui::Selectable(entries[i].menu_label().c_str(), i == current) && i != current) f1.select_language(entries[i].code);
@@ -6491,10 +6562,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             }
                             ImGui::EndDisabled();
                             if (!languages.has_packs())
-                                ImGui::TextDisabled("Other languages come as language packs in lang/<code>/ next to the program.");
+                                dw4::game::settings_help("Install language packs in lang/<code>/ next to the game.");
                             else if (languages.selected() != "en")
-                                ImGui::TextDisabled(entries[current].texts ? "The game's own text in this language; the port's menus stay English."
-                                                                           : "Pictures only; the game's text and the port's menus stay English.");
+                                ImGui::TextDisabled(entries[current].texts ? "Port menus stay in English." : "Pictures only. Text stays in English.");
                             // The official German, Spanish and Italian text from the
                             // player's own PAL PlayStation 2 disc (docs/L10N_PS2.md 8).
                             if (f1.pal_import_running()) {
@@ -6502,7 +6572,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             } else if (ImGui::Button("Import from a PS2 PAL disc...")) {
                                 f1.import_pal();
                             }
-                            ImGui::PushTextWrapPos(0.0f);
+                            if (!f1.pal_import_running())
+                                dw4::game::settings_help("Import German, Spanish and Italian text from your own European PS2 disc image "
+                                                         "(SLES-53405) to data/lang/.");
                             bool import_failed = false;
                             const auto import_status = f1.pal_import_status(&import_failed);
                             const auto outdated = languages.outdated_imports();
@@ -6511,93 +6583,71 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 else ImGui::TextDisabled("%s", import_status.c_str());
                             } else if (!outdated.empty() && !f1.pal_import_running()) {
                                 ImGui::TextColored(ImVec4(1, 0.8f, 0.35f, 1), "%s", outdated.c_str());
-                            } else {
-                                ImGui::TextDisabled("The official German, Spanish and Italian text, read from your own European PlayStation 2 "
-                                                    "disc image (SLES-53405) and kept in data/lang/ of the game's folder.");
                             }
-                            ImGui::PopTextWrapPos();
-                        }
-                        {
-                            // Presets: Original (the GameCube presentation, load
-                            // times and rates, no randomizer) or Modernized
-                            // (widescreen, smooth motion, anti-aliasing, straight
-                            // to the title, fast loading).
-                            // "Original" only while the running game is not randomized
-                            // either: a loaded save's bond keeps its randomizer whatever
-                            // the settings say.
-                            // (The preset's state and its block: f1_actions.hpp.)
-                            int preset = f1.preset_index();
-                            if (ImGui::Combo("Preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2) f1.apply_preset(preset == 1);
-                            ImGui::PushTextWrapPos(0.0f);
-                            ImGui::TextDisabled("Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the "
-                                                "intro, GameCube load times, the original EXP and damage rates, the randomizer off, and "
-                                                "everything under Play as on the GameCube.");
-                            for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
-                            ImGui::PopTextWrapPos();
-                            // Loading: the original's disc and loading-thread time or none
-                            // of it (shown as it applies: on the LAN the host's choice; in an
-                            // online world, which always loads fast, the offline choice).
-                            const bool fast = f1.loading_fast();
-                            int loading = fast ? 1 : 0;
-                            ImGui::BeginDisabled(net.active());
-                            if (ImGui::Combo("Loading", &loading, dw4::game::menu::kLoadingNames, 2)) f1.set_loading(loading == 1);
-                            ImGui::EndDisabled();
-                            ImGui::PushTextWrapPos(0.0f);
-                            if (net.active())
-                                ImGui::TextDisabled("On LAN, the host's loading choice applies to everyone.");
-                            else if (online)
-                                ImGui::TextDisabled("Online always loads fast; this choice is for offline play.");
-                            else if (fast)
-                                ImGui::TextDisabled("Fast: a stage change skips the GameCube's disc reads and loading waits and takes "
-                                                    "well under a second. Applies from the next stage change.");
-                            else
-                                ImGui::TextDisabled("Original: a stage change takes as long as on the GameCube (about 7-15 seconds). "
-                                                    "Applies from the next stage change.");
-                            ImGui::PopTextWrapPos();
+                            if (dw4::engine::travel::offered()) {
+                                ImGui::SeparatorText("Lobby");
+                                dw4::game::settings_travel_section(view, f1.travel_refusal, f1.open_travel);
+                            }
+                        } else if (page == Page::play) {
                             dw4::game::settings_play_section(view, online != nullptr, f1.play_shown, f1.play_lock, f1.set_play);
-                        }
-                        // Display, audio, name tags / Discord / achievements
-                        // (host_view.hpp; the controls have their own tab).
-                        dw4::game::settings_map_section(view);
-                        dw4::game::settings_updates_section(view);
-                        dw4::game::settings_travel_section(view, f1.travel_refusal, f1.open_travel);
-                        dw4::game::settings_display_section(view);
-                        {
+                        } else if (page == Page::display) {
+                            dw4::game::settings_display_section(view);
+                        } else if (page == Page::graphics) {
                             dw4::game::TexturePackPanel panel;
                             panel.pack = &texture_pack;
                             panel.folder = settings.texture_pack.empty() ? mods_folder("textures") : settings.texture_pack;
                             panel.reload = reload_pack;
                             panel.loading = pack_loader.busy();
                             dw4::game::settings_graphics_section(view, panel);
-                        }
-                        dw4::game::settings_audio_section(view);
-                        dw4::game::settings_presence_section(view, discord ? discord->status().c_str() : "off");
-                        dw4::game::settings_chat_section(view);
-                        dw4::game::settings_screen2_section(settings, settings_changed, view.menu_section);
-                        if (ImGui::CollapsingHeader("Save states", dw4::game::f1_tree_flags(ImGuiTreeNodeFlags_DefaultOpen))) {
-                            ImGui::PushTextWrapPos(0.0f);
-#ifdef SDL_PLATFORM_ANDROID
-                            ImGui::TextDisabled("Files: %s", state_dir.string().c_str());
-#else
-                            ImGui::TextDisabled("F5 saves and F9 loads state 1. Files: %s", state_dir.string().c_str());
+                        } else if (page == Page::hud) {
+                            dw4::game::settings_hud_section(view);
+                            if (view.menu_section == "Screen2") ImGui::SetNextItemOpen(true);
+                            dw4::game::settings_screen2_section(settings, settings_changed, view.menu_section);
+                        } else if (page == Page::minimap) {
+                            dw4::game::settings_map_section(view);
+                        } else if (page == Page::audio) {
+                            dw4::game::settings_audio_section(view);
+                        } else if (page == Page::players) {
+                            dw4::game::settings_presence_section(view, discord ? discord->status().c_str() : "off");
+                        } else if (page == Page::chat) {
+                            dw4::game::settings_chat_section(view);
+                        } else if (page == Page::updates) {
+                            dw4::game::settings_updates_section(view);
+                            ImGui::SeparatorText("Settings file");
+                            ImGui::TextDisabled("%s", settings.file.string().c_str());
+                        } else if (page == Page::states) {
+#ifndef SDL_PLATFORM_ANDROID
+                            ImGui::TextDisabled("F5 saves state 1. F9 loads it.");
 #endif
-                            ImGui::PopTextWrapPos();
-                            for (std::size_t slot = 0; slot < state_slots.size(); ++slot) {
+                            const auto save_block = f1.can_save();
+                            if (!save_block.empty()) ImGui::TextDisabled("%s", save_block.c_str());
+                            for (std::size_t slot = 0; slot < f1.state_count; ++slot) {
                                 ImGui::PushID(int(slot));
-                                if (ImGui::SmallButton("Save")) f1.save_state(slot);
+                                ImGui::AlignTextToFramePadding();
+                                ImGui::Text("Slot %zu", slot + 1);
                                 ImGui::SameLine();
-                                if (ImGui::SmallButton("Load")) f1.load_state(slot);
+                                ImGui::BeginDisabled(!save_block.empty());
+                                if (ImGui::Button("Save")) f1.save_state(slot);
+                                ImGui::EndDisabled();
                                 ImGui::SameLine();
-                                if (state_slots[slot])
-                                    ImGui::Text("%zu: %s, %zu steps since its stage loaded", slot + 1, state_slots[slot]->snapshot.stage.c_str(),
-                                                state_slots[slot]->inputs.size());
-                                else
-                                    ImGui::TextDisabled("%zu: empty", slot + 1);
+                                const auto load_block = f1.can_load(slot);
+                                ImGui::BeginDisabled(!load_block.empty());
+                                if (ImGui::Button("Load")) f1.load_state(slot);
+                                ImGui::EndDisabled();
+                                dw4::game::settings_help(load_block.c_str());
+                                const auto text = f1.slot_text(slot);
+                                if (text.empty()) {
+                                    if (ImGui::GetContentRegionAvail().x > 14 * ImGui::GetFontSize()) ImGui::SameLine();
+                                    ImGui::TextDisabled("Empty");
+                                } else ImGui::TextDisabled("%s", text.c_str());
                                 ImGui::PopID();
                             }
-                        }
-                        if (ImGui::CollapsingHeader("Mods", dw4::game::f1_tree_flags())) {
-                            ImGui::TextDisabled("Folders in %s with a mod.ini; changes apply at the next start.", mods_root.string().c_str());
+                            ImGui::SeparatorText("Files");
+                            ImGui::TextDisabled("States: %s", state_dir.string().c_str());
+                            ImGui::TextDisabled("Memory card A: %s", player_store.describe(0).c_str());
+                            ImGui::TextDisabled("Use the Saves tab for card B, backups and GameCube imports.");
+                        } else if (page == Page::mods) {
+                            ImGui::TextDisabled("Mods in %s need a mod.ini. Changes apply at the next start.", mods_root.string().c_str());
                             if (mods.empty()) ImGui::TextDisabled("No mods found.");
                             for (auto& mod : mods) {
                                 bool enabled = !settings.disabled_mods.count(mod.id);
@@ -6607,34 +6657,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 ImGui::Text("%s %s%s%s (%zu files)", mod.name.c_str(), mod.version.c_str(), mod.author.empty() ? "" : " by ",
                                             mod.author.c_str(), mod.file_count);
                                 if (!mod.problem.empty()) {
-                                    ImGui::SameLine();
                                     ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "- %s", mod.problem.c_str());
                                 }
                                 if (!mod.description.empty()) ImGui::TextDisabled("    %s", mod.description.c_str());
                             }
                         }
-                        {
-                            bool pause = settings.pause_in_menu;
-                            if (ImGui::Checkbox("Pause the game while this menu is open", &pause))
-                                dw4::game::ops::set_pause_in_menu(dw4::game::host_ops(view), pause);
-                            // ([menu] pause_unfocused: default on Android, off on the PC.)
-                            bool unfocused = settings.pause_unfocused;
-#ifdef SDL_PLATFORM_ANDROID
-                            const char* unfocused_label = "Pause the game while another window is in front (notifications, quick settings)";
-#else
-                            const char* unfocused_label = "Pause the game while another window is in front (Alt+Tab, minimized)";
-#endif
-                            if (ImGui::Checkbox(unfocused_label, &unfocused))
-                                dw4::game::ops::set_pause_unfocused(dw4::game::host_ops(view), unfocused);
-                            bool skip = settings.skip_intro;
-                            if (ImGui::Checkbox("Skip intro at the next start (straight to the title)", &skip))
-                                dw4::game::ops::set_skip_intro(dw4::game::host_ops(view), skip);
-                        }
-                        ImGui::TextDisabled("Save (memory card slot A): %s", player_store.describe(0).c_str());
-                        ImGui::TextDisabled("(the Saves tab shows slot B, the backups and imports GameCube saves)");
-                        ImGui::TextDisabled("Settings file: %s", settings.file.string().c_str());
+                        dw4::game::end_settings_page();
                         ImGui::EndTabItem();
-                    }
+                    } else report_scroll(window_height);
                     // Controls: the detected controllers, the button prompts,
                     // the Nintendo / GameCube layouts and the bindings.
                     if (ImGui::BeginTabItem("Controls", nullptr, tab_flags("Controls"))) {

@@ -104,6 +104,9 @@ struct PortEvent {
         bits_earned,
         pickup_banked, // value: bank count, text: item name
         bits_stowed,   // value: amount put away on departure
+        // A on a local option. slot: player (-1 at the title), value:
+        // game_options::Key, extra: step. The host alone owns the values.
+        option_changed,
     };
     Kind kind{};
     std::int32_t slot = -1;

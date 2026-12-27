@@ -6,10 +6,12 @@ expect page display
 shot d6_00_lower
 tap 300 253.2
 expect setting window.widescreen true
-tap 487 402
-expect setting hud.next_level everywhere
+tap 300 315
+expect page display/hud
 pad down
 expect focus display.next_level
+pad right
+expect setting hud.next_level everywhere
 pad left
 expect setting hud.next_level online
 shot d6_01_lower_pad

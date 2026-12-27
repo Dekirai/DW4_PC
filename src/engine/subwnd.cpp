@@ -3,6 +3,7 @@
 #include "dw4/engine/security_hole.hpp"
 #include "subwnd_windows.hpp"
 
+#include "dw4/engine/game_options.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 
@@ -188,15 +189,18 @@ static void release_chips(GameSystem::PlayerSlot& p, std::vector<int>& pockets) 
     }
 }
 
-// Select00 (80390730): Equipment / Folder / Skill.
+// Select00 (80390730). Use the same four-line window as Select01 mode
+// 61. TextCtlManager redirects the original labels to the matching lines
+// on this layer, preserving the stage's own text and localization IDs.
 struct Select00 : Select {
     void open(Engine& engine) override {
-        open_model(engine, "i_stmenu01", 0, "SQ_3LINEUPOPEN", "SQ_CLOSE");
-        for (const char* line : {"font000", "font001", "font002"}) remember("STWINFONT08", line);
+        open_model(engine, "i_stmenu01", 0, "SQ_4LINEOPEN", "SQ_CLOSE");
+        for (const char* line : {"font000", "font001", "font002"}) remember("STWINFONT09", line);
         text_script(engine, "txt_status.lua", 15);
+        text(engine, "STWINFONT09", "font003", "Options", "LEFT");
         cursor = "i_stcursor02";
-        count = 3;
-        position = {-83.0f, 209.0f, 0.0f};
+        count = 4;
+        position = {-83.0f, 172.0f, 0.0f};
         no_cancel = false;
     }
 };
@@ -1022,6 +1026,110 @@ struct CtrlEquip : Window {
     }
 };
 
+// STATUS > Options. Like the Device Folder this page shares the status
+// panel and message window. Only stable keys enter TEXTCTL. Their displayed
+// values belong to the host and never choose a page, a row or a result.
+struct OptionsWindow : Window {
+    static constexpr const char* list = "STWINFONT14";
+    static constexpr const char* message = "STWINFONT29";
+
+    void open(Engine& engine, int pages) {
+        open_model(engine, "i_sttitle", 0, "SQ_OPEN", "SQ_CLOSE");
+        open_model(engine, "i_stfolder", 0, "SQ_AWINONOPEN", "SQ_CLOSE");
+        open_model(engine, "i_stcursorleft", 0, "SQ_HIDE", "SQ_CLOSE", {-146.0f, 25.0f, 0.0f});
+        open_model(engine, "i_stcursorright", 0, pages > 1 ? "SQ_SELECT" : "SQ_HIDE", "SQ_CLOSE", {85.0f, 25.0f, 0.0f});
+        text(engine, "STWINFONT12", "font000", "Options", "LEFT");
+        text(engine, "STWINFONT13", "font000", " ", "LEFT");
+        for (const char* at : DeviceList::lines) text(engine, list, at, " ", "LEFT");
+        text(engine, "STWINFONT23", "font000", " ", "RIGHT");
+        text(engine, "STWINFONT23", "font001", std::to_string(pages), "RIGHT");
+        text(engine, message, "font000", " ", "LEFT");
+        text(engine, message, "font001", "Left and right: Page", "LEFT");
+        text(engine, message, "font002", u"≪ Next   ≒ Previous   ≫ Back", "LEFT");
+    }
+
+    // sub is the page. A new page starts at its first row. A on an option
+    // returns to that option, with the same page and the same controls.
+    void draw(Engine& engine, const game_options::Page& page) {
+        textset(engine, "STWINFONT13", "font000", page.title);
+        textset(engine, "STWINFONT23", "font000", std::to_string(sub + 1));
+        for (std::size_t i = 0; i < std::size(DeviceList::lines); ++i) {
+            const char* at = DeviceList::lines[i];
+            if (i < page.rows.size()) {
+                textset(engine, list, at, game_options::token(page.rows[i].key));
+                textctl(engine, list, at, "DEFAULTCOLOR");
+            }
+            switch_line(engine, list, at, i < page.rows.size());
+        }
+        textset(engine, message, "font000", page.rows[std::size_t(selection)].hint);
+        last = selection;
+    }
+
+    void update(Engine& engine) override {
+        if (state == 2) {
+            // A defeat or a forced departure closes the parent first.
+            if (const auto* cursor = find_child<SelectE1>()) {
+                Packet remove;
+                engine.messenger().send(engine, "SELECTCTRL", cursor->cursor, player, "REMOVE", remove);
+            }
+        }
+        if (close_states(engine)) return;
+        const auto pages = game_options::pages(engine.online().enabled);
+        if (sub < 0 || sub >= int(pages.size())) { next_state(2); return; }
+        if (state == 0) {
+            open(engine, int(pages.size()));
+            next_state(1);
+        }
+        const auto& page = pages[std::size_t(sub)];
+        if (page.rows.empty() || page.rows.size() > std::size(DeviceList::lines)) { next_state(2); return; }
+        if (step == 0) {
+            selection = std::clamp(selection, 0, int(page.rows.size()) - 1);
+            auto& cursor = add_child<SelectE1>(engine);
+            cursor.position = {-121.0f, 128.0f, 0.0f};
+            cursor.count = int(page.rows.size());
+            cursor.initial = selection;
+            mark();
+            set_step(1);
+            draw(engine, page);
+            return;
+        }
+        if (child_done()) {
+            if (selection < 0 || selection >= int(page.rows.size())) {
+                next_state(2);
+            } else {
+                const auto key = page.rows[std::size_t(selection)].key;
+                engine.port_event({PortEvent::Kind::option_changed, player, int(key), 1, {}});
+                set_step(0);
+            }
+            return;
+        }
+        auto* cursor = find_child<SelectE1>();
+        if (!cursor || selection < 0 || selection >= int(page.rows.size())) return;
+        if (last != selection) {
+            textset(engine, message, "font000", page.rows[std::size_t(selection)].hint);
+            last = selection;
+        }
+        Packet idle;
+        engine.messenger().send(engine, "SELECTCTRL", cursor->cursor, player, "ISFO2TOP", idle);
+        if (idle.bools.empty() || idle.bools[0]) return;
+        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))];
+        if (pad.buttons.trigger == pad_button::x && pad.buttons.held == pad_button::x) {
+            // Previous value without having to wrap a slider through zero.
+            const auto key = page.rows[std::size_t(selection)].key;
+            engine.port_event({PortEvent::Kind::option_changed, player, int(key), -1, {}});
+            return;
+        }
+        if (turn_list_page(engine, sub, int(pages.size()), false) || turn_list_page(engine, sub, int(pages.size()), true)) {
+            const auto& next = pages[std::size_t(sub)];
+            if (next.rows.empty() || next.rows.size() > std::size(DeviceList::lines)) { next_state(2); return; }
+            selection = 0;
+            cursor->count = int(next.rows.size());
+            cursor->next_state(4);
+            draw(engine, next);
+        }
+    }
+};
+
 // beNDMWStatusCtrl00 (8037E9F8): the STATUS program.
 struct StatusCtrl00 : Window {
     int last_menu{}; // +84
@@ -1053,7 +1161,7 @@ struct StatusCtrl00 : Window {
                 step = 2;
             } else if (children.size() != child_mark) {
                 if (selection != -1) last_menu = selection;
-                sub = selection == 0 ? 1 : selection == 1 ? 2 : selection == 2 ? 3 : 4;
+                sub = selection == 3 ? 5 : selection >= 0 && selection < 3 ? selection + 1 : 4;
                 step = 0;
             }
             break;
@@ -1078,6 +1186,15 @@ struct StatusCtrl00 : Window {
         case 3:
             if (step == 0) {
                 add_skill_page(*this, engine);
+                mark();
+                ++step;
+            } else if (child_done()) {
+                sub = step = 0;
+            }
+            break;
+        case 5:
+            if (step == 0) {
+                add_child<OptionsWindow>(engine);
                 mark();
                 ++step;
             } else if (child_done()) {

@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/game_options.hpp"
 #include "dw4/engine/quick_menus.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/text_fixes.hpp"
@@ -290,7 +291,41 @@ void TextCtlManager::layout_line(Engine& engine, Line& target, bool keep) {
     if (!keep) target.laid_align = target.align;
     std::shared_ptr<GeometryData> geometry;
     const auto display_font = display_fonts_.find(font_it->first);
-    if (!engine.display_text() || display_font == display_fonts_.end()) {
+    bool value_only = false;
+    const auto* option = target.layer == "STWINFONT14" || target.layer == "TITLEFONT01" ? game_options::from_token(value, value_only) : nullptr;
+    if (option) {
+        // Keep the text in the window unchanged. The two columns use its
+        // original font and binding, just like a translated line. Neither
+        // the local preference nor its width enters the simulation.
+        const auto& face = engine.display_text() && display_font != display_fonts_.end() ? *display_font->second : font;
+        const auto index = std::size_t(option->key);
+        const auto field = [&](std::string_view words, int align, float width, float room) {
+            const auto english = i18n::utf8_to_utf16(words).value_or(u"?");
+            float scale = 1.0f;
+            const auto shown = display_text(engine, target, english, face, scale);
+            std::vector<float> widths;
+            auto run = layout_text(face, shown, align, width, scale, &widths);
+            if (room > 0 && !widths.empty() && widths.front() > room)
+                run = layout_text(face, shown, align, width, scale * room / widths.front());
+            return run;
+        };
+        const std::string_view answer = index < option_values_.size() ? std::string_view(option_values_[index]) : std::string_view("-");
+        if (value_only) {
+            geometry = std::make_shared<GeometryData>(field(answer, target.laid_align, target.max_width, target.max_width));
+        } else {
+            const float width = target.max_width > 0 ? target.max_width : 2.45f;
+            auto label = field(option->label, 0, width, width * 0.62f);
+            auto result = field(answer, 1, width, width * 0.35f);
+            const auto base = std::uint32_t(label.positions.size());
+            for (const auto i : result.indices) label.indices.push_back(base + i);
+            label.positions.insert(label.positions.end(), result.positions.begin(), result.positions.end());
+            label.texcoords.insert(label.texcoords.end(), result.texcoords.begin(), result.texcoords.end());
+            geometry = std::make_shared<GeometryData>(std::move(label));
+        }
+        static const bool trace = std::getenv("DW4_TRACE_TEXT") != nullptr;
+        if (trace) engine.log("option " + std::string(option->label) + " = " + std::string(answer) +
+                              " width " + std::to_string(target.max_width));
+    } else if (!engine.display_text() || display_font == display_fonts_.end()) {
         // The original path (no translation): bit for bit as it always was,
         // but for the disc's few wrong texts.
         std::u16string fixed = value;
@@ -410,6 +445,18 @@ bool TextCtlManager::fix_shown(Engine& engine, Line& line, const std::u16string&
     if (!swap_skill_word(shown, word(named), word(*asked))) return false;
     line.fixed_skill = *asked;
     return true;
+}
+
+void TextCtlManager::set_option_values(Engine& engine, std::vector<std::string> values) {
+    if (option_values_ == values) return;
+    option_values_ = std::move(values);
+    for (auto& line : lines_) {
+        if (!line.text || (line.layer != "STWINFONT14" && line.layer != "TITLEFONT01")) continue;
+        bool value_only;
+        if (!game_options::from_token(*line.text, value_only)) continue;
+        const Node* node = find_geometry(line.node);
+        if (node && node->runtime_geometry && node->runtime_geometry.get() == line.laid_out) layout_line(engine, line, true);
+    }
 }
 
 void TextCtlManager::relayout_all(Engine& engine) {
@@ -577,8 +624,14 @@ bool TextCtlManager::command(Engine& engine, Ram& ram, std::string_view command,
         return true;
     }
     // 802FC5AC / 802FC6F4: select lines by layer ("ALL" = any) and line name.
-    const std::string layer(packet.string(0));
+    std::string layer(packet.string(0));
     const std::string name(packet.string(1));
+    // Select00 uses the four-line status menu. Keep the stage's own pack
+    // indices and per-ID translations when txt_status.lua fills rows 0-2.
+    // Redirect before making copies so an online member gets the same layout.
+    if (layer == "STWINFONT08" && (name == "font000" || name == "font001" || name == "font002")) {
+        if (const auto* sys = engine.get<GameSystem>(); sys && sys->text_call == 15) layer = "STWINFONT09";
+    }
     if (scope >= 0 && (command == "TEXTSET" || command == "SWITCH" || command == "ALIGN" || command == "COLOR" || command == "DEFAULTCOLOR" ||
                        command == "CANCELCOLOR" || command == "SETPOSITION"))
         make_copies(engine, scope, ram, layer, name);

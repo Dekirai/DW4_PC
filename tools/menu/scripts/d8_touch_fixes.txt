@@ -15,6 +15,8 @@ shot d8_01_first_tap
 tap 100 122
 expect page general
 shot d8_02_general_touch
+tap 350 253
+expect page general/system
 # ---- the value zone stays put: Language's right arrow (780 u, 123 u) to Deutsch, then its left arrow (270 u) back
 tap 780 123
 expect setting preferences.language de
@@ -25,9 +27,11 @@ shot d8_03_language_de
 tap 270 123
 expect setting preferences.language en
 expect dialog none
-# ---- a drag that starts on the section title SOUND (268 u, 386 u) scrolls the list
+tap 55 25
 expect page general
-drag 268 386 268 200 300
+expect focus general.system
+# ---- drag the section heading below the four links (Lobby).
+drag 268 305 268 120 300
 waitms 2000
 wait 3
 expect log menu: scroll general

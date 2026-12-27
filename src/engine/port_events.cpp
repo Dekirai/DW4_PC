@@ -61,6 +61,7 @@ const char* port_event_name(PortEvent::Kind kind) {
     case PortEvent::Kind::gear_restored: return "gear_restored";
     case PortEvent::Kind::bits_earned: return "bits_earned";
     case PortEvent::Kind::bits_stowed: return "bits_stowed";
+    case PortEvent::Kind::option_changed: return "option_changed";
     case PortEvent::Kind::pickup_banked: return "pickup_banked";
     case PortEvent::Kind::pickup_refused: return "pickup_refused";
     case PortEvent::Kind::critical_hit: return "critical_hit";

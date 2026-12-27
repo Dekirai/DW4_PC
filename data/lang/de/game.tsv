@@ -4649,3 +4649,128 @@ id	english_hash	translation	flags
 	e64550e4541cf576	Pack fehlt
 	4345f6de15605c50	Neue Bestzeit
 	08b66ceb617d0e44	kam später dazu
+	d0db8b5e364b6989	Optionen
+	ed077f3d8125d60d	Öffnen
+	bc79cdffbaa8df09	Mehr Optionen
+	dc9c778ae4bf1279	Links und rechts: Seite
+	e2680200a5fb3b4e	{A} Weiter   {X} Vorher   {B} Zurück
+	49fcf2c78b506b3e	Kampf
+	b39c3456c33d0abf	Kampfregeln
+	603e9a1e5e8e56d4	Neu verbessert Angriffe und Drehungen.
+	f62752b14d1578a6	Zielhilfe
+	ebc7f1b684db2baa	Beim Schießen auf nahe Gegner zielen.
+	0d89e7df9bad3601	Schildstoß
+	f03c4604e68312f8	Blocken, Richtung halten und angreifen.
+	2c013bfa7d22c47c	Heilung
+	eff9fd45a0b98787	Disk oder Technik zuerst benutzen.
+	001d3de3861dd14b	Ladebalken
+	69a878e57f69cea1	Zeigt die Stärke beim Aufladen.
+	83dfcf297318b01f	Waffeninfo
+	521b83dec7019605	Zeigt die Waffe beim Wechseln.
+	31bcb8940fffb7d1	Spiel
+	e47bdf591e9d861d	Spielmenüs
+	67157a41be88a0eb	Zum Scrollen Richtung gedrückt halten.
+	bca344931997a2e3	Gebietswechsel
+	3eaea389cbdb86da	Vor einem Gebietswechsel nachfragen.
+	5076557f1e7aee5e	Digi-Film
+	7d4fe88a02e43e67	Den Film bei Digitation überspringen.
+	b7a188ac4e17abb6	Dienste
+	4c9289b2c60fc8d8	Verkauf und Bank am Security Hole.
+	5511a06dd52ac481	Tasche voll
+	20cc0da8a7ae4702	Weitere Items zur Bank schicken.
+	0500dbd0acc7ecdc	Bits sparen
+	2c878692200cb4ca	Beim Verlassen der Lobby einzahlen.
+	43ad54ba1627ac81	Schnellreise
+	b109f0893a7df45d	Reiseziele in der Lobby anzeigen.
+	4a581a55edd53a60	Lobbyformen
+	e5e3e3e94377d0e8	In der Lobby digitieren.
+	8443d3269a745ead	Formausrüstung
+	0d88f3e58dbe3dee	Eigene Ausrüstung für jede Form.
+	6e56137e21d3222a	Anzeige
+	c1aa232332016f6a	Breitbild
+	ecd64b69ee2ee29c	An den breiten Bildschirm anpassen.
+	9bc00679c612311f	Bewegungen
+	a0ffd94b4a450e0a	Über 60 Bilder pro Sekunde glätten.
+	08de23d5f3ab4251	Wertsymbole
+	6040292ca1b8df4e	Symbole in Status und Läden anzeigen.
+	762cdd0941a8f0d6	Anforderungen
+	937df6229a5d7825	Mit den eigenen Werten vergleichen.
+	ef51d586dab34d72	Itemwerte
+	881ec59480057b15	Mods, Boni und Preise anzeigen.
+	37c6c8de752e778a	Techniken
+	1e4cba789baec12f	Werte und Chancen der Techniken.
+	9bf35c23366c4bd9	Restzeit
+	4d1a1b5c66b64a00	Effektdauer in Sekunden anzeigen.
+	40388e9a9a8c22ae	Teamzeit
+	c531bee9f7b83e1e	Auch Restzeit der anderen anzeigen.
+	39d24508b299a543	Ergebnis
+	d4b04216571ff94c	Zeige das Ergebnis nach einem Boss.
+	c6e669fe05b94b16	Namen
+	ba61f001e0dc17e9	Wessen Namen werden angezeigt?
+	f4bf32faaa0e8593	Mein Name
+	aed0110517741680	Eigenen Namen anzeigen.
+	bc36dcd1d45b92d4	HP und MP
+	4dabcb27be4a9135	Zahlen bei den Namen einblenden.
+	031cc3ae280510de	Pfeile
+	3522fc97dbdb02cb	Spieler außerhalb des Bildes anzeigen.
+	4bad6cff07d21781	Minikarte
+	e09e0b9f7ff37071	Globale Karte
+	9516d5e6663048d6	Aus zeigt die Karte im Dungeon.
+	511260da4cbbdc53	Ganzes Gebiet
+	fba60f876ca0c92a	Das ganze Gebiet anzeigen.
+	1af851907331c0ed	Größe
+	e84784956f63f957	Kartengröße in Prozent.
+	509c517ede79fef0	Zoom
+	551e9f8e1ca2ae06	Zoom beim Folgen deines Digimon.
+	6062652e10dd84c6	Deckkraft
+	e6cb6ebca9639601	Deckkraft der Karte in Prozent.
+	dfa82f21b3f3709c	Gruppe
+	605e029b0f09e241	Deine Gruppe auf der Karte anzeigen.
+	ebdad9ba4c5e3ce0	Andere
+	afcb3f754a6cece5	Andere Spieler auf der Karte anzeigen.
+	4e8d1a7260782cb2	Markierungen
+	5ad26002ad2a7a70	Gegner
+	57e06d58525f0023	Gegner auf der Karte markieren.
+	addb8394e9ecb296	Bosse
+	1bc939c7a10093fe	Bosse auf der Karte markieren.
+	32dfcbda15b77742	NPCs
+	13df9d84ab3360bd	Personen auf der Karte markieren.
+	bfff616faf18aba7	Speichern
+	fa0ff2f1edf80b54	Speicherpunkte auf der Karte markieren.
+	fb8e7a1a3cb7b25d	Items
+	b33d1c125572d21a	Items auf der Karte markieren.
+	5509dc678c234105	Kisten
+	ec1afc3e390b219c	Kisten auf der Karte markieren.
+	de5236ee1561d9d4	Objekte
+	3f6eb21497df6a92	Nutzbare Objekte markieren.
+	5e561017c8169c76	Ausgänge
+	0d5285a033f40da2	Ausgänge auf der Karte markieren.
+	a75304e1411643c4	Spawnpunkte
+	4668c433c8759f6f	Spawnpunkte von Gegnern markieren.
+	46124e023603420f	Ton
+	b041a7d44291e8ae	Lautstärke
+	290bee5aa74e0803	Lautstärke aller Töne.
+	6eb00b4b2614a144	Musik
+	db5eefe3c702f5b4	Lautstärke der Musik.
+	358511c8c09805c9	Effekte
+	7786ca123f10be47	Lautstärke von Effekten und Stimmen.
+	dff924b69f967892	Videos
+	e5a7fec317efde49	Lautstärke der Videos.
+	ca7981b46ecf2c17	Aus
+	130011756125313c	An
+	6c582b62e0e5aa05	Schnell
+	18fdd549b2ed367a	Neu
+	88d759ea02cef4b8	Original
+	1d29fc14c8358363	An!
+	f6a6d87a13ea8235	Aus!
+	12883f6d12d45f3f	Neu!
+	7815bfbd9fdf5577	Schnell!
+	12a147d6c94be894	Orig!
+	b8c209cdead61a09	Fragen
+	6cc8519b91584e8b	Weiter
+	a52ace420f2175d0	Alle
+	0286249762f7c943	Auto
+	d0da7ab8bc927960	Technik
+	fc6e4a408d56be96	Liegen
+	28d03596d24eeb4e	Aus
+	436e61016e26fcb7	An

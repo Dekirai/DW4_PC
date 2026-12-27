@@ -33,7 +33,11 @@ Everyone in a LAN game needs 0.4.0. Your existing saves still load.
   and casting buffs. Choose whether emergency healing tries a disk or a technique first.
 
 ## Changed
-* In F1, General > Play controls the faster menus, fights, area changes, digivolution film and other play options.
+* Press START and choose Options. Use Left and Right for the seven pages in the original folder window.
+  Use A and X to adjust a setting. At the title, More options lets you change the menu speed, global map and
+  main volume. The in-game menus and F1 use the same settings.
+* On PC, F1 > Settings now shows one page at a time. Choose Play for combat, menus, area changes and the
+  digivolution film. In the console menu choose General > Play.
   The Original preset keeps the old rules offline. Online everyone uses the new fight rules, Security Hole
   services and digivolving in the lobby.
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the

@@ -921,6 +921,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         case Kind::bits_earned:
             if (local_slot(e.slot) && e.value > 0) add_stat("bits_earned", e.value);
             break;
+        case Kind::option_changed:
         case Kind::gear_restored:
         case Kind::bits_stowed:
             break;

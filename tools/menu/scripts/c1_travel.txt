@@ -21,27 +21,13 @@ wait 3
 expect open
 pad r1
 expect page general
-expect focus general.language
+expect focus general.play
 pad down
 pad down
 pad down
+expect focus general.system
 pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
+expect focus general.lobby_travel
 pad down
 expect focus general.open_travel
 waitms 500

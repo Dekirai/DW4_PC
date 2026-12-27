@@ -144,6 +144,33 @@ void NavCore::page_invalid() {
     show_page_memo();
 }
 
+// Bookmarks from the old flat General and Display pages. This fixed set is
+// only for the previous paths. Newly added rows use their own page path.
+static const char* former_root_row(const std::string& root, const std::string& row) {
+    if (root == "general") {
+        if (row == "general.fight_rules" || row == "general.quick_menus" || row == "general.hole_services" ||
+            row == "general.aim_help" || row == "general.digivolution_film" || row == "general.area_question" ||
+            row == "general.form_sets" || row == "general.bank_overflow" || row == "general.stow_bits" ||
+            row == "general.lobby_digivolve" || row == "general.easy_specials" || row == "general.emergency_heal")
+            return "play";
+        if (row == "general.volume" || row == "general.music_volume" || row == "general.effects_volume" || row == "general.movie_volume")
+            return "audio";
+        if (row == "general.label_mode" || row == "general.own_label" || row == "general.label_scale" ||
+            row == "general.label_numbers" || row == "general.team_arrows")
+            return "labels";
+        if (row == "general.language" || row == "general.pal_import" || row == "general.preset" || row == "general.preset_info" ||
+            row == "general.loading" || row == "general.pause" || row == "general.pause_unfocused" || row == "general.skip_intro")
+            return "system";
+    }
+    if (root == "display" &&
+        (row == "display.next_level" || row == "display.weapon_preview" || row == "display.charge_bar" ||
+         row == "display.weapon_window" || row == "display.stat_icons" || row == "display.item_needs" ||
+         row == "display.item_values" || row == "display.status_time" || row == "display.status_time_others" ||
+         row == "display.technique_values" || row == "display.results"))
+        return "hud";
+    return nullptr;
+}
+
 bool NavCore::request_focus(const std::string& page_path, const std::string& row_id, bool show_cursor) {
     std::vector<std::string> parts;
     std::size_t at = 0;
@@ -155,9 +182,17 @@ bool NavCore::request_focus(const std::string& page_path, const std::string& row
         at = slash + 1;
     }
     if (parts.empty()) return false;
+    if (parts.size() == 1) {
+        if (const char* page = former_root_row(parts.front(), row_id)) parts.emplace_back(page);
+    }
     const auto root = std::find(roots_.begin(), roots_.end(), parts.front());
     if (root == roots_.end()) return false;
     select_category(int(root - roots_.begin()));
+    if (parts.size() > 1 && (parts.front() == "general" || parts.front() == "display")) {
+        // B should return to the link that leads here even on a direct jump.
+        focus_id = parts.front() + "." + parts[1];
+        focus = -1;
+    }
     for (std::size_t i = 1; i < parts.size(); ++i) open_page(parts[i]);
     if (!row_id.empty()) {
         focus_id = row_id;

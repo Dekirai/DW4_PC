@@ -9,6 +9,31 @@ shot e1_00_saves
 pad down
 expect page general
 pad a
+expect focus general.play
+pad a
+expect page general/play
+expect focus general.fight_rules
+pad down
+pad down
+pad down
+pad down
+pad down
+expect focus general.area_question
+pad b
+expect focus general.play
+pad down
+pad a
+expect page general/audio
+expect focus general.volume
+pad left
+expect setting audio.volume 95
+pad right
+pad b
+pad down
+pad down
+expect focus general.system
+pad a
+expect page general/system
 expect focus general.language
 pad down
 expect focus general.pal_import
@@ -16,18 +41,6 @@ pad down
 pad down
 pad down
 expect focus general.loading
-pad down
-pad down
-pad down
-pad down
-pad down
-pad down
-expect focus general.area_question
-pad down
-expect focus general.volume
-pad left
-expect setting audio.volume 95
-pad right
 pad r1
 expect page display
 shot e1_01_display

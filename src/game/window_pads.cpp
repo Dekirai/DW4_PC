@@ -33,6 +33,9 @@ HostPadInput WindowPads::apply(std::size_t controller, const Settings& bindings,
 
 bool game_window_open(const engine::Engine& engine, int slot) {
     if (slot < 0 || slot > 3) return false;
+    // The title reads pad 1 itself, without a SELECTCTRL cursor.
+    if (slot == 0)
+        if (const auto* title = engine.get<engine::Title2Manager>(); title && title->state() == 4) return true;
     if (const auto* windows = engine.get<engine::SubWindowManager>())
         if (windows->own_window_open(slot) || windows->shared_window_player() == slot) return true;
     if (const auto* selects = engine.get<engine::SelectCtrlManager>())

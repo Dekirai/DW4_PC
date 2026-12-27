@@ -282,6 +282,28 @@ void focus_by_id() {
     check(d.nav.focus == 4, "found again");
 }
 
+void options_pages() {
+    NavCore nav;
+    nav.set_categories({"general", "display", "controls"});
+    const auto moved = [&](const std::string& root, const std::string& page, const std::string& id) {
+        check(nav.request_focus(root, id, true), id + ": old bookmark");
+        check(nav.path() == root + "/" + page && nav.focus_id == id, id + ": new page with the original row");
+        check(nav.pop_page() && nav.path() == root && nav.focus_id == root + "." + page, id + ": Back selects its link");
+    };
+    moved("general", "play", "general.fight_rules");
+    moved("general", "play", "general.emergency_heal");
+    moved("general", "audio", "general.movie_volume");
+    moved("general", "labels", "general.team_arrows");
+    moved("general", "system", "general.language");
+    moved("general", "system", "general.pause_unfocused");
+    moved("display", "hud", "display.next_level");
+    moved("display", "hud", "display.results");
+    check(nav.request_focus("general", "general.open_travel", true) && nav.path() == "general", "travel remains at the root");
+    check(nav.request_focus("display", "display.screen2_mode", true) && nav.path() == "display", "lower screen remains at the root");
+    check(nav.request_focus("general/play", "general.quick_menus", true) && nav.path() == "general/play", "explicit path opens once");
+    check(nav.request_focus("general", "general.play", true) && nav.path() == "general", "focus the link itself");
+}
+
 void invalid_pages() {
     NavCore nav;
     nav.set_categories({"cheats"});
@@ -399,6 +421,7 @@ int main() {
         page_steps();
         latch();
         focus_by_id();
+        options_pages();
         invalid_pages();
         modals();
         touch_mode_first_press();

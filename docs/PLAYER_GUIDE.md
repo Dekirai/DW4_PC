@@ -214,6 +214,34 @@ from a command prompt (see [Command line](#command-line)).
 
 ## The F1 menu
 
+**In the game**, press **START** and choose **Options** below Techniques.
+Left and Right turn the pages of the game's folder window. Up and Down
+move the cursor. **A** selects the next value, **X** the previous one
+and **B** returns to Status. On the sound page the volume changes in
+steps of ten. After 100 the next step returns to zero.
+
+| Page | Settings |
+| --- | --- |
+| Combat | Fight rules, aim help, shield dash, healing, charge bar and weapon window |
+| Gameplay | Menu speed, area changes, digivolution, Security Hole services, banking, fast travel and gear per form |
+| Screen | Widescreen, smooth motion, stat and item details, effect timers and boss results |
+| Players | Name tags, HP and MP numbers and arrows to team members |
+| Minimap | Map size, zoom, opacity, area fit and players |
+| Markers | Enemies, bosses, NPCs, save points, items, boxes, objects, exits and spawners |
+| Sound | Overall volume, music, effects and movies |
+
+At the title, **Option → More options** opens three quick settings in
+the original window. Use Left, Right or A to change menu speed, the global
+map or the main volume. **B** or **Return** takes you back to camera and light.
+
+These windows share settings with F1. An exclamation mark after a value
+means it is locked. Online, gear per form stays off the list. Use a safe
+spot when others are playing in the same area.
+
+**On PC**, open **F1 → Settings** and pick one page at a time. In a short
+window, the page selector moves above the settings. Saves, online services
+and the other tools keep their own tabs.
+
 **F1** (or a controller's View, Back, Share, Create or − button, unless a
 binding uses it) opens the menu over the game and closes it; settings are
 saved when it closes. (A button that opens the [gesture wheel](#gestures)
@@ -247,7 +275,7 @@ widescreen, smooth motion, 4x anti-aliasing, skip intro, fast loading and the
 Modernized graphics (a texture pack's 4x textures, 16x anisotropic filtering,
 the High shadow map). Anything else shows as *Custom*.
 
-**Language.** F1 > Settings > *Language* lists English and every language pack
+**Language.** F1 > Settings > General > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
 choice applies at once. A pack changes the game's own text (and some
 pictures); the port's menus stay English. The release comes with the German
@@ -263,7 +291,7 @@ different languages can play together. Without packs the list is greyed out.
 **The official German, Spanish and Italian text.** The European PlayStation 2
 release of the game (SLES-53405) has Bandai's own German, Spanish and Italian
 text. If you own that disc, make an image of it (an `.iso`) and choose F1 >
-Settings > Language > *Import from a PS2 PAL disc...*: the game reads the
+Settings > General > *Import from a PS2 PAL disc...*: the game reads the
 image where it is (it keeps running meanwhile; a minute at most) and adds
 *Deutsch (PAL)*, *Español (PAL)* and *Italiano (PAL)* to the list. Where the
 PS2 disc has no usable text (some memory card texts that describe the PS2
@@ -386,7 +414,7 @@ settings.ini):
 - *Window size*: 1280x960, 1440x1080, 1920x1440, 1280x720, 1920x1080,
   2560x1440, or drag the window; the size is remembered.
 
-**Second screen** (F1 > Settings > *Second screen*; `[screen2]`): *Panels over
+**Second screen** (F1 > Settings > HUD > *Second screen*; `[screen2]`): *Panels over
 the game (Status, Online)* opens a small window over the game with tabs, as
 the Android version shows them on the AYN Thor's lower screen: *Status*
 (every joined player's form, level, HP, MP, EXP and Bits, and the area),
@@ -695,7 +723,7 @@ settings.ini keeps the choices in `[gamepad]`:
 
 ## Play options
 
-Open *F1 > General > Play*. Shared rules take effect when the next stage loads.
+Open *Options > Gameplay*, *F1 > Settings > Play* on PC or *General > Play* in the console menu. Shared rules take effect when the next stage loads.
 The *Original* preset keeps the original rules offline. The host chooses the
 shared rules in a LAN game. Online, Fight rules are always set to *New*.
 Fast menus, Security Hole services, digivolving in the lobby and the full bag
