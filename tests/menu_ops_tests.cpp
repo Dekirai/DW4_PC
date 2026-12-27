@@ -613,6 +613,19 @@ void play_rows() {
     }
     check(all == rule::kAll, "every rule has a row");
     check(std::string(play_lock(kPlayRows[0], false, true)) == "Online everybody plays with the new rules.", "the lock's words");
+    // A session preset only touches personal rows. Preserve the choices
+    // for the next local game even when every locked row would flip.
+    for (bool lan : {false, true}) {
+        for (bool modern : {false, true}) {
+            PlayOptions p;
+            for (const auto& row : kPlayRows) p.*row.on = !modern;
+            set_play_preset(p, modern, !lan, lan);
+            for (const auto& row : kPlayRows) {
+                if (play_lock(row, lan, !lan))
+                    check(p.*row.on == !modern, std::string(row.key) + ": a preset keeps a locked preference");
+            }
+        }
+    }
     // Hidden local settings survive preset changes made online.
     for (bool local : {false, true}) {
         PlayOptions online;

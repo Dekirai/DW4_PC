@@ -343,7 +343,7 @@ private:
 };
 
 // The settings before the Play rows are those of F1's preset Original.
-bool original_presentation(const Settings& settings);
+bool original_presentation(const Settings& settings, bool network = false);
 
 // What a start after trouble with the graphics driver offers (game_main.cpp):
 // a window, vsync, 60 pictures per second, no anti-aliasing, no smooth motion

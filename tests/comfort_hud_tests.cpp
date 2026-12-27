@@ -106,6 +106,13 @@ void exits() {
     step.buttons(365, false, false, false);
     for (int i = 0; i < 6; ++i)
         check(step.buttons(366 + i, true, true, true) == (i < 3 ? b::a : 0u), "one short press per question");
+    step.buttons(372, false, false, false, false);
+    check(!step.buttons(373, true, true, true, false) && !step.buttons(374, true, true, true, true),
+          "switching to Go does not answer an open question");
+    step.buttons(375, false, false, false, false);
+    check(step.buttons(376, true, true, true, true) == b::a, "Go works on the next visit without restarting the arrival timer");
+    check(!step.buttons(377, true, true, true, false) && !step.buttons(378, true, true, true, true),
+          "Ask cancels any remaining A presses, also after Go is re-enabled");
 }
 
 // Read the real list and the real font in the same picture. No window,

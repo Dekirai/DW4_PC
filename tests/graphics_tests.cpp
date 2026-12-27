@@ -796,6 +796,9 @@ void option_tests() {
           "Original: the GameCube's look");
     check(!is_original_graphics(GraphicsOptions{}) && !is_modernized_graphics(GraphicsOptions{}), "the defaults are neither");
     // The rate the loop is held at: the frame limit, else what no display shows.
+    check(held_rate(1, 60.0, true) == 30 && held_rate(29, 90.0, true) == 30 && held_rate(30, 60.0, true) == 30 &&
+              held_rate(120, 144.0, true) == 120 && held_rate(0, 60.0, true) == held_rate(0, 60.0) && held_rate(5, 90.0) == 5,
+          "low offline caps cannot throttle a network session");
     check(held_rate(60, 144.0) == 60 && held_rate(300, 60.0) == 300, "a frame limit is the rate");
     check(held_rate(0, 60.0) == 360 && held_rate(0, 143.998) == 360 && held_rate(0, 180.0) == 360, "no limit: 360 for the usual displays");
     check(held_rate(0, 239.76) == 480 && held_rate(0, 360.0) == 720, "a fast display: twice its rate");

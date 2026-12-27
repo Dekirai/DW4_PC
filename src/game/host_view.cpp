@@ -1417,14 +1417,14 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
     }
 }
 
-void pace_presents(HostView& view) {
+void pace_presents(HostView& view, bool network) {
     if (!view.test_run) {
         if (view.window && view.last_present - view.display_asked >= std::chrono::seconds(1)) {
             view.display_asked = view.last_present;
             const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(view.window));
             view.display_hz = mode ? double(mode->refresh_rate) : 0.0;
         }
-        const auto interval = std::chrono::nanoseconds(1'000'000'000LL / held_rate(view.settings.fps_limit, view.display_hz));
+        const auto interval = std::chrono::nanoseconds(1'000'000'000LL / held_rate(view.settings.fps_limit, view.display_hz, network));
         view.next_present += interval;
         const auto now = std::chrono::steady_clock::now();
         if (view.next_present > now)
@@ -1722,7 +1722,7 @@ void settings_play_section(HostView&, bool online, const std::function<bool(cons
             if (settings_choice(row.label, choice, row.names, 2)) set(row, choice == 1);
             ImGui::EndDisabled();
             if (why) settings_help((std::string(row.note) + " " + why).c_str());
-            else if (row.rule) settings_help((std::string(row.note) + " From the next stage change.").c_str());
+            else if (row.rule && !online) settings_help((std::string(row.note) + " From the next stage change.").c_str());
             else settings_help(row.note);
         }
     }
@@ -1758,7 +1758,7 @@ void settings_hud_section(HostView& view) {
     comfort_checkboxes(view, ComfortPage::screen);
 }
 
-void settings_display_section(HostView& view) {
+void settings_display_section(HostView& view, bool network) {
     auto& settings = view.settings;
 #ifndef SDL_PLATFORM_ANDROID
     // (Android: always the whole screen.)
@@ -1797,6 +1797,8 @@ void settings_display_section(HostView& view) {
     if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
     if (int fps = settings.fps_limit; settings_slider("Frame limit", fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))
         ops::set_frame_limit(host_ops(view), fps);
+    if (network && settings.fps_limit > 0 && settings.fps_limit < 30)
+        settings_help("The network session uses a 30 fps limit. Your lower limit applies offline.");
     if (bool on = settings.smooth_motion; ImGui::Checkbox("Smooth motion above 60 fps", &on)) ops::set_smooth_motion(host_ops(view), on);
     settings_help("The game itself always runs at 60 updates per second.");
     ImGui::TextDisabled("Frame time (%.0f fps)", g_menu_still ? 60.0 : view.present_interval > 0 ? 1.0 / view.present_interval : 0.0);

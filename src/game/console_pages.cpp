@@ -370,7 +370,7 @@ void general_play(Builder& b) {
         Row& r = b.choice(row.row, row.label, {row.names[0], row.names[1]}, a.play_shown(row) ? 1 : 0, [&a, &row](int i) { a.set_play(row, i == 1); });
         r.desc = row.note;
         if (const char* why = a.play_lock(row)) r.locked = why;
-        else if (row.rule) r.badge = "Next stage";
+        else if (row.rule && !online) r.badge = "Next stage";
     }
 }
 
@@ -450,14 +450,16 @@ void general_system(Builder& b) {
         const auto ask = [&a, &st](int target) {
             const bool modern = target == 1;
             const std::string name = menu::kPresetNames[target];
+            const bool network = a.cheats_online && a.cheats_online();
             auto c = confirm("Apply " + name + "?",
+                             network ? "This changes graphics, the intro and available Play options. Locked settings are kept." :
                              modern ? "Modernized: widescreen, smooth motion, 4x anti-aliasing, a texture pack's 4x textures, 16x anisotropic filtering, "
                                       "a 4x shadow map, straight to the title, fast loading and the new choices under Play. Anti-aliasing and the "
                                       "intro apply at the next start."
                                     : "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load "
                                       "times, the original EXP and damage rates, the randomizer off, and everything under Play as on the GameCube.",
                              {"Apply", "Cancel"}, {[&a, modern] { a.apply_preset(modern); }, {}}, 1);
-            if (!modern && a.preset_notes)
+            if ((!modern || network) && a.preset_notes)
                 for (auto line : a.preset_notes()) {
                     line.tone = InfoTone::warn;
                     c->notes.push_back(line);
@@ -486,21 +488,27 @@ void general_system(Builder& b) {
         const bool fast = a.loading_fast ? a.loading_fast() : settings.fast_loading;
         Row& r = b.choice("general.loading", "Loading", {menu::kLoadingNames[0], menu::kLoadingNames[1]}, fast ? 1 : 0,
                           [&a](int i) { a.set_loading(i == 1); });
-        // (An online world always loads fast, engine::online_cheats: the choice is saved for offline play, as a preset's.)
+        // The displayed choice is the rate of this session.
         const bool world = a.online_room && a.online_room();
-        if (!world) r.badge = "Next stage";
-        r.desc = world  ? "Online always loads fast. This sets offline loading."
+        if (!world && !(a.net_active && a.net_active())) r.badge = "Next stage";
+        if (world) r.locked = "Online always loads fast.";
+        r.desc = world  ? "Your offline choice is kept."
                  : fast ? "Skip the original loading waits."
                         : "Use the original loading times.";
         if (a.net_active && a.net_active()) r.locked = "On LAN, the host's choice applies.";
     }
     b.section("Pause and startup");
-    b.toggle("general.pause", "Pause while the menu is open", settings.pause_in_menu, [&view](bool on) { ops::set_pause_in_menu(host_ops(view), on); });
+    const bool live = (a.online_room && a.online_room()) || (a.net_active && a.net_active());
+    const char* pause_lock = "Only offline. Opening this menu or leaving the app does not pause a network game.";
+    Row& pause = b.toggle("general.pause", "Pause while the menu is open", !live && settings.pause_in_menu,
+                          [&view](bool on) { ops::set_pause_in_menu(host_ops(view), on); });
+    if (live) pause.locked = pause_lock;
     {
         // ([menu] pause_unfocused on both platforms: default on Android, off on the PC.)
-        Row& r = b.toggle("general.pause_unfocused", "Pause in the background", settings.pause_unfocused,
+        Row& r = b.toggle("general.pause_unfocused", "Pause in the background", !live && settings.pause_unfocused,
                           [&view](bool on) { ops::set_pause_unfocused(host_ops(view), on); });
-        r.desc = st.platform == MenuPlatform::android ? "While notifications, quick settings or another window are in front."
+        if (live) r.locked = pause_lock;
+        else r.desc = st.platform == MenuPlatform::android ? "While notifications, quick settings or another window are in front."
                                                       : "While another window is in front (Alt+Tab) or the game is minimized.";
     }
     b.toggle("general.skip_intro", "Skip intro", settings.skip_intro, [&view](bool on) { ops::set_skip_intro(host_ops(view), on); }).badge = "Next start";
@@ -592,9 +600,12 @@ void display_root(Builder& b) {
     b.section("Motion and quality");
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
-        b.values(RowKind::choice, "display.frame_limit", "Frame limit", list, settings.fps_limit,
+        Row& rate = b.values(RowKind::choice, "display.frame_limit", "Frame limit", list, settings.fps_limit,
                  [](double v) { return v == 0 ? std::string("Off") : std::to_string(int(std::lround(v))) + " fps"; },
                  [&view](double v) { ops::set_frame_limit(host_ops(view), int(std::lround(v))); });
+        if (settings.fps_limit > 0 && settings.fps_limit < 30 &&
+            ((b.a.online_room && b.a.online_room()) || (b.a.net_active && b.a.net_active()) || (b.a.net_in_lobby && b.a.net_in_lobby())))
+            rate.desc = "The network session uses a 30 fps limit. Your lower limit applies offline.";
     }
     b.toggle("display.smooth_motion", "Smooth motion above 60 fps", settings.smooth_motion, [&view](bool on) { ops::set_smooth_motion(host_ops(view), on); })
         .desc = "Now " + st.live_fps + " fps. The game itself runs at 60 steps per second.";
@@ -1076,7 +1087,10 @@ void cheats_root(Builder& b) {
             field = int(std::lround(v));
             if (a.gameplay_changed) a.gameplay_changed();
         });
-        if (off) r.locked = a.net_active && a.net_active() ? "On LAN, the host's settings apply." : "Online, the server's settings apply.";
+        if (off) {
+            const bool lan = (a.net_active && a.net_active()) || (a.net_in_lobby && a.net_in_lobby());
+            r.locked = lan ? "On LAN, the host's settings apply." : "Online, the server's settings apply.";
+        }
     };
     rate("cheats.exp_rate", "EXP from enemies", settings.exp_rate);
     rate("cheats.damage_dealt", "Damage of your hits", settings.damage_dealt);

@@ -3585,6 +3585,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // ---- The F1 menu's actions (f1_actions.hpp): the classic menu calls
         // them where it ran the code inline, the console menu
         // (console_menu.hpp) calls the same ones.
+        // Recheck at activation too. A confirmation can outlive the menu
+        // page that offered it, e.g. while joining or reconnecting.
+        const auto network_game = [&] { return net.active() || online != nullptr; };
+        const auto offline_blocked = [&] { return network_game() || net.in_lobby(); };
         f1.languages = &languages;
         f1.gestures = &gesture_ui;
         f1.select_language = [&](const std::string& code) {
@@ -3607,13 +3611,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the settings say. (In an online world the engine plays the
             // instance host's randomizer: not this player's choice, so it
             // does not count here.)
-            const bool randomized = !online && dw4::game::randomizer_from_cheats(engine.cheats()).active();
+            const bool randomized = !offline_blocked() && dw4::game::randomizer_from_cheats(engine.cheats()).active();
             // (The Play rows: Original asks for them, Modernized does not, so
             // the update made nobody's Modernized a Custom.)
             const bool modern_graphics = dw4::game::is_modernized_graphics(settings.graphics);
-            const bool original = dw4::game::original_presentation(settings) && dw4::game::play_original(settings.play, online != nullptr) && !randomized;
+            const bool original = dw4::game::original_presentation(settings, offline_blocked()) &&
+                                  dw4::game::play_original(settings.play, online != nullptr, net.active()) && !randomized;
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
-                                    settings.fast_loading && modern_graphics;
+                                    (network_game() || settings.fast_loading) && modern_graphics;
             return original ? 0 : modernized ? 1 : 2;
         };
         f1.apply_preset = [&](bool modern) {
@@ -3621,8 +3626,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             settings.smooth_motion = modern;
             settings.msaa = modern ? 4 : 0;
             settings.skip_intro = modern;
-            settings.fast_loading = modern;
-            dw4::game::set_play_preset(settings.play, modern, online != nullptr);
+            if (!network_game()) settings.fast_loading = modern;
+            dw4::game::set_play_preset(settings.play, modern, online != nullptr, net.active());
+            if (!settings.play.area_at_once) exit_answer.cancel_press();
             // Graphics: Original is the GameCube's look (no pack, bilinear,
             // the game's shadow map); Modernized a pack's 4x textures, 16x
             // anisotropic filtering and a 4x shadow map (sharpening is left
@@ -3630,8 +3636,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // preset_graphics.
             settings.graphics = dw4::game::preset_graphics(modern, settings.graphics);
             if (renderer) renderer->set_graphics(settings.graphics);
-            loading_override.reset();
-            if (!modern) {
+            if (!network_game()) loading_override.reset();
+            if (!modern && !offline_blocked()) {
                 settings.exp_rate = settings.damage_dealt = settings.damage_taken = 100;
                 settings.rand_seed = 0;
             }
@@ -3640,6 +3646,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.preset_notes = [&] {
             std::vector<dw4::game::InfoLine> lines;
+            if (online) lines.push_back({dw4::game::InfoTone::warn, "Presets leave the fixed online rules alone."});
+            else if (net.active()) lines.push_back({dw4::game::InfoTone::warn, "Presets keep the LAN host's rules."});
             const auto playing = dw4::game::randomizer_from_cheats(engine.cheats());
             if (!playing.active()) return lines;
             if (net.active())
@@ -3655,8 +3663,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 lines.push_back({dw4::game::InfoTone::warn, "The randomizer is on for new games (" + dw4::game::describe_randomizer(playing) + ", F1 > Cheats)."});
             return lines;
         };
-        f1.loading_fast = [&] { return net.active() ? engine.cheats().fast_loading : fast_loading_choice(); };
+        f1.loading_fast = [&] { return online || (net.active() ? engine.cheats().fast_loading : fast_loading_choice()); };
         f1.set_loading = [&](bool fast) {
+            if (network_game()) return;
             settings.fast_loading = fast;
             loading_override.reset();
             apply_own_gameplay(); // (offline; an online world always loads fast)
@@ -3670,6 +3679,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.set_play = [&](const dw4::game::PlayRow& row, bool on) {
             if (dw4::game::play_lock(row, net.active(), online != nullptr)) return;
             dw4::game::ops::set_play(dw4::game::host_ops(view), row.on, on);
+            if (row.on == &dw4::game::PlayOptions::area_at_once && !on) exit_answer.cancel_press();
             apply_own_gameplay(); // (offline; a session's rules stay)
         };
         f1.play_rules = [&] { return engine.play_rules(); };
@@ -3706,7 +3716,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.state_message = &state_message;
         f1.state_dir = [&] { return state_dir; };
         f1.cheats = [&]() -> dw4::engine::Cheats& { return engine.cheats(); };
-        f1.cheats_online = [&] { return net.active() || online != nullptr; };
+        f1.cheats_online = offline_blocked;
         f1.gameplay_changed = [&] {
             if (net.active() || online) return;
             apply_own_gameplay();
@@ -3730,12 +3740,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return lines;
         };
         // (The classic menu shows these buttons by the same two questions.)
-        f1.randomizer_can_unbind = [&] { return !net.active() && randomizer_unique != 0 && randomizer_bound && randomizer_bound->active(); };
+        f1.randomizer_can_unbind = [&] { return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_bound->active(); };
         f1.randomizer_can_bind = [&] {
-            return !net.active() && randomizer_unique != 0 && randomizer_bound && randomizer_settings().active() &&
+            return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_settings().active() &&
                    !(*randomizer_bound == randomizer_settings());
         };
         f1.randomizer_unbind = [&] {
+            if (offline_blocked()) return;
             // An explicit "off" bond: the save plays the original game from
             // now on (enemies spawning from here, the next stage change,
             // drops), also after a restart.
@@ -3745,6 +3756,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             toasts.push_back({"Randomizer", "This save plays the original game now.", std::chrono::steady_clock::now() + std::chrono::seconds(6)});
         };
         f1.randomizer_bind = [&] {
+            if (offline_blocked()) return;
             randomizer_bound = randomizer_settings();
             dw4::game::store_randomizer_binding(randomizer_folder, randomizer_unique, randomizer_name, *randomizer_bound);
             dw4::game::write_randomizer_spoiler(randomizer_folder, randomizer_unique, *randomizer_bound);
@@ -3752,11 +3764,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                       << dw4::game::describe_randomizer(*randomizer_bound) << "\n";
         };
         f1.randomizer_new_seed = [&] {
+            if (offline_blocked()) return;
             settings.rand_seed = std::uint32_t(std::chrono::steady_clock::now().time_since_epoch().count() & 0x7FFFFFFF) | 1u;
         };
         f1.players = [&] {
             std::vector<dw4::game::PlayerLine> lines;
-            if (net.active() || online) return lines;
+            if (offline_blocked()) return lines;
             if (auto* sys = engine.get<dw4::engine::GameSystem>())
                 for (int slot = 0; slot < 4; ++slot) {
                     const auto& player = sys->players[std::size_t(slot)];
@@ -3769,12 +3782,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return lines;
         };
         f1.cheat_refill = [&](int slot) {
+            if (offline_blocked()) return;
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_refill(engine, slot);
         };
         f1.cheat_levels = [&](int slot, int levels) {
+            if (offline_blocked()) return;
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_levels(engine, slot, levels);
         };
         f1.cheat_bits = [&](int slot, int bits) {
+            if (offline_blocked()) return;
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_bits(slot, bits);
         };
         f1.achievements = &achievements;
@@ -3859,11 +3875,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
         f1.save_slot_a = [&] { return player_store.describe(0); };
         f1.save_import = &save_import_page;
         f1.import_refusal = [&]() -> std::string {
-            return net.active() ? "Not during a LAN game: the session plays from shared copies of the cards." : std::string();
+            return offline_blocked() ? "Import offline, outside a network session." : std::string();
         };
         f1.import_run = [&](bool whole) {
             auto& page = save_import_page;
-            if (!page.source() || net.active()) return;
+            if (!page.source() || offline_blocked()) return;
             const auto moves = whole ? std::vector<dw4::save::BoxMove>{} : page.moves();
             if (!whole && (moves.empty() || page.clash())) return;
             const auto outcome = dw4::game::import_save(player_store, page.slot, *page.source(), moves);
@@ -5041,9 +5057,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // an exit's question and the aim help's bit, which is no button
                 // (pad_button::aim), so it comes after every look at the pad.
                 const bool one_pad = net.active() || online;
-                if (own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION") && !driven)
-                    for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
-                        if (pads[i].connected) pads[i].buttons |= exit_answer.step(engine, one_pad ? own_slot() : int(i));
+                // Track arrival and the current question even in Ask mode.
+                // Enabling Go must not confirm a question already on screen.
+                const bool go = !driven && own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION");
+                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
+                    if (pads[i].connected) pads[i].buttons |= exit_answer.step(engine, one_pad ? own_slot() : int(i), go);
                 // Run the helpers once on local input. LAN and online only
                 // see the resulting presses. Idle detection uses live devices.
                 const bool modern = (engine.play_rules() & dw4::engine::play_rule::kFightRules) != 0;
@@ -6520,26 +6538,32 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             dw4::game::settings_label("Preset");
                             if (ImGui::Combo("##preset", &preset, dw4::game::menu::kPresetNames, 3) && preset < 2)
                                 f1.apply_preset(preset == 1);
-                            dw4::game::settings_help("Original restores GameCube graphics, intro, loading times, EXP, damage and Play settings, and turns off randomization. "
-                                                     "Modernized enables widescreen, smoother motion, fast loading and new play rules.");
+                            if (offline_blocked())
+                                dw4::game::settings_help("Presets change graphics, the intro and available Play options. Locked settings are kept.");
+                            else
+                                dw4::game::settings_help("Original restores GameCube graphics, intro, loading times, EXP, damage and Play settings, and turns off randomization. "
+                                                         "Modernized enables widescreen, smoother motion, fast loading and new play rules.");
                             for (const auto& note : f1.preset_notes()) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "%s", note.text.c_str());
                             int loading = f1.loading_fast() ? 1 : 0;
-                            ImGui::BeginDisabled(net.active());
+                            ImGui::BeginDisabled(network_game());
                             dw4::game::settings_label("Loading");
                             if (ImGui::Combo("##loading", &loading, dw4::game::menu::kLoadingNames, 2)) f1.set_loading(loading == 1);
                             ImGui::EndDisabled();
                             if (net.active()) ImGui::TextDisabled("On LAN, the host chooses loading times.");
-                            else if (online) ImGui::TextDisabled("Online always loads fast. This choice applies offline.");
+                            else if (online) ImGui::TextDisabled("Online always loads fast.");
                             else dw4::game::settings_help("Fast skips the GameCube loading delays from the next stage change.");
                             bool skip = settings.skip_intro;
                             if (ImGui::Checkbox("Skip intro at startup", &skip))
                                 dw4::game::ops::set_skip_intro(dw4::game::host_ops(view), skip);
-                            bool pause = settings.pause_in_menu;
+                            ImGui::BeginDisabled(network_game());
+                            bool pause = !network_game() && settings.pause_in_menu;
                             if (ImGui::Checkbox("Pause while this menu is open", &pause))
                                 dw4::game::ops::set_pause_in_menu(dw4::game::host_ops(view), pause);
-                            bool unfocused = settings.pause_unfocused;
+                            bool unfocused = !network_game() && settings.pause_unfocused;
                             if (ImGui::Checkbox("Pause when unfocused", &unfocused))
                                 dw4::game::ops::set_pause_unfocused(dw4::game::host_ops(view), unfocused);
+                            ImGui::EndDisabled();
+                            if (network_game()) ImGui::TextDisabled("F1 and focus changes only pause offline games.");
                             ImGui::SeparatorText("Game text");
                             // The game text's language (docs/L10N.md): English and
                             // the language packs in lang/, each named in its own
@@ -6590,7 +6614,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         } else if (page == Page::play) {
                             dw4::game::settings_play_section(view, online != nullptr, f1.play_shown, f1.play_lock, f1.set_play);
                         } else if (page == Page::display) {
-                            dw4::game::settings_display_section(view);
+                            dw4::game::settings_display_section(view, offline_blocked());
                         } else if (page == Page::graphics) {
                             dw4::game::TexturePackPanel panel;
                             panel.pack = &texture_pack;
@@ -6673,7 +6697,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     if (ImGui::BeginTabItem("Gestures", nullptr, tab_flags("Gestures"))) {
                         // The gestures with Play, the wheel's places, the settings (gesture_page.cpp).
-                        dw4::game::draw_gesture_page(view, gesture_ui);
+                        dw4::game::draw_gesture_page(view, gesture_ui, f1.game_paused());
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Saves", nullptr, tab_flags("Saves"))) {
@@ -6716,7 +6740,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::TextWrapped("%s", problem.c_str());
                             ImGui::PopStyleColor();
                         }
-                        if (net.active()) ImGui::TextWrapped("Online, the session plays from shared copies of the cards.");
+                        if (offline_blocked()) ImGui::TextWrapped("%s", f1.import_refusal().c_str());
 
                         ImGui::SeparatorText("Import a GameCube save");
                         ImGui::TextWrapped("Dolphin / GCMM .gci, GameShark .gcs, MaxDrive / Action Replay .sav, memory card images "
@@ -6788,16 +6812,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 }
                             if (clash) ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Two boxes go into the same box.");
                             auto run_import = [&](const std::vector<dw4::save::BoxMove>& chosen) {
+                                if (offline_blocked()) return;
                                 const auto outcome = dw4::game::import_save(player_store, tab.slot, *tab.source, chosen);
                                 tab.message = outcome.message;
                                 engine.log(outcome.message);
                                 tab.read_at = {};
                             };
-                            ImGui::BeginDisabled(net.active() || moves.empty() || clash);
+                            ImGui::BeginDisabled(offline_blocked() || moves.empty() || clash);
                             if (ImGui::Button("Import the chosen boxes")) run_import(moves);
                             ImGui::EndDisabled();
                             ImGui::SameLine();
-                            ImGui::BeginDisabled(net.active());
+                            ImGui::BeginDisabled(offline_blocked());
                             if (ImGui::Button("Replace the whole save")) run_import({});
                             ImGui::EndDisabled();
                             ImGui::PushTextWrapPos(0.0f);
@@ -6932,8 +6957,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // Online, the old direct connection or a room (SEAMLESS.md
                         // 9.1.10): the controls disabled, the player buttons hidden
                         // (the engine keeps the cheats off in a room, Engine::step).
-                        const bool cheats_online = net.active() || online != nullptr;
+                        const bool cheats_online = offline_blocked();
                         if (online) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "Cheats are off online.");
+                        else if (cheats_online) ImGui::TextDisabled("Set gameplay modifiers before starting or joining a LAN game.");
                         ImGui::BeginDisabled(cheats_online);
                         ImGui::Checkbox("God mode (players lose no HP)", &cheats.god);
                         ImGui::Checkbox("Infinite MP", &cheats.infinite_mp);
@@ -7085,10 +7111,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     ImGui::Text("Stage: %s  (%s)", engine.stage_name().c_str(), engine.loader_state().c_str());
                     ImGui::Text("Frame %llu  draws %zu  meshes %zu  textures %zu", (unsigned long long)(dw4::game::menu_still() ? 0 : engine.frame()),
                                 items.size(), renderer->mesh_count(), dw4::game::menu_still() ? std::size_t(0) : renderer->texture_count());
-                    static char stage[64] = "stagis10";
-                    ImGui::InputText("##stage", stage, sizeof stage);
-                    ImGui::SameLine();
-                    if (ImGui::Button("Load stage")) engine.request_stage(stage);
+                    if (!offline_blocked()) {
+                        static char stage[64] = "stagis10";
+                        ImGui::InputText("##stage", stage, sizeof stage);
+                        ImGui::SameLine();
+                        if (ImGui::Button("Load stage")) engine.request_stage(stage);
+                    }
                     if (auto* models = engine.get<dw4::engine::ModelCtrlManager>()) {
                         if (const auto* p = models->player(0); p && p->node) {
                             const auto& m = p->node->matrix;
@@ -7794,7 +7822,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
 #endif
             // Frame limit (settings.ini fps_limit): presents are spaced out;
             // the simulation keeps its fixed 60 Hz steps.
-            dw4::game::pace_presents(view);
+            dw4::game::pace_presents(view, offline_blocked());
 #ifdef DW4_ONLINE_DEV
             // DW4_ONLINE_TEST_PASS_HZ=HZ (development builds, the latency
             // scenarios of tools/online_test): each pass ends on a grid of HZ

@@ -117,10 +117,10 @@ inline std::uint8_t play_rules_of(const PlayOptions& options) {
 
 // F1's presets. Original turns every row to the original; Modernized takes the
 // new ones and leaves Area changes as they are (a matter of taste).
-inline void set_play_preset(PlayOptions& options, bool modernized, bool online = false) {
+inline void set_play_preset(PlayOptions& options, bool modernized, bool online = false, bool lan = false) {
     const bool at_once = options.area_at_once;
     for (const auto& row : kPlayRows)
-        if (play_visible(row, online)) options.*row.on = modernized;
+        if (!play_lock(row, lan, online)) options.*row.on = modernized;
     if (modernized) options.area_at_once = at_once;
     options.easy_specials = false;
     options.heal_technique = false;
@@ -128,9 +128,9 @@ inline void set_play_preset(PlayOptions& options, bool modernized, bool online =
 // Whether the game plays as the console's with them. The aim help is not asked
 // for: without the new fights it does nothing, and online it is on at the start
 // for everybody, also for who plays the preset Original offline.
-inline bool play_original(const PlayOptions& options, bool online = false) {
+inline bool play_original(const PlayOptions& options, bool online = false, bool lan = false) {
     for (const auto& row : kPlayRows)
-        if (play_visible(row, online) && row.on != &PlayOptions::aim_help && options.*row.on) return false;
+        if (!play_lock(row, lan, online) && row.on != &PlayOptions::aim_help && options.*row.on) return false;
     return true;
 }
 // What a settings.ini without these keys starts with (the first start of

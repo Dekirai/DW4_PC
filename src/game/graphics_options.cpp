@@ -202,9 +202,11 @@ bool is_modernized_graphics(const GraphicsOptions& g) {
            g.shadow_quality != ShadowQuality::original;
 }
 
-int held_rate(int fps_limit, double display_hz) {
+int held_rate(int fps_limit, double display_hz, bool network) {
     constexpr int kLeast = 360, kMost = 2000; // (kMost: a display that names a rate nobody has)
-    if (fps_limit > 0) return fps_limit;
+    // The main loop processes up to four steps per pass. Leave a margin
+    // above 15 Hz so an offline cap cannot stall network input or solo play.
+    if (fps_limit > 0) return network ? std::max(30, fps_limit) : fps_limit;
     if (!(display_hz > 0)) return kLeast;
     return int(std::clamp(std::ceil(display_hz * 2.0), double(kLeast), double(kMost)));
 }

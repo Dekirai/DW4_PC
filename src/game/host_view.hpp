@@ -462,7 +462,7 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
 // Frame limit (settings.ini fps_limit; without one a rate no display shows,
 // graphics_options.hpp held_rate): presents are spaced out; the simulation
 // keeps its fixed 60 Hz steps.
-void pace_presents(HostView& view);
+void pace_presents(HostView& view, bool network);
 // DW4_FRAME_STATS: one engine step's time (the story loop around
 // Engine::step; nothing is kept without the switch).
 void frame_stats_step(double ms);
@@ -508,7 +508,7 @@ void settings_map_section(HostView& view);
 void settings_updates_section(HostView& view);
 // What the Updates pages say while the extra form's model is missing (Windows; "" when it is there).
 std::string missing_model_text(const HostView& view);
-void settings_display_section(HostView& view);
+void settings_display_section(HostView& view, bool network);
 // General > Play: the rows of play_options.hpp (f1_actions.hpp: what a row
 // shows, why it is locked, its choice).
 void settings_play_section(HostView& view, bool online, const std::function<bool(const PlayRow&)>& shown, const std::function<const char*(const PlayRow&)>& lock,

@@ -712,9 +712,9 @@ bool Settings::save() {
     return ini_.save(file);
 }
 
-bool original_presentation(const Settings& s) {
-    return !s.widescreen && !s.smooth_motion && s.msaa == 0 && !s.skip_intro && !s.fast_loading && s.exp_rate == 100 && s.damage_dealt == 100 &&
-           s.damage_taken == 100 && s.rand_seed == 0 && is_original_graphics(s.graphics);
+bool original_presentation(const Settings& s, bool network) {
+    const bool gameplay = !s.fast_loading && s.exp_rate == 100 && s.damage_dealt == 100 && s.damage_taken == 100 && s.rand_seed == 0;
+    return !s.widescreen && !s.smooth_motion && s.msaa == 0 && !s.skip_intro && (network || gameplay) && is_original_graphics(s.graphics);
 }
 
 void use_safer_graphics(Settings& settings) {

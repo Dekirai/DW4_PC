@@ -59,8 +59,10 @@ Everyone in a LAN game needs 0.4.0. Your existing saves still load.
   main volume. The in-game menus and F1 use the same settings.
 * On PC, F1 > Settings now shows one page at a time. Choose Play for combat, menus, area changes and the
   digivolution film. In the console menu choose General > Play.
-  The Original preset keeps the old rules offline. Online everyone uses the new fight rules, Security Hole
-  services and digivolving in the lobby.
+  Online, everyone uses the new fight rules, fast menus, Security Hole services, digivolving in the lobby
+  and automatic banking when the bag is full. Changing presets online keeps your offline choices for those rules.
+* Online, use START to pause while alone on your map. Opening F1 or switching windows keeps a network game
+  running. Frame limits below 30 fps apply only offline.
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
   original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
   Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.

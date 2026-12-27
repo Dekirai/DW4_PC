@@ -27,7 +27,7 @@ struct ExitStep {
     bool left{}, answered{};
     FedPress press;
 
-    std::uint32_t buttons(std::uint64_t since_arrival, bool on_mat, bool question, bool plain_yes) {
+    std::uint32_t buttons(std::uint64_t since_arrival, bool on_mat, bool question, bool plain_yes, bool enabled = true) {
         if (!on_mat) {
             left = true;
             answered = false;
@@ -36,7 +36,7 @@ struct ExitStep {
         }
         // Never answer a question opened too early just because the player
         // lingered on it. One press per visit, stopped if the cursor moves.
-        if (!question || !plain_yes || !left || since_arrival < 180) {
+        if (!enabled || !question || !plain_yes || !left || since_arrival < 180) {
             if (question) answered = true;
             press.clear();
             return 0;
@@ -51,7 +51,7 @@ struct ExitStep {
 
 class ExitAnswer {
 public:
-    std::uint32_t step(const engine::Engine& engine, int slot) {
+    std::uint32_t step(const engine::Engine& engine, int slot, bool enabled) {
         if (slot < 0 || slot > 3) return 0;
         const auto* mats = engine.get<engine::MatCtrlManager>();
         const auto* selects = engine.get<engine::SelectCtrlManager>();
@@ -82,13 +82,16 @@ public:
                 if (menu.name != "i_zzstchgwn" || !menu.taking_input || engine.pad_reader_slot(menu.index, menu.trigger) != slot) continue;
                 const bool yes = menu.items == 2 && menu.cursor == 0 && (menu.enabled.empty() || menu.enabled.front());
                 const bool own = owns_exit(engine.exit_prompt(), slot, menu.trigger);
-                return state.buttons(elapsed, true, true, yes && own && selects->plain_exit_cursor(menu.index));
+                return state.buttons(elapsed, true, true, yes && own && selects->plain_exit_cursor(menu.index), enabled);
             }
             return state.buttons(elapsed, true, false, false);
         }
         return state.buttons(elapsed, false, false, false);
     }
 
+    void cancel_press() {
+        for (auto& player : players_) player.press.clear();
+    }
     void clear() { *this = {}; }
 
 private:

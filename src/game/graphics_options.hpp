@@ -88,7 +88,7 @@ bool is_modernized_graphics(const GraphicsOptions& options);
 // one max(360, twice the display's rate). Without vsync the loop would
 // otherwise draw as many pictures as it can (thousands per second in a menu)
 // that no display shows, at full load of the card. 0 for an unknown rate.
-int held_rate(int fps_limit, double display_hz);
+int held_rate(int fps_limit, double display_hz, bool network = false);
 
 // Test runs read no settings.ini: their options are `base` with
 // DW4_TEXTURE_QUALITY, DW4_TEXTURE_FILTER, DW4_LOD_BIAS, DW4_SHARPEN,

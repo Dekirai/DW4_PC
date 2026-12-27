@@ -739,6 +739,11 @@ The *Original* preset keeps the original rules offline. The host chooses the
 shared rules in a LAN game. Online, Fight rules are always set to *New*.
 Fast menus, Security Hole services, digivolving in the lobby and the full bag
 rule are also enabled for everyone. Aim help is your own choice.
+Changing presets in a network game leaves your saved choices for locked
+rules and loading speed alone. Frame limits below 30 fps apply offline.
+In a network game such a limit is raised to 30 fps for that session.
+Online, START pauses only while you are alone on the map. Neither opening
+F1 nor switching windows pauses a network game.
 
 In fast game menus, tap a direction to move one row. Hold it for half a second
 to start scrolling. The cursor stops at the last row. Release and press again
@@ -779,7 +784,9 @@ to wrap to the first row. The same applies when scrolling up.
   *Bank Bits on departure* puts your Bits in the bank before you leave the
   lobby and takes them back on return, up to the space available.
 - Choose *Go at once* under *Area changes* to skip the question at an exit.
+  Turning this on leaves a question already on screen for you to answer.
   *Digivolution film* controls the scene after changing form at the Digi-Lab.
+  Online you can skip it only when you are alone in the lobby.
 
 ## Gestures
 

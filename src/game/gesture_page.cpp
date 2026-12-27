@@ -79,7 +79,7 @@ void gesture_list(GestureUi& ui) {
 
 } // namespace
 
-void draw_gesture_page(HostView& view, GestureUi& ui) {
+void draw_gesture_page(HostView& view, GestureUi& ui, bool paused) {
     Settings& settings = view.settings;
     ImGui::PushTextWrapPos(0.0f);
     ImGui::TextUnformatted(kGestureIntro);
@@ -96,7 +96,7 @@ void draw_gesture_page(HostView& view, GestureUi& ui) {
     // ---- The gestures
     ImGui::SeparatorText(kGesturesTitle);
     if (!ui.active) ImGui::TextDisabled("They can be played once you are in the game.");
-    else if (settings.pause_in_menu) ImGui::TextDisabled("While this menu pauses the game, a gesture starts once you close it.");
+    else if (paused) ImGui::TextDisabled("While this menu pauses the game, a gesture starts once you close it.");
     gesture_list(ui);
 
     // ---- The wheel's places

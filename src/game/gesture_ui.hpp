@@ -62,7 +62,7 @@ std::string gesture_clash_text(const char* control, bool key);
 // ---- gesture_page.cpp (ImGui)
 // F1 > Gestures (the PC's tab; the console menu has the same rows in
 // console_pages.cpp): the gestures with Play, the wheel's places, the settings.
-void draw_gesture_page(HostView& view, GestureUi& ui);
+void draw_gesture_page(HostView& view, GestureUi& ui, bool paused);
 // The buttons alone, large, for the lower screen's tab and its overlay form.
 void draw_gesture_buttons(GestureUi& ui);
 
