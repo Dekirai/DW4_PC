@@ -1141,6 +1141,17 @@ void cheats_randomizer(Builder& b) {
                             1);
     }
     b.section("For new games");
+    for (bool full : {false, true}) {
+        auto& preset = b.action(full ? "cheats.full" : "cheats.light", full ? "Randomizer: Full" : "Randomizer: Light",
+                                [&settings, &a, full] {
+                                    if (!settings.rand_seed && a.randomizer_new_seed) a.randomizer_new_seed();
+                                    settings.randomizer_preset(full);
+                                    if (a.gameplay_changed) a.gameplay_changed();
+                                });
+        preset.locked = lock;
+        preset.desc = full ? "Light, plus shuffled dungeon entrances within each area."
+                           : "Loot per place, one enemy family per wave and three new start weapons.";
+    }
     Row& seed = b.add(RowKind::number, "cheats.seed", "Seed");
     seed.text = std::to_string(settings.rand_seed);
     seed.desc = "0 is off.";
@@ -1156,8 +1167,12 @@ void cheats_randomizer(Builder& b) {
          a.randomizer_new_seed();
          if (a.gameplay_changed) a.gameplay_changed();
      }).locked = lock;
-    b.toggle("cheats.drops", "Item drops", settings.rand_drops, [&settings, &a](bool on) {
+    b.toggle("cheats.drops", "Loot per place", settings.rand_drops, [&settings, &a](bool on) {
          settings.rand_drops = on;
+         if (a.gameplay_changed) a.gameplay_changed();
+     }).locked = lock;
+    b.toggle("cheats.start_weapon", "Start weapons", settings.rand_start_weapon, [&settings, &a](bool on) {
+         settings.rand_start_weapon = on;
          if (a.gameplay_changed) a.gameplay_changed();
      }).locked = lock;
     b.choice("cheats.enemies", "Enemies", {menu::kEnemyModeNames[0], menu::kEnemyModeNames[1], menu::kEnemyModeNames[2]}, std::clamp(settings.rand_enemies, 0, 2),

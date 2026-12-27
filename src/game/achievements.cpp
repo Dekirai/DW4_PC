@@ -978,8 +978,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         max_stat("best_skills_1000", p.skills_1000);
         max_stat("best_xdata", p.xdata);
         max_stat("best_boxes", p.boxes);
-        // (A run with shuffled items may hand out signature weapons.)
-        if (!randomizer) {
+        // Only the old table shuffle can hand out signature weapons.
+        if (!randomizer || step.fixed_signatures) {
             max_stat("best_signatures", std::popcount(p.signatures));
             max_stat("best_rookie_signatures", std::popcount(std::uint16_t(p.signatures & 0xF)));
             if (p.signature_equipped) give("sig_equipped");
@@ -1016,7 +1016,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     if (step.online && step.hosting && step.online_players >= 3) give("online_host");
     // Counter goals.
     for (const auto& def : kAchievements)
-        if (def.stat && def.goal > 0 && profile_.stat(def.stat) >= def.goal && !(randomizer && is_signature(def.id))) give(def.id);
+        if (def.stat && def.goal > 0 && profile_.stat(def.stat) >= def.goal &&
+            !(randomizer && !step.fixed_signatures && is_signature(def.id))) give(def.id);
     return out;
 }
 

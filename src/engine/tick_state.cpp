@@ -45,7 +45,8 @@ namespace {
 // (ModelRam::staff_spawned), two bytes per model RAM; and the level sync: the
 // order in the online rules, and per player slot its cap, its own maxima and
 // its own technique list.
-constexpr std::uint32_t kTickLayout = 4;
+// Snapshot 50 starts a new tick series. Its run and reserved length are in the shared Cheats archive.
+constexpr std::uint32_t kTickLayout = 1;
 constexpr std::uint32_t kMagic = 0x54345744; // "DW4T"
 
 // Section tags (fixed order).
@@ -501,6 +502,9 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
         const auto mask = authorized_kuzuhamon.value_or(online_.kuzuhamon);
         if (rules.enabled != online_.enabled || rules.kuzuhamon != mask || (rules.kuzuhamon & ~rules.present))
             throw TickStateError("engine", "unapproved extra Digimon permissions");
+        const auto& run = cheats_.randomizer;
+        if (rules.enabled && randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none)
+            throw TickStateError("engine", "invalid randomizer world in online tick state");
         online_ = std::move(incoming);
     }
     a.io(online_.bonus); // protocol 59, snapshot 48

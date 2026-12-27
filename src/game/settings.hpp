@@ -176,8 +176,16 @@ struct Settings {
     // zones (0 off, 1 dungeon entrances within an area).
     std::uint32_t rand_seed = 0;
     bool rand_drops = false;
+    bool rand_start_weapon = false;
     int rand_enemies = 0;
     int rand_zones = 0;
+    // Both F1 menus use the same presets. Keep a chosen seed, or roll one
+    // in the host when activating a preset for the first time.
+    void randomizer_preset(bool full) {
+        rand_drops = rand_start_weapon = true;
+        rand_enemies = 2;
+        rand_zones = full ? 1 : 0;
+    }
     // [gameplay] loading = original / fast: stage loads with the GameCube's
     // disc and loading-thread time, or without it (engine::Cheats::fast_loading).
     bool fast_loading = false;

@@ -68,8 +68,8 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol; 53 since release 0.4.0).
-constexpr std::uint32_t kLanProtocol = 53;
+// This build's LAN protocol (netplay.cpp kProtocol; 54 since release 0.5.0).
+constexpr std::uint32_t kLanProtocol = 54;
 constexpr std::uint8_t kHello = 1, kReject = 8, kGesture = 9;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
@@ -167,7 +167,7 @@ SessionStart host_start() {
     SessionStart start;
     start.stage = "stagis10";
     start.fast_loading = true;
-    start.rand_zones = 2;
+    start.randomizer = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::kPresetFull};
     start.gear_a.enabled = true;
     start.gear_a.sets[123][16][14] = {321u, 2};
     start.play_rules = 11; // (the host's play rules, Cheats::play_rules)
@@ -199,9 +199,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 53).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 54).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 53).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 54).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -233,7 +233,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 53");
+          "LAN protocol 54");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -289,7 +289,7 @@ void earlier_host(std::uint32_t host_protocol) {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 53, the host's " + who + ").",
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 54, the host's " + who + ").",
           "the guest's text for the " + who + " host: \"" + error + "\"");
     check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
@@ -324,7 +324,7 @@ void same_build() {
         check(session->start().gear_a.sets.at(123) == current_gear && session->start().gear_b.sets.empty(),
               "a second call in this session uses the owner's latest gear and respects an opt-out");
     }
-    check(host.start().play_rules == 11 && guest.start().play_rules == 11 && guest.start().rand_zones == 2 && guest.start().fast_loading,
+    check(host.start().play_rules == 11 && guest.start().play_rules == 11 && guest.start().randomizer == host_start().randomizer && guest.start().fast_loading,
           "the host's play rules hold for the guest");
     host.close();
     guest.close();
@@ -621,6 +621,8 @@ int main() {
         old_guest(52, "GDJEB2", "a development guest (LAN 52, before the play rules)");
         earlier_host(50);
         earlier_host(52);
+        old_guest(53, "GDJEB2", "a 0.4.0 guest with an unversioned randomizer");
+        earlier_host(53);
         same_build();
         nobody_hosting();
         host_cancels();

@@ -529,14 +529,14 @@ std::span<const Exit> story_exits(const engine::Engine& engine) {
     static std::vector<Exit> table;
     static std::deque<std::string> names; // the remapped targets' text
     static std::uint64_t key = 0;
-    const int rule = engine.cheats().rand_zones;
+    const int rule = engine.cheats().randomizer.zones();
     const std::uint64_t now =
-        engine.cheats().zone_shuffle() ? (engine::randomizer::sub_seed(engine.cheats().rand_seed, "zones") ^ std::uint64_t(rule) << 56) | 1 : 0;
+        engine.cheats().zone_shuffle() ? (engine::randomizer::sub_seed(engine.cheats().randomizer.seed, "zones") ^ std::uint64_t(rule) << 56) | 1 : 0;
     if (!now) return kExits;
     if (now != key) {
         key = now;
         table.assign(std::begin(kExits), std::end(kExits));
-        const auto seed = engine::randomizer::sub_seed(engine.cheats().rand_seed, "zones");
+        const auto seed = engine::randomizer::sub_seed(engine.cheats().randomizer.seed, "zones");
         for (auto& exit : table) {
             auto remap = engine::randomizer::zone_remap(seed, rule, exit.stage, exit.target, 0);
             for (const auto& e : engine::randomizer::zone_entrances())

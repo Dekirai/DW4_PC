@@ -694,7 +694,7 @@ void details(Rig& rig, const Row& row, int difficulty) {
     const auto frozen_plain = last(false, frozen);
     paid(rig, frozen_plain, last(true, frozen), row, difficulty, at, "a frozen generator");
     // The randomizer swaps the game's own drops, never the boss's.
-    const auto swapped = [&] { rig.engine.cheats().drop_seed = 77; };
+    const auto swapped = [&] { rig.engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(77, true, 0, 0); };
     const auto swapped_plain = last(false, swapped);
     paid(rig, swapped_plain, last(true, swapped), row, difficulty, at, "with the randomizer");
     // Every line comes up.

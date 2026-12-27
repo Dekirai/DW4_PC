@@ -1266,7 +1266,8 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
     return bool(file);
 }
 
-std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
+std::optional<SaveState> read_state_file(const std::filesystem::path& path, std::string* reason = nullptr) {
+    if (reason) reason->clear();
     std::ifstream file(path, std::ios::binary);
     if (!file) return std::nullopt;
     const std::vector<std::uint8_t> bytes((std::istreambuf_iterator<char>(file)), {});
@@ -1307,7 +1308,8 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path) {
         a.io(frame);
         state.frame = frame;
         return state;
-    } catch (const std::exception&) {
+    } catch (const std::exception& e) {
+        if (reason && std::string_view(e.what()) == dw4::engine::kNewerState) *reason = e.what();
         return std::nullopt;
     }
 }
@@ -1662,7 +1664,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return config;
         }
         config.seed = settings.rand_seed;
+        config.rules = dw4::engine::randomizer::kRulesPlaces;
         config.drops = settings.rand_drops;
+        config.start_weapon = settings.rand_start_weapon;
         config.enemies = settings.rand_enemies;
         // settings.ini [randomizer] zones = dungeons: the current rule of the
         // table (a bond keeps the rule its game started with).
@@ -1762,11 +1766,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         start.exp_rate = engine.cheats().exp_rate;
         start.damage_dealt = engine.cheats().damage_dealt;
         start.damage_taken = engine.cheats().damage_taken;
-        start.drop_seed = engine.cheats().drop_seed;
+        start.randomizer = engine.cheats().randomizer;
         start.fast_loading = engine.cheats().fast_loading;
-        start.rand_seed = engine.cheats().rand_seed;
-        start.rand_enemies = engine.cheats().rand_enemies;
-        start.rand_zones = engine.cheats().rand_zones;
         start.play_rules = engine.cheats().play_rules;
         std::string status, shown;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::minutes(options.smoke_frames ? 1 : 30);
@@ -1817,11 +1818,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         engine.cheats().exp_rate = started.exp_rate;
         engine.cheats().damage_dealt = started.damage_dealt;
         engine.cheats().damage_taken = started.damage_taken;
-        engine.cheats().drop_seed = started.drop_seed;
+        engine.set_lan_session(true);
+        engine.cheats().randomizer = started.randomizer;
         engine.cheats().fast_loading = started.fast_loading; // the host's choice for everyone
-        engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
-        engine.cheats().rand_enemies = started.rand_enemies;
-        engine.cheats().rand_zones = started.rand_zones;
         engine.cheats().play_rules = started.play_rules;    // and the host's play rules
         // Every machine plays from the same card copies.
         session_cards = std::filesystem::temp_directory_path() /
@@ -1878,6 +1877,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         refresh_options = true;
         engine_storage.reset();
         engine_storage.emplace(options.data);
+        engine.set_lan_session(net.active());
         engine.set_resource_overrides(mod_folders);
     };
     auto calibrate = [&](int steps, double seconds) {
@@ -2500,6 +2500,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         // Save states (this session): four slots, F5 saves and F9 loads slot 1.
         std::array<std::optional<SaveState>, 4> state_slots;
+        std::array<std::string, 4> state_errors;
         std::vector<LoggedStep> input_log;
         bool load_step_drawn = false, last_step_loaded = false;
         auto& items_current = view.picture.items_current; // `items` is the draw list of the last update
@@ -2901,6 +2902,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         auto achievement_step = [&] {
             dw4::game::AchievementStep step;
+            const auto& run = engine.cheats().randomizer;
+            step.fixed_signatures = (run.rules == dw4::engine::randomizer::kRulesPlaces &&
+                                     (run.options & dw4::engine::randomizer::option::loot) != dw4::engine::randomizer::option::loot_tables) ||
+                                    (online && !run.active());
             step.stage = engine.stage_name();
             step.live = !engine.loading() && engine.presenting() && engine.stage_active() && !dw4::game::is_menu_stage(step.stage);
             step.online = net.active();
@@ -2942,7 +2947,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // into their own list.
         auto randomized = [&] {
             const auto& cheats = engine.cheats();
-            return cheats.drop_seed != 0 || cheats.enemy_shuffle() || cheats.zone_shuffle();
+            return cheats.randomizer.active();
         };
         // The Digimon Lexicon and the results after a boss, after every step
         // this machine's players play themselves (offline and on LAN every
@@ -3178,7 +3183,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         if (const auto program = program_dir(); !program.empty()) state_dir = program / "saves" / "states";
         auto state_path = [&](std::size_t slot) { return state_dir / ("state" + std::to_string(slot + 1) + ".dw4state"); };
         if (!options.smoke_frames && !state_dir.empty())
-            for (std::size_t slot = 0; slot < state_slots.size(); ++slot) state_slots[slot] = read_state_file(state_path(slot));
+            for (std::size_t slot = 0; slot < state_slots.size(); ++slot)
+                state_slots[slot] = read_state_file(state_path(slot), &state_errors[slot]);
         // The randomizer's bond (randomizer_save.hpp): when player 1's
         // character changes at the character select (a new game or a called
         // save), the seed and modes bound to it apply. A new game without one
@@ -3189,6 +3195,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const bool bind_called_saves = options.smoke_frames && !(std::getenv("DW4_RANDOMIZER_BIND") && std::string_view(std::getenv("DW4_RANDOMIZER_BIND")) == "new");
         auto bind_randomizer = [&] {
             auto* sys = engine.get<dw4::engine::GameSystem>();
+            // GAMESTART is the title's commit point. game_started alone
+            // can still be set by the previous game or by an options change.
+            // Never give a new character the previous one's starting gear.
+            if (dw4::game::is_menu_stage(engine.stage_name())) {
+                if (!engine.title_game_start) {
+                    if (randomizer_bound) {
+                        randomizer_bound.reset();
+                        randomizer_unique = 0;
+                        randomizer_name.clear();
+                        new_characters.clear();
+                        apply_own_gameplay();
+                    }
+                    return;
+                }
+            } else if (engine.stage_active()) {
+                engine.title_game_start = false;
+            }
             if (!sys || !sys->game_started) return;
             const auto& player = sys->players[0];
             if (!player.joined || player.unique == 0 || player.unique == randomizer_unique) return;
@@ -3198,7 +3221,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 name.push_back(c >= 0xFF01 && c <= 0xFF5E ? char(c - 0xFEE0) : c == 0x3000 ? ' ' : c < 0x80 ? char(c) : '?');
             while (!name.empty() && (name.back() == ' ' || name.back() == '\0')) name.pop_back();
             randomizer_name = name;
-            const auto bound = dw4::game::load_randomizer_binding(randomizer_folder, player.unique);
+            bool unsupported = false;
+            const auto bound = dw4::game::load_randomizer_binding(randomizer_folder, player.unique, &unsupported);
+            if (unsupported) {
+                randomizer_bound = dw4::game::RandomizerConfig{};
+                apply_own_gameplay();
+                toasts.push_back({"Randomizer", "Unsupported randomizer rules. Playing without them. The file is unchanged.",
+                                  std::chrono::steady_clock::now() + std::chrono::seconds(8)});
+                return;
+            }
             const auto config = randomizer_settings();
             const bool new_game = new_characters.contains(player.unique);
             switch (dw4::game::choose_randomizer_bond(bound.has_value(), new_game, config.active(), bind_called_saves)) {
@@ -3239,6 +3270,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 state_message = problem;
             } else {
                 state_slots[slot] = SaveState{*engine.stage_snapshot(), load_step_drawn, input_log, engine.fingerprint(), frame};
+                state_errors[slot].clear();
                 state_message = "Saved state " + std::to_string(slot + 1) + " (" + engine.stage_name() + ")";
                 if (!options.smoke_frames && !state_dir.empty() && !write_state_file(state_path(slot), *state_slots[slot]))
                     state_message += " - the file could not be written";
@@ -3250,6 +3282,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (net.active() || online) return "Save states are off in online sessions.";
             // (The wait's game is paused; a loaded one would end at the session's start without the LAN page's question.)
             if (net.in_lobby()) return "No state loads while a LAN game waits for its players: Cancel the wait first.";
+            if (!state_errors[slot].empty()) return state_errors[slot];
             if (!state_slots[slot]) return "State " + std::to_string(slot + 1) + " is empty.";
             return {};
         };
@@ -3303,6 +3336,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // from the next stage load on the current choices apply again.
             engine.cheats().fast_loading = fast_loading_choice();
             engine.cheats().play_rules = play_rules_choice();
+            // F9 may load another character or an old run. Keep the run
+            // actually replayed, even if its sidecar was edited meanwhile.
+            if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
+                randomizer_unique = sys->players[0].unique;
+                randomizer_name.clear();
+                randomizer_bound = dw4::game::randomizer_from_cheats(engine.cheats());
+            }
             input_log = state.inputs;
             load_step_drawn = state.load_step_drawn;
             last_step_loaded = false;
@@ -3337,11 +3377,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine.cheats().exp_rate = started.exp_rate;
             engine.cheats().damage_dealt = started.damage_dealt;
             engine.cheats().damage_taken = started.damage_taken;
-            engine.cheats().drop_seed = started.drop_seed;
+            engine.cheats().randomizer = started.randomizer;
             engine.cheats().fast_loading = started.fast_loading; // the host's choice for everyone
-            engine.cheats().rand_seed = started.rand_seed;      // the host's randomizer too
-            engine.cheats().rand_enemies = started.rand_enemies;
-            engine.cheats().rand_zones = started.rand_zones;
             engine.cheats().play_rules = started.play_rules;    // and the host's play rules
             session_cards = std::filesystem::temp_directory_path() /
                             ("dw4_session_" + std::to_string(net.local_slot()) + "_" +
@@ -3387,6 +3424,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             session_cards.clear();
             own_card_name.clear();
             net.close();
+            engine.set_lan_session(false);
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_own_gameplay();
@@ -3457,7 +3495,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         // --load-state FILE: the run starts where that state was saved.
         if (!options.load_state.empty()) {
-            state_slots[0] = read_state_file(options.load_state);
+            state_slots[0] = read_state_file(options.load_state, &state_errors[0]);
+            if (!state_errors[0].empty()) throw std::runtime_error(state_errors[0]);
             if (!state_slots[0]) throw std::runtime_error("unreadable state file " + options.load_state.string());
             load_state(0);
             // (A campaign run resumed: the driver's memory saved with the state.)
@@ -3706,6 +3745,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return state_message.rfind("Loaded state", 0) == 0;
         };
         f1.slot_text = [&](std::size_t slot) -> std::string {
+            if (slot < state_errors.size() && !state_errors[slot].empty()) return state_errors[slot];
             if (slot >= state_slots.size() || !state_slots[slot]) return {};
             return state_slots[slot]->snapshot.stage + ", " + std::to_string(state_slots[slot]->inputs.size()) + " steps since its stage loaded";
         };
@@ -4494,11 +4534,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 start.exp_rate = engine.cheats().exp_rate;
                 start.damage_dealt = engine.cheats().damage_dealt;
                 start.damage_taken = engine.cheats().damage_taken;
-                start.drop_seed = engine.cheats().drop_seed;
+                start.randomizer = engine.cheats().randomizer;
                 start.fast_loading = engine.cheats().fast_loading;
-                start.rand_seed = engine.cheats().rand_seed;
-                start.rand_enemies = engine.cheats().rand_enemies;
-                start.rand_zones = engine.cheats().rand_zones;
                 start.play_rules = engine.cheats().play_rules;
                 std::string error;
                 if (net.lobby(start, lobby_status, error)) {
@@ -4749,8 +4786,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         const auto rules = [&] {
                             const auto& c = engine.cheats();
                             char text[160];
-                            std::snprintf(text, sizeof text, "fast %d, randomizer %u/%d/%d/%u, rates %d/%d/%d", c.fast_loading ? 1 : 0, c.rand_seed,
-                                          int(c.rand_enemies), int(c.rand_zones), c.drop_seed, c.exp_rate, c.damage_dealt, c.damage_taken);
+                            std::snprintf(text, sizeof text, "fast %d, randomizer %u/%d/%d/%u, rates %d/%d/%d", c.fast_loading ? 1 : 0, c.randomizer.seed,
+                                          c.randomizer.enemies(), c.randomizer.zones(), c.randomizer.drops() ? c.randomizer.seed : 0u, c.exp_rate, c.damage_dealt, c.damage_taken);
                             return std::string(text);
                         };
                         const auto before = rules();
@@ -7004,6 +7041,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             }
                         }
                         ImGui::SeparatorText("Settings for new games (saved; seed 0 is off)");
+                        for (bool full : {false, true}) {
+                            if (full) ImGui::SameLine();
+                            if (ImGui::Button(full ? "Randomizer: Full" : "Randomizer: Light")) {
+                                if (!settings.rand_seed) f1.randomizer_new_seed();
+                                settings.randomizer_preset(full);
+                                gameplay_changed = true;
+                            }
+                        }
                         int seed = int(settings.rand_seed & 0x7FFFFFFF);
                         if (ImGui::InputInt("Seed", &seed)) {
                             settings.rand_seed = std::uint32_t(std::max(0, seed));
@@ -7014,11 +7059,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             f1.randomizer_new_seed();
                             gameplay_changed = true;
                         }
-                        gameplay_changed |= ImGui::Checkbox("Item drops", &settings.rand_drops);
+                        gameplay_changed |= ImGui::Checkbox("Loot per place", &settings.rand_drops);
+                        gameplay_changed |= ImGui::Checkbox("Start weapons", &settings.rand_start_weapon);
                         gameplay_changed |= ImGui::Combo("Enemies", &settings.rand_enemies, dw4::game::menu::kEnemyModeNames, 3);
                         gameplay_changed |= ImGui::Combo("Loading zones", &settings.rand_zones, dw4::game::menu::kZoneModeNames, 2);
                         ImGui::PushTextWrapPos(0.0f);
-                        ImGui::TextDisabled("Drops change into other items of the same kind (key items stay). Enemies become other "
+                        ImGui::TextDisabled("Light gives each place its own loot of equal strength, changes enemies by wave and rolls "
+                                            "three start weapons for a new character. Full adds dungeon entrances. Enemies become other "
                                             "Digimon with the original enemy's strength, EXP and drops; bosses and story fights stay. "
                                             "The dungeon entrances of an area are shuffled among the area's dungeons (an entrance may "
                                             "keep its own). Only a new game binds these settings to its save (saves/randomizer.ini, "

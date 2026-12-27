@@ -1,6 +1,7 @@
 #include "dw4/engine/boss_reward.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/randomizer_loot.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -168,6 +169,8 @@ int GeneraterManager::spawn(Engine& engine, GeneRam& ram, int count) {
         // own: Infermon enters with SQ_SWON, Minotarumon's only turns labels.
         if (model != ram.enemy_name && !seq.empty())
             if (auto* models = engine.get<ModelCtrlManager>(); models && !models->enters_with(model, seq)) seq.clear();
+        if (ram.shuffled && model != ram.enemy_name && engine.cheats().randomizer.rules == randomizer::kRulesPlaces &&
+            (seq.empty() || seq == "SQ_ENTR")) seq = randomizer::entry_sequence(model);
         ram.watch.push_back({position.y, 0});
         Packet generate;
         generate.vectors = {position, Vec3f{0, turn, 0}};
@@ -277,7 +280,7 @@ void GeneraterManager::prepare_shuffle(Engine& engine) {
         if (!engine.randomizer_donor(name)) own_families_.insert(name);
     // The pool the stage loader made (with the donor families it loaded),
     // else the stage's own families.
-    const auto seed = randomizer::sub_seed(engine.cheats().rand_seed, "enemies");
+    const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
     const auto pool = !engine.randomizer_pool().empty() ? engine.randomizer_pool()
                                                          : randomizer::stage_pool(seed, engine.stage_name(), present, 0);
     for (const auto& name : pool)
@@ -331,13 +334,16 @@ bool GeneraterManager::shuffle_generator(Engine& engine, const GeneRam& ram) con
 // The family of the next enemy: one per wave (drawn when the wave starts) or
 // one per enemy, from the seed, the stage, the generator and its draw count.
 std::string GeneraterManager::draw_model(Engine& engine, GeneRam& ram) {
-    if (engine.cheats().rand_enemies == 2 && !ram.wave_model.empty()) return ram.wave_model;
-    const auto seed = randomizer::sub_seed(engine.cheats().rand_seed, "enemies");
+    if (engine.cheats().randomizer.enemies() == 2 && !ram.wave_model.empty()) return ram.wave_model;
+    const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
     const std::string name = engine.stage_name() + "/" + std::string(ram.data.str(2));
     return pool_[std::size_t(randomizer::draw(seed, name, ram.draws++) % pool_.size())];
 }
 
 int GeneraterManager::randomized_record(Engine& engine, const std::string& table, int record) {
+    const auto& run = engine.cheats().randomizer;
+    if (run.places()) return randomizer::place_record(run.seed, engine.stage_name(), table, record);
+    // Rules 1 and the offline whole-table option keep the old permutation.
     auto* db = engine.get<DatabaseManager>();
     if (!db) return record;
     std::vector<int> rows;
@@ -347,7 +353,7 @@ int GeneraterManager::randomized_record(Engine& engine, const std::string& table
     if (at == rows.end() || rows.size() < 2) return record;
     // splitmix64 from the seed and the table name: the same seed gives the
     // same game.
-    std::uint64_t state = engine.cheats().drop_seed;
+    std::uint64_t state = engine.cheats().randomizer.seed;
     for (const char c : table) state = state * 131 + std::uint8_t(c);
     auto next = [&] {
         state += 0x9E3779B97F4A7C15ull;
@@ -406,9 +412,9 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         for (int t = 0; t < 7; ++t)
             if (table == GameSystem::item_tables[t]) table_id = t;
         if (table_id < 0) return;
-        // Randomizer option: drops swap within their table by a seeded
-        // permutation; key items (impItem) stay.
-        if (engine.cheats().drop_seed && table_id != 2) record = randomized_record(engine, table, record);
+        // Only a generator's ordinary find. The boss reward, its own
+        // weapon roll, and key items (impItem) never pass through here.
+        if (engine.cheats().randomizer.drops() && table_id != 2) record = randomized_record(engine, table, record);
         static const char* models[7] = {nullptr, nullptr, "g_000key", "g_000weapon", "g_000armor", "g_000armor", "g_000access"};
         std::string model = models[table_id] ? models[table_id] : std::string();
         if (model.empty())
@@ -778,7 +784,9 @@ void GeneraterManager::static_check(Engine& engine) {
                     text += wide;
                 }
             }
-            if (!seq.empty() && !models->enters_with(family, seq)) text += "(enters with SQ_ENTR)";
+            if (!seq.empty() && !models->enters_with(family, seq))
+                text += std::string("(enters with ") + (engine.cheats().randomizer.rules == randomizer::kRulesPlaces
+                                                          ? randomizer::entry_sequence(family) : "SQ_ENTR") + ")";
         }
         if (!problem.empty()) {
             text += " | PROBLEM" + problem;
@@ -822,8 +830,8 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
         }
         ram.shuffled = shuffle_generator(engine, ram);
         ram.wave_model.clear();
-        if (ram.shuffled && engine.cheats().rand_enemies == 2) {
-            const auto seed = randomizer::sub_seed(engine.cheats().rand_seed, "enemies");
+        if (ram.shuffled && engine.cheats().randomizer.enemies() == 2) {
+            const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
             const std::string name = engine.stage_name() + "/" + std::string(ram.data.str(2)) + "/wave";
             ram.wave_model = pool_[std::size_t(randomizer::draw(seed, name, std::uint64_t(ram.clears)) % pool_.size())];
         }

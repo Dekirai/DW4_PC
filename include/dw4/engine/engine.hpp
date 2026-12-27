@@ -4,6 +4,7 @@
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_departure.hpp"
 #include "dw4/engine/play_rule.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 #include "dw4/engine/port_events.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/engine/tick_state.hpp"
@@ -436,28 +437,20 @@ struct Cheats {
     int exp_rate = 100;          // percent of the EXP enemies give
     int damage_dealt = 100;      // percent of the damage player hits do
     int damage_taken = 100;      // percent of the damage enemies do
-    std::uint32_t drop_seed = 0; // item drop randomizer, 0 off
     // PC loading (settings.ini [gameplay] loading): off is the original's
     // load timing (the simulated disc drive and loading thread), on takes
     // none of it (Engine::fast_loading). A stage load latches it.
     bool fast_loading{};
-    // Randomizer (settings.ini [randomizer], bound to the save; see
-    // dw4/engine/randomizer.hpp): the master seed the enemy and loading zone
-    // shuffles derive their seeds from (the item drops use it unchanged as
-    // drop_seed), 0 off; the enemy shuffle (0 off, 1 every enemy of a wave
-    // drawn on its own, 2 one family per wave) and the loading zone shuffle
-    // (0 off, 1 dungeon entrances within an area).
-    std::uint32_t rand_seed = 0;
-    std::uint8_t rand_enemies = 0;
-    std::uint8_t rand_zones = 0;
+    // A whole run offline and on LAN. Online only the host's world.
+    randomizer::Run randomizer;
     // The play rules (play_rule bits) of the next stage load. They are no
     // cheat: original() does not ask for them.
     std::uint8_t play_rules = 0;
-    bool enemy_shuffle() const { return rand_seed != 0 && rand_enemies != 0; }
-    bool zone_shuffle() const { return rand_seed != 0 && rand_zones != 0; }
+    bool enemy_shuffle() const { return randomizer.enemies() != 0; }
+    bool zone_shuffle() const { return randomizer.zones() != 0; }
     bool original() const {
-        return !god && !infinite_mp && !one_hit && exp_rate == 100 && damage_dealt == 100 && damage_taken == 100 && !drop_seed &&
-               !fast_loading && !enemy_shuffle() && !zone_shuffle();
+        return !god && !infinite_mp && !one_hit && exp_rate == 100 && damage_dealt == 100 && damage_taken == 100 &&
+               !fast_loading && !randomizer.active();
     }
 };
 
@@ -516,6 +509,7 @@ StageSnapshot decode_snapshot(std::span<const std::uint8_t> bytes);
 std::vector<std::uint8_t> encode_snapshot_as(const StageSnapshot& snapshot, std::uint32_t version);
 // The snapshot layout version (kSnapshotVersion; protocols follow it).
 std::uint32_t snapshot_version();
+inline constexpr const char* kNewerState = "This state needs a newer version of the game.";
 
 // What a host shows instead of the simulated picture (the gestures,
 // src/game/gestures.hpp): a parameter of Engine::render, never kept in the
@@ -544,6 +538,17 @@ public:
     std::uint64_t fingerprint();
     Cheats& cheats() { return cheats_; }
     const Cheats& cheats() const { return cheats_; }
+    // Online character creation is private. A guest never brings these
+    // options into the host's world, nor into a checkpoint or a replay.
+    bool set_creation_run(randomizer::Run run) {
+        if (run != randomizer::Run{} && randomizer::check_run(run.rules, run.seed, run.options) != randomizer::OptionFault::none) return false;
+        creation_run_ = run;
+        return true;
+    }
+    randomizer::Run creation_run() const { return online_.enabled ? creation_run_ : cheats_.randomizer; }
+    // Load failures must terminate a shared game rather than shrink the
+    // randomizer pool on one peer. No effect on a successful load.
+    void set_lan_session(bool on) { lan_session_ = on; }
     ~Engine();
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -1581,6 +1586,8 @@ private:
     bool torn_down_{};             // this step tore the stage down (presenting(); the host's picture only)
     int reboot_fields_{};          // steps since then
     Cheats cheats_;
+    randomizer::Run creation_run_;
+    bool lan_session_{};
     std::optional<StageSnapshot> snapshot_;
     std::uint64_t snapshot_serial_{};
     Node* loading_node_{}; // the loading screen's beLoadingNode

@@ -119,6 +119,8 @@ void bonus_rates() {
 constexpr GuestLevel kOrder{33, 30, 0, GuestLevel::gear_for_all};
 // Version 49 adds the play byte and, for each slot, two recovery
 // remainders, the deposit, two flags and 17 sets of 15 references.
+// 50: 9 bytes for the run replace 10, plus the 4-byte timed run length.
+constexpr std::size_t kRunBytes = 3;
 constexpr std::size_t kRuleBytes = 1 + 4 * (2 + 4 + 2 + 17 * 15 * (4 + 1));
 constexpr std::size_t kOrderBytes = 6;                 // in a snapshot, behind the event rates
 constexpr std::size_t kCapBytes = 4 * 4 + 4;           // per player slot: four numbers and the (empty) own technique list
@@ -163,7 +165,7 @@ GameSystem::PlayerSlot sample_player(const char* digimon, int level) {
 }
 
 void snapshot_bytes() {
-    check(snapshot_version() == 49 && tick_state_version() == 49004, "snapshot version 49, the tick state's with it");
+    check(snapshot_version() == 50 && tick_state_version() == 50001, "snapshot version 50, the tick state's with it");
     StageSnapshot s;
     s.stage = "dng101b1";
     s.frame = 4711;
@@ -255,7 +257,7 @@ void snapshot_bytes() {
         // bound to the level.
         const auto v47 = encode_snapshot_as(s, 47);
         // (48 also has the level sync: the order and every slot's cap. 49 also has the trip and equipment data.)
-        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes + kRuleBytes == bytes.size() &&
+        check(v46.size() + 8 == v47.size() && v47.size() + 16 + 1 + kOrderBytes + 4 * kCapBytes + kRuleBytes + kRunBytes == bytes.size() &&
                   decode_snapshot(v47).online.bonus == BonusRates{},
               "a 47 state without an event");
         // A 47 state (0.2.9, 0.2.10) replays its purchases at the X-Data
@@ -359,7 +361,7 @@ void snapshot_bytes() {
         const auto v48 = encode_snapshot_as(ruled, 48);
         const auto from48 = decode_snapshot(v48);
         const auto* system48 = static_cast<const GameSystem*>(from48.system.get());
-        check(v48.size() + kRuleBytes == bytes.size() && from48.cheats.play_rules == 0 && !from48.classic_xdata &&
+        check(v48.size() + kRuleBytes + kRunBytes == bytes.size() && from48.cheats.play_rules == 0 && !from48.classic_xdata &&
                   system48 && std::all_of(system48->players.begin(), system48->players.end(), [](const auto& p) {
                       return p.hp_rest == 0 && p.mp_rest == 0 && p.stowed_bits == 0 && !p.stow_if_redirected && !p.form_sets_on &&
                              p.form_sets == gear::FormSets{};
@@ -673,8 +675,7 @@ void rules_cheats_and_resets() {
     Engine engine{dw4::MountedResources{}};
     engine.cheats().god = true;
     engine.cheats().exp_rate = 300;
-    engine.cheats().rand_seed = 77;
-    engine.cheats().rand_enemies = 1;
+    engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(77, false, 1, 0);
     OnlineRules rules;
     rules.enabled = true;
     rules.present = 1;
@@ -682,7 +683,7 @@ void rules_cheats_and_resets() {
     engine.set_online(rules);
     check(!engine.cheats().god && engine.cheats().exp_rate == 100, "online: no cheats, no rebalancing");
     check(engine.cheats().fast_loading, "online: always fast loading, whatever was set before");
-    check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "online: the room's randomizer stays");
+    check(engine.cheats().randomizer.seed == 77 && engine.cheats().randomizer.enemies() == 1, "online: the room's randomizer stays");
     check(!engine.console_reset().enabled(), "online: no console reset");
     const auto hash = engine.net_fingerprint();
     engine.set_bonus_rates(BonusRates{});
@@ -745,7 +746,7 @@ void rules_cheats_and_resets() {
     check(engine.cheats().fast_loading, "an online step switches fast loading on again, before a load latches it");
     check(!engine.cheats().god && !engine.cheats().infinite_mp && !engine.cheats().one_hit && engine.cheats().damage_dealt == 100,
           "an online step switches the cheats and the rebalancing off again");
-    check(engine.cheats().rand_seed == 77 && engine.cheats().rand_enemies == 1, "an online step keeps the room's randomizer");
+    check(engine.cheats().randomizer.seed == 77 && engine.cheats().randomizer.enemies() == 1, "an online step keeps the room's randomizer");
     engine.set_online(OnlineRules{});
     engine.cheats().god = true;
     engine.step(pads);
@@ -1527,7 +1528,7 @@ void world_paths_without_data() {
         ok.settings.fast = 0; // (a relay that would pass an old preference on)
         engine.request_stage("stag0201");
         link.set_barrier(ok);
-        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().rand_seed == 4242,
+        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().randomizer.seed == 4242,
               "the host's modes and cheats at BARRIER_OK, before the module reload");
         check(engine.cheats().fast_loading, "a guest's load is a fast one, whatever the settings block says");
         // The host's own engine runs with its own settings, whatever it chose
@@ -1538,10 +1539,9 @@ void world_paths_without_data() {
         Cheats hosts;
         o::apply_room_cheats(chosen, hosts);
         const auto equal = [&](const Cheats& c) {
-            return c.rand_seed == hosts.rand_seed && c.rand_enemies == hosts.rand_enemies && c.rand_zones == hosts.rand_zones &&
-                   c.drop_seed == hosts.drop_seed;
+            return c.randomizer == hosts.randomizer;
         };
-        check(hosts.drop_seed == 0 && hosts.rand_seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
+        check(!hosts.randomizer.drops() && hosts.randomizer.seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
         ok.settings = o::to_wire(chosen);
         link.set_barrier(ok);
         check(equal(engine.cheats()), "the same with the choice still in the BARRIER_OK");
@@ -1562,7 +1562,7 @@ void world_paths_without_data() {
         home.story = story::encode_story(mine);
         engine.request_stage("stagml02");
         link.set_barrier(home);
-        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().rand_seed == 0,
+        check(sys->difficulty == 0 && sys->camera_mode == 0 && sys->light_mode == 1 && engine.cheats().randomizer.seed == 0,
               "the own modes and cheats back at the DISSOLVE (before the module reload)");
         check(engine.cheats().fast_loading, "the way home loads fast too");
         check(engine.redirect_pending_stage("stagml11", 3), "a not-in-step guest's barrier into stagML02 is redirected home");
@@ -1583,8 +1583,7 @@ void world_paths_without_data() {
             rules.enabled = true;
             rules.present = 1;
             host.set_online(rules);
-            host.cheats().rand_seed = 777;
-            host.cheats().rand_enemies = 2;
+            host.cheats().randomizer = {777, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
             host.cheats().fast_loading = false;
             host.request_stage("stagxx01");
             for (int i = 0; i < 40 && !host.stage_snapshot(); ++i) host.step(pads);
@@ -1606,11 +1605,11 @@ void world_paths_without_data() {
         own.rand_drops = true;
         o::GameEngineLink link(hooks, own);
         check(!bytes.empty() && link.restore(bytes), "the snapshot restores");
-        check(holder->cheats().rand_seed == 777 && holder->cheats().rand_enemies == 2 && holder->cheats().drop_seed == 0,
+        check(holder->cheats().randomizer.seed == 777 && holder->cheats().randomizer.enemies() == 2 && !holder->cheats().randomizer.drops(),
               "a restore keeps the snapshot's cheats (M1)");
         check(holder->cheats().fast_loading, "a restore into an online world loads fast");
         link.start_online(1, 0b0011);
-        check(holder->cheats().rand_seed == 777 && holder->cheats().fast_loading, "also after the session's start_online");
+        check(holder->cheats().randomizer.seed == 777 && holder->cheats().fast_loading, "also after the session's start_online");
         holder->set_online(OnlineRules{});
     }
     {

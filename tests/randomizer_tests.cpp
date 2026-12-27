@@ -5,8 +5,10 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/randomizer_loot.hpp"
 #include "../src/game/randomizer_save.hpp"
 #include "dw4/ini.hpp"
+#include "dw4/save_data.hpp"
 
 #include <algorithm>
 #include <array>
@@ -47,25 +49,74 @@ void seeds() {
 void cheats() {
     Cheats c;
     check(c.original(), "default cheats are the original game");
-    c.rand_seed = 5;
+    c.randomizer = rnd::legacy_run(5, false, 0, 0);
     check(c.original(), "a seed without a mode changes nothing");
-    c.rand_enemies = 1;
+    c.randomizer = rnd::legacy_run(5, false, 1, 0);
     check(c.enemy_shuffle() && !c.original(), "the enemy shuffle is not the original game");
-    c.rand_enemies = 0;
-    c.rand_zones = 1;
+    c.randomizer = rnd::legacy_run(5, false, 0, 1);
     check(c.zone_shuffle() && !c.original(), "the zone shuffle is not the original game");
-    c.rand_seed = 0;
+    c.randomizer = {};
     check(!c.zone_shuffle() && c.original(), "seed 0 is off");
     // The snapshot carries the randomizer.
     StageSnapshot snapshot;
     snapshot.stage = "dng101b1";
-    snapshot.cheats.rand_seed = 77;
-    snapshot.cheats.rand_enemies = 2;
-    snapshot.cheats.rand_zones = 1;
-    snapshot.cheats.drop_seed = 77;
+    snapshot.cheats.randomizer = rnd::legacy_run(77, true, 2, 1);
     const auto back = decode_snapshot(encode_snapshot(snapshot));
-    check(back.cheats.rand_seed == 77 && back.cheats.rand_enemies == 2 && back.cheats.rand_zones == 1 && back.cheats.drop_seed == 77,
+    check(back.cheats.randomizer == snapshot.cheats.randomizer,
           "the snapshot keeps the randomizer");
+    for (std::uint32_t version = 43; version <= 49; ++version) {
+        const auto old = encode_snapshot_as(snapshot, version);
+        const auto legacy = decode_snapshot(old);
+        check(legacy.cheats.randomizer == snapshot.cheats.randomizer && encode_snapshot_as(legacy, version) == old,
+              "unchanged legacy randomizer bytes " + std::to_string(version));
+    }
+    constexpr rnd::Run full{0x3baa22f1u, rnd::kRulesPlaces, rnd::kPresetFull};
+    check(full.world().valid() && full.world().options == 25 && full.world().zones() == 2 && !full.world().starts(),
+          "the host's world excludes the start weapons");
+    snapshot.cheats.randomizer = full;
+    const auto bytes = encode_snapshot(snapshot);
+    check(decode_snapshot(bytes).cheats.randomizer == full, "the current snapshot keeps every option");
+    const auto refused = [](const auto& input, std::string_view expected) {
+        try {
+            (void)decode_snapshot(input);
+        } catch (const std::exception& e) {
+            return std::string_view(e.what()) == expected;
+        }
+        return false;
+    };
+    constexpr std::array<std::uint8_t, 9> marker{0xf1, 0x22, 0xaa, 0x3b, 2, 0x19, 1, 0, 0};
+    const auto place = std::search(bytes.begin(), bytes.end(), marker.begin(), marker.end());
+    check(place != bytes.end() && bytes.end() - place >= 15, "rules 2 use the documented little-endian layout");
+    const auto offset = std::size_t(place - bytes.begin());
+    for (const int index : {4, 5, 8}) {
+        auto bad = bytes;
+        bad[offset + std::size_t(index)] |= 64;
+        check(refused(bad, "unsupported randomizer in save state"), "unknown rules or options rejected");
+    }
+    auto later = bytes;
+    later[offset + 11] = 1; // length after loading and the play byte
+    check(refused(later, kNewerState), "a timed run requires a newer build");
+    snapshot.online.enabled = true;
+    snapshot.online.present = 1;
+    for (const auto run : {full, rnd::legacy_run(77, false, 2, 0), rnd::Run{77, 2, rnd::option::loot_tables},
+                           rnd::Run{77, 2, rnd::option::enemies_each}}) {
+        snapshot.cheats.randomizer = run;
+        check(refused(encode_snapshot(snapshot), "invalid randomizer world in online snapshot"),
+              "only the host's current world options may enter online checkpoints");
+    }
+    snapshot.cheats.randomizer = full.world();
+    check(decode_snapshot(encode_snapshot(snapshot)).cheats.randomizer == full.world(), "the world restores without character options");
+    snapshot.online = {};
+    auto system = std::make_shared<GameSystem>();
+    system->difficulty = 3;
+    snapshot.system = system;
+    check(refused(encode_snapshot(snapshot), kNewerState), "a future difficulty requires a newer build");
+    for (const auto* name : {"e_mecha4", "e_mecha5", "e_pharaoh"})
+        check(std::string_view(rnd::entry_sequence(name)) == "SQ_NENTR", "use a regular wave entrance");
+    check(std::string_view(rnd::entry_sequence("e_other")) == "SQ_ENTR", "other entrances stay");
+    check(rnd::borrowed_range2("stag0103", 22500.0f) == 1000000.0f && rnd::borrowed_range2("stag0203", 22500.0f) == 250000.0f &&
+              rnd::borrowed_range2("stag0203", 1000000.0f) == 1000000.0f && rnd::borrowed_range2("stag0202", 22500.0f) == 22500.0f,
+          "the two wide fields keep borrowed enemies in view");
 }
 
 void families_and_pools() {
@@ -202,8 +253,7 @@ void zone_rules() {
               std::string(rnd::zone_rule_text(2)).find("rule 2") != std::string::npos,
           "the rules have names");
     Cheats c;
-    c.rand_seed = 20261029;
-    c.rand_zones = std::uint8_t(rnd::kZoneRuleAny);
+    c.randomizer = rnd::legacy_run(20261029, false, 0, rnd::kZoneRuleAny);
     const std::string text = rnd::spoiler(c);
     check(text.find("rule 2") != std::string::npos, "the spoiler names the rule");
 }
@@ -222,6 +272,30 @@ void binding() {
     const auto other = load_randomizer_binding(folder, 1);
     check(other && other->seed == 9 && other->enemies == 1 && !other->drops && other->zones == 0, "bonds are per character");
     check(!load_randomizer_binding(folder, 2), "an unbound character");
+    for (bool full : {false, true}) {
+        const auto selected = parse_randomizer(full ? "123,full" : "123,light");
+        check(selected && selected->run() == rnd::Run{123, 2, full ? rnd::kPresetFull : rnd::kPresetLight}, "preset test syntax");
+        check(store_randomizer_binding(folder, 2, "TEST", *selected), "a new preset is stored");
+        const auto old = dw4::IniFile::load(folder / "randomizer.ini").value();
+        const auto section = "character_00000002";
+        check(old.get_int(section, "seed", 0) == 123 && !old.get_bool(section, "drops", true) &&
+                  old.get_or(section, "enemies", "") == "wave" && old.get_or(section, "zones", "") == (full ? "dungeons" : "off") &&
+                  old.get_int(section, "zone_rule", 0) == (full ? 2 : 0), "an older client keeps entrances and enemies, never whole-table drops");
+        check(load_randomizer_binding(folder, 2) == selected, "the run survives a save and reload");
+        Cheats live;
+        apply_randomizer(*selected, live);
+        check(randomizer_from_cheats(live) == *selected && !live.original() &&
+                  rnd::spoiler(live).find("[loot per place]") != std::string::npos, "current rules and spoiler");
+        for (const auto* key : {"rules", "options"}) {
+            auto future = old;
+            future.set_int(section, key, 1024);
+            check(future.save(folder / "randomizer.ini"), "write an unsupported bond");
+            bool unsupported = false;
+            check(!load_randomizer_binding(folder, 2, &unsupported) && unsupported, "no fallback to a legacy shuffle on unknown rules");
+        }
+    }
+    check(store_randomizer_binding(folder, 2, "", {}) && !load_randomizer_binding(folder, 2)->active(),
+          "switching off removes the versioned options");
     check(write_randomizer_spoiler(folder, 0x1234ABCD, config), "the spoiler log is written");
     std::stringstream text;
     {
@@ -234,10 +308,10 @@ void binding() {
     // Config <-> cheats.
     Cheats c;
     apply_randomizer(config, c);
-    check(c.rand_seed == 4242 && c.drop_seed == 4242 && c.rand_enemies == 2 && c.rand_zones == 1, "the config into the cheats");
+    check(c.randomizer == rnd::legacy_run(4242, true, 2, 1), "the config into the cheats");
     check(randomizer_from_cheats(c) == config, "and back");
     apply_randomizer(RandomizerConfig{4242, false, 0, 0}, c);
-    check(c.drop_seed == 0 && !c.enemy_shuffle() && !c.zone_shuffle(), "modes off");
+    check(!c.randomizer.drops() && !c.enemy_shuffle() && !c.zone_shuffle(), "modes off");
     const auto parsed = parse_randomizer("17,2,0,0");
     check(parsed && parsed->seed == 17 && parsed->enemies == 2 && parsed->zones == 0 && !parsed->drops, "the test variable");
     const auto plain = parse_randomizer("18");
@@ -266,7 +340,7 @@ void binding() {
     check(round48 && round48->seed == 20261029 && round48->zones == rnd::kZoneRuleDerangement, "a round 48 bond plays rule 1");
     Cheats r48;
     apply_randomizer(*round48, r48);
-    check(r48.rand_zones == rnd::kZoneRuleDerangement && r48.zone_shuffle(), "and the cheats carry rule 1");
+    check(r48.randomizer.zones() == rnd::kZoneRuleDerangement && r48.zone_shuffle(), "and the cheats carry rule 1");
     // Switching the zones off drops the rule.
     check(store_randomizer_binding(folder, 0x0000BEEF, "", RandomizerConfig{31, true, 0, 0}), "zones off");
     {
@@ -309,11 +383,12 @@ void binding() {
 struct Stage {
     Engine engine;
     ModelCtrlManager* models{};
-    Stage(const std::filesystem::path& data, const std::string& stage, std::uint32_t seed) : engine(data) {
+    Stage(const std::filesystem::path& data, const std::string& stage, std::uint32_t seed)
+        : Stage(data, stage, rnd::legacy_run(seed, false, 1, 0)) {}
+    Stage(const std::filesystem::path& data, const std::string& stage, rnd::Run run) : engine(data) {
         engine.set_card_root(std::filesystem::temp_directory_path() / "dw4_randomizer_tests_cards");
         engine.cheats().fast_loading = true;
-        engine.cheats().rand_seed = seed;
-        engine.cheats().rand_enemies = 1;
+        engine.cheats().randomizer = run;
         models = engine.get<ModelCtrlManager>();
         auto* sys = engine.get<GameSystem>();
         sys->direct_start = true;
@@ -343,6 +418,66 @@ struct Stage {
         return seen;
     }
 };
+
+void active_runs(const std::filesystem::path& data) {
+    constexpr rnd::Run full{4242, rnd::kRulesPlaces, rnd::kPresetFull};
+    Stage stage(data, "dng101b1", full);
+    auto& engine = stage.engine;
+    auto* sys = engine.get<GameSystem>();
+    auto* db = engine.get<DatabaseManager>();
+    auto& player = sys->players[0];
+    check(player.stats.ready && db && engine.stage_snapshot(), "a full run has a player and a snapshot");
+    const auto snapshot = decode_snapshot(engine.snapshot_bytes(SnapshotForm::raw));
+    check(snapshot.cheats.randomizer == full, "offline snapshots carry all options");
+    const auto weapons = [&] {
+        std::array<int, 3> records{};
+        for (std::size_t i = 0; i < records.size(); ++i)
+            records[i] = player.devices.at(std::size_t(player.power_socket.at(i))).record;
+        return records;
+    };
+    std::array<int, 3> own{};
+    for (std::size_t i = 0; i < own.size(); ++i)
+        own[i] = db->number("shinka", player.stats.species, "INI_WEAPON" + std::to_string(i + 1)).value();
+    const auto initial = rnd::start_weapons(full.seed, own[0]);
+    check(weapons() == initial && initial != own, "new offline Digimon starts with the seed's three weapons");
+    const auto card = sys->make_record(engine, 0);
+    int changed = 0;
+    for (const auto* table : GameSystem::item_tables)
+        for (int i = 0; i < db->rows(table); ++i) {
+            const auto mapped = GeneraterManager::randomized_record(engine, table, i);
+            check(mapped == rnd::place_record(full.seed, engine.stage_name(), table, i), "the game uses the place's loot");
+            if (!rnd::loot_kind(table, i)) check(mapped == i, "fixed items keep their original record");
+            changed += int(mapped != i);
+        }
+    check(changed > 0, "the current place changes some gear");
+    engine.cheats().randomizer = {};
+    sys->create_player(engine, 0);
+    check(weapons() == own, "original weapons when the randomizer is off");
+    sys->apply_record(engine, 0, card, false);
+    sys->prepare_player(engine, 0);
+    check(weapons() == initial, "a loaded character keeps the actual weapons, regardless of the run");
+
+    OnlineRules online;
+    online.enabled = true;
+    online.present = 1;
+    engine.set_online(online);
+    engine.cheats().randomizer = full.world();
+    const auto hash = engine.net_fingerprint();
+    check(engine.set_creation_run(full) && hash == engine.net_fingerprint(), "the own run does not enter the peer check");
+    check(!engine.set_creation_run({77, 2, rnd::option::loot_tables}) &&
+              !engine.set_creation_run({77, 2, rnd::option::weak_points}) &&
+              !engine.set_creation_run(rnd::legacy_run(77, false, 1, 0)) && engine.creation_run() == full,
+          "invalid character options leave the previous run alone");
+    engine.cheats().randomizer = {};
+    check(hash != engine.net_fingerprint(), "a different world changes the peer check");
+    sys->create_player(engine, 0);
+    check(weapons() == initial, "a randomizer character in an original world gets its own weapons");
+    check(engine.set_creation_run({}), "normal character selected");
+    engine.cheats().randomizer = full.world();
+    sys->create_player(engine, 0);
+    check(weapons() == own, "a normal character in a randomizer world keeps its regular start");
+    engine.set_online({});
+}
 
 // A donor stage has one enemy scene for all its families, named after one of
 // them, and one scene for its effect models. Up to 0.2.10 only a scene with
@@ -432,6 +567,7 @@ int main(int argc, char** argv) {
         if (data.empty())
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
         if (!data.empty() && std::filesystem::exists(data)) {
+            active_runs(data);
             borrowed_bodies(data);
             borrowed_entry(data);
         } else {

@@ -1,4 +1,5 @@
 #include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/randomizer_loot.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -324,7 +325,7 @@ void Engine::load_enemy_donors() {
         if (base.starts_with("e_") && base.ends_with(".igb")) add_present(base.substr(0, base.size() - 4));
     }
     if (present.empty()) return; // no enemies here
-    const auto seed = rnd::sub_seed(cheats_.rand_seed, "enemies");
+    const auto seed = rnd::sub_seed(cheats_.randomizer.seed, "enemies");
     randomizer_pool_ = rnd::stage_pool(seed, stage_name_, present, rnd::kPoolExtra);
     std::map<std::string, std::vector<std::string>> by_donor;
     for (const auto& name : randomizer_pool_)
@@ -347,6 +348,11 @@ void Engine::load_enemy_donors() {
             auto document = std::make_shared<const IgbDocument>(read_package_member(resources_, *main));
             files_.push_back({donor + main->specifier, document, false});
             const auto targets = route_donor(document, families);
+            for (const auto& family : families)
+                if (std::none_of(donor_infos_.begin(), donor_infos_.end(), [&](const auto& info) {
+                        return info.type() == "beModelCtrlInfo" && info.str(2) == family;
+                    }))
+                    throw std::runtime_error("missing enemy model " + family);
             for (const auto& name : families) text += " " + name + " (" + donor + ")";
             // Their sounds: the SE sets, sounds and sfp banks of the donor's /s member.
             if (auto* sound = get<SoundManager>(); sound && preliminary) {
@@ -355,7 +361,9 @@ void Engine::load_enemy_donors() {
                 for (const auto& bank : sound->add_donor_sounds(*this, *sounds, targets)) text += " +" + bank;
             }
         } catch (const std::exception& error) {
-            log("randomizer: enemy pool load " + donor + " failed: " + error.what());
+            const auto problem = "randomizer: enemy pool load " + donor + " failed: " + error.what();
+            if (online_.enabled || lan_session_) throw std::runtime_error(problem);
+            log(problem);
             for (const auto& name : families) randomizer_pool_.erase(std::remove(randomizer_pool_.begin(), randomizer_pool_.end(), name), randomizer_pool_.end());
         }
     }
@@ -438,7 +446,7 @@ std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<con
 namespace dw4::engine::randomizer {
 
 std::optional<std::u16string> zone_dialog_text(Engine& engine, int text) {
-    const auto source = zone_dialog_source(sub_seed(engine.cheats().rand_seed, "zones"), engine.cheats().rand_zones, engine.stage_name(), text);
+    const auto source = zone_dialog_source(sub_seed(engine.cheats().randomizer.seed, "zones"), engine.cheats().randomizer.zones(), engine.stage_name(), text);
     if (!source) return std::nullopt;
     static std::map<std::pair<std::string, int>, std::u16string> cache;
     const auto key = std::make_pair(source->stage, source->point);
@@ -471,18 +479,32 @@ std::optional<std::u16string> zone_dialog_text(Engine& engine, int text) {
 std::string spoiler(const Cheats& cheats) {
     std::ostringstream out;
     out << "DW4_PC randomizer spoiler log\n";
-    out << "seed " << cheats.rand_seed << "\n";
-    out << "item drops: " << (cheats.drop_seed ? "shuffled within their kind (key items stay)" : "original") << "\n";
+    out << "seed " << cheats.randomizer.seed << "\n";
+    if (cheats.randomizer.rules == kRulesPlaces)
+        out << "rules 2, options " << cheats.randomizer.options << "\n";
+    out << "item drops: " << (cheats.randomizer.places() ? "one kind per place, same strength"
+                                 : cheats.randomizer.drops() ? "shuffled within their kind (key items stay)" : "original") << "\n";
+    if (cheats.randomizer.starts()) out << "start weapons: three different styles\n";
     out << "enemies: "
-        << (!cheats.enemy_shuffle() ? "original" : cheats.rand_enemies == 2 ? "one family per wave" : "every enemy drawn on its own")
+        << (!cheats.enemy_shuffle() ? "original" : cheats.randomizer.enemies() == 2 ? "one family per wave" : "every enemy drawn on its own")
         << " (stats, EXP and drops of the original enemy; bosses, mid-bosses and story fights stay)\n";
     out << "loading zones: "
-        << (cheats.zone_shuffle() ? std::string("dungeon entrances within each area (coupled; ") + zone_rule_text(cheats.rand_zones) + ")"
+        << (cheats.zone_shuffle() ? std::string("dungeon entrances within each area (coupled; ") + zone_rule_text(cheats.randomizer.zones()) + ")"
                                   : std::string("original"))
         << "\n";
+    if (cheats.randomizer.places()) {
+        out << "\n[loot per place] (first record of each line)\n";
+        for (const auto& place : loot_places()) {
+            out << place.name << ":";
+            for (const auto& group : loot_groups())
+                if (const int which = place_kind(cheats.randomizer.seed, place, group.group); which >= 0)
+                    out << ' ' << group.name << '=' << group.first[std::size_t(which)];
+            out << '\n';
+        }
+    }
     if (cheats.zone_shuffle()) {
         out << "\n[loading zones]\n";
-        const auto perm = zone_permutation(sub_seed(cheats.rand_seed, "zones"), cheats.rand_zones);
+        const auto perm = zone_permutation(sub_seed(cheats.randomizer.seed, "zones"), cheats.randomizer.zones());
         for (std::size_t i = 0; i < perm.size(); ++i) {
             const auto& e = kZoneEntrances[i];
             const auto& to = kZoneEntrances[std::size_t(perm[i])];
@@ -492,7 +514,7 @@ std::string spoiler(const Cheats& cheats) {
     }
     if (cheats.enemy_shuffle()) {
         out << "\n[enemy pools] (the families each stage's shuffled waves draw from)\n";
-        const auto seed = sub_seed(cheats.rand_seed, "enemies");
+        const auto seed = sub_seed(cheats.randomizer.seed, "enemies");
         for (const auto& s : kStageFamilies) {
             out << s.stage << ":";
             for (const auto& name : stage_pool(seed, s.stage, {}, kPoolExtra)) out << " " << name;

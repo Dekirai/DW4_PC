@@ -448,8 +448,8 @@ void drops(Rig& rig) {
     }
     // No list here has a status up: the randomizer's permutation of insItem
     // makes one of the Bits.
-    for (auto& cheats = rig.engine.cheats(); cheats.drop_seed < 1000;) {
-        ++cheats.drop_seed;
+    for (std::uint32_t seed = 1; seed <= 1000; ++seed) {
+        rig.engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(seed, true, 0, 0);
         const int record = GeneraterManager::randomized_record(rig.engine, "insItem", 0);
         if (const auto* item = record > 3 ? rig.kill(kFirst, 1500, 0, {.bits = 300, .xdata = 250}) : nullptr) {
             check(item->item_table == 1 && item->item_record == record && item->item_bits_rate == 100, "a status up has no rate");
@@ -457,7 +457,7 @@ void drops(Rig& rig) {
             break;
         }
     }
-    rig.engine.cheats().drop_seed = 0;
+    rig.engine.cheats().randomizer = {};
     check(status_ups, "a status up drops");
 
     // The entered chance against real drops: every weapon of the first

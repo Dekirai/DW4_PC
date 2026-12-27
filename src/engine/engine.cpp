@@ -966,6 +966,13 @@ std::uint64_t Engine::fingerprint() {
     mix_value(loader_skip_);
     mix_value(loader_file_.booked);
     mix_value(stage_active_);
+    // LAN and online peers must agree on the new rules before a wave or
+    // item exposes a difference. Old replays keep their old fingerprint.
+    if (const auto& run = cheats_.randomizer; run.rules == randomizer::kRulesPlaces) {
+        mix_value(run.seed);
+        mix_value(run.rules);
+        mix_value(run.options);
+    }
     for (const auto& [key, value] : flags_) {
         mix_value(key);
         mix_value(value);

@@ -546,6 +546,12 @@ void state_goals() {
     check(both.unlocked("sig_all") && both.unlocked("sig_equipped"), "in a normal run they count");
     see(both, step, {}, true);
     check(!both.unlocked("sig_first", true) && !both.unlocked("sig_all", true), "and stay out of the randomizer's list");
+    AchievementTracker places;
+    step.fixed_signatures = true;
+    see(places, step, {}, true);
+    check(places.unlocked("sig_first", true) && places.unlocked("sig_equipped", true) && places.unlocked("sig_all", true) &&
+              !places.unlocked("sig_first") && places.profile().stat("best_signatures") == 16,
+          "rules 2 signatures are genuine and count on the Randomizer list");
 }
 
 // Fusions, loot boxes, the full folder and the large counters.

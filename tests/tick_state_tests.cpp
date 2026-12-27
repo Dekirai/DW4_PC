@@ -93,7 +93,7 @@ void refusals() {
     // model; the level sync's order and the player slots' caps). A header of
     // this build decodes; one of layout 3 (an older build's checkpoint) is
     // refused in the header, so it never reaches a section reader.
-    check(tick_state_version() == snapshot_version() * 1000u + 4u, "tick layout 4 follows the snapshot version (online protocol 63)");
+    check(tick_state_version() == 50001u, "tick layout 1 of snapshot 50 (online protocol 64)");
     auto header = [](std::uint32_t version) {
         std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
         const std::uint32_t words[2] = {0x54345744u, version}; // "DW4T", the version (little endian)
@@ -102,7 +102,7 @@ void refusals() {
     };
     const auto mine = decode_tick_header(header(tick_state_version()));
     check(mine.version == tick_state_version() && mine.sections == 0, "a header of this layout decodes");
-    for (const std::uint32_t old : {snapshot_version() * 1000u + 3u, snapshot_version() * 1000u + 5u}) {
+    for (const std::uint32_t old : {49004u, 50000u, 50002u}) {
         threw = false;
         try {
             (void)decode_tick_header(header(old));
@@ -895,8 +895,7 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
     const auto swapped = [](Engine& engine) { return engine.get<GeneraterManager>()->shuffled_generators().size(); };
     std::unique_ptr<Engine> holder;
     Engine& host = start(holder, data, sc);
-    host.cheats().rand_seed = 4242;
-    host.cheats().rand_enemies = 1;
+    host.cheats().randomizer = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
     std::vector<std::uint8_t> snapshot, state;
     std::vector<std::array<PadSample, 4>> load, pads;
     std::uint64_t at = 0;

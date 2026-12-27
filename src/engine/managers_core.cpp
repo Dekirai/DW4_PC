@@ -1170,8 +1170,8 @@ bool StageCtlManager::command(Engine& engine, Ram&, std::string_view command, Pa
                 if (auto* points = engine.get<PlayerPointManager>()) {
                     std::string lower = target;
                     for (auto& c : lower) c = char(std::tolower(static_cast<unsigned char>(c)));
-                    const auto zone_seed = randomizer::sub_seed(engine.cheats().rand_seed, "zones");
-                    if (const auto remap = randomizer::zone_remap(zone_seed, engine.cheats().rand_zones, engine.stage_name(), lower, points->point_no())) {
+                    const auto zone_seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "zones");
+                    if (const auto remap = randomizer::zone_remap(zone_seed, engine.cheats().randomizer.zones(), engine.stage_name(), lower, points->point_no())) {
                         engine.log("randomizer: " + engine.stage_name() + " -> " + lower + " point " + std::to_string(points->point_no()) +
                                    " now leads to " + remap->stage + " point " + std::to_string(remap->point));
                         target = remap->stage;

@@ -321,6 +321,7 @@ Settings Settings::parse(IniFile document) {
     if (ini.get("randomizer", "seed")) {
         settings.rand_seed = std::uint32_t(std::max(0, ini.get_int("randomizer", "seed", 0)));
         settings.rand_drops = ini.get_bool("randomizer", "drops", false);
+        settings.rand_start_weapon = ini.get_bool("randomizer", "start_weapon", false);
         const std::string enemies = ini.get_or("randomizer", "enemies", "off");
         settings.rand_enemies = enemies == "wave" ? 2 : enemies == "each" ? 1 : 0;
         settings.rand_zones = ini.get_or("randomizer", "zones", "off") == "dungeons" ? 1 : 0;
@@ -578,6 +579,7 @@ void Settings::store() {
     ini_.remove("gameplay", "drop_seed");
     ini_.set_int("randomizer", "seed", int(rand_seed & 0x7FFFFFFF));
     ini_.set_bool("randomizer", "drops", rand_drops);
+    ini_.set_bool("randomizer", "start_weapon", rand_start_weapon);
     ini_.set("randomizer", "enemies", rand_enemies == 2 ? "wave" : rand_enemies == 1 ? "each" : "off");
     ini_.set("randomizer", "zones", rand_zones ? "dungeons" : "off");
     ini_.set("gameplay", "loading", fast_loading ? "fast" : "original");

@@ -90,10 +90,10 @@ void settings() {
     cheats.fast_loading = true;
     apply_room_cheats(s, cheats);
     check(!cheats.god && !cheats.one_hit && !cheats.infinite_mp && cheats.exp_rate == 100 && cheats.damage_taken == 100, "no cheats online");
-    check(cheats.rand_seed == 4242 && cheats.rand_enemies == 1 && cheats.rand_zones == 2, "the room's randomizer");
+    check(cheats.randomizer.seed == 4242 && cheats.randomizer.enemies() == 1 && cheats.randomizer.zones() == 2, "the room's randomizer");
     check(cheats.fast_loading, "the room's settings leave the engine's fast loading alone (engine::online_cheats)");
     cheats.fast_loading = false;
-    check(cheats.drop_seed == 0, "no shuffled item drops online");
+    check(!cheats.randomizer.drops(), "no shuffled item drops online");
     // The own preferences bring no randomizer since 0.4.0, whatever the account still has; the modes stay.
     const auto own = online_settings(s);
     check(!own.randomizer() && own.rand_seed == 0 && own.rand_enemies == 0 && own.rand_zones == 0 && !own.rand_drops && own.camera_mode == s.camera_mode &&
@@ -101,13 +101,13 @@ void settings() {
           "no randomizer from the own preferences");
     dw4::engine::Cheats hosts;
     apply_room_cheats(own, hosts);
-    check(hosts.rand_seed == 0 && hosts.rand_enemies == 0 && hosts.rand_zones == 0 && hosts.drop_seed == 0, "a host's engine plays the original's");
+    check(hosts.randomizer == dw4::engine::randomizer::Run{}, "a host's engine plays the original's");
     // A seed with nothing but the item drops: the original game.
     RoomSettings loot = off;
     loot.rand_drops = true;
-    cheats.drop_seed = 77; // (left over from an offline game)
+    cheats.randomizer = dw4::engine::randomizer::legacy_run(77, true, 0, 0); // (left over from an offline game)
     apply_room_cheats(loot, cheats);
-    check(loot.randomizer() && cheats.rand_seed == 0 && cheats.drop_seed == 0, "item drops alone are no randomizer online");
+    check(loot.randomizer() && cheats.randomizer.seed == 0 && !cheats.randomizer.drops(), "item drops alone are no randomizer online");
     apply_room_cheats(RoomSettings{}, cheats);
     check(cheats.original(), "default room settings: the original game");
 }

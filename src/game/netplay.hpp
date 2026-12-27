@@ -9,6 +9,7 @@
 // guest's Card A (as Card B) are copied to every machine at the start and
 // written back to their owners when the session ends.
 #include "dw4/pad.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 #include "dw4/engine/gear_set.hpp"
 #include "gesture_table.hpp"
 
@@ -42,10 +43,8 @@ struct SessionStart {
     std::string stage;        // the stage both start with
     std::uint8_t cheats{};    // bit 0 god, 1 infinite MP, 2 one hit
     int exp_rate = 100, damage_dealt = 100, damage_taken = 100; // rebalancing
-    std::uint32_t drop_seed{};                                  // randomizer
+    engine::randomizer::Run randomizer;                         // the host's whole run
     bool fast_loading{};                                        // PC fast loading (Cheats::fast_loading)
-    std::uint32_t rand_seed{};                                  // randomizer master seed (Cheats::rand_seed)
-    std::uint8_t rand_enemies{}, rand_zones{};                  // enemy / loading zone shuffle modes
     std::uint8_t play_rules{};                                  // the host's play rules (Cheats::play_rules)
     std::vector<CardFile> card_a, card_b;
     CardGear gear_a, gear_b;

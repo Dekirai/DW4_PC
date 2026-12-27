@@ -65,14 +65,14 @@ void states() {
     }
     snapshot.system = system;
     snapshot.cheats.exp_rate = 150;
-    snapshot.cheats.rand_zones = 2;
+    snapshot.cheats.randomizer = dw4::engine::randomizer::legacy_run(77, false, 0, 2);
     for (int rules = 0; rules <= play_rule::kAll; ++rules) {
         snapshot.cheats.play_rules = std::uint8_t(rules);
         const auto back = decode_snapshot(encode_snapshot(snapshot));
         const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];
         check(saved.form_sets == slot.form_sets && saved.form_sets_on && saved.hp_rest == 97 && saved.mp_rest == 15 &&
               saved.stowed_bits == 901, "the last form and trip state survive a snapshot");
-        check(back.cheats.play_rules == rules && back.cheats.rand_zones == 2 && back.cheats.exp_rate == 150, "a state keeps its rules");
+        check(back.cheats.play_rules == rules && back.cheats.randomizer.zones() == 2 && back.cheats.exp_rate == 150, "a state keeps its rules");
     }
     snapshot.online.enabled = true;
     const auto online = decode_snapshot(encode_snapshot(snapshot));
@@ -85,7 +85,7 @@ void states() {
         const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];
         check(!saved.form_sets_on && !saved.hp_rest && !saved.mp_rest && !saved.stowed_bits &&
               saved.form_sets[16][14] == gear::Reference{}, "older snapshots get empty trip fields");
-        check(back.cheats.play_rules == 0 && back.cheats.rand_zones == 2 && back.cheats.exp_rate == 150,
+        check(back.cheats.play_rules == 0 && back.cheats.randomizer.zones() == 2 && back.cheats.exp_rate == 150,
               "a state of version " + std::to_string(version) + " plays the original rules");
     }
 }

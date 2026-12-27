@@ -1,12 +1,12 @@
 #pragma once
 
-// The randomizer (a PC option, off by default; Cheats::rand_seed and the
+// The randomizer (a PC option, off by default; Cheats::randomizer.seed and the
 // modes). Everything it decides comes from the master seed and the game's
 // own state (stage, generator name, spawn count), never from the fight
 // random number generator or the host clock, so save state replays, the
 // campaign driver and lockstep online sessions see the same world.
 //
-// Seeds: the item drops keep using the master seed itself (Cheats::drop_seed,
+// Seeds: the item drops keep using the master seed itself (Cheats::randomizer.seed,
 // GeneraterManager::randomized_record, unchanged results for a seed); the
 // enemy and loading zone shuffles use splitmix64 sub-seeds with a salt.
 //
@@ -25,7 +25,7 @@
 // Loading zone shuffle: the dungeon entrances within an area swap, coupled
 // (the dungeon's way back leads to the entrance used); towers, quests, boss
 // chains, the lobby, gate disks and defeats keep their targets. The mode
-// (Cheats::rand_zones) names the rule the table is drawn with, so a game
+// (Run::zones()) names the rule the table is drawn with, so a game
 // bound to an older rule keeps its layout: 1 = rule 1 (round 48: no entrance
 // keeps its own dungeon, which left only two layouts in all), 2 = rule 2
 // (any arrangement within each area, the own dungeon included, but never the
@@ -44,6 +44,19 @@ class Engine;
 }
 
 namespace dw4::engine::randomizer {
+
+// Their SQ_ENTR starts a boss fight. An ordinary wave or a staff summon
+// must not run a boss's death script or call its helpers.
+constexpr const char* entry_sequence(std::string_view model) {
+    return model == "e_mecha4" || model == "e_mecha5" || model == "e_pharaoh" ? "SQ_NENTR" : "SQ_ENTR";
+}
+
+// The two open fields have a much more distant outside band than a
+// borrowed dungeon enemy. The AIM maps store squared distances.
+constexpr float borrowed_range2(std::string_view stage, float own) {
+    const float minimum = stage == "stag0103" ? 1000.0f * 1000.0f : stage == "stag0203" ? 500.0f * 500.0f : 0.0f;
+    return own < minimum ? minimum : own;
+}
 
 // splitmix64's step (state advanced by the golden gamma).
 std::uint64_t splitmix64(std::uint64_t& state);
@@ -85,7 +98,7 @@ std::vector<std::string> stage_pool(std::uint64_t enemy_seed, std::string_view s
 // ---------------------------------------------------------------------------
 // Loading zones (dungeon entrances within an area)
 // ---------------------------------------------------------------------------
-// The rules of the table (Cheats::rand_zones; 0 is off).
+// The rules of the table (Run::zones(); 0 is off).
 constexpr int kZoneRuleDerangement = 1;        // round 48: every entrance leads somewhere new
 constexpr int kZoneRuleAny = 2;                // any arrangement within an area
 constexpr int kZoneRuleCurrent = kZoneRuleAny; // what a new game binds

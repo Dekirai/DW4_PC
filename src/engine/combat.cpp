@@ -3,6 +3,7 @@
 #include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/gear.hpp"
 #include "dw4/engine/weapon_medals.hpp"
+#include "dw4/engine/randomizer_loot.hpp"
 #include "playable_forms.hpp"
 
 #include <algorithm>
@@ -831,9 +832,13 @@ void GameSystem::create_player(Engine& engine, int slot) {
     player.main_pocket.assign(5, -1);
     player.sub_slot.assign(1, -1);
     static const char* initial[] = {"INI_WEAPON1", "INI_WEAPON2", "INI_WEAPON3"};
+    std::array<int, 3> weapons{};
+    for (std::size_t i = 0; i < weapons.size(); ++i)
+        weapons[i] = db->number("shinka", stats.species, initial[i]).value_or(0);
+    if (const auto run = engine.creation_run(); run.starts()) weapons = randomizer::start_weapons(run.seed, weapons[0]);
     for (int i = 0; i < 3; ++i) {
         ItemDevice weapon;
-        weapon.record = db->number("shinka", stats.species, initial[i]).value_or(0);
+        weapon.record = weapons[std::size_t(i)];
         weapon.flag = true;
         player.power_socket[std::size_t(i)] = int(player.devices.size());
         player.devices.push_back(weapon);

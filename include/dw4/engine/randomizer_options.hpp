@@ -87,4 +87,44 @@ constexpr OptionFault check_world(int rules, std::uint32_t seed, std::uint32_t o
     return check_run(rules, seed, options);
 }
 
+// A single value for the rules that a stage, a LAN start or a replay uses.
+// The old zone rules are 1 (no entrance stays) and 2 (any permutation).
+// Reserve the second encoding for old offline bonds only: rules 2 never
+// accept it, even when a run is supplied by another machine.
+constexpr std::uint32_t kLegacyDerangement = 2u << 4;
+struct Run {
+    std::uint32_t seed{};
+    std::uint8_t rules{};
+    std::uint32_t options{};
+
+    constexpr bool operator==(const Run&) const = default;
+    constexpr bool active() const { return seed != 0 && options != 0; }
+    constexpr bool drops() const { return seed && (options & option::loot); }
+    constexpr bool places() const { return seed && (options & option::loot) == option::loot_places; }
+    constexpr int enemies() const { return seed ? int((options & option::enemies) >> 2) : 0; }
+    constexpr int zones() const {
+        return !seed || !(options & option::entrances) ? 0 : (options & option::entrances) == kLegacyDerangement ? 1 : 2;
+    }
+    constexpr bool starts() const { return seed && (options & option::start_weapon); }
+    constexpr bool valid() const {
+        if (rules == 0) return !seed && !options;
+        if (rules == kRulesFree)
+            return seed && !(options & ~(option::loot_tables | option::enemies | option::entrances)) &&
+                   (options & option::enemies) != option::enemies && (options & option::entrances) != option::entrances;
+        return rules == kRulesPlaces && seed && seed <= kSeedLast && options && check_options(options) == OptionFault::none;
+    }
+    constexpr Run world() const {
+        const auto bits = world_options(options);
+        return bits ? Run{seed, rules, bits} : Run{};
+    }
+};
+
+// Before 0.5.0 an inactive seed could remain in a save. It never makes a
+// game randomized on its own. Preserve it when reading the old layouts.
+constexpr Run legacy_run(std::uint32_t seed, bool drops, int enemies, int zones) {
+    if (!seed) return {};
+    return {seed, kRulesFree, (drops ? option::loot_tables : 0u) | (std::uint32_t(enemies) << 2) |
+                                  (zones == 1 ? kLegacyDerangement : zones == 2 ? option::entrances_areas : 0u)};
+}
+
 } // namespace dw4::engine::randomizer

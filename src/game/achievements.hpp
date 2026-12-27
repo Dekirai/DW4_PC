@@ -158,6 +158,7 @@ struct AchievementStep {
     // there (never at home, where the server refuses it); a lockstep session
     // and the rooms count any session as before.
     bool joined_other = true;
+    bool fixed_signatures{}; // rules 2 never move signatures, except the offline whole-table option
 };
 
 // Why nothing counts right now (open: everything counts).

@@ -6,7 +6,7 @@
 // (keyed by the character record's UNIQUE, the value the game draws from the
 // world clock when the character is made), and a spoiler log beside it:
 //
-//   saves/randomizer.ini                      [character_1A2B3C4D] seed=..., drops=..., enemies=..., zones=..., zone_rule=...
+//   saves/randomizer.ini                      [character_1A2B3C4D] seed=..., rules=..., options=..., and legacy keys
 //   saves/randomizer_1A2B3C4D_spoiler.txt     the seed, the modes, the loading zone table, the enemy pools
 //
 // The folder is the one that holds the save (saves/ next to the program; a
@@ -32,21 +32,26 @@ struct RandomizerConfig {
     bool drops{};
     int enemies{}; // 0 off, 1 every enemy drawn on its own, 2 one family per wave
     int zones{};   // 0 off, else the dungeon entrance shuffle by its rule (randomizer::kZoneRule*: 1 round 48, 2 current)
-    bool active() const { return seed != 0 && (drops || enemies != 0 || zones != 0); }
+    int rules = engine::randomizer::kRulesFree; // old bonds and numeric smoke-test syntax
+    bool start_weapon{};
+    bool whole_tables{}; // explicit rules 2 option, kept offline only
+    bool active() const { return seed != 0 && (drops || enemies != 0 || zones != 0 || start_weapon); }
+    engine::randomizer::Run run() const;
     bool operator==(const RandomizerConfig&) const = default;
 };
 
-// The config into the cheats (drop_seed = seed with drops on) and back.
+// The config into the active rule set and back.
 void apply_randomizer(const RandomizerConfig& config, engine::Cheats& cheats);
 RandomizerConfig randomizer_from_cheats(const engine::Cheats& cheats);
 // "seed[,enemies[,zones[,drops]]]" (test runs: DW4_RANDOMIZER; zones is the
 // rule number, 1 the round 48 table; left out: the rule a new game binds).
+// "seed,light" and "seed,full" use the rules 2 presets.
 std::optional<RandomizerConfig> parse_randomizer(std::string_view text);
 
 // A bond's zones=dungeons without zone_rule (written before the rules were
 // numbered) is rule 1, the table that game was played with. A bond with
 // seed 0 is an explicit "plays the original game" (the F1 menu's choice).
-std::optional<RandomizerConfig> load_randomizer_binding(const std::filesystem::path& folder, std::uint32_t unique);
+std::optional<RandomizerConfig> load_randomizer_binding(const std::filesystem::path& folder, std::uint32_t unique, bool* unsupported = nullptr);
 bool store_randomizer_binding(const std::filesystem::path& folder, std::uint32_t unique, std::string_view name,
                               const RandomizerConfig& config);
 // Writes randomizer_<UNIQUE>_spoiler.txt for the config; false on an error.

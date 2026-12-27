@@ -657,8 +657,7 @@ void window(const std::filesystem::path& data) {
 
     // The zone shuffle does not remap a travel.
     Rig shuffled(data, "travel_shuffle");
-    shuffled.engine->cheats().rand_seed = 20261222;
-    shuffled.engine->cheats().rand_zones = 1;
+    shuffled.engine->cheats().randomizer = dw4::engine::randomizer::legacy_run(20261222, false, 0, 1);
     tell(shuffled, {"", 4, kSide, true});
     if (check(shuffled.enter("stagml12", 0), "zone shuffle: the Central Area") && go(shuffled, "zone shuffle: to the Weapon Shop", place_named(Part::shops, "Weapon Shop")))
         go(shuffled, "zone shuffle: to the Call Keeper", place_named(Part::terminal, "Call Keeper"));
