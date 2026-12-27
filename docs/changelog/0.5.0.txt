@@ -1,0 +1,36 @@
+Changelog (27.12.2026) - DW4_PC 0.5.0
+
+Update before playing online or on LAN. This release uses game 0.58.0, online protocol 64 and LAN version 54.
+Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing the normal game.
+
+## New
+* Randomizer Digimon. Choose an empty box under Online > Your characters and pick Normal, Randomizer Light or
+  Randomizer Full. Light gives each place its own loot, changes the enemies in each wave and gives you three
+  starting weapons of different styles. Full also shuffles the dungeon entrances within each area.
+* A purple R beside a name marks a Randomizer Digimon. You can play with friends in any mode. The host sets
+  the rules for the visit. Read them before joining a Randomizer game and choose Back or Join. The game remembers
+  your answer for that host and character until you leave the server. You keep what you find. Your own story
+  waits for you at home.
+* Discord booster looks. Choose a star or an egg in one of six colours under Account > Look on the website.
+  Add a ring, a trail and a short arrival effect in the lobby. You can also give your profile a frame,
+  a background and a favourite Digimon. Turn off Looks of other players in the chat settings to hide their effects.
+* Three more online gestures for boosters. Add Show-off, Power Up and Big Finish to your wheel or type
+  /showoff, /powerup and /bigfinish in chat. Kuzuhamon Maid Mode still has no gestures.
+* For admins, /spawn can bring in enemies from other areas, including eight guest bosses and Imperialdramon.
+  One guest boss can fight at a time. A guest fight leaves the stage's own story and boss encounter in place.
+
+## Changed
+* Light and Full are also available offline. You can choose the settings separately there. On LAN everyone
+  plays with the host's settings.
+* Story times and achievements have separate Standard and Randomizer lists. If your Digimon or the host's game
+  uses the Randomizer, your result goes to the Randomizer list. Older results stay under Randomizer before 0.5.0.
+  You earn the points for an achievement once across all three lists.
+* Enemies from other areas stay active farther away on the boat and the train. Two Mecha Rogues and Pharaohmon
+  use a regular enemy entrance when they visit another stage.
+
+## Good to know
+* The server chooses the roll for a new Randomizer Digimon. You cannot change the mode later. Giving back
+  an unsaved box keeps its roll for 24 hours. Trading on the website needs two Normal characters.
+* Boost rewards stay the same. You get 5,000 Bits per UTC day while boosting and 200 X-Data once when you
+  link Discord with an active boost. Use Check now on the website to refresh your boost status.
+* Keep 0.5.0 to load new save states. Regular memory card saves are separate.

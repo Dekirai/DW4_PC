@@ -76,10 +76,25 @@ menu* shows the PC's F1 menu for one opening.
 | Display | Menu size, Widescreen, Next level in the HUD (Off / Online / Everywhere; locked when the game font lacks a letter of the line), Weapon preview (Off / Weapon / In hand; `[hud] weapon_preview`), Charge bar in the HUD (`[hud] charge_bar`), Weapon window when switching (`[hud] weapon_window`), Icons in status and shops (`[hud] stat_icons`), Show my value next to an item's needs (`[hud] item_needs`), the four rows of 0.4.0 (`[hud] item_values`, `status_time`, `status_time_others`, `technique_values`), Results after a boss (`[hud] results`), Frame limit (Off / 30 / 60 / 120 fps), Smooth motion, Anti-aliasing (Android, after a change: "Applies after you close and reopen the app."), Lower screen (Automatic / Off), the second screen's state, Panels over the game, *Advanced ›* (VSync, *Performance ›*: the frame times as a line graph, taken at 2 Hz) |
 | Graphics | Texture quality, the pack's state, *Pack warnings ›*, Texture filtering, Sharpening, Shadow quality, Texture memory, *Advanced ›* (Mip LOD bias, Texture pack folder (Android: where packs go, as a line; no path field), Reload texture pack) |
 | Controls | The players' controllers, Button prompts with a preview (each GameCube control with its picture: "L {L2}"), AYN Thor controller style (as on the PC: with a Thor's pad or a chosen style), Nintendo layout, Menu buttons (the menus' Confirm / Back pictures below), GameCube controller (with a GameCube pad), *Buttons / Main stick / D-pad / C-stick ›* (three slots per input: A or a tap captures, X ({DEL}) or a long press clears), *Gestures ›* ("The Gestures page" below), Default controller layout (confirm) |
-| Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (Seed on the number keyboard, New seed, Item drops, Enemies, Loading zones, the save's bond: locked online, as the PC's buttons are disabled), *Player N ›* (refill, levels, bits) |
+| Cheats | God mode, Infinite MP, One-hit defeats (this session), EXP / damage rates (steppers 10 .. 1000 %), *Randomizer ›* (the current save or host's rules, offline save choices, Light and Full presets, Seed on the number keyboard, New seed, Loot per place, Start weapons, Enemies, Loading zones), *Player N ›* (refill, levels, bits) |
 | Achievements | Achievements, Unlock notices, the count and play time, *About achievements*, *Results ›* (`console_results.cpp`: the results after a boss since the program started, newest first; a row opens its table, whose columns the page draws itself through `Row::side`; below them the best times on this device, `best_times.hpp`, an entry each, so that the cursor goes down the list), one link per category (entries with the date or the progress; hidden ones without their name, those only the online account can unlock dimmed at the end) |
 | Lexicon | The kinds of enemies met: the list with its order, an entry per kind ("The Lexicon" below) |
 | Online | Network indicator; *Ask to follow the party leader* (0.2.10); *Gestures ›* (the same page as under Controls); offline *LAN game ›* (its page, "The LAN page" below); while a LAN game waits or runs (from the page or `--host` / `--join`) the LAN page itself (*Cancel*, *Leave the LAN game* with its question); else the PC's account and world screens of the lobby, one screen at a time ("The Online page" below): in a build without an HTTPS transport (the `dw4_det` test program) only the online gate's text "Online play is not available in this build (it has no HTTPS transport)." (`kNoTransportRefusal`) and "Offline play is not affected."; *Connection ›* while a world session runs |
+
+### Randomizer settings
+
+Use **Cheats > Randomizer** before starting an offline game. *Randomizer:
+Light* and *Randomizer: Full* keep the current seed, or generate one when
+it is 0. *New seed* draws another. Enter 0 to turn the Randomizer off for
+new games. The [player guide](PLAYER_GUIDE.md#choosing-a-randomizer-mode)
+lists what each setting changes.
+
+Changing the settings for new games leaves the current save alone. To
+change that save too, use *Bind the settings below to this save* or
+*Play this save without the randomizer*. The console menu asks for
+confirmation and starts on *Cancel*. The offline controls are locked
+during LAN and online play. LAN uses the host's settings. Online, choose
+the character's mode when creating it in an empty box.
 
 ## The Lexicon
 
@@ -151,13 +166,16 @@ sidebar's). The PC's items and the page's rows:
 | The recovery code: the code, *Copy*, the warning, *I saved it* | the same (the code as a line; *Copy*; B waits for *I saved it*) |
 | Forgot the password: name, code, new password twice, *Set the new password* | the same rows |
 | Account: name, e-mail, since, the login's memory, the online character (character, played, clears, difficulty), *Change password*, *Reset online character*, *Log out*, *Log out everywhere* | the same lines and rows (locked with the PC's reasons: "Go offline first.", "Go offline to log out.") |
-| 0.4.0, only where the server has more than one box for the account (`characters_api::shows_boxes`; otherwise nothing names a box and the rows above and below stay as they are): *Your characters* on Home beside *Play* and on Account instead of *Reset online character* | the same rows, Home's directly below *Play* |
-| 0.4.0 Your characters: per box what is in it ("Agumon Lv 34", name, play time, last played), *Play* / *History (website)* / *Erase*; not started yet: *Start* / *Give back*; empty: *New character*; below *Erased*: what can come back, until when, *Bring back* | one row per box, `online.box.<n>`; the page opens on the box *Play* starts. A opens the box's choices as a dialog (*Play*, *History*, *Erase*, *Cancel*; the red one never has the focus; a closed box has no *Play* or *Start*, says so and starts on *Cancel*); a row per erased character, locked with the reason ("Box 2 is taken: ...") |
+| Where the server offers several boxes, *Your characters* appears on Home beside *Play* and on Account in place of *Reset online character* | The same rows, with *Your characters* directly below *Play* on Home |
+| *Your characters* shows *R Light* or *R Full* for Randomizer characters and the contents of each box ("Agumon Lv 34", name, play time, last played), *Play* / *History (website)* / *Erase*; not started yet: *Start* / *Give back*; empty: *New character*; below *Erased*: what can come back, until when, *Bring back* | one row per box, `online.box.<n>`; the page opens on the box *Play* starts. A opens the box's choices as a dialog (*Play*, *History*, *Erase*, *Cancel*; the red one never has the focus; a closed box has no *Play* or *Start*, says so and starts on *Cancel*); a row per erased character, locked with the reason ("Box 2 is taken: ...") |
+| *New character* in an empty box, including the first one, opens *Normal*, *Randomizer: Light*, *Randomizer: Full* and *Back* | The same choices with a description below each. *Normal* has focus first. |
+| Confirm the box and mode with *Back* or *Create*. The mode stays with that character. | *Back* has focus first. *Create* reserves the box. A reserved box offers *Start* and *Give back* on the character list. |
 | 0.4.0 Erase: what goes and what stays, the password, the character's name typed, *Keep it*, *Erase* | the same rows (`online.erase.*`); **the focus is on *Keep it***, B leads back, OK on a keyboard goes to the next row and never erases |
 | 0.4.0 Bring back: the character, until when, the password, *Bring back* | the same rows (`online.bring_back.*`) |
 | Change password, Reset online character (password, *Reset*) | the same rows (*Reset* red) |
 | Home: "Logged in as", *Play: <form> Lv n (Box n)*, *Settings*, *Account*, *Log out*, *Open my profile*, *Leaderboards* (0.2.6: the website's `/u/{name}` and `/leaderboards` in the system browser, `online/website.hpp`; the line under them names the address, also when no browser opened), "Online now", the text | the same rows (Play locked with the lobby's reason); *Open my profile* and *Leaderboards* also on the Playing screen under "You" (F1) |
-| Online settings: new instance's visibility, camera, light, the notes (no randomizer online since 0.4.0), *Save* | choices; *Save* |
+| Online settings for a new instance cover visibility, camera and light. A note explains the host's Randomizer rules. | The same choices, note and *Save* button |
+| *Choose a look (website)* on Home. During play, boosters see their current look under *You* and can choose *Change on the website*. | *Choose a look* on Home and the current *Look* row during play both open the website. *Online > Chat > Looks of other players* hides other players' colours, symbols and lobby effects when switched off. Their purple R stays visible. |
 | "Start online?" with *Start online* / *Cancel*; Starting | the same rows (B cancels) |
 | Playing: round I1b's *Go along* box (an offer's row: A goes along; the own waiting row: A cancels; greyed with its reason; B: that offer's notices off and the menu closes) | the box first, one row per offer (its state on the right, the hint "Go along" / "Cancel"; B "Close" does what the PC's B does) |
 | ... the box's focus: F1 or View within a notice's first half second: the cursor below the box; later: on the newest offer's row; while the own request waits: on its row | the same rows take the focus (`focus_go`, `focus_below_go`: the Host row in an instance, the *You're at home* row at home, where A does nothing; also below 0.2.6's party invite; a new screen never puts the focus on the invite) |
@@ -168,7 +186,8 @@ sidebar's). The PC's items and the page's rows:
 | 0.2.10: *Join* on every party member who is out in a field or dungeon, greyed with the reason (you're already there, others play in your instance, ...), *Cancel* while your request for that member runs; the running request's line with *Cancel* at the top of the Online tab | A on that member's row opens `online/party/m.<member>` for everyone, its first row *Join* (the menu closes) or *Cancel*, below it the leader's *Promote* and *Remove*; the running request's row at the top of the Online page (A: *Cancel*) |
 | You: the character's save state and the story (in a game), else the character's summary; "Online now" | the same lines |
 | *Play* (back to the game), *Go offline* (its question); B + X + START's "Go offline?" with *Go offline* / *Stay* | *Play*, *Go offline* (the same question as a confirm); B + X + START's question as a line with *Go offline* (focused) and *Stay* |
-| The arrival prompt (19.5.3) | not in F1 on either platform: the overlay over the game (`online_prompt_ui.cpp`), the same code on Android, read from the own pad |
+| The arrival prompt marks Randomizer hosts in the instance list. | The same prompt appears over the game on both platforms. Use the local controller. |
+| Before joining a Randomizer host, read the host's rules and choose *Back* or *Join*. The question can also appear when following a player. | In the Online menu only the two answers are active. *Back* has focus each time. Left and Right select, A chooses, B goes back. Held buttons and touches from before the question cannot accept it. The answers unlock after half a second. |
 | A direct session, its lobby, a command line world without the screens, *Connection* | as before |
 
 A UI test run's script (`--online-ui`, `online_ui_script.hpp`) drives the
@@ -299,10 +318,16 @@ has the same through the same ops, plus the direct keys.
 | Row | What |
 |---|---|
 | `gestures.play.<code>` | One per gesture (the code is the rookies' chat word, so `gestures.play.breakdance` also for a digivolution's Somersault). A asks for it (`GestureUi::play`; game_main carries it out), or stops one that plays and stays (`GestureButton::stops`; not while it gets up already); the state stands on the right. Locked with `GestureButton::grey` ("Only in the lobby", "Wait a moment", "Only while you play"). While the open menu pauses the game (`F1Actions::game_paused`) it also closes the menu, and the row says so: the figure cannot come to stand in a paused game |
-| `gestures.place.1` to `.8` | The wheel's places. The list (A) offers all twelve, one that another place has swaps the two; Left / Right show only those that are on no place, so stepping does not reorder the others |
+| `gestures.place.1` to `.8` | The wheel's places. A lists twelve standard gestures and, while playing online, the three [booster gestures](PLAYER_GUIDE.md#discord-booster-looks). Choosing a gesture already on the wheel swaps the two places. Left and Right cycle through unused gestures. |
 | `gestures.reset` | *Reset the wheel* (confirm): the places only |
 | `gestures.pad`, `gestures.key` | The wheel's button and key (the key not under Android's rules). The text under the row names the game control that has the same one and wins (for the button only while player 1's controller plays through the bindings) |
 | `gestures.show_others` | *Show other players' gestures* |
+
+While playing online, *Show-off*, *Power Up* and *Big Finish* require
+Discord booster access, even if a place on the wheel already holds one of
+them. The *No look* choice leaves these gestures available to boosters.
+Kuzuhamon Maid Mode has no gestures. The *Show other players' gestures*
+switch works independently of *Looks of other players*.
 
 ## The lower screen
 

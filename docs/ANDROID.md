@@ -152,6 +152,13 @@ protocols of 0.3.2. It is optional and needs nothing from the server.
 protocol 63 and LAN protocol 53. Update all clients and the server together;
 LAN needs 0.4.0 on every device.
 
+**Release 0.5.0** uses game 0.58.0, versionCode 580000, arm64-v8a, online
+protocol 64 and LAN protocol 54. Update the server and every device for
+online play, and every device in a LAN game. The [Randomizer modes](PLAYER_GUIDE.md#choosing-a-randomizer-mode)
+and [Discord booster looks](PLAYER_GUIDE.md#discord-booster-looks) work
+on Android too. The [console menu](CONSOLE_MENU.md#randomizer-settings)
+has the same offline presets as the PC menu.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby
