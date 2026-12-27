@@ -318,7 +318,8 @@ struct Rig {
     void strike(const ModelRam& target) {
         const float wide = target.info_name == "e_pharaoh" ? 0.1f : 50.0f;
         auto& stats = sys->players[0].stats;
-        stats.meichuritsu = 100000;
+        // player_hits multiplies this by a skill and speed term in a signed int.
+        stats.meichuritsu = 10000;
         stats.tsuyosa = 1000000;
         stats.chimeiritsu = 1000;
         const auto& at = target.node->matrix;
@@ -612,6 +613,15 @@ void in_the_air(Rig& rig) {
     check(!ram->generated && !engine.spawned_monsters(), "after 360 steps it goes");
     check(rig.sys->players[0].stats.exp == exp && !rig.events_of(PortEvent::Kind::enemy_defeated), "without a reward");
     check(rig.place(kGoburi, 1) == 1, "the model is free again");
+    // A guest can finish taking damage during a terrain-specific attack and
+    // stall at zero HP with both feet on the floor. Exercise the last tick.
+    ram = rig.spawned().at(0);
+    ram->on_ground = true;
+    ram->hp = 0;
+    ram->staff_spawned = kSpawnMarkMax;
+    rig.steps(3);
+    check(!ram->generated && !engine.spawned_monsters(), "release a stalled guest at zero HP");
+    check(rig.sys->players[0].stats.exp == exp && !rig.events_of(PortEvent::Kind::enemy_defeated), "no second payment on removal");
     rig.quiet();
 
     // (Held up by hand: beyond the stage's floor a model walks on at its
@@ -925,6 +935,26 @@ Part in_the_open(std::string_view model) {
             }
             at = before;
         }
+        // The narrow entrance of dngq6b01 cannot accommodate a Mammothmon. Try the central rooms
+        // as well and stay off scripted mats when relocating the player.
+        if (!most) {
+            const auto mats = rig.engine.get<MatCtrlManager>()->mat_boxes();
+            for (int n = 0; n < 49 * 49 && !most; ++n) {
+                const auto land = world.check_land({50.0f * float(n % 49 - 24), before(3, 1), 50.0f * float(n / 49 - 24)}, 3.0f, 60.0f, 90.0f);
+                if (!land.found || !land.in_range) continue;
+                if (std::any_of(mats.begin(), mats.end(), [&](const auto& box) {
+                        return land.position.x >= box.min.x - 12 && land.position.x <= box.max.x + 12 &&
+                               land.position.z >= box.min.z - 12 && land.position.z <= box.max.z + 12;
+                    })) continue;
+                Mat4& at = rig.player()->node->matrix;
+                at(3, 0) = land.position.x;
+                at(3, 1) = land.position.y;
+                at(3, 2) = land.position.z;
+                most = rig.engine.spawn_spots(0, model, 0, 12).size();
+                if (most) best = at;
+                at = before;
+            }
+        }
         std::cout << "  room for " << most << " at (" << best(3, 0) << ", " << best(3, 1) << ", " << best(3, 2) << ")\n";
         rig.put(best);
         return false;
@@ -1121,6 +1151,7 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
         // width of the newly loaded family before trying other entry points at the doors.
         auto walk = in_the_open(model);
         for (int i = 0; i < 300 && !walk(rig, i); ++i) rig.step();
+        rig.quiet(); // Crossing a generator radius during the move can start the stage's own wave.
         if (rig.place(which, 1) != 1) return "does not come, " + text_of(rig.answers.back().done);
     } else if (!is(first, StaffResult::applied, 1)) return "does not come, " + text_of(first);
     const auto now = rig.spawned();
@@ -1137,7 +1168,8 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     bool visible = false;
     // The train moves out of reach of a stationary enemy in under a second.
     // Strike as it lands, while it is still within the player's reach.
-    const int wait = engine.stage_name() == "stag0203" ? 1 : pharaohmon ? 900 : 60;
+    const bool moving = engine.stage_name() == "stag0203" || engine.stage_name() == "stag0103";
+    const int wait = moving ? 1 : pharaohmon ? 900 : 60;
     for (int i = 0; i < wait; ++i) {
         rig.step();
         if (!visible && i % 10 == 0) visible = in_scene(engine, ram.node);
@@ -1148,7 +1180,10 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     if (!spawn_boss(which) && (ram.label == "BOSS" || std::any_of(ram.labels.begin(), ram.labels.end(), [](const auto& label) { return label.second == "BOSS"; })))
         problem += " is a boss";
     if (pharaohmon && std::any_of(rig.models->rams().begin(), rig.models->rams().end(),
-                                  [](const auto& other) { return other->generated && other->info_name == "e_mummy"; }))
+                                  [&](const auto& other) {
+                                      return other->generated && other->info_name == "e_mummy" &&
+                                             !rig.generators->lists_enemy(other->info_name, other->index);
+                                  }))
         problem += " calls Mummymon";
     if (defeat) {
         const auto fall = rig.fell(ram);
@@ -1246,8 +1281,8 @@ void shuffle_after_spawn(const std::filesystem::path& data) {
     }
 }
 
-void donor_matrix(Rig& rig, bool full) {
-    std::vector<std::string> stages{"stag0101", "dng101b1"};
+void donor_matrix(const std::filesystem::path& data, bool full) {
+    std::vector<std::string> stages{"stag0101", "dng101b1", "stag0001", "dngq2b2e", "dngq2b2h", "dngq3b1e", "stag0103", "stag0203"};
     if (full) {
         stages.assign(kStages.begin(), kStages.end());
         stages.insert(stages.end(), kAdditionalStages.begin(), kAdditionalStages.end());
@@ -1255,21 +1290,48 @@ void donor_matrix(Rig& rig, bool full) {
     int pairs = 0;
     std::vector<std::string> problems;
     for (const auto& stage : stages) {
+        // Keep the synthetic character and the stage's story independent. Thousands of sequential
+        // fights otherwise level up one player until its deliberately high test stats overflow.
+        std::optional<Rig> visit;
+        bool reload = false;
         for (int m = 0; m < int(kSpawnModels.size()); ++m) {
-            if (m % 4 == 0) rig.load(stage);
-            if (!(rig.engine.spawnable_monsters() & (1u << m))) continue;
-            const auto problem = try_monster(rig, m, true);
-            if (!problem.empty() || rig.engine.stage_name() != stage || rig.engine.pending_stage()) {
-                const auto message = stage + " " + std::string(kSpawnModels[std::size_t(m)]) + ": " + (problem.empty() ? "stage changed" : problem);
+            std::string problem;
+            try {
+                // The opening runs its introduction on a direct start. A door from the
+                // opening back into itself is not a route the game provides.
+                if (m == 0 || reload || (stage == "stag0001" && m % kSpawnMaxBorrowed == 0)) {
+                    // Only the first quest floor starts the timer. A direct load of the
+                    // second would immediately run the time-out scene, disabling combat.
+                    const bool second = stage.starts_with("dngq2b2");
+                    const char* first = second ? "dngq2b1e" : stage.c_str();
+                    visit.emplace(data, first, 1);
+                    visit->arrive(first);
+                    if (second) {
+                        visit->wait_ready();
+                        visit->load(stage);
+                    }
+                } else if (m % kSpawnMaxBorrowed == 0) visit->load(stage);
+                auto& rig = *visit;
+                rig.wait_ready();
+                reload = false;
+                if (!(rig.engine.spawnable_monsters() & (1u << m))) continue;
+                ++pairs;
+                problem = try_monster(rig, m, true);
+                if (rig.engine.stage_name() != stage || rig.engine.pending_stage()) problem += " stage changed";
+            } catch (const std::exception& error) {
+                problem = error.what();
+            }
+            if (!problem.empty()) {
+                const auto message = stage + " " + std::string(kSpawnModels[std::size_t(m)]) + ": " + problem;
                 problems.push_back(message);
                 std::cout << message << std::endl;
-                rig.load(stage);
+                reload = true;
             }
-            ++pairs;
         }
     }
     std::cout << "  " << pairs << " guest fights in " << stages.size() << " stages\n";
-    check(pairs >= 60, "every kind in both first-area fields");
+    // The full roster has 22 reservations for the stage's own scripted fights.
+    check(pairs == (full ? 77 * 30 - 22 : 8 * 30), "every guest fight in the selected stages");
     std::string extra;
     for (const auto& line : problems) extra += "\n   " + line;
     check(problems.empty(), std::to_string(problems.size()) + " guest fight problems" + extra);
@@ -1406,8 +1468,8 @@ int main(int argc, char** argv) {
                 part("every stage", [&] { every_stage(rig); });
                 part("new fields", [&] { extra_fields(rig); });
                 part("sleeping waves", [&] { sleeping_waves(rig); });
-                part("guest monsters", [&] { donor_matrix(rig, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
             }
+            part("guest monsters", [&] { donor_matrix(data, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
             part("shuffle after a staff spawn", [&] { shuffle_after_spawn(data); });
             part("guest checkpoint", [&] { donor_checkpoint(data); });
         } else {

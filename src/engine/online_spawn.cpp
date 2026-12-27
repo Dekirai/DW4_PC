@@ -179,16 +179,16 @@ void Engine::staff_monster_rule() {
     const bool boss = spawn_boss_here();
     for (const auto& ram : models->rams()) {
         if (!stays(ram)) continue;
-        // On the ground 1, else one more for every step in the air. One that
-        // was pushed off a ledge and never lands goes without a reward:
-        // nobody could defeat it, and a wave of the stage that waits for its
-        // model would never end.
-        const bool lost = !ram->on_ground && ram->staff_spawned >= kSpawnMarkMax;
-        if (boss || lost) {
-            log("staff: spawned " + ram->info_name + "#" + std::to_string(ram->index) + (boss ? " goes, a boss is here" : " goes, it never landed"));
+        // A monster pushed off a ledge cannot be defeated. A guest that paid EXP
+        // can also stall in an attack on foreign terrain (Mammothmon's SQ_FIRE
+        // on dngq3b1e). Allow the usual death animation, then free the model.
+        const bool stalled = !ram->on_ground || ram->hp <= 0;
+        if (boss || (stalled && ram->staff_spawned >= kSpawnMarkMax)) {
+            const char* reason = boss ? "a boss is here" : ram->hp <= 0 ? "death did not finish" : "it never landed";
+            log("staff: spawned " + ram->info_name + "#" + std::to_string(ram->index) + " goes, " + reason);
             erase(*this, *models, *ram);
         } else {
-            ram->staff_spawned = ram->on_ground ? std::uint16_t(1) : std::uint16_t(ram->staff_spawned + 1);
+            ram->staff_spawned = stalled ? std::uint16_t(ram->staff_spawned + 1) : std::uint16_t(1);
         }
     }
 }

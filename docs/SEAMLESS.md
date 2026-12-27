@@ -4546,7 +4546,7 @@ machine alone, there is no `/spawn`.
   `SQ_NENTR`, because their `SQ_ENTR` is a boss's entrance.
 
 **The mark.** `ModelRam::staff_spawned` is 0 for every other model, 1 for a
-spawned monster on the ground and 1 + n after n steps in the air. A copy that a
+living spawn on the ground and 1 + n after n consecutive steps airborne or at zero HP. A copy that a
 marked monster makes of itself (Infermon) is marked too, so more than ten can
 stand. The model's next GENERATE clears the mark. It is simulation state: part
 of the tick state (6.13.2), so a player who joins in the middle of a
@@ -4558,9 +4558,10 @@ monster raises neither `enemy_defeated` nor `critical_hit`, the port events from
 which achievements, quests and the board of defeated enemies count.
 
 **When they go** (`Engine::staff_monster_rule`, before the step's operations):
-all of them once a boss stands, and one that was in the air for 360 steps (6 s),
-because nobody could defeat it and a wave that needs its model would never end.
-Neither gives a reward. A monster that goes this way or by a clear takes its
+all of them once a boss stands, and any that stay airborne or at zero HP for
+360 steps (6 s). This frees the model for the stage's own waves even when a
+guest's attack stalls during death. Removal itself pays nothing.
+A monster that goes this way or by a clear takes its
 status icons with it (`ModelCtrlManager::end_status`). The monsters belong to
 the stage and not to the admin: they stay when the admin leaves as a guest.
 
