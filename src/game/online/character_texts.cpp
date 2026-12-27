@@ -101,6 +101,8 @@ std::string plain_name(std::string_view name) {
         const bool three = (at(0) & 0xF0) == 0xE0 && (at(1) & 0xC0) == 0x80 && (at(2) & 0xC0) == 0x80;
         if (three && code >= 0xFF01 && code <= 0xFF5E) out += char(code - 0xFEE0);
         else if (three && code == 0x3000) out += ' ';
+        else if (three && code == 0x30FC) out += '-'; // (the name entry's long dash and middle dot: no font of the menu has them)
+        else if (three && code == 0x30FB) out += '.';
         else {
             out += name[i++];
             continue;

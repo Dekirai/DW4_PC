@@ -1877,6 +1877,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // saves/online/<account>/online_card.dat is only its crash-recovery copy),
     // card B is absent; every engine of the session plays from it, never from
     // the player's own saves.
+    std::vector<std::string> failed_start_notices; // what a start that failed has to tell (a save that went up or was kept aside)
     auto open_room = [&](dw4::game::OnlineRoom room, std::unique_ptr<dw4::game::online::HttpWorker> http, bool created,
                          std::string& error) -> bool {
         std::cout << "online: the world as " << room.account << " (box " << room.box << ", camera " << room.settings.camera_mode << ", light "
@@ -1923,9 +1924,16 @@ int run(const Options& options, dw4::game::Settings& settings) {
             online.reset();
             return false;
         }
+        const auto end_start = [&] {
+            failed_start_notices = online->take_notices();
+            if (auto* character = online->character())
+                for (auto& notice : character->take_notices()) failed_start_notices.push_back(std::move(notice));
+            for (const auto& notice : failed_start_notices) std::cout << "online: " << notice << '\n';
+            online.reset();
+        };
         if (!online->load_character(online_folder, DW4_PC_VERSION, error)) {
             online->leave(0.0);
-            online.reset();
+            end_start();
             return false;
         }
         const bool granted = online->character()->kuzuhamon_unlocked();
@@ -1933,7 +1941,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             error = online->session().close_reason();
             online->replaced();
             online->leave(0.0);
-            online.reset();
+            end_start();
             return false;
         }
         // (A game without the form's model plays her all the same, as her actor looks: ExtraFormView::missing_model.)
@@ -2936,6 +2944,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             auto run = dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded);
             run.assisted = last_gate != dw4::game::AchievementGate::open && !best_times_test;
             run.randomizer = randomized();
+            run.now = steady_seconds();
             auto result = run_tracker.observe(run, events);
             if (result) {
                 // The best times of this device (best_times.hpp), online too: saved at once.
@@ -5613,6 +5622,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         online.reset();
                         offline_title();
                         lobby->session_failed("The online game could not start: " + error);
+                        for (auto& notice : failed_start_notices)
+                            toasts.push_back({"Online", std::move(notice), std::chrono::steady_clock::now() + std::chrono::seconds(10)});
+                        failed_start_notices.clear();
                     }
                 }
                 if (ui_script.active()) {

@@ -515,6 +515,8 @@ void home(online::OnlineLobby& lobby) {
     if (lobby.shows_boxes()) {
         ImGui::SameLine();
         if (button("Your characters", !lobby.busy())) lobby.go(Screen::characters);
+    } else if (const auto why = lobby.characters_missing(); !why.empty()) {
+        wrapped_colored(kWarn, why);
     }
     if (button("Settings", !lobby.busy())) lobby.go(Screen::settings);
     ImGui::SameLine();

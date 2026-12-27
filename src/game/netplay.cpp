@@ -379,6 +379,12 @@ void NetSession::broadcast(std::uint8_t type, const std::vector<std::uint8_t>& p
         if (peer->hello && peer->slot != except_slot) send(*peer, type, payload);
 }
 
+// The slot plays on released from this step on, and nobody sends a stop for a gesture of whoever left.
+void NetSession::gone_from(int slot, std::uint64_t frame) {
+    left_from_[std::size_t(slot)] = frame;
+    if (started_ && slot != slot_) gestures_.push_back({slot, GestureOp::stop, 0, frame});
+}
+
 void NetSession::drop_peer(Peer& peer) {
     if (peer.closed) return;
     peer.closed = true;
@@ -395,7 +401,7 @@ void NetSession::drop_peer(Peer& peer) {
     } else if (role_ == Role::host && peer.slot > 0 && peer.hello) {
         // The slot plays on released from the first step it never sent.
         const std::uint64_t from = peer.last_frame + 1;
-        left_from_[std::size_t(peer.slot)] = from;
+        gone_from(peer.slot, from);
         Writer leave;
         leave.u8(std::uint8_t(peer.slot));
         leave.u64(from);
@@ -407,7 +413,7 @@ void NetSession::drop_peer(Peer& peer) {
     } else if (role_ == Role::guest) {
         // Without the host every other player stops where the host was.
         for (int slot = 0; slot < 4; ++slot)
-            if (slot != slot_ && joined_[std::size_t(slot)] && !left_from_[std::size_t(slot)]) left_from_[std::size_t(slot)] = peer.last_frame + 1;
+            if (slot != slot_ && joined_[std::size_t(slot)] && !left_from_[std::size_t(slot)]) gone_from(slot, peer.last_frame + 1);
         messages_.push_back("The host left; playing on alone.");
     }
 }
@@ -624,7 +630,7 @@ void NetSession::handle(Peer& peer, std::uint8_t type, const std::vector<std::ui
     case kLeave: {
         const int slot = r.u8();
         const auto from = r.u64();
-        if (slot >= 0 && slot < 4) left_from_[std::size_t(slot)] = from;
+        if (slot >= 0 && slot < 4) gone_from(slot, from);
         messages_.push_back("Player " + std::to_string(slot + 1) + " left the session.");
         break;
     }

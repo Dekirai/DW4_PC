@@ -1521,6 +1521,8 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
         Row& all = b.action("online.home.characters", "Your characters", [&lobby] { lobby.go(Screen::characters); });
         all.locked = wait;
         all.desc = "Play another one, start a new one, erase one or bring one back.";
+    } else if (const auto why = lobby.characters_missing(); !why.empty()) {
+        b.info(why, InfoTone::warn);
     }
     b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;

@@ -3,6 +3,7 @@
 // run from steps and events.
 #include "run_tracker.hpp"
 
+#include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -100,6 +101,7 @@ struct Game {
     }
     void one(std::vector<Event> events) {
         ++step.tick;
+        step.now += 1.001 / 60.0;
         if (auto result = tracker.observe(step, events)) results.push_back(*result);
     }
     void play(int steps) {
@@ -468,6 +470,33 @@ void whose_row() {
         const auto result = game.take("late floor");
         check(result.start == RunStart::from_start && result.rows[0].counted && !result.rows[1].counted, "late on a later floor");
     }
+    { // The group fights on while a member is on its way to the next floor: that time is the run's, too, but never more than the floor is old.
+        for (const auto& [away, old, more] : {std::tuple{25.0, 9000, 1538}, std::tuple{25.0, 600, 600}, std::tuple{0.0, 9000, 40}}) {
+            Game game;
+            group(game);
+            game.enter("dng101b1");
+            game.play(599);
+            game.step.late = true;
+            game.step.late_tick = old;
+            game.step.now += away;
+            game.enter("dng101b2", false);
+            game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+            const auto result = game.take("late floor's time");
+            check(result.ranked && std::abs(result.milliseconds - time_of(600 + more + 2)) <= 17,
+                  "away " + std::to_string(away) + " s on a floor of " + std::to_string(old) + " steps: " + std::to_string(result.milliseconds));
+        }
+    }
+    { // The first floor of a run that is not from the start counts from the own first step.
+        Game game;
+        group(game);
+        game.enter("stagML11");
+        game.step.late = true;
+        game.step.late_tick = 9000;
+        game.step.now += 25.0;
+        game.enter("dng101b1", false);
+        game.one({hit(0, 5, 5, "e_blosso", true), boss("blosso")});
+        check(game.take("a joiner's time").milliseconds == time_of(2), "a joiner's own time");
+    }
     { // A catch-up: ticks without events. The time is true, the own row too, the others' are not. (It stays in its visit: run_step_tests.cpp.)
         Game game;
         group(game);
@@ -738,6 +767,28 @@ void totals() {
         check(!late.rows[2].counted && late.rows[2].damage == 0 && !joined_later(late, late.rows[2]), "an older game's member: what was seen since is not the run");
         check(late.rows[3].counted && late.rows[3].damage == 5 && joined_later(late, late.rows[3]), "another who joined later");
         check(run_best(late).damage == 0, "no half comparison");
+    }
+    { // A host in an old visit, 45 minutes in, and a friend for the last three: "since you joined" stays what was counted since then.
+        RunResult friends;
+        friends.dungeon = "dng101";
+        friends.start = RunStart::since_joined;
+        friends.milliseconds = time_of(10800);
+        friends.rows = {{"Kim", 0, false, true, 50, 1, 9, 11}, {"Lee", 1, true, true, 40, 2, 8, 12, true}};
+        check(take_totals(friends, {11, "dng101", 161838, false, 2, 90000, 400, 999}), "the host's row");
+        check(friends.start == RunStart::since_joined && friends.milliseconds == time_of(10800), "the time since the join: " + run_time_text(friends.milliseconds));
+        check(friends.rows[0].counted && friends.rows[0].damage == 50 && run_best(friends).damage == 1 && !joined_later(friends, friends.rows[0]),
+              "and the numbers since then");
+        // The host's own table: the friend came later, one who was there all the time did not.
+        RunResult hosts;
+        hosts.dungeon = "dng101";
+        hosts.start = RunStart::not_from_start;
+        hosts.milliseconds = time_of(161838);
+        hosts.rows = {{"Kim", 0, true, true, 90000, 400, 999, 11}, {"Lee", 1, false, false, 0, 0, 0, 12}, {"Sam", 2, false, true, 70, 1, 5, 13}};
+        check(take_totals(hosts, {12, "dng101", 10800, false, 2, 40, 2, 8}) && take_totals(hosts, {13, "dng101", 161830, false, 2, 77, 1, 5}), "both rows");
+        check(take_totals(hosts, {12, "dng101", 10800, false, 2, 40, 2, 8}), "told twice");
+        check(hosts.rows[1].counted && hosts.rows[1].damage == 40 && joined_later(hosts, hosts.rows[1]) && !joined_later(hosts, hosts.rows[2]) &&
+                  !joined_later(hosts, hosts.rows[0]),
+              "who joined later is marked");
     }
 
     RunTracker tracker;

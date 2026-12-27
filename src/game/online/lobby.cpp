@@ -301,7 +301,8 @@ void OnlineLobby::update(double now, bool shown) {
     if (screen_ == Screen::quests && now - quests_at_ >= 10.0) refresh_quests();
     if (screen_ == Screen::friends && ((!friends_ && friends_error_.empty()) || now - friends_at_ >= 10.0))
         refresh_friends();
-    if (screen_ == Screen::characters && now - characters_at_ >= 10.0) refresh_characters();
+    // (The home page has no "Your characters" without a list: one that failed after the login is asked again there, too.)
+    if ((screen_ == Screen::characters || (screen_ == Screen::home && !characters_)) && now - characters_at_ >= 10.0) refresh_characters();
     if ((screen_ == Screen::home || screen_ == Screen::playing) && !in_flight(Call::world) && now - counts_at_ >= config_.world_interval) refresh_world();
 }
 

@@ -479,12 +479,23 @@ void gestures() {
     const GestureMessage wave{0, GestureOp::by_itself, 2, 40}, stop{1, GestureOp::stop, 3, 41};
     check(heard[0] == std::vector{stop} && heard[1] == std::vector{wave} && heard[2].size() == 2, "the host's reaches both guests");
     check((heard[2] == std::vector{wave, stop} || heard[2] == std::vector{stop, wave}) && host.take_gestures().empty(), "each once");
+    // Who leaves with a gesture that stays says no stop: from the first step it never sent, its slot has none any more.
+    third.submit_local(20, {});
+    third.send_gesture(GestureOp::stays, 3, 20);
+    listen_for(2);
     third.close();
-    check(passes([&] { return host.take_message().find("left the session") != std::string::npos; }), "the host hears that a guest left");
+    listen_for(2);
+    const std::vector<GestureMessage> third_left{{2, GestureOp::stop, 0, 21}};
+    check(heard[0] == third_left && heard[1] == third_left, "a guest that left dances nowhere any more");
+    check(host.take_message().find("left the session") != std::string::npos, "the host hears that a guest left");
     check(host.others_here(), "one guest is still here");
-    second.close();
-    check(passes([&] { return !host.others_here(); }), "nobody is left");
+    host.submit_local(30, {});
+    host.send_gesture(GestureOp::stays, 3, 30);
+    listen_for(1);
     host.close();
+    listen_for(1);
+    check(heard[1] == std::vector<GestureMessage>{{0, GestureOp::stop, 0, 31}} && !second.others_here(), "nor does a host that left");
+    second.close();
 }
 
 // A guest that names another slot than its own is not believed, and a message
@@ -520,7 +531,9 @@ void forged_gesture() {
         host.poll();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
-    check(!host.others_here() && host.take_gestures().empty(), "a cut one ends the connection");
+    // No input frame ever arrived. Disconnecting releases slot 1 from the first step.
+    check(!host.others_here() && host.take_gestures() == std::vector<GestureMessage>{{1, GestureOp::stop, 0, 1}},
+          "a cut one ends the connection and delivers only the local stop");
     close_raw(guest);
     host.close();
 }

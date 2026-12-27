@@ -101,6 +101,7 @@ private:
     void handle(Peer& peer, std::uint8_t type, const std::vector<std::uint8_t>& payload);
     void store_input(int slot, std::uint64_t frame, const PadSample& sample);
     void drop_peer(Peer& peer);
+    void gone_from(int slot, std::uint64_t frame);
 
     Role role_ = Role::offline;
     bool started_{};
