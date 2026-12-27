@@ -110,7 +110,7 @@ void post_departure(Engine& engine, const std::string& stage, int point) {
 std::string settings_text(const RoomSettings& s) {
     char line[160];
     std::snprintf(line, sizeof line, "diff %d cam %d light %d rand %u/%d/%d/%d", s.difficulty, s.camera_mode, s.light_mode,
-                  s.rand_seed, s.rand_enemies, s.rand_zones, s.rand_drops ? 1 : 0);
+                  s.run.seed, s.run.enemies(), s.run.zones(), s.run.drops() ? 1 : 0);
     return line;
 }
 
@@ -320,21 +320,15 @@ void settings_probe() {
     // (Fast loading is no setting: every online engine loads fast, engine::online_cheats.)
     RoomSettings base; // Normal, camera 0, light 1, no randomizer
     RoomSettings rand = base;
-    rand.rand_seed = 4242;
-    rand.rand_enemies = 1;
-    rand.rand_zones = 1;
-    rand.rand_drops = true;
+    rand.run = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::kPresetFull};
     RoomSettings rand_other = rand;
-    rand_other.rand_seed = 777;
+    rand_other.run.seed = 777;
     RoomSettings drops = base;
-    drops.rand_seed = 4242;
-    drops.rand_drops = true;
+    drops.run = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::loot_places};
     RoomSettings enemies = base;
-    enemies.rand_seed = 4242;
-    enemies.rand_enemies = 2;
+    enemies.run = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
     RoomSettings zones = base;
-    zones.rand_seed = 4242;
-    zones.rand_zones = 1;
+    zones.run = dw4::engine::randomizer::legacy_run(4242, false, 0, 1);
     RoomSettings hard = base;
     hard.difficulty = 2;
     RoomSettings camera = base;
@@ -511,7 +505,7 @@ void settings_probe() {
         const auto& c = engine.cheats();
         char text[160];
         std::snprintf(text, sizeof text, "diff %d cam %d light %d fast %d rand %u/%d/%d drops %u", s->difficulty, s->camera_mode, s->light_mode,
-                      c.fast_loading ? 1 : 0, c.rand_seed, c.rand_enemies, c.rand_zones, c.drop_seed);
+                      c.fast_loading ? 1 : 0, c.randomizer.seed, c.randomizer.enemies(), c.randomizer.zones(), c.randomizer.drops() ? c.randomizer.seed : 0u);
         r.held = text;
         engine.set_online(OnlineRules{});
         return r;
@@ -651,8 +645,7 @@ RedirectRun run_redirect(const std::string& first_target, int first_point, Redir
 void redirect_probe() {
     RoomSettings base;
     RoomSettings zones = base;
-    zones.rand_seed = 4242;
-    zones.rand_zones = 1;
+    zones.run = dw4::engine::randomizer::legacy_run(4242, false, 0, 1);
     auto report = [](const RedirectRun& ref, const RedirectRun& r, const std::string& name) {
         std::size_t first_byte = 0;
         const bool same = r.canonical == ref.canonical;
@@ -703,7 +696,7 @@ void redirect_probe() {
             {RedirectAt::park_stage_only, "of the stage only, at the park"},
         };
         for (const auto& [where, text] : places) {
-            if (g.settings.rand_zones && where != RedirectAt::park) continue;
+            if (g.settings.run.zones() && where != RedirectAt::park) continue;
             const auto r = run_redirect(g.other, g.other_point, where, "stagml11", 3, g.settings, g.setup, ref.teardown_fields);
             report(ref, r, std::string(g.name) + ": NEXTSTAGE " + g.other + " point " + std::to_string(g.other_point) + ", redirect " + text);
         }
@@ -934,7 +927,7 @@ std::string held_settings(Engine& engine) {
     const auto& c = engine.cheats();
     char text[160];
     std::snprintf(text, sizeof text, "diff %d cam %d light %d fast %d rand %u/%d/%d drops %u", s->difficulty, s->camera_mode, s->light_mode,
-                  c.fast_loading ? 1 : 0, c.rand_seed, c.rand_enemies, c.rand_zones, c.drop_seed);
+                  c.fast_loading ? 1 : 0, c.randomizer.seed, c.randomizer.enemies(), c.randomizer.zones(), c.randomizer.drops() ? c.randomizer.seed : 0u);
     return text;
 }
 
@@ -1148,9 +1141,7 @@ void guestnew_probe() {
     RoomSettings host_hard = base;
     host_hard.difficulty = 1;
     RoomSettings host_rand = host_hard;
-    host_rand.rand_seed = 4242;
-    host_rand.rand_enemies = 1;
-    host_rand.rand_drops = true;
+    host_rand.run = {4242, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::kPresetLight};
     RoomSettings host_modes = host_rand;
     host_modes.camera_mode = 1;
     host_modes.light_mode = 0;
@@ -1459,8 +1450,7 @@ Run run(int identity, int zones, const std::string& go_stage, int go_point, std:
         sys->players[std::size_t(s)].digimon = species[s];
     }
     if (zones) {
-        engine.cheats().rand_seed = 4242;
-        engine.cheats().rand_zones = std::uint8_t(zones);
+        engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(4242, false, 0, zones);
     }
     OnlineRules rules;
     rules.enabled = true;
