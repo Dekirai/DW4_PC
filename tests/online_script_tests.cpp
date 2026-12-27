@@ -38,12 +38,15 @@ void parse_steps() {
                                             "chat /w bob  hi until or fail \n"
                                             "party invite kim\n"
                                             "idle until follow=offer fail follow=none,frames>=9\n"
-                                            "party cancelfollow\n");
+                                            "party cancelfollow\n"
+                                            "fight 440 20 60 ranged until frames>=600 fail dead\n");
     OnlineScript script;
     std::string error;
     check(script.load(path, error), "the script loads: " + error);
     const auto& steps = script.steps();
-    check(steps.size() == 11, "eleven steps (comments and empty lines skipped)");
+    check(steps.size() == 12, "twelve steps (comments and empty lines skipped)");
+    check(steps[11].action == "fight" && steps[11].args.size() == 4 && steps[11].args[3] == "ranged",
+          "the ranged fight keeps the target and the optional shooting mode");
     check(steps[0].action == "campaign" && steps[0].line == 2, "line numbers count every line");
     check(steps[0].until.size() == 1 && steps[0].until[0].size() == 2, "one group of two conditions");
     check(steps[0].until[0][0].key == "stage" && steps[0].until[0][0].op == "=" && steps[0].until[0][0].text == "stagml11", "stage=NAME");

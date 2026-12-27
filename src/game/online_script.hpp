@@ -37,6 +37,7 @@
 //                       striking the enemies that come near), answering an
 //                       exit prompt that asks this member as "mat"
 //   fight [X Z R]       attack the nearest living enemy (within R of (X, Z))
+//   fight X Z R ranged  shoot from further away, pointing the stick 5 degrees off target
 //   wander X Z R        walk between points within R of (X, Z), fighting
 //                       enemies that come near
 //   loot X Z R          wander, and pick up what lies within 60 units: over

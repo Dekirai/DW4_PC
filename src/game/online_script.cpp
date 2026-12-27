@@ -958,6 +958,27 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         const auto* enemy = nearest_enemy(wander ? position(*me).x : cx, wander ? position(*me).z : cz, wander ? 25.0f : r);
         if (enemy && control) {
             const auto at = position(*enemy);
+            // Test the launch angle while the shot has room to fly. Aim
+            // the stick five degrees to the side, without asking the engine
+            // whether help is on or changing the shot or the enemy.
+            if (!wander && step.args.size() == 4 && step.args[3] == "ranged") {
+                const auto here = position(*me);
+                const float distance = flat(at, here);
+                if (distance > 78.0f) {
+                    walk_to(engine, *me, at.x, at.z, 70.0f, frame, out);
+                    return out;
+                }
+                if (distance >= 20.0f) {
+                    const float dx = at.x - here.x, dz = at.z - here.z;
+                    constexpr float side = .08749f; // tan(5 degrees)
+                    out.walk = true;
+                    out.x = at.x + dz * side;
+                    out.z = at.z - dx * side;
+                    out.reach = 0.0f;
+                    if (frame % 20 < 3) out.buttons |= dw4::pad_button::a;
+                    return out;
+                }
+            }
             if (flat(at, position(*me)) > 12.0f) walk_to(engine, *me, at.x, at.z, 12.0f, frame, out);
             if (flat(at, position(*me)) < 20.0f && frame % 20 < 3) out.buttons |= dw4::pad_button::a;
             return out;
