@@ -731,6 +731,7 @@ void player_card(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive& l
     }
     { online::look::Name name(who->style); ImGui::SeparatorText(who->name.c_str()); }
     if (who->level > 0) ImGui::TextDisabled("Lv %d   %s", who->level, area_line(who->stage).c_str());
+    if (const auto rules = live.card_rules(who->style); !rules.empty()) wrapped_disabled(rules.c_str());
     const auto focus = [&] {
         if (s.card_focus && !ImGui::IsWindowAppearing()) {
             ImGui::SetKeyboardFocusHere();
@@ -926,6 +927,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
         label_cell("Host");
         if (live->is_host) ImGui::TextColored(kAccent, "you");
         else ImGui::TextUnformatted(live->host_name.c_str());
+        if (!live->run_line.empty()) wrapped_disabled(live->run_line.c_str());
         label_cell("Visibility");
         const int vis = std::clamp(live->visibility, 0, 2);
         if (live->is_host) {
@@ -1251,6 +1253,7 @@ void chat_keys_popup(OnlineUiState& s) {
 
 void online_menu_closed(OnlineUiState& s) {
     close_chat_keys(s);
+    s.rules_focus_at = -1;
     s.keyboard.open = false;
     s.keyboard.target = nullptr;
     s.chat_write_focus = ChatPlace::none;
@@ -1480,18 +1483,31 @@ void draw_party_section(OnlineUiState& s, bool touch) {
         s.party_row = 0;
         return;
     }
-    if (touch && f.follow != 0) {
+    if (f.asking_rules()) {
+        // The F1 Online tab and the lower screen share the question, not
+        // the cursor. A new question always starts on Back.
+        ImGui::PushID(("rules." + std::to_string(f.follow)).c_str());
+        ImGui::SeparatorText("Randomizer");
+        const auto first = f.follow_text.find('\n');
+        wrapped_colored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), f.follow_text.substr(0, first));
+        if (first != std::string::npos) wrapped(f.follow_text.c_str() + first + 1);
+        const bool ready = f.can_answer();
+        if (!touch && ready && s.rules_focus_at != f.follow_shown_at) {
+            s.rules_focus_at = f.follow_shown_at;
+            ImGui::SetKeyboardFocusHere();
+        }
+        if (button("Back##rules", ready, true)) s.party_ask.answer_follow(f, false);
+        ImGui::SameLine();
+        if (button("Join##rules", ready)) s.party_ask.answer_follow(f, true);
+        ImGui::PopID();
+        return;
+    }
+    if (touch && f.follow != 0 && !f.rule_question) {
         // (Protocol 58: the popup's two buttons under the finger too.)
         wrapped_colored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), f.follow_text);
-        if (button(f.rule_question ? "Back##rules" : "Follow##followprompt", f.connected, true)) {
-            s.party_ask.follow = f.rule_question ? 2 : 1;
-            s.party_ask.follow_id = f.follow;
-        }
+        if (button("Follow##followprompt", f.connected, true)) s.party_ask.answer_follow(f, true);
         ImGui::SameLine();
-        if (button(f.rule_question ? "Join##rules" : "Stay##followprompt", f.connected)) {
-            s.party_ask.follow = f.rule_question ? 1 : 2;
-            s.party_ask.follow_id = f.follow;
-        }
+        if (button("Stay##followprompt", f.connected)) s.party_ask.answer_follow(f, false);
     }
     if (touch) {
         // (The lower screen: a header above the chat, its count or the open invite in the label.)

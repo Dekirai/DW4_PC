@@ -193,6 +193,19 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
     // else as first. DW4_ONLINE_AUTOCHOICE_DELAY_MS waits before the
     // answer (a picture of the prompt); DW4_ONLINE_TEST_GATE_FORM=0 turns the
     // gate form off (every arrival gets the loading-screen form, W11b).
+    if (const char* answers = std::getenv("DW4_ONLINE_TEST_RULES")) {
+        std::string_view list(answers);
+        while (!list.empty()) {
+            const auto comma = list.find(',');
+            const auto answer = list.substr(0, comma);
+            if (answer != "yes" && answer != "no") {
+                config.test_rules.clear();
+                break;
+            }
+            config.test_rules.push_back(answer == "yes");
+            list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
+        }
+    }
     if (const char* choice = std::getenv("DW4_ONLINE_AUTOCHOICE")) {
         // (A list "back,first": one answer per prompt, the last one stays.)
         const auto parse = [](std::string_view c) {

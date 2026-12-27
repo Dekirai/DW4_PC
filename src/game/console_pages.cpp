@@ -1854,6 +1854,7 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
         host.right = live->is_host ? std::string("you") : live->host_name;
         host.right_tone = live->is_host ? InfoTone::ok : InfoTone::normal;
         below = "online.instance.host";
+        if (!live->run_line.empty()) b.info(live->run_line);
         const int vis = std::clamp(live->visibility, 0, 2);
         if (live->is_host) {
             b.choice("online.instance.visibility", "Visibility", {online_visibility_name(0), online_visibility_name(1), online_visibility_name(2)}, vis,
@@ -2105,6 +2106,47 @@ void party_invite_row(Builder& b, OnlineUiState& ui, const std::string& id, std:
     if (const std::string* why = ui.party.grey_of(member)) r.locked = *why;
 }
 
+// The same pending question on Online and Party, including /tp without a party.
+// Only its two answers are active. Left / Right selects, A chooses, B goes back.
+void online_rules(Builder& b, OnlineUiState& ui) {
+    State& st = b.st;
+    const auto& f = ui.party;
+    b.page.title = "Randomizer";
+    const auto first = f.follow_text.find('\n');
+    b.info(f.follow_text.substr(0, first), InfoTone::violet);
+    if (first != std::string::npos) b.info(f.follow_text.substr(first + 1), InfoTone::normal);
+    Row& r = b.add(RowKind::cells, "online.rules", "Answer");
+    const bool ready = f.can_answer();
+    const bool opened = ui.rules_focus_at != f.follow_shown_at || st.nav.focus_id != r.id;
+    if (opened || !ready) {
+        ui.rules_focus_at = f.follow_shown_at;
+        st.nav.focus_id = r.id;
+        st.nav.focus = -1;
+        st.nav.cells.erase(r.id); // no remembered Join
+        st.nav.scroll = 0;
+        st.buttons.latch();
+    }
+    // The tap resolves on release. A finger down before the question or
+    // during the guard must never activate the cell under it afterwards.
+    for (auto& t : st.touch)
+        if (t.has_press && t.active && t.pressed.kind == Hit::cell_button &&
+            (opened || t.active->started() < f.follow_shown_at + PartyFacts::kRulesGuard))
+            t.active->take_long();
+    const auto reply = [&st, &ui](bool yes) {
+        ui.party_ask.answer_follow(ui.party, yes);
+        st.buttons.latch();
+    };
+    Cell back, join;
+    back.label = "Back";
+    join.label = "Join";
+    if (!ready) back.locked = join.locked = "Read the rules before joining.";
+    back.run = [reply] { reply(false); };
+    join.run = [reply] { reply(true); };
+    r.cells = {back, join};
+    r.on_back = back.run;
+    r.back_hint = "Back";
+}
+
 // P2: F1 > Online > Party while a world session runs: the open invite (A
 // accepts, B declines), the members (the leader marked, where they are,
 // level and HP; the leader's A on another member: Promote and Remove), the
@@ -2280,6 +2322,7 @@ void online_card(Builder& b, std::uint32_t member, bool reasons) {
     b.section(who->name);
     b.page.rows.back().name_style = who->style;
     if (who->level > 0) b.info("Lv " + std::to_string(who->level) + "   " + area_line(who->stage), InfoTone::normal);
+    if (const auto rules = live->card_rules(who->style); !rules.empty()) b.info(rules);
     if (reasons) {
         b.info("Report " + who->name + " for:", InfoTone::normal);
         // (Offensive chat, reason 5, after the four older reasons here.)
@@ -2896,6 +2939,11 @@ void build_page(State& st, HostView& view, Page& page) {
     } else if (root == "lexicon") {
         lexicon_page(b, sub);
     } else if (root == "online") {
+        if ((sub.empty() || sub == "party") && b.a.online_ui && b.a.online_ui->party.asking_rules() &&
+            st.nav.modal.kind == ModalKind::none) {
+            online_rules(b, *b.a.online_ui);
+            return;
+        }
         // (A UI test run's "card NAME": the member's card page, built now.)
         if (sub.empty() && online_card_request(b)) {
             build_page(st, view, page);

@@ -126,6 +126,9 @@ struct SessionConfig {
     // takes the next answer, the last one stays (W30c: B, then the first row).
     std::vector<AutoChoice> auto_sequence;
     double auto_choice_delay = 0;
+#ifdef DW4_ONLINE_DEV
+    std::vector<std::uint8_t> test_rules;
+#endif
     // A stage folder as the player reads it ("Dry Land: Mummy Desert"; the
     // game's area table). Unset: the folder.
     std::function<std::string(std::string_view)> stage_name;
@@ -405,6 +408,7 @@ public:
     bool in_instance() const { return wid_ != 0; }
     bool is_host() const { return wid_ != 0 && host_ == member_id_; }
     std::uint32_t host() const { return host_; }
+    bool mixed_world() const { return wid_ != 0 && mixed_world_; }
     // The instance's members for the Discord party and the F1 page: the
     // players of INSTANCE_INFO (1 at home).
     int instance_players() const;
@@ -1209,6 +1213,7 @@ private:
     // Round I1a: the world (19.18). The instance this engine is in (BARRIER_OK),
     // its host, how this member came into it (the toast waits for
     // INSTANCE_INFO), the relay's description of it, the members' flags.
+    bool mixed_world_{};
     std::uint32_t wid_ = 0, host_ = 0;
     std::optional<wire::Arrival> arrival_pending_;
     wire::Visibility arrival_visibility_{};

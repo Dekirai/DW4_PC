@@ -15,6 +15,7 @@
 #include "online/chat_page.hpp"
 #include "online/http.hpp"
 #include "online/lobby.hpp"
+#include "online/look.hpp"
 
 struct ImFont;
 
@@ -28,10 +29,10 @@ namespace dw4::game {
 
 // In place of the online settings' randomizer (online::online_settings).
 inline constexpr const char* kOnlineRandomizerNote =
-    "There is no randomizer online for now. It comes back in a later version, as a choice when you make a new Digimon.";
+    "Online, choose Normal, Light or Full when you create a Digimon. The host's rules apply when you join a game.";
 // Why the offline randomizer's rows are locked: in the online world, and in a LAN game (`session`: either of them).
 inline constexpr const char* randomizer_lock(bool session, bool online_world) {
-    return !session ? "" : online_world ? "There is no randomizer online for now." : "On LAN, the host's settings apply.";
+    return !session ? "" : online_world ? "Online, choose Normal, Light or Full when you create a Digimon." : "On LAN, the host's settings apply.";
 }
 
 // The running world session as this machine's session sees it (the relay's
@@ -53,6 +54,14 @@ struct RoomLive {
     // visibility (0 Public, 1 Friends, 2 Private), whether this member hosts it.
     std::uint32_t wid = 0, host = 0;
     std::string host_name;
+    std::string run_line;
+    // The host chooses the world. The R on a card always describes the character.
+    std::string card_rules(std::uint32_t style) const {
+        if (style & online::look::randomizer)
+            return run_line.empty() ? "Randomizer Digimon in a normal game. Results count as Randomizer."
+                                    : "Randomizer Digimon. " + run_line;
+        return run_line.empty() ? "" : "Normal Digimon. " + run_line;
+    }
     int visibility = 0;
     bool is_host = false;
     bool may_remove = false;             // round I1b: the host, or staff playing in the instance (Remove on the player card)
@@ -140,9 +149,15 @@ struct PartyFacts {
         std::uint32_t style = 0;
     };
     std::vector<Row> rows;               // in the order they joined
-    // The follow popup while it shows (0: none), for the lower screen.
+    // The lower screen's follow offer, or the rules question in all three menus.
     std::uint32_t follow = 0;
     bool rule_question = false;
+    double follow_shown_at = 0, follow_now = 0;
+    static constexpr double kRulesGuard = 0.5;
+    bool asking_rules() const { return active && connected && rule_question && follow != 0; }
+    bool can_answer() const {
+        return active && connected && follow != 0 && (!rule_question || follow_now - follow_shown_at >= kRulesGuard);
+    }
     std::string follow_text;             // "Follow kim to Dry Land?"
     std::uint32_t invite = 0;            // the open invite to this player (0: none)
     std::string invite_text;             // "kim invites you to a party."
@@ -170,8 +185,20 @@ struct PartyAsk {
     std::uint32_t promote = 0, remove = 0;
     std::uint32_t join = 0;              // *Join* on this member (the menu closes)
     bool join_cancel = false;            // *Cancel* of the running request
-    int follow = 0;                      // the lower screen's popup: 1 Follow, 2 Stay ...
-    std::uint32_t follow_id = 0;         // ... of this offer
+    int follow = 0;                      // 1 Follow / Join, 2 Stay / Back
+    std::uint32_t follow_id = 0;
+    double follow_shown_at = 0;
+    // The host sends this next frame. A reopened gate can have the same world id;
+    // it must not inherit the click. Both screens can draw in a single frame.
+    void answer_follow(const PartyFacts& f, bool yes) {
+        if (follow || !f.can_answer()) return;
+        follow = yes ? 1 : 2;
+        follow_id = f.follow;
+        follow_shown_at = f.follow_shown_at;
+    }
+    bool answers(std::uint32_t id, double shown_at) const {
+        return follow != 0 && follow_id == id && follow_shown_at == shown_at;
+    }
 };
 
 // Where the chat section shows: the F1 menu, the panels' window over the
@@ -287,6 +314,7 @@ struct OnlineUiState {
     // Remove of `party_row`); the member whose Promote / Remove show there.
     PartyFacts party;
     PartyAsk party_ask;
+    double rules_focus_at = -1; // select Back once when a rules question appears in the menu
     char party_name[24]{};
     int party_step = 0;
     std::uint32_t party_row = 0;

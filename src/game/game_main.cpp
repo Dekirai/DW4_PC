@@ -6251,6 +6251,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     room_live.is_host = session.is_host();
                     room_live.may_remove = session.may_remove();
                     room_live.host_name = session.member_name(session.host());
+                    if (session.mixed_world()) {
+                        room_live.run_line = engine.cheats().randomizer.zones()
+                            ? "Full rules. Loot, enemy waves and dungeon entrances are shuffled."
+                            : "Light rules. Loot and enemy waves are shuffled.";
+                    }
                     if (const auto& info = session.instance(); info && info->wid == session.wid()) {
                         room_live.visibility = int(info->visibility);
                         room_live.area = info->area;
@@ -6349,7 +6354,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (pask.leave && session.party_leave()) std::cout << "online: party leave at frame " << frame << '\n';
                     if (pask.promote && session.party_promote(pask.promote)) std::cout << "online: party promote at frame " << frame << '\n';
                     if (pask.remove && session.party_remove(pask.remove)) std::cout << "online: party remove at frame " << frame << '\n';
-                    // Protocol 58: *Join* (the menu closes: the way starts once the player is free), *Cancel*, the lower screen's popup.
+                    // Party travel, its offers and the rules question (Online, Party and the lower screen).
                     if (pask.join && session.follow_join(pask.join)) {
                         std::cout << "online: follow join at frame " << frame << '\n';
                         if (show_menu) online_ui.close_requested = true;
@@ -6357,7 +6362,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (pask.join_cancel && session.follow_cancel()) std::cout << "online: follow cancel at frame " << frame << '\n';
                     if (pask.follow) {
                         const auto* prompt = session.follow_prompt();
-                        if (prompt && prompt->id == pask.follow_id) session.follow_click(pask.follow == 1, now);
+                        if (prompt && session.connected() && pask.answers(prompt->id, prompt->shown_at)) {
+                            // follow_click consumes the prompt. A gate's Back returns to its row;
+                            // Join needs the menu closed before the party can depart.
+                            const bool resume = prompt->rules && (prompt->arrival || pask.follow == 1);
+                            if (session.follow_click(pask.follow == 1, now) && resume && show_menu) online_ui.close_requested = true;
+                        }
                     }
                     pask = {};
                     namespace pw = dw4::game::online::wire;
@@ -6393,9 +6403,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         party.rows.push_back(std::move(row));
                     }
                     party.follow = 0;
+                    party.rule_question = false;
                     if (const auto* prompt = session.follow_prompt()) {
                         party.rule_question = prompt->rules != 0;
                         party.follow = prompt->id;
+                        party.follow_shown_at = prompt->shown_at;
+                        party.follow_now = now;
                         party.follow_text = dw4::game::follow_prompt_text(*prompt);
                     }
                     party.invite = 0;
@@ -6960,7 +6973,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         online_tab_now = true;
                         const bool online_font = body_font && (lobby || online || online_ui.chat.active);
                         if (online_font) ImGui::PushFont(body_font, 16.0f);
-                        if (net.active() || net.in_lobby()) {
+                        const bool review_rules = online_ui.party.asking_rules();
+                        if (review_rules) {
+                            dw4::game::draw_party_section(online_ui);
+                        } else if (net.active() || net.in_lobby()) {
                             ImGui::SeparatorText(dw4::game::lan::kTitle);
                             dw4::game::draw_lan_page(lan_page, lan_facts(), online_ui);
                         } else if (lobby) {
@@ -6980,8 +6996,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // CH4: the Chat section (the log, the card, the channel,
                         // Write, the quick phrases) while a world session runs.
                         // P2: the Party section above it (the chat design 6).
-                        if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
-                        dw4::game::draw_chat_section(online_ui); // (without a session: closes what one left open)
+                        if (!review_rules) {
+                            if (online_ui.party.active) dw4::game::draw_party_section(online_ui);
+                            dw4::game::draw_chat_section(online_ui); // (without a session: closes what one left open)
+                        }
                         if (online_font) ImGui::PopFont();
                         // The LAN page under the online screens (offline): a
                         // header, closed until opened (DW4_MENU_EXPAND opens it,
@@ -7410,8 +7428,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         static const char* kVisibility[] = {"Public", "Friends", "Private"};
                         int vis = 0;
                         if (const auto& info = session.instance(); info && info->wid == session.wid()) vis = std::clamp(int(info->visibility), 0, 2);
-                        const std::string line = session.is_host() ? std::string("Instance: ") + kVisibility[vis] + "   {MENU} change"
+                        std::string line = session.is_host() ? std::string("Instance: ") + kVisibility[vis] + "   {MENU} change"
                                                                    : "Instance: " + session.member_name(session.host()) + "'s (" + kVisibility[vis] + ")";
+                        if (session.mixed_world()) line += "   Randomizer";
                         const ImVec2 display = ImGui::GetIO().DisplaySize;
                         const auto& style = ImGui::GetStyle();
                         const std::string joined = level_line.empty() ? line : own_window ? level_line + "   " + line : level_line;

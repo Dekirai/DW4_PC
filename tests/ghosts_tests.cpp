@@ -601,6 +601,12 @@ void lobby_looks() {
     const auto one = looks.draw("stagML02", 1, p, figures, {}, ring, false, false, 2);
     check(one && !one->state.depth_write && one->state.depth_test && one->state.blend_enabled && one->geometry->streamed, "a single depth-tested ring");
     const auto size = one->geometry->positions.size();
+    // StreamPack skips the upload if the same geometry still has the same serial.
+    // Moving the player leaves the vertex count unchanged.
+    const auto ring_serial = one->geometry->serial.value;
+    const auto moved = looks.draw("stagML02", 1, Vec3f{45, 0, 0}, figures, {}, ring, false, false, 2.1);
+    check(moved && moved->geometry->positions.size() == size && size > 0 && moved->geometry->positions.front().x > 39 &&
+          moved->geometry->serial.value != ring_serial, "the ring's new position reaches the renderer");
     check(size && one->geometry->colors.size() == size && (one->geometry->colors[0] & 0xFFFFFF) == 0xA8C060, "Jade in RGBA memory order");
     check(looks.draw("stagML02", 1, p, figures, {}, ring, true, false, 3)->geometry->positions.size() == size * 31, "own and thirty guests");
     check(looks.draw("stagML02", 1, p, figures, {}, ring, true, true, 4)->geometry->positions.size() == size * 11, "own and ten on handheld");

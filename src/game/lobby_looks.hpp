@@ -166,6 +166,9 @@ public:
         }
         std::erase_if(trails_, [now](const auto& entry) { return entry.second.seen != now; });
         if (mesh_.positions.empty()) return std::nullopt;
+        // The streamed buffer cache keys each part by address and serial.
+        // This mesh keeps its address while the figures and the effects move.
+        mesh_.serial.value = engine::GeometrySerial::next();
         mesh_.valid = mesh_.streamed = true;
         engine::DrawItem item;
         item.geometry = &mesh_;

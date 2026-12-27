@@ -559,11 +559,23 @@ void Session::poll(double now) {
     // relay ends a join that takes too long.)
     if (mode_ == Mode::parked && members(group_at_barrier_) == 1 && !observer_at_barrier_ && !boss_choice_ && !prompt_hold_ && now - parked_at_ > config_.barrier_timeout)
         barrier_fallback(now);
-    if (prompt_ && auto_answer_at_ >= 0 && now >= auto_answer_at_) auto_answer(now);
+    if (prompt_ && !follow_prompt_ && auto_answer_at_ >= 0 && now >= auto_answer_at_) auto_answer(now);
     if (join_toast_due_ >= 0 && now >= join_toast_due_) join_toast(now);
     if (leave_wanted_) send_pending_leave();
     tick_go(now);
     tick_follow(now);
+#ifdef DW4_ONLINE_DEV
+    if (!config_.test_rules.empty() && follow_prompt_ && follow_prompt_->rules && now - follow_prompt_->shown_at >= 0.6) {
+        const auto q = *follow_prompt_;
+        const bool yes = config_.test_rules.front() != 0;
+        if (follow_click(yes, now)) {
+            config_.test_rules.erase(config_.test_rules.begin());
+            std::printf("test: rules prompt path=%s answer=%s rules=%u options=%u\n",
+                        q.arrival ? (q.travel ? "travel" : "arrival") : "follow", yes ? "yes" : "no", unsigned(q.rules), unsigned(q.options));
+            std::fflush(stdout);
+        }
+    }
+#endif
     chat_timers(now);
     staff_held_check();
     if (staff_load_) {
@@ -1449,6 +1461,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
         level_arrival_.reset();
         level_told_ = level_passed_ = false;
     }
+    mixed_world_ = ok.wid && ok.settings.run.active();
     wid_ = ok.wid;
     host_ = ok.wid ? ok.host : 0;
     if (ok.decision == w::Decision::dissolve || ok.wid == 0) {
@@ -1540,6 +1553,11 @@ void Session::arrival_toast() {
     const auto arrival = *arrival_pending_;
     arrival_pending_.reset();
     const std::string host = host_name();
+    if (!is_host() && config_.character_run.active() && !mixed_world_) {
+        const std::string line = host + " plays the normal game. Your Randomizer settings rest here.";
+        chat_system(line, now_);
+        trace("%s", line.c_str());
+    }
     std::string host_stage;
     for (const auto& m : instance_->members)
         if (m.member == host_) host_stage = m.stage;

@@ -570,11 +570,44 @@ void comfort_switches() {
     check(Settings::parse(dw4::IniFile::parse(stored(shown))).travel_hint_shown, "the travel hint: once");
 }
 
+// Both menus and the lower screen post to the same queue, consumed next frame.
+void party_rule_answers() {
+    RoomLive room;
+    check(room.card_rules(0).empty() && room.card_rules(1).find("normal game") != std::string::npos, "a mixed character at a normal host");
+    room.run_line = "Full rules.";
+    check(room.card_rules(0) == "Normal Digimon. Full rules." && room.card_rules(1) == "Randomizer Digimon. Full rules.",
+          "the host chooses the world without changing anyone's character");
+    PartyFacts f;
+    f.active = f.connected = f.rule_question = true;
+    f.follow = 7;
+    f.follow_shown_at = 10.0;
+    f.follow_now = 10.499;
+    PartyAsk ask;
+    ask.answer_follow(f, true);
+    check(f.asking_rules() && !f.can_answer() && !ask.follow, "run menu: no Join during the first half second");
+    f.follow_now = 10.5;
+    ask.answer_follow(f, false);
+    ask.answer_follow(f, true);
+    check(ask.follow == 2 && ask.answers(7, 10.0), "run menu: another screen cannot override Back");
+    check(!ask.answers(8, 10.0) && !ask.answers(7, 11.0), "run menu: a new question, even about the same world, needs a new answer");
+    ask = {};
+    f.connected = false;
+    ask.answer_follow(f, true);
+    check(!f.asking_rules() && !ask.follow, "run menu: no Join on a lost link");
+    f.connected = true;
+    ask.answer_follow(f, true);
+    check(ask.follow == 1 && ask.answers(7, 10.0), "run menu: Join names the question the player reviewed");
+    f.rule_question = false;
+    check(!f.asking_rules(), "run menu: an ordinary party offer never replaces the Online page");
+    f.follow = 0;
+    check(!f.can_answer(), "run menu: no buttons after closing");
+}
+
 // Texts that hold for one place only.
 void notes() {
     const auto has = [](std::string_view text, std::string_view part) { return text.find(part) != text.npos; };
     check(!*randomizer_lock(false, false) && has(randomizer_lock(true, false), "the host's settings apply"), "the randomizer on LAN: the host's");
-    check(has(kOnlineRandomizerNote, randomizer_lock(true, true)), "in the online world there is none, as Online > Settings says");
+    check(has(kOnlineRandomizerNote, randomizer_lock(true, true)), "online, a character keeps its preset");
     check(has(gesture_back_note(true), "closes this menu, but does not open it"), "View / Back opens the wheel");
     check(has(gesture_back_note(false), "Back key opens and closes this menu") && !has(gesture_back_note(false), "View / Back"), "the Thor's SELECT");
 }
@@ -717,6 +750,7 @@ void play_rows() {
 int main() {
     try {
         ops_match_direct_assignment();
+        party_rule_answers();
         notes();
         comfort_switches();
         play_rows();
