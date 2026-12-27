@@ -39,7 +39,9 @@ struct RoomSettings {
     std::uint32_t rand_seed = 0;
     int rand_enemies = 0, rand_zones = 0;
     bool rand_drops = false;
-    bool randomizer() const { return rand_seed != 0 && (rand_drops || rand_enemies != 0 || rand_zones != 0); }
+    // The legacy JSON fields above never supply online rules. Only a ticket or a world message sets run.
+    engine::randomizer::Run run{};
+    bool randomizer() const { return run.active() || (rand_seed != 0 && (rand_drops || rand_enemies != 0 || rand_zones != 0)); }
     bool operator==(const RoomSettings&) const = default;
 };
 

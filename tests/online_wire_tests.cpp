@@ -137,7 +137,9 @@ void prompt_messages() {
     row.taken = 2;
     row.story_label = "Chapter 4, Hard";
     row.difficulty = 1;
-    row.settings = w::OptionRow::randomizer;
+    row.settings = w::OptionRow::randomizer | w::OptionRow::ask_rules;
+    row.rules = 2;
+    row.options = 25;
     row.ping = 41;
     row.members.push_back({"kim", 23, 4});
     o.rows.push_back(row);
@@ -441,7 +443,7 @@ void follow_messages() {
 }
 
 void world_messages() {
-    w::Settings settings{1, 1, 0, 1, 4242, 1, 1, 2};
+    w::Settings settings{1, 1, 0, 1, {4242, 2, 25}};
     {
         w::Writer wr;
         w::write_settings(wr, settings);

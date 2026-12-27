@@ -51,6 +51,7 @@
 //               keeps its own queue, Engine::online_staff)
 // Unknown event types are skipped (a newer server).
 #include "dw4/engine/online.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 #include "dw4/engine/online_story.hpp"
 #include "pad_wire.hpp"
 
@@ -343,10 +344,10 @@ inline constexpr std::uint8_t known = joinable | membership_safe | boss_lock | l
 // RoomSettings (to_wire / from_wire there).
 struct Settings {
     std::uint8_t difficulty{}, camera{}, light = 1, fast = 1;
-    std::uint32_t seed{};
-    std::uint8_t drops{}, enemies{}, zones{};
+    engine::randomizer::Run run; // world options only
     bool operator==(const Settings&) const = default;
 };
+bool valid_run(const engine::randomizer::Run& run, bool personal);
 void write_settings(Writer& w, const Settings& s);
 Settings read_settings(Reader& r);
 
@@ -624,6 +625,7 @@ struct Welcome {
     static constexpr std::uint8_t world = 8, seat_held = 16, staff = 32, equip_any = 64, kuzuhamon = 128;
     std::uint32_t wid{};
     std::uint8_t box = 1;
+    engine::randomizer::Run run{}; // the character's own, including its start weapon
 };
 struct Ticks {         // SEALED / LIVE: inst | visit | u32 first tick | u16 count | tick records
     std::uint32_t inst{}, visit{}, first{};
@@ -954,7 +956,7 @@ struct StaffDoneMsg {
 // own with it.
 enum class PartyOpKind : std::uint8_t {
     invite = 1, accept = 2, decline = 3, leave = 4, promote = 5, remove = 6,
-    follow_yes = 7, follow_no = 9, follow_join = 10, follow_cancel = 11, follow_moved = 12,
+    follow_yes = 7, follow_no = 9, follow_join = 10, follow_cancel = 11, follow_moved = 12, rules_yes = 13, rules_no = 14,
 };
 struct PartyOp {
     PartyOpKind op{};
@@ -994,13 +996,14 @@ enum class FollowOp : std::uint8_t {
     status = 3,       // id = request, member, name, stage = the target's, state, seconds left (0: no limit)
     end = 4,          // id = request (0: refused before one existed), member, name, stage, reason
     depart = 5,       // id = request, inst + visit = the receiver's hub visit: leave it now
+    ask = 7,          // visiting another host: inst = world, visit = question number
     knock = 6,        // member, name = who waits for the receiver's START menu, inst + visit = its stage group, state = how many wait
 };
-enum class FollowState : std::uint8_t { none = 0, waiting = 1, boss = 2, menu = 3, leaving = 4, joining = 5, no_slot = 6, nobody_alive = 7 };
+enum class FollowState : std::uint8_t { none = 0, waiting = 1, boss = 2, menu = 3, leaving = 4, joining = 5, no_slot = 6, nobody_alive = 7, rules = 8 };
 enum class FollowReason : std::uint8_t {
     none = 0, arrived = 1, cancelled = 2, not_in_party = 3, not_out = 4, offline = 5, full = 6, removed = 7, not_available = 8,
     other_data = 9, already_there = 10, others_with_you = 11, guest_elsewhere = 12, busy = 13, timed_out = 14, too_long = 15,
-    failed = 16, moved_on = 17, yourself = 18,
+    failed = 16, moved_on = 17, yourself = 18, stayed = 19,
 };
 struct Follow {
     FollowOp op{};
@@ -1009,6 +1012,8 @@ struct Follow {
     FollowReason reason{};
     std::uint16_t seconds{};
     std::string name, stage;
+    std::uint8_t rules{};
+    std::uint32_t options{};
     bool operator==(const Follow&) const = default;
 };
 

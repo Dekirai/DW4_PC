@@ -35,6 +35,7 @@ OnlineRoom world_from_entry(const online::api::WorldEntry& entry, const std::str
     room.ticket = entry.ticket;
     room.relay_port = entry.relay_port ? entry.relay_port : relay_port;
     room.settings = online::online_settings(entry.prefs.settings);
+    room.settings.run = entry.run;
     room.settings.difficulty = 0; // (the Game Start's dialog chooses it)
     room.box = entry.box;
     room.character = entry.character;
@@ -240,6 +241,7 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
 #endif
     // Round I1a: the own settings go with every BARRIER (19.8.7).
     config.own_settings = online::to_wire(room_.settings);
+    config.character_run = room_.settings.run;
     config.rate = rate;
     // Round J: checkpoints travel zstd-compressed (level 3; docs/SEAMLESS.md 6.13.2).
     config.compress = [](std::span<const std::uint8_t> raw) {
@@ -390,7 +392,7 @@ void OnlineRun::open_log(const std::filesystem::path& path, const std::string& c
               client_version.c_str(), unsigned(kOnlineProtocol), room_.endpoint.host.c_str(), room_.endpoint.port,
               room_.endpoint.development ? "development" : "release", room_.relay_port, room_.account.c_str(), room_.box,
               static_cast<long long>(room_.character),
-              room_.settings.camera_mode, room_.settings.light_mode, room_.settings.rand_seed);
+              room_.settings.camera_mode, room_.settings.light_mode, room_.settings.run.seed);
     session_->set_log(&log_);
     status_request_ = http_->submit(online::api::status_request());
     // (A game in the background, such as the second of two on one PC, keeps its pace: online/host_priority.hpp.)
@@ -504,6 +506,7 @@ online::character_api::Context OnlineRun::character_context() const {
     // online they stay off, Engine::step).
     if (engine_) {
         const auto& cheats = engine_().cheats();
+        c.randomizer = c.randomizer || cheats.randomizer.active();
         c.cheats = cheats.god || cheats.infinite_mp || cheats.one_hit;
         c.rebalanced = cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100;
         // (0.2.6: the staff one-hit / God of the own slot, 026_GM_design.md 4: "staffCheats", never "cheats".)

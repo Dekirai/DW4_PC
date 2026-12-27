@@ -298,15 +298,35 @@ std::vector<WirePad> read_pads(Reader& r, std::size_t count, std::size_t max) {
 } // namespace
 
 // ---- the settings block (protocol 49)
+bool valid_run(const engine::randomizer::Run& run, bool personal) {
+    using namespace engine::randomizer;
+    if (run == Run{}) return true;
+    const auto full = personal ? kPresetFull : world_options(kPresetFull);
+    const auto light = personal ? kPresetLight : world_options(kPresetLight);
+    return (run.options == light || run.options == full) &&
+           (personal ? check_run(run.rules, run.seed, run.options) : check_world(run.rules, run.seed, run.options)) == OptionFault::none;
+}
+
+static void write_run(Writer& w, const engine::randomizer::Run& run, bool personal) {
+    if (!valid_run(run, personal)) throw WireError("invalid Randomizer rules");
+    w.u8(run.rules);
+    w.u32(run.seed);
+    w.u32(run.options);
+}
+
+static engine::randomizer::Run read_run(Reader& r, bool personal) {
+    const auto rules = r.u8();
+    const engine::randomizer::Run run{r.u32(), rules, r.u32()};
+    if (!valid_run(run, personal)) throw WireError("invalid Randomizer rules");
+    return run;
+}
+
 void write_settings(Writer& w, const Settings& s) {
     w.u8(s.difficulty);
     w.u8(s.camera);
     w.u8(s.light);
-    w.u8(s.fast);
-    w.u32(s.seed);
-    w.u8(s.drops);
-    w.u8(s.enemies);
-    w.u8(s.zones);
+    w.u8(1);
+    write_run(w, s.run, false);
 }
 Settings read_settings(Reader& r) {
     Settings s;
@@ -314,12 +334,8 @@ Settings read_settings(Reader& r) {
     s.camera = r.u8();
     s.light = r.u8();
     s.fast = r.u8();
-    s.seed = r.u32();
-    s.drops = r.u8();
-    s.enemies = r.u8();
-    s.zones = r.u8();
-    if (s.difficulty > 2 || s.camera > 1 || s.light > 1 || s.fast > 1 || s.drops > 1 || s.enemies > 2 || s.zones > 2)
-        throw WireError("settings out of range");
+    s.run = read_run(r, false);
+    if (s.difficulty > 2 || s.camera > 1 || s.light > 1 || s.fast != 1) throw WireError("settings out of range");
     return s;
 }
 
@@ -1196,6 +1212,7 @@ std::vector<std::uint8_t> encode(const Welcome& m) {
     w.u8(m.flags);
     w.u32(m.wid);
     w.u8(m.box);
+    write_run(w, m.run, true);
     return std::move(w.out);
 }
 Welcome decode_welcome(std::span<const std::uint8_t> b) {
@@ -1213,6 +1230,7 @@ Welcome decode_welcome(std::span<const std::uint8_t> b) {
     m.flags = r.u8();
     m.wid = r.u32();
     m.box = r.u8();
+    m.run = read_run(r, true);
     r.end();
     if (m.slot > 3 || std::uint8_t(m.mode) > 2) throw WireError("bad welcome");
     return m;
@@ -1829,7 +1847,7 @@ StaffDoneMsg decode_staff_done(std::span<const std::uint8_t> b) {
 namespace {
 void check_party_op(const PartyOp& m) {
     // (8, the reserved gather, is refused like an unknown op.)
-    if (std::uint8_t(m.op) < std::uint8_t(PartyOpKind::invite) || std::uint8_t(m.op) > std::uint8_t(PartyOpKind::follow_moved) ||
+    if (std::uint8_t(m.op) < std::uint8_t(PartyOpKind::invite) || std::uint8_t(m.op) > std::uint8_t(PartyOpKind::rules_no) ||
         std::uint8_t(m.op) == 8)
         throw WireError("unknown party op");
     if (m.name.size() > kChatNameChars) throw WireError("party name too long");
@@ -1933,6 +1951,10 @@ std::vector<std::uint8_t> encode(const Follow& m) {
     w.u16(m.seconds);
     w.str8(m.name);
     w.str8(m.stage);
+    if (m.op == FollowOp::ask) {
+        w.u8(m.rules);
+        w.u32(m.options);
+    }
     return std::move(w.out);
 }
 Follow decode_follow(std::span<const std::uint8_t> b) {
@@ -1948,6 +1970,11 @@ Follow decode_follow(std::span<const std::uint8_t> b) {
     m.seconds = r.u16();
     m.name = r.str8(kChatNameBytes);
     m.stage = r.str8(kPartyStageChars);
+    if (m.op == FollowOp::ask) {
+        m.rules = r.u8();
+        m.options = r.u32();
+        if (!m.visit || !valid_run({1, m.rules, m.options}, false)) throw WireError("unknown follow rules");
+    }
     r.end();
     return m;
 }

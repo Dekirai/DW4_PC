@@ -78,7 +78,9 @@ struct OptionRow {
     std::vector<OptionMember> members;
     TravelState travel = TravelState::now;
     static constexpr std::uint8_t party = 1, friend_host = 2, friends_in = 4;
-    static constexpr std::uint8_t randomizer = 1, other_settings = 2;
+    std::uint8_t rules{};
+    std::uint32_t options{};
+    static constexpr std::uint8_t randomizer = 1, other_settings = 2, ask_rules = 4;
     bool operator==(const OptionRow&) const = default;
 };
 
@@ -101,6 +103,7 @@ struct Options {
 enum class ChoiceKind : std::uint8_t { join = 1, new_instance = 2, back = 3, travel = 4, return_ = 5 };
 
 struct PromptChoice {
+    static constexpr std::uint8_t rules_accepted = 1;
     std::uint16_t plan{};
     std::uint32_t inst{}, visit{};
     ChoiceKind choice = ChoiceKind::new_instance;

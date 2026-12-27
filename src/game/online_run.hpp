@@ -138,7 +138,8 @@ namespace dw4::game {
 // game's windows at double speed, the services at a Security Hole) and the aim
 // help's bit in a pad (pad_button::aim). Snapshot 49. An earlier client gets
 // "Update required".
-inline constexpr std::uint32_t kOnlineProtocol = 63;
+// 64 (0.5.0): the server chooses a character's run. A guest knows and accepts the host's rules before taking a seat.
+inline constexpr std::uint32_t kOnlineProtocol = 64;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

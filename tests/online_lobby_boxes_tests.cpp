@@ -24,6 +24,7 @@ struct Slot {
     const char* model = "p_agumon";
     int level = 1;
     bool playing = false;
+    std::string kind = "normal";
 };
 
 struct Harness {
@@ -54,7 +55,7 @@ struct Harness {
         LobbyConfig config;
         config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 777;
-        config.client_version = "0.57.0";
+        config.client_version = "0.58.0";
         config.folder = folder;
         config.server_key = "127.0.0.1:54200";
         lobby = std::make_unique<OnlineLobby>(std::move(q), config);
@@ -83,6 +84,7 @@ struct Harness {
         const bool locked = box > max_boxes || (paused && box > 1);
         std::string text = R"({"box":)" + std::to_string(box) + R"(,"state":")" + (!s.character ? "empty" : s.saved ? "living" : "taken") + R"(","locked":)" +
                            (locked ? "true" : "false") + R"(,"character":)" + (s.character ? std::to_string(s.character) : "null");
+        if (s.character) text += R"(,"kind":)" + json::quote(s.kind);
         if (s.saved)
             text += R"(,"name":)" + json::quote(s.name) + R"(,"digimon":")" + s.model + R"(","form":0,"level":)" + std::to_string(s.level) +
                     R"(,"clears":)" + (box == 1 ? "1" : "0") + R"(,"playSeconds":43500,"revision":7,"lastPlayedAt":"2026-12-03T10:00:00Z")";
@@ -93,7 +95,7 @@ struct Harness {
         // four-character flow exercises the actual 0.4.0 version gate.
         if (r.path == "/status")
             return answer(200, R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-                "client":{"minimumVersion":"0.57.0","currentVersion":"0.57.0","minimumProtocol":63,"currentProtocol":63},
+                "client":{"minimumVersion":"0.58.0","currentVersion":"0.58.0","minimumProtocol":64,"currentProtocol":64},
                 "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})");
         if (r.path == "/auth/login") return answer(200, R"({"token":"T","account":{"id":5,"username":"kim"}})");
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","mustChangePassword":false})");
@@ -112,13 +114,15 @@ struct Harness {
         if (refuse) return *std::exchange(refuse, std::nullopt);
         const auto body = json::parse(r.body.empty() ? "{}" : r.body);
         if (r.path == "/world/enter") {
-            check(body && (*body)["protocol"].i64() == 63 && (*body)["clientVersion"].str() == "0.57.0",
-                  "world entry sends protocol 63 and game version 0.57.0");
+            check(body && (*body)["protocol"].i64() == 64 && (*body)["clientVersion"].str() == "0.58.0",
+                  "world entry sends protocol 64 and game version 0.58.0");
             const int box = int((*body)["box"].i64().value_or(0));
             auto& s = slots[std::size_t(box - 1)];
             if ((*body)["character"].i64().value_or(0) != s.character) return problem(409, "character_replaced", "This box holds another character now.");
             last_box = box;
-            return answer(200, R"({"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":63,"box":)" +
+            const std::string run = s.kind == "light" ? R"({"seed":123,"rules":2,"options":265})" :
+                                    s.kind == "full" ? R"({"seed":456,"rules":2,"options":281})" : R"({"seed":0,"rules":0,"options":0})";
+            return answer(200, R"({"characterRun":)" + run + R"(,"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":64,"box":)" +
                                    std::to_string(answer_box ? answer_box : box) + R"(,"character":)" +
                                    std::to_string(answer_character ? answer_character : s.character) + R"(,"prefs":{"defaultVisibility":"friends"}})");
         }
@@ -127,9 +131,10 @@ struct Harness {
         auto& s = slots[std::size_t(box - 1)];
         const auto what = r.path.substr(20);
         if (what.empty() && r.method == "POST") {
-            check(r.body == R"({"kind":"normal"})", "a new character's kind: " + r.body);
+            const auto kind = (*body)["kind"].str().value_or("");
+            check(kind == "normal" || kind == "light" || kind == "full", "a new character's kind: " + r.body);
             if (s.saved) return problem(409, "box_taken", "There is a character in this box already.");
-            if (!s.character) s.character = next++;
+            if (!s.character) { s.character = next++; s.kind = kind; }
             return answer(200, box_json(box));
         }
         if (r.method == "DELETE") {
@@ -277,10 +282,19 @@ void new_character() {
     check(lobby.screen() == Screen::characters && h.count("POST", "/online-characters/3") == 0, "back to the page, nothing taken");
     lobby.play_box(3);
     lobby.confirm_start();
+    check(lobby.screen() == Screen::new_mode && lobby.creation_mode().preset == chars::Preset::normal, "normal first");
+    lobby.choose_mode(chars::Preset::light);
+    check(lobby.screen() == Screen::create_character && lobby.creation_box() == 3, "confirm rules");
+    lobby.back();
+    check(lobby.screen() == Screen::new_mode && !h.count("POST", "/online-characters/3"), "back does not take a box");
+    lobby.choose_mode(chars::Preset::full);
+    lobby.create_character();
+    lobby.create_character();
     h.pass();
+    check(h.slots[2].kind == "full" && lobby.characters()->boxes[2].preset == chars::Preset::full, "keeps full");
     const auto number = h.slots[2].character;
     auto ready = lobby.take_ready();
-    check(number && ready && ready->entry.box == 3 && ready->entry.character == number && ready->first == 12, "taken and entered");
+    check(number && ready && ready->entry.run.seed == 456 && ready->entry.box == 3 && ready->entry.character == number && ready->first == 12, "taken and entered");
     // The game ended before the first save: it waits there, not started.
     lobby.session_started();
     lobby.session_ended("");
@@ -304,7 +318,10 @@ void new_character() {
     check(!h.slots[2].character && lobby.info() == "The box is empty again." && lobby.characters()->boxes[2].state == chars::BoxState::empty, "given back");
     // Another box than the one Play would start, without a question before it.
     lobby.play_box(4);
+    lobby.choose_mode(chars::Preset::light);
+    lobby.create_character();
     h.pass();
+    check(h.slots[3].kind == "light", "light in box 4");
     ready = lobby.take_ready();
     check(ready && ready->entry.box == 4 && h.slots[3].character == ready->entry.character && h.slots[3].character, "box 4 taken and entered");
     lobby.session_failed("x");
@@ -317,6 +334,8 @@ void new_character() {
     r.body.insert(r.body.size() - 1, R"(,"retryAfterSeconds":3700)");
     h.refuse = r;
     lobby.play_box(3);
+    lobby.choose_mode(chars::Preset::normal);
+    lobby.create_character();
     h.pass();
     check(lobby.screen() == Screen::characters && lobby.can_back() && lobby.error() == "You made many new characters today. Try again in 1 h 02 min.",
           "refused with the time: " + lobby.error());
@@ -324,6 +343,8 @@ void new_character() {
     h.slots[0] = {};
     h.again();
     lobby.play_box(1);
+    lobby.choose_mode(chars::Preset::normal);
+    lobby.create_character();
     h.pass();
     ready = lobby.take_ready();
     check(ready && ready->first == 0 && ready->entry.box == 1, "box 1's new character");
@@ -409,15 +430,20 @@ void one_box() {
     auto ready = lobby.take_ready();
     check(ready && !ready->several && ready->entry.box == 1, "played");
     lobby.session_failed("x");
-    // Nobody in box 1: entered without a number and without taking it, its first save makes the character.
+    // A single open box still gives a choice, including the first time.
     h.slots[0] = {};
     h.pass();
     h.again();
     check(lobby.play_label() == "Play: new character (Box 1)", "a new one");
     lobby.play();
+    lobby.back();
+    check(lobby.screen() == Screen::home && !h.queue->sent_path("POST", "/online-characters/1"), "back before picking a preset");
+    lobby.play();
+    lobby.choose_mode(chars::Preset::light);
+    lobby.create_character();
     h.pass();
-    check(lobby.take_ready() && h.last("/world/enter").body.find("character") == std::string::npos && !h.queue->sent_path("POST", "/online-characters/1"),
-          "the request of before: " + h.last("/world/enter").body);
+    auto light = lobby.take_ready();
+    check(light && light->entry.run.seed == 123 && h.count("POST", "/online-characters/1") == 1, "light in the only open box");
     lobby.session_failed("x");
     // Lowered from four to one while somebody lives in box 3: that one shows, closed.
     h.slots[2] = {50, true, "MAX", "p_girumon", 5};
@@ -444,7 +470,7 @@ void list_missing() {
     HttpResponse older;
     older.status = 404;
     check(characters_api::list_failed_text(older, dw4::game::kOnlineProtocol) ==
-              "The server runs another version of the game's online protocol (this game's is 63): the game or the server needs an update.",
+              "The server runs another version of the game's online protocol (this game's is 64): the game or the server needs an update.",
           "the update hint names the current protocol");
     // A previous development client's hint still names that client's protocol.
     check(characters_api::list_failed_text(older, 62) == "The server runs another version of the game's online protocol (this game's is 62): the game or the server needs an update.",

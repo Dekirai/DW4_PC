@@ -94,6 +94,7 @@ struct SessionConfig {
     // difficulty, its Online > Settings cheats), sent with every BARRIER; the
     // bound box (the own story owner key is (member id, box)).
     wire::Settings own_settings;
+    engine::randomizer::Run character_run{};
     std::uint8_t box = 1;
     // DW4_ONLINE_AUTOCHOICE=new (development builds, 19.24): a BARRIER that
     // leaves a hub stage asks for a new instance (plan id 0xFFFF).
@@ -627,6 +628,9 @@ public:
         double until = 0;     // ... and when it answers itself with Stay
         double seconds = 20;  // the whole time (the bar)
         bool released = false; // A and B were both up since the half second passed: presses count
+        std::uint8_t rules{};
+        std::uint32_t options{}, wid{}, host{}, request{};
+        bool arrival{}, travel{};
     };
     // The popup while it is on screen (nullptr: none). It waits until the
     // player is free (hub_free) and the host is not blocked (a menu, a text
@@ -763,7 +767,8 @@ private:
     void on_options(const wire::Options& options, double now);
     void open_prompt(PromptForm form, const wire::Options& options, double now);
     // A on a row sends CHOICE join, or travel (protocol 55: *Go to <host>*).
-    void answer_prompt(bool back, double now, bool travel = false);
+    void answer_prompt(bool back, double now, bool travel = false, bool accepted = false);
+    bool answer_rules(bool join, double now);
     void close_prompt(const char* why);
     void auto_answer(double now);
     void prompt_lost(double now);

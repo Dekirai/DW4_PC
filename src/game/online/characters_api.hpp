@@ -34,6 +34,20 @@ enum class BoxState : std::uint8_t {
     living,
 };
 
+enum class Preset : std::uint8_t { normal, light, full };
+struct Mode {
+    Preset preset;
+    const char* kind;
+    const char* label;
+    const char* description;
+};
+inline constexpr std::array<Mode, 3> kModes{{
+    {Preset::normal, "normal", "Normal", "The usual loot, enemies, weapons and dungeon entrances."},
+    {Preset::light, "light", "Randomizer: Light", "Each place has its own loot. Enemies and your starting weapon change."},
+    {Preset::full, "full", "Randomizer: Full", "As in Light, but dungeon entrances also lead to other dungeons in the same area."},
+}};
+inline const Mode& mode(Preset preset) { return kModes.at(static_cast<std::size_t>(preset)); }
+
 struct Box {
     int box = 1;
     BoxState state = BoxState::empty;
@@ -48,6 +62,7 @@ struct Box {
     std::int64_t play_seconds = 0;
     int revision = 0;
     std::string created_at, last_played_at, last_saved_at; // ISO 8601, UTC; "" none
+    Preset preset = Preset::normal;
     bool playing = false;         // in the world now
 };
 
@@ -70,7 +85,7 @@ struct List {
 };
 
 HttpRequest list_request();
-HttpRequest take_request(int box);
+HttpRequest take_request(int box, Preset preset = Preset::normal);
 HttpRequest cancel_request(int box, std::int64_t character);
 HttpRequest erase_request(int box, std::int64_t character, const std::string& name, const std::string& password);
 HttpRequest bring_back_request(int box, std::int64_t character, const std::string& password);

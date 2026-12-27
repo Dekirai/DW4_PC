@@ -49,7 +49,7 @@ struct RoomLive;
 struct TexturePackPanel;
 
 // A line of text a page shows as it is, in a tone.
-enum class InfoTone : std::uint8_t { normal, dim, warn, error, ok };
+enum class InfoTone : std::uint8_t { normal, dim, warn, error, ok, violet };
 struct InfoLine {
     InfoTone tone = InfoTone::dim;
     std::string text;

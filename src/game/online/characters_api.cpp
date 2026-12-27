@@ -40,6 +40,11 @@ std::optional<Box> box_of(const json::Value& v) {
     b.state = *state == "empty" ? BoxState::empty : *state == "living" ? BoxState::living : BoxState::taken;
     if ((b.state == BoxState::empty) != (b.character == 0)) return std::nullopt;
     b.locked = v["locked"].flag().value_or(false) || (b.state == BoxState::taken && *state != "taken");
+    if (const auto kind = v["kind"].str(); kind && *kind != "normal") {
+        if (*kind == "light") b.preset = Preset::light;
+        else if (*kind == "full") b.preset = Preset::full;
+        else b.locked = true;
+    }
     b.playing = v["playing"].flag().value_or(false);
     b.created_at = v["createdAt"].str().value_or("");
     b.last_played_at = v["lastPlayedAt"].str().value_or("");
@@ -78,7 +83,9 @@ HttpRequest list_request() {
     r.path = "/online-characters";
     return r;
 }
-HttpRequest take_request(int box) { return post(address(box), "{\"kind\":\"normal\"}"); }
+HttpRequest take_request(int box, Preset preset) {
+    return post(address(box), std::string("{\"kind\":\"") + mode(preset).kind + "\"}");
+}
 HttpRequest cancel_request(int box, std::int64_t character) {
     HttpRequest r;
     r.method = "DELETE";

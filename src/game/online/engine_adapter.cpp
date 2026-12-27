@@ -386,6 +386,7 @@ void GameEngineLink::start_online(int own_slot, std::uint8_t present) {
     // settings went over the snapshot's here, which broke a join with other
     // settings.
     if (!restored_) apply_room_cheats(settings_, engine.cheats());
+    if (!engine.set_creation_run(settings_.run)) throw wire::WireError("Invalid run for character creation.");
 #ifdef DW4_ONLINE_ENGINE_API
     // The engine's online rules keep the console reset off (7.4); a restore
     // keeps the snapshot's members (present 0).
@@ -515,6 +516,8 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
         apply_room_modes(host, engine);
         apply_room_cheats(host, engine.cheats());
     }
+    // Protocol 64. The host takes the relay's world rules too. A character's starting weapon stays personal.
+    if (ok.wid != 0 && ok.decision != wire::Decision::dissolve) engine.cheats().randomizer = ok.settings.run;
     // Protocol 58: a guest that comes home brings its GATESTAGE along (a
     // personal session value), and the lobby's return mat leads there: into an
     // area the own story may not have opened. Forgotten then (areas 2 to 4 open

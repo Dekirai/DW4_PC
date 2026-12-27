@@ -130,6 +130,7 @@ ImU32 tone_colour(InfoTone tone) {
     case InfoTone::warn: return kWarn;
     case InfoTone::error: return kError;
     case InfoTone::ok: return kOk;
+    case InfoTone::violet: return rgba(0.82f, 0.65f, 1.0f, 1.0f);
     }
     return kDim;
 }

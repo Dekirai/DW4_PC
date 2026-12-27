@@ -368,6 +368,16 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
             sent_ = true;
             return false;
         }
+        if (lobby.screen() == online::Screen::new_mode) {
+            const auto kind = option(w, 2, "kind", "normal");
+            for (const auto& mode : online::characters_api::kModes) {
+                if (kind != mode.kind) continue;
+                lobby.choose_mode(mode.preset);
+                lobby.create_character();
+                return false;
+            }
+            fail("unknown character kind");
+        }
         return !lobby.busy() && lobby.screen() != online::Screen::starting;
     }
     if (c == "give-back") return once([&] { lobby.give_back(std::atoi(arg(1).c_str())); });
@@ -412,6 +422,11 @@ bool OnlineUiScript::run(const Line& line, UiScriptHost& host) {
         if (!sent_) {
             lobby.play();
             sent_ = true;
+            return false;
+        }
+        if (lobby.screen() == online::Screen::new_mode) {
+            lobby.choose_mode(online::characters_api::Preset::normal);
+            lobby.create_character();
             return false;
         }
         return !lobby.busy() && lobby.screen() != online::Screen::starting;

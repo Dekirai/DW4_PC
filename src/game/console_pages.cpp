@@ -1491,7 +1491,7 @@ void lobby_characters(Builder& b, online::OnlineLobby& lobby) {
         case chars::BoxState::empty:
             if (r.locked.empty() && box.locked) r.locked = closed;
             r.ok_hint = "New character";
-            r.confirm = question("New character?", "It starts at level 1 in box " + std::to_string(n) + ", with its own story, items and bank.", "Start");
+            r.run = [&lobby, n] { lobby.play_box(n); };
             break;
         case chars::BoxState::taken:
             r.label += "   New character";
@@ -1511,6 +1511,10 @@ void lobby_characters(Builder& b, online::OnlineLobby& lobby) {
         } else if (n == lobby.chosen_box() && box.state != chars::BoxState::empty) {
             r.right = "Chosen";
             r.right_tone = InfoTone::ok;
+        }
+        if (box.preset != chars::Preset::normal) {
+            r.right = std::string(box.preset == chars::Preset::light ? "R Light" : "R Full") + (r.right.empty() ? "" : "   " + r.right);
+            r.right_tone = InfoTone::violet;
         }
     }
     if (!list.ended.empty()) b.section("Erased");
@@ -1972,6 +1976,31 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::change_password: lobby_change_password(b, lobby, s); break;
     case Screen::reset_character: lobby_reset_character(b, lobby, s); break;
     case Screen::characters: lobby_characters(b, lobby); break;
+    case Screen::new_mode:
+    case Screen::create_character: {
+        const bool confirming = screen == Screen::create_character;
+        b.section("New character in box " + std::to_string(lobby.creation_box()));
+        if (confirming) {
+            const auto& mode = lobby.creation_mode();
+            b.info(mode.label);
+            b.info(mode.description);
+            b.info("This cannot be changed later.", InfoTone::warn);
+            b.action("online.create.back", "Back", [&lobby] { lobby.back(); });
+            b.action("online.create.submit", "Create", [&lobby] { lobby.create_character(); });
+        } else {
+            for (const auto& mode : online::characters_api::kModes) {
+                Row& r = b.action(std::string("online.mode.") + mode.kind, mode.label, [&lobby, p = mode.preset] { lobby.choose_mode(p); });
+                r.extra.push_back({InfoTone::dim, mode.description});
+            }
+            b.action("online.mode.back", "Back", [&lobby] { lobby.back(); });
+        }
+        if (b.st.online_screen != int(screen)) {
+            b.st.nav.request_focus("online", confirming ? "online.create.back" : "online.mode.normal", true);
+            b.st.reveal = true;
+            b.st.online_focus_set = true;
+        }
+        break;
+    }
     case Screen::erase_character: lobby_erase(b, lobby, s); break;
     case Screen::bring_back: lobby_bring_back(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;

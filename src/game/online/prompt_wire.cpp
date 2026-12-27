@@ -65,6 +65,10 @@ std::vector<std::uint8_t> encode(const Options& m) {
         w.u8(row.same_story_point);
         w.u8(row.difficulty);
         w.u8(row.settings);
+        if (row.settings & OptionRow::randomizer) {
+            w.u8(row.rules);
+            w.u32(row.options);
+        }
         w.u8(std::uint8_t(row.state));
         w.u8(row.visibility);
         w.u16(row.ping);
@@ -114,6 +118,11 @@ Options decode_options(std::span<const std::uint8_t> b) {
         row.same_story_point = r.u8();
         row.difficulty = r.u8();
         row.settings = r.u8();
+        if (row.settings & OptionRow::randomizer) {
+            row.rules = r.u8();
+            row.options = r.u32();
+            if (!valid_run({1, row.rules, row.options}, false)) throw WireError("unknown instance rules");
+        } else if (row.settings & OptionRow::ask_rules) throw WireError("rules without randomizer");
         const auto state = r.u8();
         if (state > std::uint8_t(RowState::too_long)) throw WireError("unknown row state");
         row.state = RowState(state);

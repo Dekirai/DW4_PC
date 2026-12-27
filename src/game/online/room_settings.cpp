@@ -10,6 +10,7 @@
 namespace dw4::game::online {
 
 RoomSettings online_settings(RoomSettings s) {
+    s.run = {};
     s.rand_seed = 0;
     s.rand_enemies = s.rand_zones = 0;
     s.rand_drops = false;
@@ -58,6 +59,12 @@ std::optional<RoomSettings> settings_from_json(const json::Value& v) {
 
 std::string settings_hash_text(const RoomSettings& s, std::uint32_t protocol, std::uint64_t data_hash) {
     // The relay's canonical text (RoomSettings.Canonical in DW4Online.Domain).
+    if (protocol >= 64) {
+        const auto run = s.run.world();
+        return "DW4R2-settings/2;protocol=" + std::to_string(protocol) + ";data=" + std::to_string(data_hash) + ";difficulty=" +
+               std::to_string(s.difficulty) + ";camera=" + std::to_string(s.camera_mode) + ";light=" + std::to_string(s.light_mode) +
+               ";rand=" + std::to_string(run.seed) + "," + std::to_string(run.rules) + "," + std::to_string(run.options) + ";fast=1";
+    }
     const bool on = s.randomizer();
     return "DW4R2-settings/1;protocol=" + std::to_string(protocol) + ";data=" + std::to_string(data_hash) + ";difficulty=" +
            std::to_string(s.difficulty) + ";camera=" + std::to_string(s.camera_mode) + ";light=" + std::to_string(s.light_mode) + ";rand=" +
@@ -76,10 +83,7 @@ wire::Settings to_wire(const RoomSettings& s) {
     w.camera = std::uint8_t(std::clamp(s.camera_mode, 0, 1));
     w.light = std::uint8_t(std::clamp(s.light_mode, 0, 1));
     w.fast = 1; // (always on online; from_wire does not read it)
-    w.seed = s.rand_seed;
-    w.drops = s.rand_drops ? 1 : 0;
-    w.enemies = std::uint8_t(std::clamp(s.rand_enemies, 0, 2));
-    w.zones = std::uint8_t(std::clamp(s.rand_zones, 0, 2));
+    w.run = s.run.world();
     return w;
 }
 
@@ -88,10 +92,7 @@ RoomSettings from_wire(const wire::Settings& w) {
     s.difficulty = std::clamp(int(w.difficulty), 0, 2);
     s.camera_mode = std::clamp(int(w.camera), 0, 1);
     s.light_mode = std::clamp(int(w.light), 0, 1);
-    s.rand_seed = w.seed;
-    s.rand_drops = w.drops != 0;
-    s.rand_enemies = std::clamp(int(w.enemies), 0, 2);
-    s.rand_zones = std::clamp(int(w.zones), 0, 2);
+    s.run = w.run;
     return s;
 }
 
@@ -106,11 +107,7 @@ void apply_room_modes(const RoomSettings& s, engine::Engine& engine) {
 void apply_room_cheats(const RoomSettings& s, engine::Cheats& cheats) {
     cheats.god = cheats.infinite_mp = cheats.one_hit = false;
     cheats.exp_rate = cheats.damage_dealt = cheats.damage_taken = 100;
-    const bool on = s.rand_seed != 0 && (s.rand_enemies != 0 || s.rand_zones != 0); // (never shuffled item drops)
-    cheats.rand_seed = on ? s.rand_seed : 0;
-    cheats.rand_enemies = std::uint8_t(on ? s.rand_enemies : 0);
-    cheats.rand_zones = std::uint8_t(on ? s.rand_zones : 0);
-    cheats.drop_seed = 0;
+    cheats.randomizer = s.run.world();
 }
 
 } // namespace dw4::game::online

@@ -212,6 +212,13 @@ std::optional<WorldEntry> parse_world_entry(const HttpResponse& response) {
     if (const auto box = (*v)["box"].i64(); box && *box >= 1 && *box <= 4) e.box = int(*box);
     e.character = std::max<std::int64_t>(0, (*v)["character"].i64().value_or(0));
     e.prefs = prefs_of((*v)["prefs"], (*v)["settings"]);
+    const auto& run = (*v)["characterRun"];
+    if (e.protocol >= 64 || run.kind == json::Value::Kind::object) {
+        auto seed = run["seed"].u64(), rules = run["rules"].u64(), options = run["options"].u64();
+        if (!seed || *seed > 0x7fffffffu || !rules || *rules > 255 || !options || *options > 0xffffffffu) return std::nullopt;
+        e.run = {std::uint32_t(*seed), std::uint8_t(*rules), std::uint32_t(*options)};
+        if (!wire::valid_run(e.run, true) || (e.run.active() && !e.character)) return std::nullopt;
+    }
     return e;
 }
 

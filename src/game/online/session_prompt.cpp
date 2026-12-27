@@ -292,6 +292,7 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
     v.moved = moved;
     if (o.notice != 0 && !o.notice_name.empty()) {
         v.notice = o.notice == 1 ? o.notice_name + "'s instance is full now."
+                   : o.notice == 4 ? "Check the Randomizer rules before joining " + o.notice_name + "."
                    : o.notice == 2 ? "Couldn't join " + o.notice_name + ": the instance has ended."
                                    : "Couldn't join " + o.notice_name + ": it is not open to you any more.";
         v.notice_host = o.notice_name;
@@ -323,6 +324,13 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
                 fill_step(v);
             }
     if (refresh && step_wid && !v.in_step()) trace("prompt step closed by the refresh wid=%u", *step_wid);
+    if (follow_prompt_ && follow_prompt_->arrival) {
+        const auto& q = *follow_prompt_;
+        if (v.new_instance() || v.rows[v.cursor].wid != q.wid || v.rows[v.cursor].host != q.host ||
+            v.rows[v.cursor].rules != q.rules || v.rows[v.cursor].options != q.options ||
+            (q.travel ? !w::travel_choosable(v.rows[v.cursor].travel) : !w::choosable(v.rows[v.cursor].state)))
+            follow_hide(now);
+    }
     prompt_ = std::move(v);
     trace("prompt %s form=%s stage=%s rows=%zu cursor=%s preselected=%s rows=[%s]", refresh ? "refresh" : "open",
           form == PromptForm::gate ? "gate" : "loading", prompt_->stage.c_str(), prompt_->rows.size(),
@@ -429,7 +437,7 @@ void Session::prompt_input(std::uint32_t buttons, double now) {
     }
 }
 
-void Session::answer_prompt(bool back, double now, bool travel) {
+void Session::answer_prompt(bool back, double now, bool travel, bool accepted) {
     if (!prompt_) return;
     const auto v = *prompt_;
     w::PromptChoice c;
@@ -451,7 +459,14 @@ void Session::answer_prompt(bool back, double now, bool travel) {
         c.visibility = v.visibility;
     } else {
         c.choice = travel ? w::ChoiceKind::travel : w::ChoiceKind::join;
-        c.wid = v.rows[v.cursor].wid;
+        const auto& row = v.rows[v.cursor];
+        c.wid = row.wid;
+        if ((row.settings & w::OptionRow::ask_rules) && !accepted) {
+            follow_prompt_ = FollowPrompt{row.wid, row.host_name, row.host_stage, 1, now, 0, 0, false,
+                                          row.rules, row.options, row.wid, row.host, 0, true, travel};
+            return;
+        }
+        if (accepted) c.flags |= w::PromptChoice::rules_accepted;
     }
     send(w::Type::choice, w::encode(c));
     trace("prompt answer choice=%s wid=%u visibility=%s form=%s back_point=%d",
@@ -481,6 +496,7 @@ void Session::answer_prompt(bool back, double now, bool travel) {
 
 void Session::close_prompt(const char* why) {
     if (!prompt_) return;
+    if (follow_prompt_ && follow_prompt_->arrival) follow_hide(now_);
     trace("prompt closed (%s)", why);
     prompt_.reset();
     auto_answer_at_ = -1;

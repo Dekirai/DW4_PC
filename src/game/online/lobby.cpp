@@ -68,6 +68,7 @@ constexpr ScreenName kScreens[] = {
     {Screen::account, "account"},   {Screen::change_password, "password"}, {Screen::reset_character, "reset"}, {Screen::home, "home"},
     {Screen::settings, "settings"}, {Screen::confirm, "confirm"},   {Screen::starting, "starting"}, {Screen::playing, "playing"},
     {Screen::friends, "friends"}, {Screen::quests, "quests"}, {Screen::characters, "characters"},
+    {Screen::new_mode, "new-mode"}, {Screen::create_character, "create-character"},
     {Screen::erase_character, "erase"}, {Screen::bring_back, "bring-back"},
 };
 
@@ -166,7 +167,7 @@ Screen OnlineLobby::root() const { return in_world() ? Screen::playing : logged_
 void OnlineLobby::back() {
     error_.clear();
     info_text_.clear();
-    if (screen_ == Screen::confirm) start_ = false;
+    if (screen_ == Screen::confirm || screen_ == Screen::new_mode) start_ = false;
     while (!history_.empty()) {
         const Screen previous = history_.back();
         history_.pop_back();
@@ -399,7 +400,7 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
             return;
         }
         const auto box = characters_api::parse_box(response);
-        if (!box || !characters_ || box->character == 0) {
+        if (!box || !characters_ || box->character == 0 || box->box != start_box_ || box->preset != preset_ || box->locked) {
             start_failed({});
             refused_character(response);
             return;
@@ -1010,16 +1011,35 @@ void OnlineLobby::start_request() {
         return;
     }
     const auto& box = characters_->boxes[std::size_t((start_box_ ? start_box_ : chosen_box()) - 1)];
-    if (box.state == characters_api::BoxState::empty && shows_boxes()) {
+    if (box.locked) return start_failed("This box is closed at the moment.");
+    if (box.state == characters_api::BoxState::empty) {
+        // Even when only one box is open, choose the permanent rules before reserving it.
         start_box_ = box.box;
-        send(Call::take, characters_api::take_request(box.box), "Making room for a new character...");
+        preset_ = characters_api::Preset::normal;
+        history_ = {start_from_};
+        set_screen(Screen::new_mode);
         return;
     }
-    // (With one character per account an empty box 1 is entered without a number, as before: its first save makes the character.)
     asked_box_ = box.box;
     asked_character_ = box.character;
     asked_first_ = characters_->boxes[0].character;
     send(Call::enter, api::world_enter_request(box.box, config_.protocol, config_.data_hash, config_.client_version, box.character), "Entering the server...");
+}
+
+void OnlineLobby::choose_mode(characters_api::Preset preset) {
+    if (!start_ || screen_ != Screen::new_mode || busy() || preset > characters_api::Preset::full) return;
+    preset_ = preset;
+    go(Screen::create_character);
+}
+
+void OnlineLobby::create_character() {
+    if (!start_ || screen_ != Screen::create_character || busy() || !characters_ || !can_play() || in_world()) return;
+    if (start_box_ < 1 || start_box_ > characters_api::kBoxes) return;
+    const auto& box = characters_->boxes[std::size_t(start_box_ - 1)];
+    if (box.locked || box.state != characters_api::BoxState::empty)
+        return start_failed("This box is no longer available.");
+    set_screen(Screen::starting);
+    send(Call::take, characters_api::take_request(start_box_, preset_), "Making room for a new character...");
 }
 
 void OnlineLobby::start_failed(const std::string& error) {

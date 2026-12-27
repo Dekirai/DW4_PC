@@ -73,6 +73,7 @@ struct WorldEntry {
     int box = 0;                // the box the login plays now (0: the server did not say)
     std::int64_t character = 0; // and the number of its character (0: box 1 has none yet)
     OnlinePrefs prefs;
+    engine::randomizer::Run run{};
 };
 // Whether the server opened what was asked for (`character` 0: no number was sent).
 bool opened(const WorldEntry& entry, int box, std::int64_t character);

@@ -6277,6 +6277,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     party.follow = 0;
                     if (const auto* prompt = session.follow_prompt()) {
+                        party.rule_question = prompt->rules != 0;
                         party.follow = prompt->id;
                         party.follow_text = dw4::game::follow_prompt_text(*prompt);
                     }
@@ -7374,7 +7375,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // device in use, as every other hint of the port; the pad's
                 // pictures otherwise. Round I1b's integration review: it asked
                 // whether a pad was plugged in.)
-                if (online && online->session().prompt()) {
+                if (online && online->session().prompt() && !online->session().follow_prompt()) {
                     const auto* prompts = dw4::game::ButtonPrompts::active_prompts();
                     const bool keyboard = prompts ? prompts->family() == dw4::game::PadFamily::keyboard : gamepads.empty();
                     dw4::game::draw_arrival_prompt(*online->session().prompt(), keyboard);

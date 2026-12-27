@@ -63,6 +63,7 @@ enum class Screen {
     account,
     change_password,
     reset_character,  // the online character's reset (password, a warning)
+    new_mode, create_character,
     characters,       // "Your characters": the four boxes and what can be brought back
     erase_character,  // password and typed name
     bring_back,       // password
@@ -157,6 +158,10 @@ public:
     void choose_box(int box);            // a box somebody is in; an empty or locked one changes nothing
     // Play for that box: an empty one is taken first, then the game's own new game follows.
     void play_box(int box);
+    void choose_mode(characters_api::Preset preset);
+    const characters_api::Mode& creation_mode() const { return characters_api::mode(preset_); }
+    int creation_box() const { return start_box_; }
+    void create_character();
     void give_back(int box);             // a taken box without a save
     // The forms for one character: they keep the number they were opened for.
     void open_erase(int box);
@@ -318,6 +323,7 @@ private:
 
     // Play on its way (the confirmation, then the request).
     bool start_ = false;
+    characters_api::Preset preset_ = characters_api::Preset::normal;
     int start_box_ = 0;                  // 0: the chosen one
     Screen start_from_ = Screen::home;
     int asked_box_ = 0;                  // what /world/enter was asked for

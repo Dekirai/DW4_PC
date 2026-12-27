@@ -145,7 +145,14 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
     ImGui::End();
 }
 
-std::string follow_prompt_text(const online::Session::FollowPrompt& p) { return "Follow " + p.name + " to " + header_of(p.stage) + "?"; }
+std::string follow_prompt_text(const online::Session::FollowPrompt& p) {
+    if (!p.rules) return "Follow " + p.name + " to " + header_of(p.stage) + "?";
+    std::string text = p.name + " plays in the Randomizer";
+    if (p.options & engine::randomizer::option::loot_places) text += "\nLoot varies by place. Its strength stays the same.";
+    if (p.options & engine::randomizer::option::enemies_wave) text += "\nEnemies change with each wave.";
+    if (p.options & engine::randomizer::option::entrances_areas) text += "\nEntrances lead to other dungeons in this area.";
+    return text + "\n\nYou keep your loot. Your story stays where it is.\nTimes and achievements go to the Randomizer lists.";
+}
 
 int draw_follow_prompt(const online::Session::FollowPrompt& p, bool keyboard, double now) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
@@ -156,21 +163,33 @@ int draw_follow_prompt(const online::Session::FollowPrompt& p, bool keyboard, do
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNav);
     const std::string title = follow_prompt_text(p);
-    ImGui::TextUnformatted(title.c_str());
+    const float width = std::min(display.x * 0.88f, std::max(ImGui::CalcTextSize(title.c_str()).x, ImGui::GetFontSize() * 14.0f));
+    ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + width);
+    if (p.rules) {
+        const auto start = title.find('\n');
+        ImGui::TextColored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), "%s", title.substr(0, start).c_str());
+        ImGui::Separator();
+        ImGui::TextUnformatted(title.c_str() + start + 1);
+    } else ImGui::TextUnformatted(title.c_str());
+    ImGui::PopTextWrapPos();
     ImGui::Separator();
-    const float width = std::max(ImGui::CalcTextSize(title.c_str()).x, ImGui::GetFontSize() * 14.0f);
     int pressed = 0;
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(0.0f, 0.5f));
     static constexpr const char* kRows[] = {"Follow", "Stay"};
-    for (int i = 0; i < 2; ++i) {
+    static constexpr const char* kRules[] = {"Join", "Back"};
+    ImGui::BeginDisabled(p.rules && now - p.shown_at < 0.5);
+    for (int row = 0; row < 2; ++row) {
+        const int i = p.rules ? 1 - row : row;
         const bool here = p.cursor == i;
         ImGui::PushStyleColor(ImGuiCol_Button, here ? ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered) : ImVec4(0, 0, 0, 0));
-        if (ImGui::Button((std::string(here ? "> " : "  ") + kRows[i] + "##follow" + std::to_string(i)).c_str(), ImVec2(width, 0))) pressed = i + 1;
+        if (ImGui::Button((std::string(here ? "> " : "  ") + (p.rules ? kRules[i] : kRows[i]) + "##follow" + std::to_string(i)).c_str(), ImVec2(width, 0))) pressed = i + 1;
         ImGui::PopStyleColor();
     }
+    ImGui::EndDisabled();
     ImGui::PopStyleVar();
-    ImGui::ProgressBar(float(std::clamp((p.until - now) / std::max(1.0, p.seconds), 0.0, 1.0)), ImVec2(width, 3), "");
-    prompt_text(keyboard ? "Enter: Choose   Backspace: Stay" : "{A} Choose   {B} Stay");
+    if (!p.rules) ImGui::ProgressBar(float(std::clamp((p.until - now) / std::max(1.0, p.seconds), 0.0, 1.0)), ImVec2(width, 3), "");
+    if (p.rules) prompt_text(keyboard ? "Enter: Choose   Backspace: Back" : "{A} Choose   {B} Back");
+    else prompt_text(keyboard ? "Enter: Choose   Backspace: Stay" : "{A} Choose   {B} Stay");
     ImGui::End();
     return pressed;
 }

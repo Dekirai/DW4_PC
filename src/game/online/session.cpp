@@ -1125,6 +1125,14 @@ void Session::on_welcome(const w::Welcome& m, double now) {
         close_reason_ = "The server opened box " + std::to_string(m.box) + " instead of box " + std::to_string(config_.box) + ". Press Play again.";
         return;
     }
+    if (m.run != config_.character_run) {
+        if (transport_) transport_->close();
+        transport_.reset();
+        mode_ = Mode::closed;
+        wrong_box_ = true;
+        close_reason_ = "The character's rules changed. Press Play again.";
+        return;
+    }
     const bool granted = (m.flags & w::Welcome::kuzuhamon) != 0;
     if (!check_kuzuhamon_grant(granted)) return;
     if (!hello_seen_) welcome_at_ = now;

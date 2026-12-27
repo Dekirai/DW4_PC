@@ -401,6 +401,10 @@ void characters_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
         ImGui::AlignTextToFramePadding();
         ImGui::Text("Box %d", box.box);
         ImGui::SameLine(label_width() * 0.5f);
+        if (box.preset != chars::Preset::normal) {
+            ImGui::TextColored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), "%s", box.preset == chars::Preset::light ? "R Light" : "R Full");
+            ImGui::SameLine();
+        }
         if (box.state == chars::BoxState::living) {
             if (box.box == chosen) ImGui::TextColored(kAccent, "%s", chars::short_text(box).c_str());
             else ImGui::TextUnformatted(chars::short_text(box).c_str());
@@ -1469,13 +1473,13 @@ void draw_party_section(OnlineUiState& s, bool touch) {
     if (touch && f.follow != 0) {
         // (Protocol 58: the popup's two buttons under the finger too.)
         wrapped_colored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), f.follow_text);
-        if (button("Follow##followprompt", f.connected, true)) {
-            s.party_ask.follow = 1;
+        if (button(f.rule_question ? "Back##rules" : "Follow##followprompt", f.connected, true)) {
+            s.party_ask.follow = f.rule_question ? 2 : 1;
             s.party_ask.follow_id = f.follow;
         }
         ImGui::SameLine();
-        if (button("Stay##followprompt", f.connected)) {
-            s.party_ask.follow = 2;
+        if (button(f.rule_question ? "Join##rules" : "Stay##followprompt", f.connected)) {
+            s.party_ask.follow = f.rule_question ? 1 : 2;
             s.party_ask.follow_id = f.follow;
         }
     }
@@ -1753,7 +1757,8 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         wipe_character_forms(state);
         state.last_screen = lobby.screen();
         state.focus_pending = true;
-        state.focus_main = lobby.screen() == Screen::characters || lobby.screen() == Screen::erase_character;
+        state.focus_main = lobby.screen() == Screen::new_mode || lobby.screen() == Screen::create_character ||
+                           lobby.screen() == Screen::characters || lobby.screen() == Screen::erase_character;
         if (lobby.screen() != Screen::playing) {
             state.leave_asked = false;
             state.leave_instance_asked = false;
@@ -1806,6 +1811,28 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     case Screen::change_password: change_password(lobby, state); break;
     case Screen::reset_character: reset_character(lobby, state); break;
     case Screen::characters: characters_screen(lobby, state); break;
+    case Screen::new_mode:
+        ImGui::Text("New character in box %d", lobby.creation_box());
+        for (const auto& mode : online::characters_api::kModes) {
+            ImGui::Spacing();
+            const bool first = mode.preset == online::characters_api::Preset::normal;
+            if (button(mode.label, true, first)) lobby.choose_mode(mode.preset);
+            if (first) main_item(state);
+            wrapped_disabled(mode.description);
+        }
+        if (button("Back")) lobby.back();
+        break;
+    case Screen::create_character: {
+        const auto& mode = lobby.creation_mode();
+        ImGui::Text("Box %d   %s", lobby.creation_box(), mode.label);
+        wrapped(mode.description);
+        wrapped_colored(kWarn, "This cannot be changed later.");
+        if (button("Back", true, true)) lobby.back();
+        main_item(state);
+        ImGui::SameLine();
+        if (button("Create")) lobby.create_character();
+        break;
+    }
     case Screen::erase_character: erase_screen(lobby, state); break;
     case Screen::bring_back: bring_back_screen(lobby, state); break;
     case Screen::home: home(lobby); break;
@@ -1988,6 +2015,7 @@ void draw_lan_page(lan::LanPage& page, const lan::Facts& facts, OnlineUiState& s
         case InfoTone::warn: wrapped_colored(kWarn, line.text); break;
         case InfoTone::error: wrapped_colored(kError, line.text); break;
         case InfoTone::ok: wrapped_colored(kGood, line.text); break;
+        case InfoTone::violet: wrapped_colored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), line.text); break;
         }
     }
     if (facts.phase != lan::Phase::playing) state.lan_leave_asked = false;

@@ -139,6 +139,7 @@ struct PartyFacts {
     std::vector<Row> rows;               // in the order they joined
     // The follow popup while it shows (0: none), for the lower screen.
     std::uint32_t follow = 0;
+    bool rule_question = false;
     std::string follow_text;             // "Follow kim to Dry Land?"
     std::uint32_t invite = 0;            // the open invite to this player (0: none)
     std::string invite_text;             // "kim invites you to a party."
