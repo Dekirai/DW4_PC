@@ -1132,6 +1132,7 @@ private:
     // The popup went: the lobby engine keeps neutral pads until A, B and
     // START were all up once.
     bool follow_release_ = false;
+    std::uint32_t answered_rules_{}; // last answered relay question, never a gate arrival
     // A request ended on its way: the failed join's own notices say nothing
     // new (until the DISSOLVE).
     bool follow_quiet_ = false;

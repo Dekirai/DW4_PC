@@ -1421,6 +1421,7 @@ bool Session::end_resync_unresumed() {
 }
 
 void Session::take_decision(const w::BarrierOk& ok) {
+    engine_.expect_world(ok);
     trace("decision %u inst=%u visit=%u -> inst=%u visit=%u stage=%s slot=%u mode=%u delay=%u co_arrivals=%zu notice=%u", unsigned(ok.decision),
           ok.inst, ok.visit, ok.new_inst, ok.new_visit, ok.stage.c_str(), unsigned(ok.own_slot), unsigned(ok.mode), unsigned(ok.delay),
           ok.co_arrivals.size(), unsigned(ok.notice));

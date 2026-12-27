@@ -304,11 +304,11 @@ struct GestureForm::Impl {
     std::shared_ptr<const IgbDocument> document; // (the views below point into it)
     std::unique_ptr<engine::AnimationDatabase> database;
     std::shared_ptr<const IgbDocument> scene_document;
-    std::unique_ptr<engine::AnimationDatabase> scene;
+    std::unique_ptr<engine::AnimationDatabase> scene_clips;
     std::vector<int> scene_bones;
 
     auto* source(std::string_view name) const {
-        return name == "enjoy" || name == "entr" ? scene.get() : database.get();
+        return name == "enjoy" || name == "entr" ? scene_clips.get() : database.get();
     }
     engine::ObjectView model; // the model instance's node
     engine::Skeleton none;    // skeleton() of a package without a model
@@ -340,7 +340,7 @@ struct GestureForm::Impl {
     const engine::Skeleton& skeleton() const { return database->skeleton(); }
 
     ClipLength length(std::string_view name) const {
-        const auto* db = source(name);
+        auto* db = source(name);
         const auto* clip = db ? db->clip(name) : nullptr;
         if (!clip) return {};
         // The stream has a key each 1/30 s and one, partial, at or behind the
@@ -596,9 +596,9 @@ void GestureForm::attach_scene(std::shared_ptr<const IgbDocument> document) {
         auto db = std::make_unique<engine::AnimationDatabase>(action.ref(8));
         if (!db->skeleton().valid || !db->clip("enjoy") || !db->clip("entr")) return;
         for (const auto& name : d.skeleton().names) d.scene_bones.push_back(bone_of(db->skeleton().names, name));
-        d.scene = std::move(db);
+        d.scene_clips = std::move(db);
     } catch (const std::exception&) {
-        d.scene.reset(); // the base gestures are independent of this package
+        d.scene_clips.reset(); // the base gestures are independent of this package
     }
 }
 

@@ -344,7 +344,7 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
         // decoder has already checked rows against the mask in the bytes.
         if (!snapshot.online.enabled) return false;
         // A remote state must match this visit, even if the embedded preset is valid on its own.
-        if (!rules && snapshot.cheats.randomizer != e().cheats().randomizer) return false;
+        if (snapshot.cheats.randomizer != expected_run_) return false;
         if (rules) {
             // Only our local fallback has replacement rules. It can receive
             // a new grant, but no revoked row may enter a new visit.
@@ -520,6 +520,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     }
     // Protocol 64. The host takes the relay's world rules too. A character's starting weapon stays personal.
     if (ok.wid != 0 && ok.decision != wire::Decision::dissolve) engine.cheats().randomizer = ok.settings.run;
+    expect_world(ok);
     // Protocol 58: a guest that comes home brings its GATESTAGE along (a
     // personal session value), and the lobby's return mat leads there: into an
     // area the own story may not have opened. Forgotten then (areas 2 to 4 open

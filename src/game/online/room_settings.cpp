@@ -20,7 +20,7 @@ RoomSettings online_settings(RoomSettings s) {
 std::string settings_json(const RoomSettings& s) {
     std::string out = "{\"difficulty\":" + std::to_string(s.difficulty) + ",\"cameraMode\":" + std::to_string(s.camera_mode) +
                       ",\"lightMode\":" + std::to_string(s.light_mode) + ",\"fastLoading\":true";
-    if (s.randomizer())
+    if (!s.run.active() && s.randomizer())
         out += ",\"randomizer\":{\"enabled\":true,\"seed\":" + std::to_string(s.rand_seed) + ",\"enemies\":" + std::to_string(s.rand_enemies) +
                ",\"zones\":" + std::to_string(s.rand_zones) + ",\"drops\":" + (s.rand_drops ? "true" : "false") + "}";
     return out + "}";

@@ -25,6 +25,7 @@ bool Session::hub_free() const {
 }
 
 void Session::follow_clear() {
+    answered_rules_ = 0;
     if (follow_prompt_) follow_release_ = true;
     follow_offer_.reset();
     follow_prompt_.reset();
@@ -44,6 +45,7 @@ void Session::on_follow(const w::Follow& m, double now) {
     if (m.member != 0 && !m.name.empty()) names_[m.member] = m.name;
     switch (m.op) {
     case w::FollowOp::ask: {
+        if (m.visit == answered_rules_) break;
         if (follow_prompt_ && (follow_prompt_->arrival || (follow_prompt_->rules && follow_prompt_->id == m.visit))) break;
         if (m.id && (!follow_request_ || follow_request_->id != m.id)) break;
         follow_offer_.reset();
@@ -177,11 +179,16 @@ bool Session::answer_rules(bool join, double now) {
     if (!follow_prompt_ || !follow_prompt_->rules || now - follow_prompt_->shown_at < kFollowGuard) return false;
     const auto q = *follow_prompt_;
     follow_hide(now);
-    if (!q.arrival) return party_send({join ? w::PartyOpKind::rules_yes : w::PartyOpKind::rules_no, q.id, {}});
+    if (!q.arrival) {
+        if (!party_send({join ? w::PartyOpKind::rules_yes : w::PartyOpKind::rules_no, q.id, {}})) return false;
+        answered_rules_ = q.id;
+        return true;
+    }
     if (!join) return true;
     if (!prompt_ || prompt_->new_instance()) return false;
     const auto& row = prompt_->rows[prompt_->cursor];
-    if (row.wid != q.wid || row.host != q.host || row.rules != q.rules || row.options != q.options ||
+    if (!row_openable(row) || !(row.settings & w::OptionRow::ask_rules) ||
+        row.wid != q.wid || row.host != q.host || row.rules != q.rules || row.options != q.options ||
         (q.travel ? !w::travel_choosable(row.travel) : !w::choosable(row.state))) return false;
     answer_prompt(false, now, q.travel, true);
     return true;

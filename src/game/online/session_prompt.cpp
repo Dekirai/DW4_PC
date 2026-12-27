@@ -114,6 +114,12 @@ std::array<PadSample, 4> Session::before_step(const PadSample& local, double now
 
 PadSample Session::gate_filter(const PadSample& local, double now) {
     PadSample out = local;
+    if (follow_prompt_ && follow_prompt_->arrival && gate_phase_ == GatePhase::open && !engine_.pending_departure_choice()) {
+        withdraw_plan(prompt_plan_, "menu closed");
+        close_prompt("menu closed");
+        gate_phase_ = GatePhase::idle;
+        last_departure_.reset();
+    }
     if (follow_prompt_ || follow_release_) {
         // (Protocol 58: the follow popup's buttons never reach the lobby, nor the press that answered it. The D-pad is one
         // of them since 0.3.2: the popup's cursor, and in the lobby the fast travel's button and the weapon change.)
@@ -240,6 +246,7 @@ void Session::on_options(const w::Options& o, double now) {
     if (mode_ != Mode::parked || o.inst != inst_ || o.visit != visit_) return;
     prompt_hold_ = true;
     if ((o.flags & w::Options::nothing) != 0 || o.rows.empty()) {
+        close_prompt("no more destinations");
         // (An undecodable OPTIONS: nothing to choose, so a new instance with the default visibility.)
         w::PromptChoice c;
         c.inst = inst_;
@@ -326,7 +333,8 @@ void Session::open_prompt(PromptForm form, const w::Options& o, double now) {
     if (refresh && step_wid && !v.in_step()) trace("prompt step closed by the refresh wid=%u", *step_wid);
     if (follow_prompt_ && follow_prompt_->arrival) {
         const auto& q = *follow_prompt_;
-        if (v.new_instance() || v.rows[v.cursor].wid != q.wid || v.rows[v.cursor].host != q.host ||
+        if (v.new_instance() || !row_openable(v.rows[v.cursor]) || !(v.rows[v.cursor].settings & w::OptionRow::ask_rules) ||
+            v.rows[v.cursor].wid != q.wid || v.rows[v.cursor].host != q.host ||
             v.rows[v.cursor].rules != q.rules || v.rows[v.cursor].options != q.options ||
             (q.travel ? !w::travel_choosable(v.rows[v.cursor].travel) : !w::choosable(v.rows[v.cursor].state)))
             follow_hide(now);

@@ -182,10 +182,14 @@ void prompt_messages() {
 // participates in these fields. The existing zero-mask vectors stay intact.
 void form_permissions() {
     w::Welcome welcome{3, 41, 1, 0, w::Mode::hub, "", w::kNoTick, 0, 30, w::Welcome::kuzuhamon};
-    const auto hello = unhex("03000000 29000000 01000000 00 00 00 ffffffff 00 1e00 80 00000000 01");
+    const auto hello = unhex("03000000 29000000 01000000 00 00 00 ffffffff 00 1e00 80 00000000 01 00 00000000 00000000");
     check(w::encode(welcome) == hello && w::decode_welcome(hello).flags == w::Welcome::kuzuhamon,
           "WELCOME can grant a form independently of equipment and staff");
 
+    welcome.run = {4242, 2, 281};
+    check(w::decode_welcome(w::encode(welcome)).run == welcome.run, "WELCOME grants a personal Full run");
+    welcome.run = welcome.run.world();
+    check(throws([&] { (void)w::encode(welcome); }), "WELCOME refuses a world in place of a personal run");
     w::TickBody join;
     join.events.push_back(w::Event{w::EventKind::join, 1, 3, {7}});
     join.events[0].kuzuhamon = true;
@@ -1711,14 +1715,11 @@ void contract_tables() {
     chosen.difficulty = 1;
     chosen.camera_mode = 1;
     chosen.light_mode = 0;
-    chosen.rand_seed = 4242;
-    chosen.rand_enemies = 1;
-    chosen.rand_zones = 2;
-    chosen.rand_drops = true;
+    chosen.run = {4242, 2, 281};
     const auto entry = [](const RoomSettings& s) { // (protocol 44 and data 123 are the vector's, not today's)
         char text[19];
-        std::snprintf(text, sizeof text, "0x%016llx", static_cast<unsigned long long>(settings_hash(s, 44, 123)));
-        return std::pair<std::string, std::string>(settings_hash_text(s, 44, 123), text);
+        std::snprintf(text, sizeof text, "0x%016llx", static_cast<unsigned long long>(settings_hash(s, 64, 123)));
+        return std::pair<std::string, std::string>(settings_hash_text(s, 64, 123), text);
     };
     contract.settings_hash({{"chosen", entry(chosen)}, {"default", entry(RoomSettings{})}});
 }

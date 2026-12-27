@@ -69,7 +69,7 @@ void settings() {
     {
         auto block = to_wire(s);
         block.fast = 0;
-        check(from_wire(block) == s, "a block that says otherwise is the same settings");
+        check(from_wire(block) == online_settings(s), "a block that says otherwise is the same settings");
     }
     // (The hash's golden text and values, one on both sides: data/online/wire.json's "settingsHash", online_wire.)
     RoomSettings off = s;
@@ -90,10 +90,15 @@ void settings() {
     cheats.fast_loading = true;
     apply_room_cheats(s, cheats);
     check(!cheats.god && !cheats.one_hit && !cheats.infinite_mp && cheats.exp_rate == 100 && cheats.damage_taken == 100, "no cheats online");
-    check(cheats.randomizer.seed == 4242 && cheats.randomizer.enemies() == 1 && cheats.randomizer.zones() == 2, "the room's randomizer");
+    check(!cheats.randomizer.active(), "no online randomizer from a legacy preference");
     check(cheats.fast_loading, "the room's settings leave the engine's fast loading alone (engine::online_cheats)");
     cheats.fast_loading = false;
-    check(!cheats.randomizer.drops(), "no shuffled item drops online");
+    auto full = online_settings(s);
+    full.run = {4242, 2, 281};
+    check(from_wire(to_wire(full)).run == full.run.world() && !to_wire(full).run.starts(), "the start weapon stays personal");
+    check(settings_json(full) == settings_json(online_settings(s)), "the character seed never enters preferences");
+    apply_room_cheats(full, cheats);
+    check(cheats.randomizer == full.run.world() && cheats.randomizer.places(), "a Full room uses the host's loot, enemies and entrances");
     // The own preferences bring no randomizer since 0.4.0, whatever the account still has; the modes stay.
     const auto own = online_settings(s);
     check(!own.randomizer() && own.rand_seed == 0 && own.rand_enemies == 0 && own.rand_zones == 0 && !own.rand_drops && own.camera_mode == s.camera_mode &&

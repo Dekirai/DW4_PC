@@ -1217,8 +1217,7 @@ void shuffle_after_spawn(const std::filesystem::path& data) {
                 (void)rig.clear();
             }
             rig.quiet();
-            rig.engine.cheats().rand_seed = 617;
-            rig.engine.cheats().rand_enemies = 2;
+            rig.engine.cheats().randomizer = {617, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
             std::vector<std::string> draws;
             for (const auto& [name, cleared] : rig.generators->cleared()) {
                 if (name.empty()) continue;

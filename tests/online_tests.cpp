@@ -1510,8 +1510,7 @@ void world_paths_without_data() {
         hs.difficulty = 2;
         hs.camera_mode = 1;
         hs.light_mode = 0;
-        hs.rand_seed = 4242;
-        hs.rand_enemies = 1;
+        hs.run = {4242, 2, 281};
         w::BarrierOk ok;
         ok.decision = w::Decision::new_instance;
         ok.slot_map = {0, -1, -1, -1};
@@ -1541,7 +1540,7 @@ void world_paths_without_data() {
         const auto equal = [&](const Cheats& c) {
             return c.randomizer == hosts.randomizer;
         };
-        check(!hosts.randomizer.drops() && hosts.randomizer.seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, without shuffled drops");
+        check(hosts.randomizer.places() && !hosts.randomizer.starts() && hosts.randomizer.seed == 4242 && equal(engine.cheats()), "a guest's engine runs the host's randomizer, with the host's loot");
         ok.settings = o::to_wire(chosen);
         link.set_barrier(ok);
         check(equal(engine.cheats()), "the same with the choice still in the BARRIER_OK");
@@ -1583,7 +1582,7 @@ void world_paths_without_data() {
             rules.enabled = true;
             rules.present = 1;
             host.set_online(rules);
-            host.cheats().randomizer = {777, dw4::engine::randomizer::kRulesPlaces, dw4::engine::randomizer::option::enemies_wave};
+            host.cheats().randomizer = {777, 2, 9};
             host.cheats().fast_loading = false;
             host.request_stage("stagxx01");
             for (int i = 0; i < 40 && !host.stage_snapshot(); ++i) host.step(pads);
@@ -1601,11 +1600,13 @@ void world_paths_without_data() {
             holder.emplace(dw4::MountedResources{});
         };
         o::RoomSettings own;
-        own.rand_seed = 1;
-        own.rand_drops = true;
+        own.run = {778, 2, 265};
+        o::GameEngineLink wrong(hooks, own);
+        check(!wrong.restore(bytes) && !holder, "a different world is refused before replacing the engine");
+        own.run = {777, 2, 265};
         o::GameEngineLink link(hooks, own);
         check(!bytes.empty() && link.restore(bytes), "the snapshot restores");
-        check(holder->cheats().randomizer.seed == 777 && holder->cheats().randomizer.enemies() == 2 && !holder->cheats().randomizer.drops(),
+        check(holder->cheats().randomizer.seed == 777 && holder->cheats().randomizer.enemies() == 2 && holder->cheats().randomizer.places(),
               "a restore keeps the snapshot's cheats (M1)");
         check(holder->cheats().fast_loading, "a restore into an online world loads fast");
         link.start_online(1, 0b0011);

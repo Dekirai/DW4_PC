@@ -90,6 +90,8 @@ struct VisitRules {
 class EngineLink {
 public:
     virtual ~EngineLink() = default;
+    // A redirect while observing may have no local stage load before its snapshot.
+    virtual void expect_world(const wire::BarrierOk&) {}
 
     // ---- facts after a step
     virtual std::string stage() const = 0;

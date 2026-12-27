@@ -1910,6 +1910,262 @@ void key(fake::Client& c, std::uint32_t button, double now) {
     c.session->prompt_input(0, now);
 }
 
+// Protocol 64. Use both actual arrival paths. Only the test relay provides rows;
+// no calls to the session's internal decision or question handlers.
+fake::Client& run_prompt(World& world, bool gate, bool ask = true) {
+    auto o = prompt_rows();
+    auto& host = o.rows[0];
+    host.settings = w::OptionRow::randomizer;
+    if (ask) host.settings |= w::OptionRow::ask_rules;
+    host.rules = 2;
+    host.options = gate ? 9u : 25u; // Light / Full, without the character's start weapon
+    world.hub.prompt = o;
+    world.hub.hold_choices = true;
+    auto& c = at_gate(world, "lee", 2, [gate](SessionConfig& cfg) {
+        cfg.protocol = 64;
+        cfg.gate_form = gate;
+    });
+    c.input = press_a_at(c.session->tick() + 30);
+    check(world.run_until(5, [&] { return c.session->prompt().has_value(); }), "run: arrival prompt");
+    check(c.session->prompt()->form == (gate ? PromptForm::gate : PromptForm::loading), "run: correct arrival path");
+    key(c, dw4::pad_button::a, world.now);
+    check(c.session->prompt() && c.session->prompt()->in_step(), "run: opened Kim's row");
+    return c;
+}
+
+void run_consent_arrival() {
+    constexpr auto a = dw4::pad_button::a, b = dw4::pad_button::b, down = dw4::pad_button::down;
+    for (bool gate : {false, true}) {
+        for (bool travel : {false, true}) {
+            World world;
+            auto& c = run_prompt(world, gate);
+            auto& s = *c.session;
+            const auto inst = s.inst(), visit = s.visit();
+            if (!travel) key(c, down, world.now);
+            key(c, a, world.now);
+            const auto* q = s.follow_prompt();
+            check(q && q->arrival && q->travel == travel && q->wid == 7 && q->host == 9 && q->name == "Kim" &&
+                      q->rules == 2 && q->options == (gate ? 9u : 25u) && q->cursor == 1, "run: ask about the selected row, default Back");
+            check(!s.follow_click(true, world.now + 0.49), "run: no early click");
+            s.prompt_input(a, world.now);
+            world.run(0.7);
+            s.prompt_input(a, world.now);
+            check(s.follow_prompt() && !s.follow_prompt()->released && world.hub.choices.empty(), "run: the held A cannot agree");
+            s.prompt_input(0, world.now);
+            key(c, a, world.now);
+            world.run(0.1);
+            check(!s.follow_prompt() && s.prompt() && s.prompt()->in_step() && world.hub.choices.empty(),
+                  "run: default Back goes back to the row without CHOICE");
+            key(c, a, world.now);
+            world.run(0.6);
+            s.prompt_input(0, world.now);
+            key(c, down, world.now);
+            key(c, b, world.now);
+            check(!s.follow_prompt() && s.prompt() && s.prompt()->in_step(), "run: B goes back even while Join is selected");
+            key(c, a, world.now);
+            world.run(0.6);
+            check(s.follow_prompt() && s.follow_prompt()->cursor == 1 && world.hub.choices.empty(), "run: a fresh question after Back");
+            if (travel) {
+                s.prompt_input(0, world.now);
+                key(c, down, world.now);
+                check(s.follow_prompt() && s.follow_prompt()->cursor == 0, "run: Down chooses Join");
+                key(c, a, world.now);
+            } else {
+                check(s.follow_click(true, world.now), "run: click Join");
+            }
+            check(!s.follow_click(true, world.now), "run: the same click cannot be repeated");
+            world.run(0.2);
+            check(world.hub.choices.size() == 1 && world.hub.party_ops.empty(), "run: exactly one CHOICE, no PARTY_OP");
+            const auto& choice = world.hub.choices.front();
+            check(choice.wid == 7 && choice.flags == w::PromptChoice::rules_accepted &&
+                      choice.choice == (travel ? w::ChoiceKind::travel : w::ChoiceKind::join), "run: consent belongs to the chosen route");
+            check(gate ? !world.hub.plans.empty() && choice.plan == world.hub.plans.front().plan && choice.inst == 0 && choice.visit == 0
+                       : choice.plan == 0 && choice.inst == inst && choice.visit == visit, "run: only for that plan or held barrier");
+            check(!s.follow_prompt() && !s.prompt(), "run: both questions cleared");
+        }
+        World world;
+        auto& c = run_prompt(world, gate, false);
+        key(c, a, world.now);
+        world.run(0.1);
+        check(!c.session->follow_prompt() && world.hub.choices.size() == 1 && world.hub.choices[0].flags == 0 &&
+                  world.hub.choices[0].choice == w::ChoiceKind::travel, "run: already accepted on this login, no new grant");
+    }
+}
+
+void run_consent_refresh() {
+    enum class Change { reorder, other_host, other_run, full, unreachable, removed, no_rows, menu_closed };
+    for (auto change : {Change::reorder, Change::other_host, Change::other_run, Change::full, Change::unreachable, Change::removed,
+                        Change::no_rows, Change::menu_closed}) {
+        World world;
+        const bool gate = change != Change::no_rows;
+        auto& c = run_prompt(world, gate);
+        auto& s = *c.session;
+        key(c, dw4::pad_button::a, world.now);
+        check(s.follow_prompt() && s.follow_prompt()->travel, "run refresh: Go to Kim waits for an answer");
+        const auto opened = s.follow_prompt()->shown_at;
+        world.run(0.6);
+        if (change == Change::menu_closed) {
+            c.engine.gate_menu = false;
+            world.run(0.2);
+            check(!s.follow_prompt() && !s.prompt() && world.hub.choices.size() == 1 &&
+                      world.hub.choices[0].choice == w::ChoiceKind::back && world.hub.choices[0].flags == 0,
+                  "run refresh: closing the underlying menu withdraws the plan even inside the question");
+            continue;
+        }
+        auto o = *world.hub.prompt;
+        o.flags = w::Options::refresh;
+        o.stage = "stag0101";
+        if (gate) o.plan = world.hub.plans.back().plan;
+        else {
+            o.inst = s.inst();
+            o.visit = s.visit();
+        }
+        switch (change) {
+        case Change::reorder: std::swap(o.rows[0], o.rows[1]); break;
+        case Change::other_host: ++o.rows[0].host; break;
+        case Change::other_run: o.rows[0].options = 25; break;
+        case Change::full:
+            o.rows[0].state = w::RowState::full;
+            o.rows[0].players = o.rows[0].taken = 4;
+            o.rows[0].travel = w::TravelState::busy; // generally choosable, but not a full row
+            break;
+        case Change::unreachable: o.rows[0].travel = w::TravelState::hub; break;
+        case Change::removed: o.rows.erase(o.rows.begin()); break;
+        case Change::no_rows:
+            o.preselected = w::Options::kNewInstance;
+            o.flags |= w::Options::nothing;
+            o.rows.clear();
+            break;
+        case Change::menu_closed: break;
+        }
+        world.hub.send(2, w::Type::options, w::encode(o), world.now);
+        world.run(0.2);
+        if (change == Change::reorder) {
+            check(s.follow_prompt() && s.follow_prompt()->shown_at == opened && s.prompt() && s.prompt()->cursor == 1,
+                  "run refresh: the same host and rules keep the original question");
+            check(s.follow_click(true, world.now), "run refresh: moved row remains selectable");
+            world.run(0.1);
+            check(world.hub.choices.size() == 1 && world.hub.choices[0].wid == 7 &&
+                      world.hub.choices[0].flags == w::PromptChoice::rules_accepted, "run refresh: only Kim, not the new first row");
+        } else {
+            check(!s.follow_prompt() && !s.follow_click(true, world.now),
+                  "run refresh: stale question discarded, change " + std::to_string(int(change)));
+            if (change == Change::no_rows) {
+                check(!s.prompt() && world.hub.choices.size() == 1 && world.hub.choices[0].choice == w::ChoiceKind::new_instance &&
+                          world.hub.choices[0].flags == 0, "run refresh: empty loading prompt resolves once without any grant");
+            } else {
+                check(s.prompt() && world.hub.choices.empty(), "run refresh: still at the gate without a grant");
+            }
+        }
+    }
+}
+
+// The FOLLOW request names a party member, the separate rules question names
+// the host of that member's world. /tp has a question but no follow request.
+void run_consent_follow() {
+    using O = w::FollowOp;
+    using K = w::PartyOpKind;
+    using R = w::FollowReason;
+    constexpr auto state = std::uint8_t(w::FollowState::rules);
+    World world;
+    auto& c = at_gate(world, "lee", 2, [](SessionConfig& cfg) { cfg.protocol = 64; });
+    c.engine.gate_menu = false;
+    auto& s = *c.session;
+    s.set_follow_popup(false); // suppress ordinary party offers, never a required rules question
+    const auto receive = [&](const w::Follow& m) {
+        world.hub.send(2, w::Type::follow, w::encode(m), world.now);
+        world.run(0.1);
+    };
+    const auto& ops = world.hub.party_ops;
+    const w::Follow status{O::status, 45, 10, 0, 0, state, R::none, 120, "Rin", "stag0101"};
+    const w::Follow ask{O::ask, 45, 9, 7, 96, state, R::none, 0, "Kim", "stag0101", 2, 25};
+    receive(ask);
+    check(!s.follow_prompt() && ops.empty(), "run follow: no question for a stale request");
+    receive(status);
+    check(s.follow_request() && s.follow_request()->cancellable() && s.follow_line().find("Randomizer") != std::string::npos,
+          "run follow: the request is waiting for consent");
+    auto bad = ask;
+    bad.options |= 256; // a private starting weapon is not a world option
+    receive(bad);
+    bad = ask;
+    bad.visit = 0;
+    receive(bad);
+    check(s.connected() && !s.follow_prompt() && ops.empty(), "run follow: invalid rules or missing question id ignored");
+    receive(ask);
+    const auto* q = s.follow_prompt();
+    check(q && !q->arrival && q->request == 45 && q->id == 96 && q->host == 9 && q->wid == 7 &&
+              q->name == "Kim" && q->options == 25 && q->rules == 2 && q->cursor == 1, "run follow: host, rules and Back");
+    const auto shown = q->shown_at;
+    check(!s.follow_click(true, world.now), "run follow: first click guarded");
+    world.run(0.6);
+    s.prompt_input(0, world.now);
+    key(c, dw4::pad_button::down, world.now);
+    receive(ask);
+    check(s.follow_prompt() && s.follow_prompt()->shown_at == shown && s.follow_prompt()->cursor == 0,
+          "run follow: the relay's repeated question does not reset the clock or selection");
+    key(c, dw4::pad_button::b, world.now);
+    world.run(0.1);
+    check(!s.follow_prompt() && ops.size() == 1 && ops.back().second == w::PartyOp{K::rules_no, 96, ""} &&
+              c.engine.homes == 0, "run follow: B replies No to the question, not to the request");
+    receive(ask);
+    check(!s.follow_prompt() && ops.size() == 1, "an ASK in flight after No does not reopen the popup");
+    receive({O::end, 45, 10, 0, 0, 0, R::stayed, 0, "Rin", "stag0101"});
+    check(!s.follow_request() && !Session::follow_end_text(R::stayed, "Rin", false).empty(), "run follow: stayed, no request left");
+
+    auto next = status;
+    auto second = ask;
+    next.id = second.id = 46;
+    second.visit = 97;
+    receive(next);
+    receive(second);
+    receive({O::end, 45, 10, 0, 0, 0, R::stayed, 0, "Rin", "stag0101"});
+    receive(ask);
+    check(s.follow_prompt() && s.follow_prompt()->id == 97, "run follow: stale END and ASK cannot replace the later question");
+    world.run(0.6);
+    check(s.follow_click(true, world.now), "run follow: accept the later question");
+    world.run(0.1);
+    check(ops.size() == 2 && ops.back().second == w::PartyOp{K::rules_yes, 97, ""} && c.engine.homes == 0,
+          "run follow: a Yes does not leave the lobby before the relay's DEPART");
+    receive({O::end, 46, 10, 0, 0, 0, R::moved_on, 0, "Rin", "stag0101"});
+
+    next.id = second.id = 47;
+    second.visit = 98;
+    receive(next);
+    receive(second);
+    world.run(0.6);
+    receive({O::end, 47, 10, 0, 0, 0, R::timed_out, 0, "Rin", "stag0101"});
+    check(!s.follow_prompt() && !s.follow_click(true, world.now) && ops.size() == 2,
+          "run follow: a matching END dismisses the pending question without answering");
+
+    const w::Follow tp{O::ask, 0, 9, 8, 201, state, R::none, 0, "Kim", "stag0101", 2, 9};
+    receive(tp);
+    check(!s.follow_request() && s.follow_prompt() && s.follow_prompt()->options == 9 && s.follow_prompt()->id == 201,
+          "run tp: a Light question without a party request");
+    world.run(0.6);
+    auto changed = tp;
+    changed.inst = 12;
+    changed.visit = 202;
+    receive(changed);
+    check(s.follow_prompt() && s.follow_prompt()->id == 202 && s.follow_prompt()->cursor == 1 && !s.follow_click(true, world.now),
+          "run tp: a new target gets a fresh guard and defaults to Back");
+    world.run(0.6);
+    s.prompt_input(0, world.now);
+    key(c, dw4::pad_button::right, world.now);
+    key(c, dw4::pad_button::a, world.now);
+    world.run(0.1);
+    check(ops.size() == 3 && ops.back().second == w::PartyOp{K::rules_yes, 202, ""} && c.engine.homes == 0 &&
+              world.hub.choices.empty(), "run tp: answer only the new question, no local teleport or gate choice");
+
+    changed.visit = 203;
+    receive(changed);
+    world.hub.drop(2);
+    world.run(0.3);
+    s.attach(world.hub.connect(2, "lee"), world.now, "t-lee-2");
+    world.run(0.6);
+    check(s.connected() && !s.follow_prompt() && !s.follow_click(true, world.now) && ops.size() == 3,
+          "run tp: an old popup cannot consent on a new connection");
+}
+
 void prompt_gate_form() {
     {
         // Nothing to choose: the press goes out one round trip later; the BARRIER names the plan.
@@ -2505,7 +2761,7 @@ void world_session() {
     World world;
     world.hub.co_arrival_hold = 3.0;
     world.hub.suggested_delay = 6;
-    w::Settings host_settings{1, 1, 0, 0, 4242, 1, 1, 0};
+    w::Settings host_settings{1, 1, 0, 1, {4242, 2, 9}};
     world.hub.shape_ok = [&](std::uint32_t member, w::BarrierOk& ok) {
         if (ok.decision == w::Decision::dissolve) {
             ok.owner = member;
@@ -6810,6 +7066,10 @@ int main(int argc, char** argv) {
         world_session();
         std::cout << "world: the members in the slots (name tags)\n";
         slot_names();
+        std::cout << "world: consent to Randomizer rules\n";
+        run_consent_arrival();
+        run_consent_refresh();
+        run_consent_follow();
         std::cout << "world: the arrival prompt, gate form\n";
         prompt_gate_form();
         std::cout << "world: the arrival prompt's second step (JT4)\n";

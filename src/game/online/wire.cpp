@@ -339,7 +339,8 @@ Settings read_settings(Reader& r) {
     s.light = r.u8();
     s.fast = r.u8();
     s.run = read_run(r, false);
-    if (s.difficulty > 2 || s.camera > 1 || s.light > 1 || s.fast != 1) throw WireError("settings out of range");
+    if (s.difficulty > 2 || s.camera > 1 || s.light > 1 || s.fast > 1) throw WireError("settings out of range");
+    s.fast = 1;
     return s;
 }
 
