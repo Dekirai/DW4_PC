@@ -25,9 +25,11 @@
 #include "hud_zones.hpp"
 #include "online_ui.hpp"
 #include "settings.hpp"
+#include "technique_skill.hpp"
 
 #include <SDL3/SDL_events.h>
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -52,6 +54,7 @@ struct Screen2Player {
     int own_level = 0;           // lowered by the level sync: the own level behind `level` (0: not lowered)
     int exp = -1, next_exp = -1; // -1: not known (an online member)
     int bits = -1;
+    std::array<TechniqueSkill, 3> techniques{}; // Blast, Heal, Force. A zero limit hides the table.
     std::string where;           // an online member's area line
 };
 
@@ -68,7 +71,7 @@ struct Screen2Status {
 // The joined local players (GameSystem::players) and the online members the
 // name tags know in this stage (OverheadLabels::remote_players). `own_slot`:
 // this machine's slot (0 offline).
-Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& labels, int own_slot);
+Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& labels, int own_slot, bool techniques);
 
 struct Screen2Online {
     online::OnlineLobby* lobby = nullptr; // the account lobby (null: this run has none)

@@ -6444,7 +6444,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 dw4::game::Screen2Status screen2_facts;
                 dw4::game::Screen2Online screen2_net;
                 if (screen2_on_lower || settings.screen2_overlay || lower_panels_test) {
-                    screen2_facts = dw4::game::screen2_status(engine, view.labels, online ? online->session().own_slot() : 0);
+                    screen2_facts = dw4::game::screen2_status(engine, view.labels,
+                        online ? online->session().own_slot() : net.active() ? net.local_slot() : 0,
+                        view.comfort(&dw4::game::ComfortOptions::technique_values));
                     screen2_facts.gestures = &gesture_ui;
                     screen2_net.lobby = lobby.get();
                     screen2_net.live = online ? &room_live : nullptr;

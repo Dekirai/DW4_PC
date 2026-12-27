@@ -24,7 +24,7 @@
 
 namespace dw4::game {
 
-Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& labels, int own_slot) {
+Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& labels, int own_slot, bool techniques) {
     Screen2Status status;
     const auto* sys = engine.get<engine::GameSystem>();
     const std::string stage = engine.stage_name();
@@ -53,6 +53,15 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
         p.exp = player.stats.exp;
         p.next_exp = player.stats.next_exp;
         p.bits = player.bits;
+        if (techniques && p.own && player.stats.ready && !status.loading) {
+            const auto& stats = player.stats;
+            const int limit = engine::GameSystem::skill_limit(stats.level);
+            for (int type = 6; type <= 8; ++type) {
+                p.techniques[std::size_t(type - 6)] = {
+                    stats.skill[std::size_t(type)], limit, engine::fight::skill_up_chance(engine, slot, type, false),
+                    engine::fight::skill_up_chance(engine, slot, type, true), stats.fight_skill(type)};
+            }
+        }
         status.party.push_back(std::move(p));
     }
     // The online members the name tags know (seamless co-op: another
@@ -93,6 +102,46 @@ ImU32 hp_colour(int hp, int max_hp) {
     return IM_COL32(76, 176, 92, 255);
 }
 
+void skill_progress(const Screen2Player& player) {
+    if (player.techniques.front().limit <= 0) return;
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(0.56f, 0.87f, 1.0f, 1.0f), "MP skills");
+    ImGui::SameLine();
+    ImGui::TextDisabled("Chance per hit");
+    constexpr const char* names[] = {"Blast", "Heal", "Force"};
+    const float minimum = ImGui::CalcTextSize("Force   9999/9999   99.999%   99.999%").x + 8 * ImGui::GetStyle().CellPadding.x;
+    const bool wide = ImGui::GetContentRegionAvail().x >= minimum;
+    if (wide && ImGui::BeginTable("skills", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Skill", ImGuiTableColumnFlags_WidthStretch, 0.8f);
+        for (const char* title : {"Rank / Max", "Normal", "Critical"})
+            ImGui::TableSetupColumn(title, ImGuiTableColumnFlags_WidthStretch, 1.15f);
+        ImGui::TableHeadersRow();
+        for (std::size_t i = 0; i < player.techniques.size(); ++i) {
+            const auto& s = player.techniques[i];
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(names[i]);
+            ImGui::TableNextColumn();
+            ImGui::Text("%d/%d", s.current, s.limit);
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(technique_percent(s.normal).c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextColored(ImVec4(1, 0.88f, 0.55f, 1), "%s", technique_percent(s.critical).c_str());
+        }
+        ImGui::EndTable();
+    } else if (!wide) {
+        for (std::size_t i = 0; i < player.techniques.size(); ++i) {
+            const auto& s = player.techniques[i];
+            ImGui::Text("%s  %d/%d", names[i], s.current, s.limit);
+            ImGui::TextWrapped("Normal %s   Critical %s", technique_percent(s.normal).c_str(), technique_percent(s.critical).c_str());
+        }
+    }
+    for (std::size_t i = 0; i < player.techniques.size(); ++i) {
+        const auto& s = player.techniques[i];
+        if (s.effective < s.current) ImGui::TextDisabled("%s in combat: %d", names[i], s.effective);
+    }
+}
+
 void status_panel(const Screen2Status& status) {
     ImGui::PushTextWrapPos(0.0f);
     if (!status.game) {
@@ -123,6 +172,7 @@ void status_panel(const Screen2Status& status) {
         } else if (p.bits >= 0) {
             ImGui::TextDisabled("%d bits", p.bits);
         }
+        skill_progress(p);
         ImGui::PopID();
     }
     if (status.party.empty()) ImGui::TextDisabled("No player has joined yet.");

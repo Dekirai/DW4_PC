@@ -67,7 +67,7 @@ inline constexpr ComfortSwitch kComfortSwitches[] = {
     {&ComfortOptions::status_time_others, "hud", "status_time_others", "DW4_STATUS_TIME_OTHERS", "display.status_time_others",
      "The other players' time left, too", "", ComfortPage::screen},
     {&ComfortOptions::technique_values, "hud", "technique_values", "DW4_TECHNIQUE_VALUES", "display.technique_values",
-     "Skill values and chances on the Techniques page", "", ComfortPage::screen},
+     "Skill values and chances on the Techniques page", "Also on the second screen under Status.", ComfortPage::screen},
     {&ComfortOptions::results, "hud", "results", "DW4_RESULTS", "display.results", "Results after a boss",
      "Also under Achievements > Results.", ComfortPage::screen},
     {&ComfortOptions::team_arrows, "hud", "team_arrows", "DW4_TEAM_ARROWS", "general.team_arrows", "Arrows to team mates",

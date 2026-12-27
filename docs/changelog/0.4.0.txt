@@ -29,8 +29,29 @@ Everyone in a LAN game needs 0.4.0. Your existing saves still load.
 * In fast menus, hold a direction for half a second to scroll. Release and press again to wrap at the end.
 * Easy special attacks adds a shield dash with guard, a direction and attack. Spin attacks keep their original input.
 * Sort the bank and select all Bits with one button. Store Bits when leaving the lobby and take them back on return.
-* New display options for item and technique values and remaining effect times. Assign buttons for repeated attacks
-  and casting buffs. Choose whether emergency healing tries a disk or a technique first.
+* Choose whether emergency healing tries a disk or a technique first.
+* MP Techniques lists your current skill and its limit at your level. N is the chance to gain a point on a normal hit,
+  C on a critical hit. On the second screen, Status shows Blast, Heal and Force while you play. Turn these details
+  on or off under F1 > Settings > HUD.
+* Item lists and drops show Mod slots, upgrades and sale prices where known. Unidentified items keep their secrets.
+  You can show the remaining seconds of buffs and other effects for yourself and for other players separately.
+* With fast menus, press X to mark or unmark a favorite at the bank or when selling. Press Y to sort the bank.
+  Equipped items come first, then favorites. When moving Bits or donating, Y selects the maximum or clears it.
+* The website adds leaderboards for total levels, total MP skills, current Bits and bosses defeated. The first
+  three are per character. Bosses count for your account. The Bits earned board will open later, after enough play.
+
+## Combat and controls
+* Hits that restore less than one HP or MP now add up. Small hits with Dread Ram can restore MP over time.
+  You can move the quick menu cursor during recovery. The next technique or item still has to wait.
+* Press Right in the technique quick menu or bind Cast buffs. It casts missing buffs and renews those with less
+  than half their time left, one at a time, at the usual MP cost. Hold Rapid attack to repeat attacks.
+* Aim help works with guns, cutters and bombs. It leaves closer breakable objects in the way and stays off in NumeNume River.
+* Each weapon keeps its own first PWR medal. The other four slots are shared. A medal saved for a different weapon
+  is protected from sale. Your equipped gear still counts towards the 36 items in your bag.
+* Fast menus shorten window transitions and remove extra confirmations when selling and changing form.
+  Choose Everywhere to use your controller's confirm and back buttons in the original menus too.
+* You can skip the digivolution movie or confirm normal area exits automatically. This leaves group invitations
+  alone. Automatic exits wait three seconds and let you step off the arrival point first.
 
 ## Changed
 * Press START and choose Options. Use Left and Right for the seven pages in the original folder window.

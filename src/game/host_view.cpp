@@ -929,14 +929,18 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     else view.item_values.reset();
     if (view.comfort(&ComfortOptions::status_time)) view.status_time.collect(hud, view.comfort(&ComfortOptions::status_time_others), inserts);
     else view.status_time.reset();
-    if (view.comfort(&ComfortOptions::technique_values)) view.technique_values.collect(hud, inserts);
+    const engine::Node* technique_folder = nullptr;
+    if (view.comfort(&ComfortOptions::technique_values)) technique_folder = view.technique_values.collect(hud, inserts);
     else view.technique_values.reset();
     // The results after a boss (a go-along offer and a staff message come first).
     if (view.comfort(&ComfortOptions::results)) {
         view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
         view.results.collect(hud, inserts);
     } else if (view.results.open() || view.results.waiting()) view.results.reset();
-    if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) frame_items = &hud_items;
+    if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) {
+        if (technique_folder) fit_technique_folder(hud_items, technique_folder);
+        frame_items = &hud_items;
+    }
     // (The pictures in the game's own lines: at the renderer's split of a line.)
     view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));
     renderer->set_stat_icons(&view.stat_icons);

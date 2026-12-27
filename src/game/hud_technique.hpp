@@ -11,10 +11,12 @@ namespace dw4::game {
 
 value_line::Columns technique_values(int current, int limit, int normal, int critical);
 
+void fit_technique_folder(std::vector<engine::DrawItem>& items, const engine::Node* folder);
+
 class TechniqueHud {
 public:
     // The part's lines of this picture, appended to `inserts`.
-    void collect(const HudContext& hud, std::vector<HudInsert>& inserts);
+    const engine::Node* collect(const HudContext& hud, std::vector<HudInsert>& inserts);
     // The switch went off.
     void reset() { *this = {}; }
 

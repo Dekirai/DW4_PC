@@ -231,8 +231,21 @@ void status_and_techniques(const std::filesystem::path& data) {
     fingerprint = engine.net_fingerprint();
     TechniqueHud technique;
     inserts.clear();
-    technique.collect({engine, items, local}, inserts);
+    const auto* folder = technique.collect({engine, items, local}, inserts);
     check(insert_after_anchors(items, inserts, shown) == 3, "the real techniques row shows rank and both chances");
+    if (!check(folder != nullptr, "the native MP Techniques folder is available")) return;
+    const auto before = shown;
+    fit_technique_folder(shown, nullptr);
+    for (std::size_t i = 0; i < shown.size(); ++i)
+        if (shown[i].model.m != before[i].model.m) check(false, "no folder leaves the drawing alone");
+    fit_technique_folder(shown, folder);
+    bool wider = false;
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        if (shown[i].model.m == before[i].model.m) continue;
+        check(shown[i].owner == folder, "only the MP Techniques artwork changes width");
+        wider = true;
+    }
+    check(wider, "the folder has room for both rates");
     check(engine.net_fingerprint() == fingerprint, "showing the odds does not roll the dice");
 }
 } // namespace

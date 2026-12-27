@@ -426,6 +426,17 @@ and changes nothing in it. `overlay` keeps it on, `tab` the last tab
 (`status`, `online`, `chat`, `gestures`); both are written only while they are
 not their defaults.
 
+**MP skill progress.** Under F1 > Settings > HUD, turn on *Skill values and
+chances on the Techniques page*. In the pause menu, open the MP technique
+list. Each known technique shows the current rank and limit for your level.
+**N** is the chance of gaining a skill point on a normal hit and **C** on a
+critical hit. At the limit both chances are zero.
+
+The **Status** tab on the lower screen or in the PC overlay shows the same
+values for your own Blast, Heal and Force skills during play. When playing
+with a lower-level host, a separate line shows any reduced combat rank.
+Your actual progress is unchanged.
+
 **Graphics options** (F1 > Settings > Graphics, `[graphics]`; every change
 applies at once and nothing reaches the game itself, so online partners may
 differ):
