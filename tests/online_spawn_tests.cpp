@@ -1115,7 +1115,14 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
     const std::string begin = "test: " + engine.stage_name() + " " + model;
     engine.log(begin);
     std::string problem;
-    if (rig.place(which, 1) != 1) return "does not come, " + text_of(rig.answers.back().done);
+    const auto first = rig.spawn(which);
+    if (is(first, StaffResult::no_space, 0)) {
+        // The narrow entrance can be too small for a guest. Sample the floor with the actual
+        // width of the newly loaded family before trying other entry points at the doors.
+        auto walk = in_the_open(model);
+        for (int i = 0; i < 300 && !walk(rig, i); ++i) rig.step();
+        if (rig.place(which, 1) != 1) return "does not come, " + text_of(rig.answers.back().done);
+    } else if (!is(first, StaffResult::applied, 1)) return "does not come, " + text_of(first);
     const auto now = rig.spawned();
     if (now.size() != 1) return std::to_string(now.size()) + " marked models";
     const auto& ram = *now[0];
@@ -1128,7 +1135,9 @@ std::string try_monster(Rig& rig, std::int32_t which, bool defeat) {
         ++age;
     }
     bool visible = false;
-    const int wait = pharaohmon ? 900 : 60;
+    // The train moves out of reach of a stationary enemy in under a second.
+    // Strike as it lands, while it is still within the player's reach.
+    const int wait = engine.stage_name() == "stag0203" ? 1 : pharaohmon ? 900 : 60;
     for (int i = 0; i < wait; ++i) {
         rig.step();
         if (!visible && i % 10 == 0) visible = in_scene(engine, ram.node);
@@ -1268,6 +1277,7 @@ void donor_matrix(Rig& rig, bool full) {
 
 void donor_checkpoint(const std::filesystem::path& data) {
     std::vector<std::uint8_t> load, state;
+    std::uint64_t load_end = 0;
     std::vector<std::uint64_t> later;
     {
         Rig rig(data, "dng101b1", 2);
@@ -1276,6 +1286,8 @@ void donor_checkpoint(const std::filesystem::path& data) {
         rig.quiet();
         auto& e = rig.engine;
         load = e.snapshot_bytes(SnapshotForm::raw);
+        load_end = e.load_end_frame();
+        check(load_end != 0, "the host has a known end of the load");
         const auto before = e.net_fingerprint();
         auto status = e.prepare_spawn(kGoburi);
         while (status == SpawnRead::pending) status = e.prepare_spawn(kGoburi);
@@ -1302,8 +1314,15 @@ void donor_checkpoint(const std::filesystem::path& data) {
     }
     for (int join = 0; join < 2; ++join) {
         Rig rig(data, load);
+        rig.engine.set_replay(true);
+        while (rig.engine.frame() < load_end) rig.step();
+        rig.engine.set_replay(false);
+        check(rig.engine.load_end_frame() == load_end, "the joiner has loaded the stage first");
         rig.engine.apply_tick_state(state);
-        state = rig.engine.save_tick_state();
+        const auto again = rig.engine.save_tick_state();
+        check(again == state, "the joiner writes back the same checkpoint");
+        state = again;
+        if (!rig.engine.held()) rig.engine.traverse_scene();
         for (const auto expected : later) {
             rig.step();
             check(expected == rig.engine.net_fingerprint(), "checkpoint replay of borrowed families");
