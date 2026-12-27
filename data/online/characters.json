@@ -54,22 +54,22 @@
         {
           "box": 1, "state": "living", "locked": false, "character": 12, "name": "KIM", "digimon": "p_agumon", "form": 0, "level": 34, "clears": 1,
           "playSeconds": 45296, "createdAt": "2027-01-05T18:00:00Z", "lastPlayedAt": "2027-02-01T19:30:00Z", "lastSavedAt": "2027-02-01T21:10:05Z",
-          "revision": 210, "playing": false, "activeForm": { "id": 16, "level": 41 }
+          "revision": 210, "playing": false, "activeForm": { "id": 16, "level": 41 }, "kind": "normal"
         },
         {
           "box": 2, "state": "living", "locked": false, "character": 9000000001, "name": "LEE", "digimon": "p_dorumon", "form": 3, "level": 7, "clears": 0,
           "playSeconds": 3600, "createdAt": "2027-02-02T18:00:00Z", "lastPlayedAt": "2027-02-03T18:00:00Z", "lastSavedAt": "2027-02-03T18:40:00Z",
-          "revision": 7, "playing": true, "activeForm": null
+          "revision": 7, "playing": true, "activeForm": null, "kind": "full"
         },
         {
           "box": 3, "state": "taken", "locked": false, "character": 9000000002, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
           "playSeconds": null, "createdAt": "2027-02-03T19:00:00Z", "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
-          "activeForm": null
+          "activeForm": null, "kind": "light"
         },
         {
           "box": 4, "state": "empty", "locked": false, "character": null, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
           "playSeconds": null, "createdAt": null, "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
-          "activeForm": null
+          "activeForm": null, "kind": null
         }
       ],
       "ended": [
@@ -82,7 +82,7 @@
     "taken": {
       "box": 2, "state": "taken", "locked": false, "character": 9000000001, "name": null, "digimon": null, "form": null, "level": null, "clears": null,
       "playSeconds": null, "createdAt": "2027-02-02T18:00:00Z", "lastPlayedAt": null, "lastSavedAt": null, "revision": null, "playing": false,
-      "activeForm": null
+      "activeForm": null, "kind": "normal"
     },
     "look": {
       "box": 2, "character": 9000000001, "revision": 7, "rewardBase": 6,

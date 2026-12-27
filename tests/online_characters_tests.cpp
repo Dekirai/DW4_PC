@@ -165,6 +165,8 @@ void answers(const Value& all) {
     check(old.character == 11 && old.box == 4 && old.name == "OLD" && old.form == 1 && old.level == 20 && old.play_seconds == 9000 &&
               old.ended_at == "2027-01-20T12:00:00Z" && old.until == "2027-02-19T12:00:00Z", "what can come back");
     // The Digimon she is played as shows her, the fields beside it stay the regular record's.
+    check(kim.preset == chars::Preset::normal && lee.preset == chars::Preset::full && taken.preset == chars::Preset::light,
+          "each box keeps its own kind, even before the first save");
     check(kim.extra_level == 41 && lee.extra_level == 0 && taken.extra_level == 0, "who plays the extra form now");
     check(chars::form_text(kim) == "Kuzuhamon Maid Mode" && chars::shown_level(kim) == 41 && chars::short_text(kim) == "Kuzuhamon Maid Mode Lv 41" &&
               chars::short_text(lee) == "Dorumon Lv 7",
