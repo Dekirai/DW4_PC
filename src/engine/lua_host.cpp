@@ -3,6 +3,7 @@
 #include "dw4/sim_format.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/fight_rules.hpp"
 #include "playable_forms.hpp"
 
 #include <algorithm>
@@ -593,7 +594,12 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
                 context->crowned_on_hit = true;
             // 8030B6EC publishes a player's HP to its game RAM row.
             if (model->is_player)
-                if (auto* sys = get<GameSystem>()) sys->players[std::size_t(std::clamp(model->index, 0, 3))].hp = model->hp;
+                if (auto* sys = get<GameSystem>()) {
+                    auto& player = sys->players[std::size_t(std::clamp(model->index, 0, 3))];
+                    player.hp = model->hp;
+                    if (player.hp == 0) player.hp_rest = player.mp_rest = 0;
+                    if (player.hp >= player.max_hp) player.hp_rest = 0;
+                }
             return {};
         }
         return number(model->hp);
@@ -681,11 +687,13 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // HPDRAIN / MPDRAIN of the weapon chips return a share of weapon damage.
         if (bullet_kind / 10000 != 4 && result.damage > 0) {
             auto* sys = get<GameSystem>();
-            if (slot->stats.hp_drain) {
-                int heal = result.damage * slot->stats.hp_drain / 100;
-                sys->change_hp(*this, context->shooter, heal);
-            }
-            if (slot->stats.mp_drain) sys->change_mp(*this, context->shooter, result.damage * slot->stats.mp_drain / 100);
+            auto& player = sys->players[std::size_t(context->shooter)];
+            auto share = [&](int percent, std::uint8_t& rest) {
+                if ((play_rules() & play_rule::kFightRules) && player.hp > 0) return fight::drain_share(result.damage, percent, rest);
+                return result.damage * percent / 100;
+            };
+            if (slot->stats.hp_drain) sys->change_hp(*this, context->shooter, share(slot->stats.hp_drain, player.hp_rest));
+            if (slot->stats.mp_drain) sys->change_mp(*this, context->shooter, share(slot->stats.mp_drain, player.mp_rest));
         }
         return number(result.damage);
     }

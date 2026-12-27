@@ -635,6 +635,26 @@ void ranked() {
         game.enter("dng101b1");
         check(finish(game).ranked, "the way there does not count, the next visit is a new run");
     }
+    { // A change across floors prevents ranking, even when changed back.
+        Game game;
+        game.step.rules = kRunRules;
+        game.enter("dng101b1");
+        const auto modern = finish(game);
+        check(modern.ranked && modern.rules == kRunRules && game.tracker.active_rules() == kRunRules, "the current fights");
+        game.enter("stagML11");
+        game.enter("dng101b1");
+        game.step.rules = kOriginalRunRules;
+        game.play(1);
+        game.step.rules = kRunRules;
+        const auto changed = finish(game);
+        check(!changed.ranked && changed.rules == kRunRules, "a mixed run has a result, never a record");
+        game.enter("stagML11");
+        game.step.rules = kOriginalRunRules;
+        game.enter("dng101b1");
+        game.step.rules = kRunRules;
+        const auto across = finish(game);
+        check(!across.ranked && across.rules == kOriginalRunRules, "the starting rules stay on a mixed run");
+    }
     { // Town or field in between: never, however it goes on.
         for (const char* outside : {"stagML11", "stag0104"}) {
             Game game;

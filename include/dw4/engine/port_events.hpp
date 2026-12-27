@@ -99,6 +99,11 @@ struct PortEvent {
         // progress, or at the stage load after the end of the story. value: its
         // UNIQUE as int32. The host's notice (src/game/form_notice.hpp).
         extra_form_unlocked,
+        // Net wallet credit from a pickup, reward or sale. Transfers do not count.
+        gear_restored, // value: number of missing pieces, extra: form
+        bits_earned,
+        pickup_banked, // value: bank count, text: item name
+        bits_stowed,   // value: amount put away on departure
     };
     Kind kind{};
     std::int32_t slot = -1;

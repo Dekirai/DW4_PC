@@ -1,4 +1,4 @@
-// The stage group's gestures between machines (protocol 62, docs/SEAMLESS.md
+// The stage group's gestures between machines (protocol 63, docs/SEAMLESS.md
 // 6.3 "Round 040", 12.2): real sessions and real Gestures against the
 // in-process fake hub (tests/online_fake_hub.hpp, the relay's rules), tied
 // together by gesture_link.hpp in the order of the game's loop.
@@ -11,10 +11,11 @@
 //    one in the slot, a fork, a stage's end;
 //  - what is told again after a lost connection and after a resync;
 //  - what nobody hears: from a lobby, from an engine alone, of another visit;
-//  - a member with a game of protocol 61 in the group.
+//  - a simulated protocol 61 member in the fake group (legacy decoder coverage).
 #include "gesture_link.hpp"
 #include "ghost_figures.hpp"
 #include "online_fake_hub.hpp"
+#include "online_run.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -138,7 +139,7 @@ struct World {
         m->client.name = name;
         SessionConfig config;
         config.ticket = "t-" + name;
-        config.protocol = 62;
+        config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 1;
         config.settings_hash = 2;
         config.own_name = name;
@@ -628,8 +629,8 @@ void unheard() {
     check(b.shown(b.slot()) == help && world.hub.gestures.size() == count, "and nobody is told");
 }
 
-// A game of protocol 61 in the group: it hears nothing and says nothing, the
-// others see each other's, and all play the same.
+// Historical mixed group in the fake hub only. A protocol 61 peer hears
+// nothing and says nothing. A live server requires 63 from all members.
 void older_game() {
     World world;
     auto& a = world.add("kim", 1);

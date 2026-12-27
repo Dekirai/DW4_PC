@@ -31,7 +31,7 @@ inline constexpr const char* kOnlineRandomizerNote =
     "There is no randomizer online for now. It comes back in a later version, as a choice when you make a new Digimon.";
 // Why the offline randomizer's rows are locked: in the online world, and in a LAN game (`session`: either of them).
 inline constexpr const char* randomizer_lock(bool session, bool online_world) {
-    return !session ? "" : online_world ? "There is no randomizer online for now." : "Online, the host's settings apply.";
+    return !session ? "" : online_world ? "There is no randomizer online for now." : "On LAN, the host's settings apply.";
 }
 
 // The running world session as this machine's session sees it (the relay's

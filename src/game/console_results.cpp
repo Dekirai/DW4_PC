@@ -62,16 +62,21 @@ void best_times_list(Builder& b) {
     b.info(lines.empty() ? kNoBestTimes : kBestTimesAbout);
     if (lines.empty()) return;
     std::array<InfoLine, 4> cells;
-    for (int players = 1; players <= 4; ++players) cells[std::size_t(players - 1)] = {InfoTone::dim, best_times_column(players)};
-    b.section("Dungeon");
-    columns(b.page.rows.back(), cells, 15, unit, best_times_column(4));
+    int group = 0;
     for (const auto& line : lines) {
+        if (group != line.rules) {
+            group = line.rules;
+            b.section(best_times_group(group));
+            for (int players = 1; players <= 4; ++players) cells[std::size_t(players - 1)] = {InfoTone::dim, best_times_column(players)};
+            columns(b.page.rows.back(), cells, 15, unit, best_times_column(4));
+        }
         for (int players = 1; players <= 4; ++players) {
             const auto place = std::size_t(players - 1);
             cells[place] = {line.fresh[place] ? InfoTone::ok : line.times[place] ? InfoTone::normal : InfoTone::dim, best_times_text(line, players)};
         }
         // (An entry: the cursor goes down the list, and the page with it.)
-        Row& row = b.add(RowKind::entry, "best." + line.dungeon + '.' + std::to_string(line.difficulty) + (line.randomizer ? ".random" : ""), line.place);
+        const std::string prefix = group == kOriginalRunRules ? "best.v1." : "best.";
+        Row& row = b.add(RowKind::entry, prefix + line.dungeon + '.' + std::to_string(line.difficulty) + (line.randomizer ? ".random" : ""), line.place);
         row.desc = best_times_line_text(line);
         row.no_ok = true;
         columns(row, cells, 19, unit, "12:34.5");

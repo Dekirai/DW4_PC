@@ -23,6 +23,7 @@ RunResult result_of(const char* dungeon, std::int64_t milliseconds, int difficul
     result.members = members;
     result.milliseconds = milliseconds;
     result.ranked = true;
+    result.rules = kOriginalRunRules;
     return result;
 }
 
@@ -62,7 +63,8 @@ void kept() {
 // The rules' number: the next rules begin a list of their own, and neither
 // they nor an older game lose a line of the other.
 void rules() {
-    check(kRunRules == 1 && best_time_key("dng206", 2, 4, false) == "run.dng206.2.4.v1" && best_time_key("dng206", 2, 4, true, 2) == "run.dng206.2.4.v2.random",
+    check(kOriginalRunRules == 1 && kRunRules == 2 && best_time_key("dng206", 2, 4, false, kOriginalRunRules) == "run.dng206.2.4.v1" &&
+              best_time_key("dng206", 2, 4, true) == "run.dng206.2.4.v2.random",
           "the names of the lines");
     check(profile_rule(best_time_key("dng206", 2, 4, true)) == ProfileRule::lowest, "the profile keeps the lowest of them");
     const std::string file = "DW4PROFILE 1\nstat kills 5\nstat run.dng101.0.1.v1 292300\nstat run.dng101.0.1.v1.random 400000\nstat run.dng101.0.1.v2 100000\n"
@@ -70,12 +72,23 @@ void rules() {
     auto profile = AchievementProfile::parse(file);
     check(profile && profile->serialize() == file, "a file with lines this version does not show comes back as it was");
     const auto lines = best_times(*profile);
-    check(lines.size() == 2 && lines[0].times[0] == 292'300 && !lines[0].randomizer && lines[1].times[0] == 400'000 && lines[1].randomizer,
-          "only this version's rules, difficulties and dungeons are shown");
+    check(lines.size() == 3 && lines[0].rules == kRunRules && lines[0].times[0] == 100'000 && lines[1].rules == kOriginalRunRules &&
+              lines[1].times[0] == 292'300 && !lines[1].randomizer && lines[2].times[0] == 400'000 && lines[2].randomizer,
+          "the active rules first, then the original times");
     auto slower = result_of("dng101", 200'000);
     check(keep_best_time(*profile, slower) && slower.best_before == 292'300 && profile->stat("run.dng101.0.1.v2") == 100'000,
           "another rules' time is neither compared nor touched");
+    auto modern = result_of("dng101", 91'000);
+    modern.rules = kRunRules;
+    check(keep_best_time(*profile, modern) && modern.best_before == 100'000 && best_time(*profile, slower) == 200'000,
+          "the new fights never replace an original record");
+    const auto original = best_times(*profile, {modern}, kOriginalRunRules);
+    check(original.size() == 3 && original.front().rules == kOriginalRunRules && !original.front().fresh[0] && original.back().fresh[0],
+          "only the right list highlights the new time, including in the original mode");
+    check(std::string(best_times_group(kOriginalRunRules)) == "Original rules" && std::string(best_times_group(kRunRules)) == "New fight rules",
+          "each group names the rules");
     AchievementProfile broken;
+    broken.stats["run.dng101.0.1.v3"] = 1000;
     for (const char* key : {"run.", "run.dng101", "run.dng101.0.1", "run.dng101.0.1.1", "run.dng101.0.1.v", "run.dng101.0.1.v1x", "run.dng101.x.1.v1",
                             "run.dng101.0.0.v1", "run.dng101.0.5.v1", "run.dng101.-1.1.v1", "run.dng101.0.1.v1.other", "run.dng101.0.1.v1.random.x"})
         broken.stats[key] = 1000;

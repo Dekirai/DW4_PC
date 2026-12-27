@@ -110,12 +110,14 @@ void RunTracker::begin(const RunStep& step, std::string_view dungeon, bool fresh
     run_->dungeon = dungeon;
     run_->start = step.late ? RunStart::since_joined : fresh ? RunStart::from_start : RunStart::not_from_start;
     run_->first_visit = step.visit;
+    run_->rules = step.rules;
     run_->staff_ops = step.staff_ops;
 }
 
 // How it is played counts for the whole run, however short it lasted.
 void RunTracker::conditions(const RunStep& step) {
     run_->assisted |= step.assisted;
+    run_->changed_rules |= step.rules != run_->rules;
     run_->randomizer |= step.randomizer;
     for (const auto id : step.staff_ops) {
         if (std::find(run_->staff_ops.begin(), run_->staff_ops.end(), id) != run_->staff_ops.end()) continue;
@@ -195,7 +197,8 @@ void RunTracker::finish(const RunStep& step, const Run& run, RunMoment moment) {
     result.start = run.start;
     result.moment = moment;
     result.milliseconds = milliseconds_of(run.steps);
-    result.ranked = run.start == RunStart::from_start && !run.left && !run.assisted;
+    result.ranked = run.start == RunStart::from_start && !run.left && !run.assisted && !run.changed_rules;
+    result.rules = run.rules;
     result.randomizer = run.randomizer;
     for (const auto& total : run.totals) {
         if (!total.there) continue;
@@ -233,6 +236,7 @@ RunResult RunTracker::keep(RunResult result) {
 
 std::optional<RunResult> RunTracker::observe(const RunStep& step, std::span<const engine::PortEvent> events) {
     using Kind = engine::PortEvent::Kind;
+    active_rules_ = step.rules;
     std::optional<RunResult> out;
     const auto release = [&] {
         if (waiting_) out = keep(std::move(*waiting_));

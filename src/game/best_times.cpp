@@ -53,34 +53,36 @@ std::string best_time_key(std::string_view dungeon, int difficulty, int players,
 }
 
 std::int64_t best_time(const AchievementProfile& profile, const RunResult& result) {
-    return profile.stat(best_time_key(result.dungeon, result.difficulty, result.members, result.randomizer));
+    return profile.stat(best_time_key(result.dungeon, result.difficulty, result.members, result.randomizer, result.rules));
 }
 
 bool keep_best_time(AchievementProfile& profile, RunResult& result) {
     const auto time = std::max(kTenth, result.milliseconds / kTenth * kTenth);
-    if (!result.ranked || result.dungeon.empty()) return false;
+    if (!result.ranked || result.dungeon.empty() || (result.rules != kOriginalRunRules && result.rules != kRunRules)) return false;
     const auto before = best_time(profile, result);
-    if (!profile.record(best_time_key(result.dungeon, result.difficulty, result.members, result.randomizer), time)) return false;
+    if (!profile.record(best_time_key(result.dungeon, result.difficulty, result.members, result.randomizer, result.rules), time)) return false;
     result.new_best = time;
     result.best_before = before;
     return true;
 }
 
-std::vector<BestTimes> best_times(const AchievementProfile& profile, const std::deque<RunResult>& results) {
+std::vector<BestTimes> best_times(const AchievementProfile& profile, const std::deque<RunResult>& results, int active) {
     const auto areas = area_table();
     const auto of = [&](std::string_view dungeon) {
         return std::find_if(areas.begin(), areas.end(), [&](const AreaInfo& area) { return area.dungeon && dungeon == area.dungeon; });
     };
-    std::vector<std::pair<std::tuple<std::ptrdiff_t, bool, int>, BestTimes>> lines;
+    std::vector<std::pair<std::tuple<bool, int, std::ptrdiff_t, bool, int>, BestTimes>> lines;
     for (auto stat = profile.stats.lower_bound(std::string(kPrefix)); stat != profile.stats.end() && stat->first.starts_with(kPrefix); ++stat) {
         const auto key = parse_key(stat->first);
-        if (!key || key->rules != kRunRules || key->difficulty < 0 || key->difficulty > 2 || key->players < 1 || key->players > 4 || stat->second <= 0) continue;
+        if (!key || (key->rules != kOriginalRunRules && key->rules != kRunRules)) continue;
+        if (key->difficulty < 0 || key->difficulty > 2 || key->players < 1 || key->players > 4 || stat->second <= 0) continue;
         const auto area = of(key->dungeon);
         if (area == areas.end()) continue;
-        const std::tuple order{area - areas.begin(), key->randomizer, key->difficulty};
+        const std::tuple order{key->rules != active, key->rules, area - areas.begin(), key->randomizer, key->difficulty};
         auto line = std::find_if(lines.begin(), lines.end(), [&](const auto& entry) { return entry.first == order; });
         if (line == lines.end()) {
             BestTimes fresh;
+            fresh.rules = key->rules;
             fresh.dungeon = key->dungeon;
             fresh.place = area->place;
             // (The final behind a tower stands among the areas with the tower's key.)
@@ -94,7 +96,7 @@ std::vector<BestTimes> best_times(const AchievementProfile& profile, const std::
         line->second.times[place] = stat->second;
         line->second.fresh[place] = std::any_of(results.begin(), results.end(), [&](const RunResult& result) {
             return result.new_best > 0 && result.dungeon == key->dungeon && result.difficulty == key->difficulty && result.members == key->players &&
-                   result.randomizer == key->randomizer;
+                   result.randomizer == key->randomizer && result.rules == key->rules;
         });
     }
     std::sort(lines.begin(), lines.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -105,6 +107,7 @@ std::vector<BestTimes> best_times(const AchievementProfile& profile, const std::
 
 std::vector<BestTimes> best_times_shown(const AchievementTracker* achievements, const RunTracker* tracker) {
     const auto& results = results_shown(tracker);
+    const int active = tracker ? tracker->active_rules() : kRunRules;
 #ifdef DW4_ONLINE_DEV
     if (const char* preview = std::getenv("DW4_RESULTS_PREVIEW"); preview && *preview) {
         static const AchievementProfile invented = [] {
@@ -122,10 +125,10 @@ std::vector<BestTimes> best_times_shown(const AchievementTracker* achievements, 
             add("dngq1", 0, {309000, 0, 0, 0});
             return profile;
         }();
-        return best_times(invented, results);
+        return best_times(invented, results, active);
     }
 #endif
-    return achievements ? best_times(achievements->profile(), results) : std::vector<BestTimes>{};
+    return achievements ? best_times(achievements->profile(), results, active) : std::vector<BestTimes>{};
 }
 
 std::string best_times_line_text(const BestTimes& line) {

@@ -67,6 +67,7 @@ void online_members(RunStep& out, const online::Session& session, const AreaInfo
 
 RunStep run_step(const engine::Engine& engine, const AchievementStep& step, const online::Session* session, bool state_loaded) {
     RunStep out;
+    out.rules = (engine.play_rules() & engine::play_rule::kFightRules) ? kRunRules : kOriginalRunRules;
     out.stage = step.stage;
     out.visit = step.stage_serial;
     out.tick = engine.frame();

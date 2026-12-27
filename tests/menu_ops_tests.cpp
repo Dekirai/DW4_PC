@@ -610,9 +610,9 @@ void play_rows() {
     PlayOptions play;
     check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once, "a new game: the new rules, an exit still asks");
     set_play_preset(play, false);
-    check(play_rules_of(play) == 0 && !play.aim_help && !play.area_at_once && play_original(play), "Original: all six as on the console");
+    check(play_rules_of(play) == 0 && !play.aim_help && !play.area_at_once && play_original(play), "Original: all choices as on the console");
     set_play_preset(play, true);
-    check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once && !play_original(play), "Modernized: the first five new");
+    check(play_rules_of(play) == rule::kAll && play.aim_help && !play.area_at_once && !play_original(play), "Modernized: new defaults");
     play.area_at_once = true;
     set_play_preset(play, true);
     check(play.area_at_once, "Modernized leaves the area question as it is");
@@ -651,9 +651,9 @@ void play_rows() {
     auto chosen = Settings::parse(dw4::IniFile::parse(text + "\n[gameplay]\nfight_rules=new\n"));
     check(play_rules_of(chosen.play) == rule::kFightRules, "a key in the file decides for its row");
     // A test run's variable and the bit in the own pad.
-    check(play_rules_env("0") == std::uint8_t(0) && play_rules_env("15") == std::uint8_t(15) && !play_rules_env("16") && !play_rules_env("x") &&
+    check(play_rules_env("0") == std::uint8_t(0) && play_rules_env("15") == std::uint8_t(15) && play_rules_env("127") == rule::kAll && !play_rules_env("128") && !play_rules_env("x") &&
               !play_rules_env("") && !play_rules_env(nullptr) && !play_rules_env("-1"),
-          "DW4_PLAY_RULES: 0 to 15");
+          "DW4_PLAY_RULES: 0 to 127");
     dw4::PadSample pad;
     set_aim_help(pad, true);
     check(pad.buttons == 0, "no bit without a player");

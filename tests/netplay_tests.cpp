@@ -93,13 +93,17 @@ std::vector<std::uint8_t> frame(std::uint8_t type, const std::vector<std::uint8_
     f.out.insert(f.out.end(), payload.begin(), payload.end());
     return f.out;
 }
-// An earlier release's hello: its LAN protocol, its tag, the data hash, no card files.
-std::vector<std::uint8_t> old_hello(std::uint32_t protocol, const std::string& tag) {
+// Hand-written hello with an empty card. Older versions stop after the file count.
+std::vector<std::uint8_t> guest_hello(std::uint32_t protocol, const std::string& tag) {
     Bytes p;
     p.u32(protocol);
     p.text(tag);
     p.u64(kHash);
     p.u32(0);
+    if (protocol == kLanProtocol) {
+        p.out.push_back(0); // gear per form off
+        p.out.push_back(0); // no character references
+    }
     return frame(kHello, p.out);
 }
 
@@ -164,6 +168,8 @@ SessionStart host_start() {
     start.stage = "stagis10";
     start.fast_loading = true;
     start.rand_zones = 2;
+    start.gear_a.enabled = true;
+    start.gear_a.sets[123][16][14] = {321u, 2};
     start.play_rules = 11; // (the host's play rules, Cheats::play_rules)
     return start;
 }
@@ -175,7 +181,7 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     std::string error;
     check(host.host(port(), 2, 3, kHash, error, true), "the host listens on loopback (" + error + ")");
     const raw_socket guest = connect_raw(port());
-    send_all(guest, old_hello(protocol, tag));
+    send_all(guest, guest_hello(protocol, tag));
     // (The host reads the hello within its lobby passes; its reply waits in the guest's socket.)
     std::string status;
     for (int i = 0; i < 500 && status.find("could not join") == std::string::npos; ++i) {
@@ -308,6 +314,16 @@ void same_build() {
     }
     check(host_started && guest_started, "the session starts on both");
     check(host.local_slot() == 0 && guest.local_slot() == 1 && guest.start().stage == "stagis10", "the guest plays slot 2 from the host's start");
+    check(guest.start().gear_a == host_start().gear_a && guest.start().use_gear[0] && !guest.start().use_gear[1],
+          "the host's gear travels with the card, the guest has an independent setting");
+    auto current_gear = host.start().gear_a.sets.at(123);
+    current_gear[4][3] = {321u, 1};
+    for (auto* session : {&host, &guest}) {
+        session->remember_gear(0, 123, current_gear);
+        session->remember_gear(1, 567, current_gear);
+        check(session->start().gear_a.sets.at(123) == current_gear && session->start().gear_b.sets.empty(),
+              "a second call in this session uses the owner's latest gear and respects an opt-out");
+    }
     check(host.start().play_rules == 11 && guest.start().play_rules == 11 && guest.start().rand_zones == 2 && guest.start().fast_loading,
           "the host's play rules hold for the guest");
     host.close();
@@ -514,7 +530,7 @@ void forged_gesture() {
     std::string error, status;
     check(host.host(port(), 2, 3, kHash, error, true), "the host listens (" + error + ")");
     const raw_socket guest = connect_raw(port());
-    send_all(guest, old_hello(kLanProtocol, online::kLanGame));
+    send_all(guest, guest_hello(kLanProtocol, online::kLanGame));
     for (int i = 0; i < 500 && !host.active(); ++i) {
         if (host.in_lobby()) host.lobby(host_start(), status, error);
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -602,7 +618,7 @@ int main() {
         earlier_host(49);
         old_guest(50, "GDJEB2", "a 0.3.1 guest (LAN 50, before the simulation's repairs)");
         old_guest(51, "GDJEB2", "a 0.3.2 guest (LAN 51, before the gestures)");
-        old_guest(52, "GDJEB2", "a 0.4.0 guest (LAN 52, before the play rules)");
+        old_guest(52, "GDJEB2", "a development guest (LAN 52, before the play rules)");
         earlier_host(50);
         earlier_host(52);
         same_build();

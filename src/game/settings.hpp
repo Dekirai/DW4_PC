@@ -33,8 +33,11 @@ enum class PadKey {
     stick_up, stick_down, stick_left, stick_right,
     dpad_up, dpad_down, dpad_left, dpad_right,
     cstick_up, cstick_down, cstick_left, cstick_right,
+    cast_buffs, rapid_attack,
     count
 };
+// This local input is consumed before any pad is transmitted or recorded.
+inline constexpr std::uint32_t kRapidHeld = 1u << 16;
 constexpr std::size_t kPadKeyCount = std::size_t(PadKey::count);
 enum class PadGroup { buttons, stick, dpad, c_stick };
 const char* pad_key_name(PadKey key);      // "A", "Start", "Stick up", "D-pad up", "C-stick up", ...

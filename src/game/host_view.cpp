@@ -249,6 +249,9 @@ static void results_event(HostView& view, const SDL_Event& event) {
 bool host_event(HostView& view, const SDL_Event& event) {
     auto& settings = view.settings;
     auto& capture = view.capture;
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WILL_ENTER_BACKGROUND ||
+        event.type == SDL_EVENT_RENDER_DEVICE_RESET || event.type == SDL_EVENT_WINDOW_RESIZED)
+        view.touch_rapid = {};
     // Android: the OpenGL context was lost and SDL made a new one
     // (SDL_androidevents.c): every GL object again, ImGui's too.
     if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && view.draw) {
@@ -282,15 +285,26 @@ bool host_event(HostView& view, const SDL_Event& event) {
     // touch screen's tap stays a click): the Back key
     // (SDL_HINT_ANDROID_TRAP_BACK_BUTTON) opens and closes the F1 menu; a
     // tap in the window's top right corner does too, unless it lands on an
-    // open menu's window (then ImGui gets it; the menus are the only things
-    // touch works on, docs/ANDROID.md).
+    // open menu's window (then ImGui gets it).
     // (Typing for a text field of the second screen's panels: screen2.hpp.)
     if (screen2_take_event(event)) return true;
     if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_AC_BACK && !event.key.repeat) {
         menu_back_key(view);
         return false;
     }
-    if (event.type == SDL_EVENT_FINGER_DOWN) view.last_touch = std::chrono::steady_clock::now();
+#endif
+    if (view.touch_ui) {
+        const auto& finger = event.tfinger;
+        if (event.type == SDL_EVENT_FINGER_DOWN) {
+            view.last_touch = std::chrono::steady_clock::now();
+            if (!view.show_menu && view.touch_rapid.down(finger.touchID, finger.fingerID, finger.x, finger.y)) return true;
+        } else if (event.type == SDL_EVENT_FINGER_MOTION) {
+            if (view.touch_rapid.move(finger.touchID, finger.fingerID, finger.x, finger.y)) return true;
+        } else if (event.type == SDL_EVENT_FINGER_UP || event.type == SDL_EVENT_FINGER_CANCELED) {
+            if (view.touch_rapid.up(finger.touchID, finger.fingerID)) return true;
+        }
+    }
+#ifdef SDL_PLATFORM_ANDROID
     if (event.type == SDL_EVENT_SCREEN_KEYBOARD_SHOWN || event.type == SDL_EVENT_SCREEN_KEYBOARD_HIDDEN)
         note_screen_keyboard(event.type == SDL_EVENT_SCREEN_KEYBOARD_SHOWN);
     if (event.type == SDL_EVENT_FINGER_DOWN && view.window) {
@@ -333,6 +347,7 @@ bool host_event(HostView& view, const SDL_Event& event) {
         if (SDL_Gamepad* pad = pad_by_id(view.gamepads, event.gdevice.which))
             view.controller_log->write("- pad " + pad_log_line(pad, view.family_of(pad)));
     const bool slots_changed = pad_slots_event(view.gamepads, view.pads, event);
+    if (slots_changed) view.window_pads = {};
     if (view.controller_log && slots_changed && event.type == SDL_EVENT_GAMEPAD_ADDED)
         if (SDL_Gamepad* pad = pad_by_id(view.gamepads, event.gdevice.which))
             view.controller_log->write("+ pad " + pad_log_line(pad, view.family_of(pad)));
@@ -538,12 +553,17 @@ std::array<HostPadInput, 4> read_live_input(HostView& view) {
     // Keyboard: the bound keys of settings.ini [keyboard]; controllers:
     // [gamepad] and the sticks.
     live[0] = keyboard_input(view.settings, SDL_GetKeyboardState(nullptr));
+    if (view.touch_rapid.held()) live[0].buttons |= kRapidHeld;
     for (std::size_t i = 0; i < view.gamepads.size() && i < 4; ++i) {
-        auto pad = pad_input(view, view.gamepads[i]);
+        HostPadInput pad;
         if (view.settings.menu_buttons == MenuButtons::everywhere) {
             const PadFamily family = view.family_of(view.gamepads[i]);
             const bool clicks = family != PadFamily::gamecube || trigger_clicks(view.gamepads[i]);
-            pad = view.window_pads.apply(i, pad, menu_keys(view.settings, family, read_pad(view.gamepads[i], family), clicks));
+            const auto layout = binding_state(read_pad(view.gamepads[i], family), family, view.settings.nintendo_layout, clicks);
+            static const Settings defaults; // GameCube original, as in gamecube_input.
+            pad = view.window_pads.apply(i, uses_bindings(view.settings, family) ? view.settings : defaults, layout);
+        } else {
+            pad = pad_input(view, view.gamepads[i]);
         }
         if (i == 0) merge(live[0], pad);
         else live[i] = pad;
@@ -1902,8 +1922,9 @@ void settings_keyboard_section(HostView& view) {
         ImGui::TextDisabled("Click a key to change it, right-click to clear it.");
         ImGui::TextDisabled("As on the GameCube the main stick walks, the D-pad and the C-stick move the");
         ImGui::TextDisabled("quick panels' cursor (L / R), the main stick and the D-pad move menu cursors.");
-        ImGui::TextDisabled("D-pad left / right changes weapons, down opens the lobby's fast travel.");
-        ImGui::TextDisabled("Chips return to the Device Folder.");
+        ImGui::PushTextWrapPos(0.0f);
+        for (const char* note : {kWeaponBindHelp, kBuffBindHelp, kRapidBindHelp}) ImGui::TextDisabled("%s", note);
+        ImGui::PopTextWrapPos();
         if (const char* clash = chat_key_clash(settings)) {
             const char* key = SDL_GetScancodeName(settings.chat_key);
             ImGui::TextDisabled("Online, %s opens the chat line, not %s (Settings > Online chat).", key ? key : "?", clash);
@@ -2032,8 +2053,9 @@ void settings_controllers_section(HostView& view) {
         ImGui::TextDisabled("Click an input and press a controller button or trigger; right-click clears.");
 #endif
         ImGui::TextDisabled("The left stick is the main stick (walks), the right stick the C-stick.");
-        ImGui::TextDisabled("D-pad left / right changes weapons, down opens the lobby's fast travel.");
-        ImGui::TextDisabled("Chips return to the Device Folder.");
+        ImGui::PushTextWrapPos(0.0f);
+        for (const char* note : {kWeaponBindHelp, kBuffBindHelp, kRapidBindHelp}) ImGui::TextDisabled("%s", note);
+        ImGui::PopTextWrapPos();
         // The names of the inputs: the prompts' family when it is a pad,
         // else the first pad's.
         PadFamily binding_family = view.prompt_family();
@@ -2163,13 +2185,23 @@ TouchRect touch_menu_rect(float width, float height, float below) {
     return r;
 }
 
-void draw_touch_menu_button(HostView& view) {
-    if (!view.touch_ui || !view.window) return;
+void draw_touch_menu_button(HostView& view, bool rapid) {
+    if (!view.touch_ui || !view.window) {
+        view.touch_rapid = {};
+        return;
+    }
+    if (!rapid || view.show_menu || view.unfocused || view.results.open()) {
+        rapid = false;
+        view.touch_rapid = {};
+    }
     const auto now = std::chrono::steady_clock::now();
     const double since = std::chrono::duration<double>(now - view.last_touch).count();
     float alpha = 1.0f;
-    if (!view.show_menu) {
-        if (since >= kTouchButtonSeconds + 0.5) return;
+    if (!view.show_menu && !view.touch_rapid.held()) {
+        if (since >= kTouchButtonSeconds + 0.5) {
+            view.touch_rapid = {};
+            return;
+        }
         if (since > kTouchButtonSeconds) alpha = float(1.0 - (since - kTouchButtonSeconds) / 0.5);
     }
     const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -2184,6 +2216,26 @@ void draw_touch_menu_button(HostView& view) {
     const float cx = (r.x0 + r.x1) * 0.5f, cy = (r.y0 + r.y1) * 0.5f, w = side * 0.5f, gap = side * 0.17f, thick = std::max(2.0f, side * 0.07f);
     for (int i = -1; i <= 1; ++i)
         draw->AddLine(ImVec2(cx - w * 0.5f, cy + gap * float(i)), ImVec2(cx + w * 0.5f, cy + gap * float(i)), IM_COL32(240, 242, 248, a(0.95f)), thick);
+
+    // A held button stays visible. Its only effect is the same local flag
+    // as the bound key, so all weapon timings and panel checks still apply.
+    if (!rapid) return;
+    const auto box = view.touch_rapid.position(size.x, size.y, r);
+    if (!box) return;
+    view.zones.report(HudZone::touch_menu, {box->x0, box->y0, box->x1, box->y1});
+    const float d = box->x1 - box->x0;
+    const bool held = view.touch_rapid.held();
+    const ImVec2 tl(box->x0, box->y0), br(box->x1, box->y1);
+    const auto ink = IM_COL32(175, 242, 255, a(0.98f));
+    draw->AddRectFilled(tl, br, held ? IM_COL32(9, 94, 128, a(.95f)) : IM_COL32(13, 26, 39, a(.80f)), .18f * d);
+    draw->AddRect(tl, br, ink, .18f * d, 0, std::max(1.f, .035f * d));
+    for (float dx : {.27f, .52f}) {
+        const float x = tl.x + d * dx;
+        draw->AddTriangleFilled({x, tl.y + d * .16f}, {x + d * .21f, tl.y + d * .32f}, {x, tl.y + d * .48f}, ink);
+    }
+    const float font = .27f * d;
+    const float label = ImGui::GetFont()->CalcTextSizeA(font, d, 0.f, "Rapid").x;
+    draw->AddText(ImGui::GetFont(), font, {tl.x + (d - label) * .5f, tl.y + .56f * d}, ink, "Rapid");
 }
 
 // ---------------------------------------------------------------- display rate, lifecycle

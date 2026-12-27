@@ -4,9 +4,9 @@
 // both F1 menus (the classic one and the console menu, which is also the
 // Thor's lower screen), the presets and the tests.
 //
-// Four rows are play rules (dw4::engine::play_rule, Cheats::play_rules): the
-// simulation reads them, a stage load latches them. Online three of those are
-// the same for everybody; in a LAN game the host's choice holds for all four.
+// Seven rows are play rules (dw4::engine::play_rule, Cheats::play_rules): the
+// simulation reads them, a stage load latches them. Online four of those are
+// the same for everybody; in a LAN game the host's choice holds for all seven.
 // The aim help is the player's own everywhere: a bit in the own pad
 // (pad_button::aim). Area changes are this device's alone: the host presses the
 // own A (exit_answer.hpp).
@@ -29,6 +29,12 @@ struct PlayOptions {
     bool aim_help = true;      // shots turn a little to the nearest enemy (with the new fights only)
     bool skip_film = true;     // no digivolution film
     bool area_at_once = false; // no question at an exit
+    bool form_sets = true;
+    bool bank_overflow = true;
+    bool stow_bits = true;
+    bool lobby_digivolve = true;
+    bool easy_specials = false;
+    bool heal_technique = false;
     bool operator==(const PlayOptions&) const = default;
 };
 
@@ -45,7 +51,7 @@ struct PlayRow {
 
 inline constexpr PlayRow kPlayRows[] = {
     {&PlayOptions::fight_rules, "fight_rules", {"original", "new"}, "general.fight_rules", "Fight rules", {"Original", "New"},
-     "New: charged attacks do 25% more damage, you turn and walk slowly while you attack, guard or charge, and buffs hold you up less.",
+     "Charged hits deal 25% more damage. Turn slowly while swinging or guarding, move slowly while charging and act sooner after buffs.",
      engine::play_rule::kFightRules},
     {&PlayOptions::quick_menus, "quick_menus", {"original", "fast"}, "general.quick_menus", "Game menus", {"Original", "Fast"},
      "Fast: the game's own windows open and scroll at double speed and ask less.", engine::play_rule::kQuickMenus},
@@ -57,11 +63,28 @@ inline constexpr PlayRow kPlayRows[] = {
      "Skip: no film after you digivolve in the Digi-Lab.", engine::play_rule::kSkipFilm},
     {&PlayOptions::area_at_once, "area_question", {"ask", "go"}, "general.area_question", "Area changes", {"Ask", "Go at once"},
      "Go at once: no question when you step on an exit.", 0},
+    {&PlayOptions::form_sets, "form_sets", {"off", "on"}, "general.form_sets", "Gear per Digimon", {"Off", "On"},
+     "Restore gear from your bag and bank by form. Takes effect on character selection or the next LAN game.", 0},
+    {&PlayOptions::bank_overflow, "bank_overflow", {"off", "on"}, "general.bank_overflow", "Full bag", {"Leave item", "Send to bank"},
+     "When all 36 places are taken, send the next piece of equipment to the bank if it has room.", engine::play_rule::kBankOverflow},
+    {&PlayOptions::stow_bits, "stow_bits", {"off", "on"}, "general.stow_bits", "Bank Bits on departure", {"Off", "On"},
+     "Store your Bits before leaving the lobby. Take them back when you return.", engine::play_rule::kStowBits},
+    {&PlayOptions::lobby_digivolve, "lobby_digivolve", {"off", "on"}, "general.lobby_digivolve", "Digivolve in the lobby", {"Off", "On"},
+     "Choose Digivolve from the travel window in the lobby.", engine::play_rule::kLobbyDigivolve},
+    {&PlayOptions::easy_specials, "easy_specials", {"off", "on"}, "general.easy_specials", "Easy special attacks", {"Off", "On"},
+     "With new fight rules, hold guard and tap attack. Keep the stick centered to spin or push it in a direction to dash.", 0},
+    {&PlayOptions::heal_technique, "emergency_heal", {"disk", "technique"}, "general.emergency_heal", "Emergency heal", {"Disk first", "Technique first"},
+     "With new fight rules, Y can try a technique before a disk. A hit can interrupt the cast. Open the disk panel with L first to use a disk.", 0},
 };
 inline constexpr const char* kPlaySection = "Play"; // both menus' heading
 
 inline constexpr const char* kPlayOnlineLock = "Online everybody plays with the new rules.";
-inline constexpr const char* kPlayLanLock = "Online, the host's choice applies."; // (a LAN game, the words of the Loading row)
+inline constexpr const char* kPlayLanLock = "On LAN, the host chooses this setting.";
+
+// The same help beside the controls in both menus.
+inline constexpr const char* kWeaponBindHelp = "D-pad left or right changes weapons. Down opens lobby travel or services at an open Security Hole.";
+inline constexpr const char* kBuffBindHelp = "With new fight rules, press Cast buffs or tap D-pad right in the technique panel (R) to cast missing or expiring buffs.";
+inline constexpr const char* kRapidBindHelp = "With new fight rules, hold Rapid attack to repeat attacks. Bind it separately to keep charging with A.";
 
 // Where a choice of the row is not the player's now: online the rules that are
 // the same for everybody, in a LAN game every rule. Null: it can be changed.
@@ -92,6 +115,8 @@ inline void set_play_preset(PlayOptions& options, bool modernized) {
     const bool at_once = options.area_at_once;
     for (const auto& row : kPlayRows) options.*row.on = modernized;
     if (modernized) options.area_at_once = at_once;
+    options.easy_specials = false;
+    options.heal_technique = false;
 }
 // Whether the game plays as the console's with them. The aim help is not asked
 // for: without the new fights it does nothing, and online it is on at the start
@@ -112,7 +137,7 @@ inline PlayOptions first_play_options(bool original) {
     return options;
 }
 
-// DW4_PLAY_RULES of a test run: the byte, 0 to 15; nothing for another text.
+// DW4_PLAY_RULES of a test run: the byte, 0 to 127; nothing for another text.
 inline std::optional<std::uint8_t> play_rules_env(const char* text) {
     if (!text || !*text) return std::nullopt;
     char* end = nullptr;

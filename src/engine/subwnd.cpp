@@ -1,9 +1,85 @@
 #include "subwnd_travel.hpp"
+#include "subwnd_hole.hpp"
+#include "dw4/engine/security_hole.hpp"
 #include "subwnd_windows.hpp"
 
 #include "dw4/engine/weapon_fusion.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 
 namespace dw4::engine {
+
+namespace weapon_medals {
+namespace {
+using Slot = GameSystem::PlayerSlot;
+
+// One chip per raised stat, as in the pocket editor. A weapon change must
+// never stack a stored medal's effect with one of the shared pockets.
+const char* stat_of(const DatabaseManager& db, int record) {
+    static constexpr const char* stats[] = {"TSUYOSA", "KASHIKOSA", "SEISHIN", "SUBAYASA", "RES_FIRE", "RES_ICE",
+                                            "RES_THUNDER", "RES_DARK", "CHIMEIRITSU", "HPDRAIN", "MPDRAIN", "CHOHATURITSU"};
+    for (const char* stat : stats)
+        if (db.number("abChip", record, stat).value_or(0) > 0) return stat;
+    return nullptr;
+}
+
+bool accepts(const Slot& p, int weapon) {
+    const auto* d = p.device(weapon);
+    return d && d->type == 0 && d->flag && d->record != 276 && d->rank >= 1 && d->rank <= 5;
+}
+
+bool usable(const Engine& engine, const Slot& p, int chip) {
+    const auto* db = engine.get<DatabaseManager>();
+    const auto* d = p.device(chip);
+    if (!db || !d || d->type != 3 || d->record == 185 || !db->number("abChip", d->record, "WU").value_or(0)) return false;
+    if (d->flag && (p.power_pocket.empty() || p.power_pocket[0] != chip)) return false;
+    if (const char* stat = stat_of(*db, d->record))
+        for (std::size_t i = 1; i < p.power_pocket.size(); ++i)
+            if (const auto* other = p.device(p.power_pocket[i]); other && db->number("abChip", other->record, stat).value_or(0) > 0)
+                return false;
+    return true;
+}
+
+} // namespace
+
+int first(const Engine& engine, const Slot& p, int socket) {
+    if (p.power_pocket.empty() || socket < 0 || socket >= int(p.power_socket.size())) return -1;
+    if (socket > 0 && enabled(engine) && accepts(p, p.power_socket[std::size_t(socket)]))
+        for (int i = 0; i < int(p.devices.size()); ++i) {
+            const auto& d = p.devices[std::size_t(i)];
+            if (marked(d) && d.rank == socket && usable(engine, p, i)) return i;
+        }
+    return p.power_pocket[0];
+}
+
+void changed(const Engine& engine, Slot& p, const std::array<int, 3>& before) {
+    if (!enabled(engine) || p.power_socket.size() != before.size() || p.power_pocket.empty()) return;
+    const int held = p.power_pocket[0];
+    int incoming = -1;
+    std::array<bool, 3> assigned{};
+    for (int i = 0; i < int(p.devices.size()); ++i) {
+        auto& d = p.devices[std::size_t(i)];
+        if (d.type != 3 || (i != held && !marked(d))) continue;
+        // A weapon without its own medal borrows the active one. Leave its
+        // previous owner's mark on that copy until the player replaces it.
+        const int owner = marked(d) ? d.rank : 0;
+        d.rank = 0;
+        const int weapon = before[std::size_t(owner)];
+        if (!accepts(p, weapon) || !usable(engine, p, i)) continue;
+        const auto where = std::find(p.power_socket.begin(), p.power_socket.end(), weapon);
+        if (where == p.power_socket.end()) continue;
+        const auto now = std::size_t(where - p.power_socket.begin());
+        if (assigned[now]) continue;
+        assigned[now] = true;
+        if (now == 0) incoming = i;
+        else d.rank = int(now);
+    }
+    if (incoming < 0 || incoming == held) return;
+    if (p.device(held)) p.devices[std::size_t(held)].flag = false;
+    p.power_pocket[0] = incoming;
+    p.devices[std::size_t(incoming)].flag = true;
+}
+
+} // namespace weapon_medals
 
 namespace subwnd {
 
@@ -210,21 +286,10 @@ struct SlotWindow : Window {
                     entry = -1;
                 }
             if (p->devices[std::size_t(chosen)].type == 3) {
-                static const char* stats[12] = {"TSUYOSA", "KASHIKOSA", "SEISHIN", "SUBAYASA", "RES_FIRE", "RES_ICE",
-                                                "RES_THUNDER", "RES_DARK", "CHIMEIRITSU", "HPDRAIN", "MPDRAIN", "CHOHATURITSU"};
                 auto* db = engine.get<DatabaseManager>();
-                auto raises = [&](int d, const char* stat) {
-                    return db && db->number("abChip", p->devices[std::size_t(d)].record, stat).value_or(0) > 0;
-                };
-                const char* stat = nullptr;
-                for (const char* s : stats)
-                    if (raises(chosen, s)) {
-                        stat = s;
-                        break;
-                    }
-                if (stat)
+                if (const char* stat = db ? weapon_medals::stat_of(*db, p->devices[std::size_t(chosen)].record) : nullptr)
                     for (int& entry : list)
-                        if (entry >= 0 && raises(entry, stat)) {
+                        if (const auto* d = p->device(entry); d && db->number("abChip", d->record, stat).value_or(0) > 0) {
                             flag(entry, false);
                             entry = -1;
                         }
@@ -262,12 +327,17 @@ struct SlotWindow : Window {
         const int other = &list == &p->power_socket ? swap_socket(*p, hovered) : -1;
         if (ok && other >= 0) {
             // Port (the pause menu's loadout): a weapon of another socket
-            // previews the swap equip() makes, chips off when socket 1 changes.
+            // previews the swap equip() makes, without changing any marks.
             if (allowed(engine, hovered)) {
                 const auto chips = p->power_pocket;
+                if (slot == 0 || other == 0) {
+                    if (weapon_medals::enabled(engine) && !chips.empty())
+                        p->power_pocket[0] = weapon_medals::first(engine, *p, slot == 0 ? other : slot);
+                    else
+                        std::fill(p->power_pocket.begin(), p->power_pocket.end(), -1);
+                }
                 list[std::size_t(other)] = at(list, slot);
                 list[std::size_t(slot)] = hovered;
-                if (slot == 0 || other == 0) std::fill(p->power_pocket.begin(), p->power_pocket.end(), -1);
                 recalc(engine);
                 subwnd(engine, "ONPREVIEW");
                 list = saved;
@@ -536,15 +606,18 @@ struct SlotWindow : Window {
     void equip(Engine& engine) {
         auto* p = player_slot(engine);
         if (!p) return;
+        auto& list = p->power_socket;
+        const std::array<int, 3> before{at(list, 0), at(list, 1), at(list, 2)};
         if (const int other = swap_socket(*p, selection); other >= 0) {
-            auto& list = p->power_socket;
             list[std::size_t(other)] = at(list, slot);
             list[std::size_t(slot)] = selection;
-            if (slot == 0 || other == 0) clear_pockets(engine);
+            if (weapon_medals::enabled(engine)) weapon_medals::changed(engine, *p, before);
+            else if (slot == 0 || other == 0) clear_pockets(engine);
             return;
         }
         equip_into(engine, *slots(*p), slot, selection);
         if (kind != kSub && slot == 0) clear_pockets(engine);
+        if (kind == kPower) weapon_medals::changed(engine, *p, before);
         // (The lab's "equipped" mark; StatusCtrl00 would not read it.)
         if (kind == kPower && lab() && parent->parent) parent->parent->selection = 100;
     }
@@ -607,7 +680,12 @@ struct SlotWindow : Window {
     // +156 / +160 / +164: the pocket counterparts.
     void equip_pocket(Engine& engine) {
         auto* p = player_slot(engine);
-        if (p && pockets(*p)) equip_into(engine, *pockets(*p), pocket, selection);
+        if (!p || !pockets(*p)) return;
+        // Only a committed edit takes the chip out of a reserve weapon.
+        // The preview also calls equip_into, but must keep every mark.
+        if (p->device(selection) && weapon_medals::waiting(engine, *p->device(selection)))
+            p->devices[std::size_t(selection)].rank = 0;
+        equip_into(engine, *pockets(*p), pocket, selection);
     }
     void clear_pockets(Engine& engine) {
         auto* p = player_slot(engine);
@@ -1171,6 +1249,16 @@ std::optional<SubWindowManager::WeaponRow> SubWindowManager::weapon_row(const En
     if (!program.running || !program.window) return std::nullopt;
     return program.window->weapon_row(engine);
 }
+std::vector<SubWindowManager::ShownDevice> SubWindowManager::shown_devices(const Engine& engine, int view_slot) const {
+    const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;
+    if (!program.running || !program.window) return {};
+    return program.window->shown_devices(engine);
+}
+int SubWindowManager::techniques_player(int view_slot) const {
+    const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;
+    if (!program.running || !program.window) return -1;
+    return program.window->techniques_player();
+}
 
 bool SubWindowManager::window_open() const {
     if (main_.running) return true;
@@ -1195,6 +1283,7 @@ bool SubWindowManager::cycle_weapon(Engine& engine, int slot, bool next) {
     // Eligibility applies to the new hand. Stored equipment may outlive
     // e.g. a staff override, in which case switching away must still work.
     if (!equipped(sockets[0])) return false;
+    const std::array<int, 3> old_sockets{sockets[0], sockets[1], sockets[2]};
     std::size_t previous = 0;
     for (std::size_t i = 1; i < sockets.size(); ++i) {
         const std::size_t other = next ? i : sockets.size() - i;
@@ -1206,8 +1295,9 @@ bool SubWindowManager::cycle_weapon(Engine& engine, int slot, bool next) {
     if (!previous) return false;
 
     const auto before = p.weapons[0];
-    // The D-pad rotates the hand only. Keep the shared WU pockets and
-    // their equipped marks, even when the new weapon opens fewer pockets.
+    // A lower rank only hides the shared pockets. The first pocket follows
+    // the weapon when the new fight rules apply.
+    weapon_medals::changed(engine, p, old_sockets);
     sys->recalc_player(engine, slot);
     load_hand_weapons(engine, slot, before);
     sys->change_hp(engine, slot, 0);
@@ -1239,6 +1329,7 @@ std::uint64_t SubWindowManager::own_windows_hash() const {
     for (const auto& own : own_) {
         mix(own.running);
         if (!own.running) continue;
+        if (own.program == hole::kProgram) mix(own.program);
         mix(own.state);
         mix(own.player);
         mix(own.shown_hp);
@@ -1270,16 +1361,19 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
     // Online: the member whose own window or scene sends this (SEAMLESS.md 5.3).
     const int scope = engine.scene_scope();
     if (command == "GENERATE") {
-        // (The last one is the port's: lobby_travel.hpp.)
-        static const char* const programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD", travel::kProgramName};
-        static_assert(std::size(programs) == std::size_t(travel::kProgram) + 1);
+        // Travel and the Security Hole are programs of the port.
+        static const char* const programs[] = {"STATUS", "XDATA", "LABO", "BANK", "CNOS", "DISK", "WPU", "APU", "CHIP", "JUNK", "CARD", travel::kProgramName, hole::kProgramName};
+        static_assert(std::size(programs) == std::size_t(hole::kProgram) + 1);
         int program = 0;
         const auto name = packet.string(0);
         for (int i = 0; i < int(std::size(programs)); ++i)
             if (name == programs[i]) program = i;
         const int player = packet.integer(0, 0);
-        // A solo instance uses the original pause below. Its shared window
-        // keeps JOINs pending until unfreeze (Engine::membership_safe).
+        if (program == hole::kProgram && !hole::offered(engine, player) &&
+            !(hole::lobby_available(engine) && travel::would_open(engine, player) == travel::Answer::opens)) return false;
+        // A solo instance uses the original pause below for START. The
+        // shared START window holds JOINs until unfreeze (membership_safe).
+        // The Security Hole stays personal even when the last teammate leaves.
         // In a group outside the hub stages the window is the member's own:
         // it opens at once, also while other members have theirs, and
         // pauses nothing. Only the member's player stops taking its pad (what
@@ -1287,12 +1381,12 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
         // keeps its control, Engine::hold_own_input); the enemies, generators,
         // other members, timers, sounds and posted messages run on, and the
         // player can be hit (SEAMLESS.md 5.3).
-        if (program == 0 && engine.scenes_scoped() && player >= 0 && player < 4 && (engine.online().present & (1u << player))) {
+        if ((program == 0 || program == hole::kProgram) && engine.scenes_scoped() && player >= 0 && player < 4 && (engine.online().present & (1u << player))) {
             if (own_window_open(player) || main_.running) return true;
-            if (engine.online().present != (1u << player)) {
+            if (program == hole::kProgram || engine.online().present != (1u << player)) {
                 auto& own = own_[std::size_t(player)];
                 own = Program{};
-                own.program = 0;
+                own.program = program;
                 own.player = player;
                 own.running = true;
                 // (Not OFCTRL: a player off control takes no hit.)
@@ -1462,16 +1556,16 @@ void SubWindowManager::update(Engine& engine) {
         Packet pad;
         pad.strings.emplace_back("ENABLE");
         messenger.send(engine, "STAGECTL", std::nullopt, -1, "PADINPUT", pad);
-        if (main_.program == 0) {
+        if (main_.program == 0 || main_.program == hole::kProgram) {
             for (const char* layer : {"WN01", "WN00"}) {
                 Packet p;
                 p.strings = {layer, "DISPOFF"};
                 messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
             }
-            auto window = std::make_unique<subwnd::StatusCtrl00>();
-            window->manager = this;
-            window->player = main_.player;
-            main_.window = std::move(window);
+            if (main_.program == hole::kProgram) main_.window = subwnd::make_hole_window(hole::lobby_available(engine));
+            else main_.window = std::make_unique<subwnd::StatusCtrl00>();
+            main_.window->manager = this;
+            main_.window->player = main_.player;
         } else if (main_.program == travel::kProgram) {
             // (No shop: the lobby's own music stays.)
             main_.window = subwnd::make_travel_window();
@@ -1502,7 +1596,7 @@ void SubWindowManager::update(Engine& engine) {
     }
     if (main_.window) main_.window->run(engine);
     if (main_.window && main_.window->running) return;
-    const int travel_choice = main_.program == travel::kProgram && main_.window ? main_.window->selection : -1;
+    const int choice = main_.window ? main_.window->selection : -1;
     main_.window.reset();
     for (const char* category : {"SOUND", "GENERATER", "MODELCTRL"}) {
         Packet p;
@@ -1540,7 +1634,17 @@ void SubWindowManager::update(Engine& engine) {
         // (The number stays in a tick state, though nothing reads it there:
         // never one an earlier program does not know.)
         main_.program = 0;
-        travel::leave(engine, main_.player, travel_choice);
+        if (choice == hole::kLobbyChoice && hole::lobby_available(engine)) {
+            Packet window;
+            window.ints.push_back(main_.player);
+            window.strings.emplace_back(hole::kProgramName);
+            messenger.send(engine, "SUBWND", std::nullopt, 0, "GENERATE", window);
+        } else travel::leave(engine, main_.player, choice);
+        return;
+    }
+    if (main_.program == hole::kProgram) {
+        main_.program = 0;
+        if (choice >= 0) hole::change_form(engine, main_.player, choice);
         return;
     }
     if (main_.program != 0) engine.run_script("shopexit.lua");
@@ -1570,10 +1674,10 @@ void SubWindowManager::update_own(Engine& engine, int slot) {
             p.strings = {layer, "DISPOFF"};
             messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
         }
-        auto window = std::make_unique<subwnd::StatusCtrl00>();
-        window->manager = this;
-        window->player = slot;
-        own.window = std::move(window);
+        if (own.program == hole::kProgram) own.window = subwnd::make_hole_window(false);
+        else own.window = std::make_unique<subwnd::StatusCtrl00>();
+        own.window->manager = this;
+        own.window->player = slot;
         own.shown_hp = own.left_hp = player.hp;
         own.shown_mp = own.left_mp = player.mp;
         ++own.state;
@@ -1596,6 +1700,7 @@ void SubWindowManager::update_own(Engine& engine, int slot) {
     own.left_hp = player.hp;
     own.left_mp = player.mp;
     if (own.window && own.window->running) return;
+    const int change = own.program == hole::kProgram && own.window ? own.window->selection : -1;
     own = Program{};
     sys->change_hp(engine, slot, 0);
     sys->change_mp(engine, slot, 0);
@@ -1605,6 +1710,10 @@ void SubWindowManager::update_own(Engine& engine, int slot) {
         messenger.send(engine, "LAYERCTL", std::nullopt, -1, "SWITCH", p);
     }
     engine.hold_own_input(slot, true, false);
+    if (change >= 0) {
+        const Engine::SceneScope world(engine, -1);
+        hole::change_form(engine, slot, change);
+    }
 }
 
 } // namespace dw4::engine

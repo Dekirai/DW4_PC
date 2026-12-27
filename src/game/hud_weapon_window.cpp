@@ -5,6 +5,7 @@
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/equipment_needs.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "dw4/i18n/game_text.hpp"
 
 #include <algorithm>
@@ -104,16 +105,19 @@ std::array<WeaponCell, 3> weapon_cells(const engine::Engine& engine, int slot) {
     if (!sys || !db || slot < 0 || slot >= int(sys->players.size())) return cells;
     const auto& player = sys->players[std::size_t(slot)];
 
-    // The shared medals, read once for all three weapons.
+    // The shared pockets are looked up once. The first may differ per weapon.
     static constexpr std::array<std::string_view, 4> elements = {"fire", "ice", "thunder", "dark"};
-    std::array<std::optional<int>, kPockets> medals;
-    for (std::size_t i = 0; i < medals.size() && i < player.power_pocket.size(); ++i) {
-        const auto* medal = player.device(player.power_pocket[i]);
-        if (!medal) continue;
+    const auto element_of = [&](int index) -> std::optional<int> {
+        const auto* medal = player.device(index);
+        if (!medal) return std::nullopt;
         const auto element = db->text("abChip", medal->record, "ZOKUSEI");
-        if (const auto found = std::find(elements.begin(), elements.end(), element); found != elements.end())
-            medals[i] = int(found - elements.begin());
-    }
+        const auto found = std::find(elements.begin(), elements.end(), element);
+        if (found == elements.end()) return std::nullopt;
+        return int(found - elements.begin());
+    };
+    std::array<std::optional<int>, kPockets> medals;
+    for (std::size_t i = 1; i < medals.size() && i < player.power_pocket.size(); ++i)
+        medals[i] = element_of(player.power_pocket[i]);
 
     std::array<WeaponCell, 3> sockets;
     std::array<int, 3> devices{-1, -1, -1};
@@ -129,6 +133,7 @@ std::array<WeaponCell, 3> weapon_cells(const engine::Engine& engine, int slot) {
         cell.usable = weapon->flag && needs && needs->met;
         cell.in_hand = i == 0;
         cell.type = weapon_type_icon(cell.model, db->number("weapon", weapon->record, "SKILL").value_or(-1));
+        medals[0] = element_of(engine::weapon_medals::first(engine, player, int(i)));
         cell.element = weapon_element(medals, weapon->rank);
         cell.rank = std::clamp(weapon->rank, 0, kPockets);
         cell.colour = engine::device_color(*weapon);

@@ -510,8 +510,15 @@ void ModelCtrlManager::player_sequence_hook(Engine& engine, ModelRam& ram) {
         effect.bools = {1, 1};
         engine.messenger().send(engine, "MODELCTRL", ram.info_name, ram.index, "SETEFFECT", effect);
     }
+    if (ram.seq_name == "SQ_DEAD" || ram.seq_name == "SQ_DDMG") {
+        if (auto* sys = engine.get<GameSystem>()) {
+            auto& player = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];
+            player.hp_rest = player.mp_rest = 0;
+        }
+    }
     static constexpr std::string_view kPanelClose[] = {"SQ_SDMG", "SQ_MDMG", "SQ_LDMG", "SQ_DDMG", "SQ_DEAD", "SQ_SLEP", "SQ_STUN"};
-    if (ram.panel_open && std::find(std::begin(kPanelClose), std::end(kPanelClose), ram.seq_name) != std::end(kPanelClose)) {
+    if (ram.panel_open && (std::find(std::begin(kPanelClose), std::end(kPanelClose), ram.seq_name) != std::end(kPanelClose) ||
+                           ((engine.play_rules() & play_rule::kFightRules) && ram.seq_name.starts_with("SQ_SDMG")))) {
         ram.panel_open = false;
         Packet remove;
         engine.messenger().send(engine, "NDMWPANEL", std::nullopt, ram.index, "REMOVE", remove);
@@ -1021,6 +1028,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.aim_height = ram.attach_offset.y; // 0x8030D5E0: info work +0x54
             ram.attach_rotation = packet.vectors.size() > 1 ? packet.vectors[1] : Vec3f{};
             place_attached(ram);
+            if (engine.aim_help(ram.owner_index) && ram.owner_name.starts_with("p_") && !packet.boolean(0))
+                fight::aim(ram.node->matrix, ram.info_name, engine.stage_name(), rams_);
             // The lock (bool 0, 80306A1C at 0x8030D40C) keeps the source's
             // node from the GETMATRIX reply (object 0: only a generated model
             // answers) as +AC and the offset as +BC..+C4, and sets _isPosLock
@@ -1180,7 +1189,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         // frame, and with it whatever waits for that life's end: a lobby trip
         // or a gate waits for the fade.)
         const auto thaw = [&] {
-            const auto* actions = command == "OFFREEZE" && engine.repairs() && !engine.steps_shared() ? engine.get<ActionManager>() : nullptr;
+            const auto* actions = command == "OFFREEZE" && engine.repairs() ? engine.get<ActionManager>() : nullptr;
             const auto* action = actions ? actions->find(ram.info_name, ram.index) : nullptr;
             return action && action->frozen;
         };
@@ -1346,7 +1355,6 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
     // scene - their cursors read the pad - Engine::player_pad; offline and
     // otherwise the slot's pad.)
     const auto& pad = engine.player_pad(ram.index);
-    const float sx = pad.left.x, sy = pad.left.y;
     // 8034C4C8 bl 80312138 (the player's bePadData), 8034C4D4 lwz r25,0x24:
     // walking (+70) and the heading need the held mask of the left stick's
     // directions; without one 8034C6C4 clears +70 and keeps the heading. The
@@ -1355,34 +1363,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
     // stick at 0.3 neither steps nor turns. There is no other magnitude test.
     ram.key_input = ram.control_enabled && pad.left_directions.held != 0;
     if (ram.key_input) {
-        // 8034C65C..8034C6B8: the desired heading. The inverse of the
-        // viewer's view matrix (8012A92C into an identity, its status
-        // ignored) turns +Z (8012D434, 804F8B10) into the camera's forward
-        // direction; heading = frsp(atan2(fwd.x, fwd.z)) + frsp(atan2(stick
-        // x, -stick y)) (double MSL atan2 800A2C74, fadds).
-        FrameCamera camera;
-        if (auto* cameras = engine.get<CameraManager>()) cameras->frame_camera(engine, camera, ram.index); // per-slot cameras: the player's own
-        Mat4 inverse;
-        gekko::invert(camera.view, inverse);
-        const Vec3f forward = gekko::rotate({0.0f, 0.0f, 1.0f}, inverse);
-        const float camera_yaw = float(gekko::atan2(forward.x, forward.z));
-        const float stick_yaw = float(gekko::atan2(sx, -sy));
-        ram.desired[1] = gekko::adds(camera_yaw, stick_yaw);
-        // DW4_TRACE_STICK: the stick and the wanted yaw as float bits, in
-        // the format of the Dolphin M log (hook 0x8034C6B8); DW4_TRACE_VIEW
-        // adds the view matrix and the forward direction (V, hook 0x8034C690).
-        if (static const bool trace = std::getenv("DW4_TRACE_STICK") != nullptr; trace)
-            std::printf("[%llu] M %08x %08x %08x\n", static_cast<unsigned long long>(engine.frame()),
-                        std::bit_cast<std::uint32_t>(sx), std::bit_cast<std::uint32_t>(sy),
-                        std::bit_cast<std::uint32_t>(ram.desired[1]));
-        if (static const bool trace = std::getenv("DW4_TRACE_VIEW") != nullptr; trace) {
-            std::printf("[%llu] V", static_cast<unsigned long long>(engine.frame()));
-            for (int row = 0; row < 4; ++row)
-                for (int column = 0; column < 3; ++column)
-                    std::printf(" %08x", std::bit_cast<std::uint32_t>(camera.view(row, column)));
-            for (float v : {forward.x, forward.y, forward.z}) std::printf(" %08x", std::bit_cast<std::uint32_t>(v));
-            std::printf("\n");
-        }
+        ram.desired[1] = fight::stick_heading(engine, ram.index, pad.left);
     }
     // 8034C4E8: while a direction is held, its octant counter restarts at 30
     // (804E7C30) and every counter counts down; all eight still running means
@@ -1466,10 +1447,15 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
         // A panel that ISCHECK reports closed keeps the restricted set for
         // this frame (8034C9AC -> 8034CAF8).
         const bool panel_branch = ram.panel_open;
+        const bool new_fights = (engine.play_rules() & play_rule::kFightRules) != 0;
+        const bool heal = trigger & (dw4::pad_button::y | dw4::pad_button::heal_technique);
+        const bool buffs = new_fights && trigger == dw4::pad_button::buffs;
         if (ram.panel_open) {
             Packet check = panel("ISCHECK");
             if (check.bools.empty() || !check.bools[0]) {
                 ram.panel_open = false;
+            } else if (check.bools.size() > 3 && check.bools[3] && (trigger & dw4::pad_button::b)) {
+                request.clear(); // B closes the buff panel before it can request a guard.
             } else if (check.bools.size() > 2 && check.bools[2]) {
                 if (check.bools[1]) {
                     select_sequence(engine, ram, "SQ_ITEM");
@@ -1487,8 +1473,10 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             if (trigger & dw4::pad_button::x) {
                 select_sequence(engine, ram, "SQ_JUMP");
                 return;
-            } else if (trigger & dw4::pad_button::y) {
+            } else if (heal) {
                 if (!panel("GENEEMGHEAL").bools.empty()) ram.panel_open = true;
+            } else if (buffs || (new_fights && trigger == dw4::pad_button::right)) {
+                panel("CASTBUFFS");
             } else if (start_alone) {
                 Packet sound;
                 sound.strings.emplace_back("CURSOR_NG");
@@ -1525,8 +1513,8 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
             finish();
             return;
         }
-        if (has_panel && (trigger & dw4::pad_button::y)) {
-            if (!panel("GENEEMGHEAL").bools.empty()) ram.panel_open = true;
+        if (has_panel && (heal || buffs)) {
+            if (!panel(heal ? "GENEEMGHEAL" : "CASTBUFFS").bools.empty()) ram.panel_open = true;
             finish();
             return;
         }
@@ -1679,8 +1667,9 @@ bool ModelCtrlManager::advance_motion(Engine& engine, ModelRam& ram) {
             ram.turn_rate_y = 1.25f * (turn < 0.0f ? -turn : turn);
         }
     }
-    // The new fight rules (0.4.0): slow turning and walking in an attack or a guard.
-    if (ram.is_player && (engine.play_rules() & play_rule::kFightRules)) fight::steer(engine, ram, step);
+    const float yaw_rate = ram.turn_rate_y;
+    const bool steering = ram.is_player && (engine.play_rules() & play_rule::kFightRules) &&
+                          fight::steer(engine, ram, step, keika_frames(ram, engine.time()));
     // Turning (8030C85C at 0x8030A50C, not forced; turn_step): every axis
     // with a rate steps toward its wanted angle by rate * KEIKATIMER frames.
     // Only when an applied angle changed (fcmpu 0x8030C9D0..0x8030CA0C) does
@@ -1694,6 +1683,11 @@ bool ModelCtrlManager::advance_motion(Engine& engine, ModelRam& ram) {
     // frame: on the stag0203 train the player kept his world heading when
     // the car turned; in Dolphin he turns with it.)
     const bool turned = turn_step(ram, engine.time());
+    if (steering) {
+        // No further turn after letting go. Walking resumes at its own rate.
+        ram.turn_rate_y = yaw_rate;
+        ram.desired[1] = ram.applied[1];
+    }
     std::array<float, 16> matrix{};
     std::copy(m.m.begin(), m.m.end(), matrix.begin());
     try {

@@ -4,6 +4,7 @@
 
 #include "online/characters_api.hpp"
 #include "online/unsent_saves.hpp"
+#include "online_run.hpp"
 
 #include <iostream>
 
@@ -54,7 +55,7 @@ std::size_t backups(const OnlineCard& card) {
 
 character_api::Context context() {
     character_api::Context c;
-    c.protocol = 62;
+    c.protocol = dw4::game::kOnlineProtocol;
     return c;
 }
 

@@ -53,6 +53,8 @@ const std::array<KeyInfo, kPadKeyCount> kKeys{{
     {"C-stick down", "cstick_down", PadGroup::c_stick, Channel::c_stick, pad_direction::negative_y, {SDL_SCANCODE_KP_2}},
     {"C-stick left", "cstick_left", PadGroup::c_stick, Channel::c_stick, pad_direction::negative_x, {SDL_SCANCODE_KP_4}},
     {"C-stick right", "cstick_right", PadGroup::c_stick, Channel::c_stick, pad_direction::positive_x, {SDL_SCANCODE_KP_6}},
+    {"Cast buffs", "cast_buffs", PadGroup::buttons, Channel::button, pad_button::buffs, {}},
+    {"Rapid attack (hold)", "rapid_attack", PadGroup::buttons, Channel::button, kRapidHeld, {}},
 }};
 
 // Before the separate D-pad and C-stick inputs, [keyboard] / [gamepad] "up",
@@ -165,6 +167,7 @@ const std::array<std::array<PadInput, Settings::kKeysPerButton>, kPadKeyCount> k
     {{{B::button, SDL_GAMEPAD_BUTTON_DPAD_LEFT}}},
     {{{B::button, SDL_GAMEPAD_BUTTON_DPAD_RIGHT}}},
     {}, {}, {}, {},
+    {}, {}, // Cast buffs and rapid attack have no default binding.
 }};
 
 const char* pad_key_name(PadKey key) { return kKeys[std::size_t(key)].name; }

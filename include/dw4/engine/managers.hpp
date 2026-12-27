@@ -8,6 +8,7 @@
 #include "dw4/engine/collision.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
+#include "dw4/engine/gear_set.hpp"
 #include "dw4/engine/random.hpp"
 #include "dw4/engine/text_fixes.hpp"
 #include "dw4/motion.hpp"
@@ -194,6 +195,10 @@ public:
     // pattern and SETBOXCAMERA are shared by every slot. Without per-slot
     // cameras (or for a slot without one) this is frame_camera(engine, camera).
     void frame_camera(Engine& engine, FrameCamera& camera, int slot);
+    // Host input may read this frame's view without advancing a camera.
+    const std::optional<FrameCamera>& sampled_camera(int slot) const {
+        return slot >= 0 && slot < 4 && player_frame_[std::size_t(slot)] ? player_frame_[std::size_t(slot)] : frame_;
+    }
     // The camera mask changes (Engine::set_online, at a membership step,
     // identically on every machine): slots that leave the mask lose their
     // box, `heirs` (the members that played with the shared camera until
@@ -1410,6 +1415,14 @@ public:
         std::vector<std::uint8_t> enabled; // per line (empty: every line)
     };
     std::vector<OpenSelect> open_selects() const;
+    // funcStageChange places the cursor 16 units lower for a destination
+    // text (SQ_STOPEN). Only the plain SQ_OPEN has no offset.
+    bool plain_exit_cursor(int index) const {
+        for (const auto& ram : rams_)
+            if (ram->running && ram->index == index && ram->info_name == "i_zzstchgwn")
+                return ram->position.x == 0 && ram->position.y == 0 && ram->position.z == 0;
+        return false;
+    }
     // Seamless co-op (docs/SEAMLESS.md 5.3): a cursor of that name and RAM
     // index exists; a member's own fresh copy of it, registered as `copy`.
     bool has(std::string_view name, int index) const;
@@ -1865,6 +1878,8 @@ public:
     // The live players on a mat (by its name, as RunningMat::name) at the
     // last update.
     std::uint32_t players_on(std::string_view name) const;
+    // A just-spawned player has not left an arrival mat.
+    std::uint32_t settled_players() const { return live_ & settled_; }
 
 private:
     struct Mat {
@@ -2372,6 +2387,9 @@ public:
     // The window this picture shows: the member's own one if it runs, else
     // the shared one; never another member's (they run on every machine).
     std::optional<WeaponRow> weapon_row(const Engine& engine, int view_slot) const;
+    struct ShownDevice { std::string layer, line; ItemDevice item; bool price_shown{}; };
+    std::vector<ShownDevice> shown_devices(const Engine& engine, int view_slot) const;
+    int techniques_player(int view_slot) const;
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
     // A status / shop window program is open (SUBWND START until its end):
@@ -2382,6 +2400,7 @@ public:
     bool cycle_weapon(Engine& engine, int slot, bool next);
     // The original program alone (it pauses the whole engine).
     bool shared_window_open() const { return main_.running; }
+    int shared_window_player() const { return main_.running ? main_.player : -1; }
     // ... and it is the status window (program 0, STATUS): a lone member's
     // START window, which its own B backs out of (Session::menu_yield).
     bool shared_status_open() const { return main_.running && main_.program == 0; }
@@ -2454,6 +2473,7 @@ private:
         std::vector<int> rows, colors;
     };
     struct PanelRam : Ram {
+        std::uint8_t buff_queue{};
         bool running{}, reopen{}, cursor_shown{}, decided{};
         int state{}, fire{}, counter{}, kind{};
         // The panel RAM's named timers "FIRE" (the wait after a pick,
@@ -2468,6 +2488,7 @@ private:
         std::array<int, 48> line_color{};
     };
     void open(PanelRam& ram, int kind);
+    bool queue_buff(Engine& engine, PanelRam& ram, bool start);
     bool emergency_item(Engine& engine, PanelRam& ram);
     bool emergency_waza(Engine& engine, PanelRam& ram);
     void display(Engine& engine, PanelRam& ram, List& list);
@@ -2665,6 +2686,12 @@ public:
         // pure function of the character and this number, rolls back with
         // the bits and the item it bought.
         std::uint32_t boxes_opened{};
+        // A trip's state travels with the player, outside the memory card record.
+        std::uint8_t hp_rest{}, mp_rest{};
+        int stowed_bits{};
+        bool stow_if_redirected{}; // a lobby handover can still become a dungeon join
+        bool form_sets_on{};
+        std::array<gear::Set, 17> form_sets{};
         std::u16string name;           // PLAYERNAME as entered (full-width forms, at most 8)
         std::string digimon = "p_agumon";
         std::array<std::string, 3> weapons{};
@@ -2757,7 +2784,7 @@ public:
     void store_bit_chip(int slot);
     // CTRLITEM (GAMERAM 80372054): SYSctlDeviceFolder/DiskFolder/FlagFolder/Bit.
     int control_item(std::string_view folder, std::string_view command, int player, std::string_view table,
-                     int a, int b, int c);
+                     int a, int b, int c, Engine* engine = nullptr);
     // Creates the player on first use (8036EB0C), otherwise RECALCPLAYER.
     void prepare_player(Engine& engine, int slot);
     // 8036EB0C: species, BASE_LEVEL/SKILL 1, INI_WEAPON1..3 in DEVICEFOLDER and
@@ -2857,6 +2884,8 @@ public:
     // -1 invalid, 0 both full (nothing changed), 1 the folder, 2 the bank.
     int cheat_device(const Engine& engine, int slot, const ItemDevice& device, bool bank_too);
     static constexpr std::size_t kFolderDevices = 36, kBankDevices = 96;
+    // 0 full, 1 bag, 2 bank. The caller validates the item before storage.
+    static int store_device(PlayerSlot& player, const ItemDevice& device, bool bank_too);
     // CARDLIST rows marked owned: all 50 cards (the album's, DATABASE "card",
     // which only the hub's packs load), or only `row`. -1 for a row outside
     // 0-49, else how many were new.
@@ -2987,7 +3016,7 @@ void skill_up(Engine& engine, int shooter, int kind, int hit, int critical);
 // The chance, in 100000, that a hit with skill `type` (0..5 the weapon skills,
 // 6..8 the technique skills) raises it by one now; 0 at the level's limit. The
 // same number skill_up draws against (reads only, for the picture).
-int skill_up_chance(Engine& engine, int slot, int type, bool critical);
+int skill_up_chance(const Engine& engine, int slot, int type, bool critical);
 } // namespace fight
 
 } // namespace dw4::engine

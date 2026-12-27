@@ -286,6 +286,7 @@ constexpr AchievementOnline kOnline[] = {
 static_assert(std::size(kOnline) == std::size(kAchievements), "one online form per achievement");
 
 constexpr AchievementCounter kCounters[] = {
+    {"bits_earned", "bits_earned"},
     {"kills", "enemies_defeated"},   {"criticals", "critical_hits"}, {"numemon_kills", "numemon_defeated"},
     {"bosses", "bosses_defeated"},   {"defeats", "defeats"},         {"play_fields", "play_seconds"},
     {"crowned_kills", "crowned_defeated"}, {"fusions", "weapons_fused"},
@@ -917,6 +918,15 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the randomizer's bond, game_main)
         case Kind::character_called:
             break; // (the online character's Game Start, online_run)
+        case Kind::bits_earned:
+            if (local_slot(e.slot) && e.value > 0) add_stat("bits_earned", e.value);
+            break;
+        case Kind::gear_restored:
+        case Kind::bits_stowed:
+            break;
+        case Kind::pickup_banked:
+            if (local_slot(e.slot)) give("folder_full");
+            break;
         case Kind::pickup_refused: // (value 1: the Device Folder; also the notice of folder_notice.hpp)
             if (local_slot(e.slot) && e.value == 1) give("folder_full");
             break;

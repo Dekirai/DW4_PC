@@ -13,6 +13,7 @@
 #include "interpolation.hpp"
 #include "mods.hpp"
 #include "netplay.hpp"
+#include "form_gear.hpp"
 #include "movie_decoder.hpp"
 #include "rvz.hpp"
 #include "save_store.hpp"
@@ -59,6 +60,7 @@
 #include "title_entry.hpp"
 #include "travel_host.hpp"
 #include "exit_answer.hpp"
+#include "pad_helper.hpp"
 #include "travel_players.hpp"
 #include "app_paths.hpp"
 #include "online/lobby.hpp"
@@ -1740,6 +1742,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // with the shared cards.
     dw4::game::NetSession net;
     std::filesystem::path session_cards;
+    auto gear_enabled = [&] { return own_play_choice(&dw4::game::PlayOptions::form_sets, "DW4_FORM_SETS"); };
+    auto card_gear = [&](const auto& files) { return dw4::game::form_gear::for_card(randomizer_folder, files, gear_enabled()); };
     std::string own_card_name; // "Card A" (host) or "Card B" (first guest) in the session copy
     if (options.net_host || !options.net_join.empty()) {
         std::string error;
@@ -1747,12 +1751,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const bool ok = options.net_host
                             ? net.host(options.net_port, options.net_players, options.net_delay, data_hash(engine.resources()), error,
                                        options.smoke_frames != 0)
-                            : net.join(options.net_join, options.net_port, data_hash(engine.resources()), my_card, error);
+                            : net.join(options.net_join, options.net_port, data_hash(engine.resources()), my_card, error, card_gear(my_card));
         if (!ok) throw std::runtime_error(error);
         dw4::game::SessionStart start;
         start.stage = first_stage;
         start.cheats = std::uint8_t((engine.cheats().god ? 1 : 0) | (engine.cheats().infinite_mp ? 2 : 0) | (engine.cheats().one_hit ? 4 : 0));
         start.card_a = my_card;
+        start.gear_a = card_gear(my_card);
         start.exp_rate = engine.cheats().exp_rate;
         start.damage_dealt = engine.cheats().damage_dealt;
         start.damage_taken = engine.cheats().damage_taken;
@@ -2799,6 +2804,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Presses this program makes on player 1's pad: F1's "Open fast travel"
         // and a UI test run's.
         dw4::game::FedPress fed_press;
+        std::array<dw4::game::PadHelper, 4> combat_pads{};
         dw4::game::ExitAnswer exit_answer; // Area changes: Go at once
         std::string hole_hint_stage;       // the stage the Security Hole hint came in last
         std::string ui_shot;            // a screenshot the script asked for this frame
@@ -2997,6 +3003,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // After every step: the step's events into the tracker.
         auto observe_step = [&] {
             auto events = engine.take_port_events();
+            for (const auto& event : events) {
+                using Kind = dw4::engine::PortEvent::Kind;
+                if (event.kind != Kind::character_called && event.kind != Kind::new_character && event.kind != Kind::digivolution) continue;
+                auto root = randomizer_folder;
+                if (online) {
+                    if (!online->character()) continue;
+                    const auto& which = online->character()->which();
+                    root = dw4::game::online::online_card_folder(online_folder, online->room().account, which.box) /
+                           "characters" / std::to_string(which.character);
+                }
+                dw4::game::form_gear::observe(engine, event, root, gear_enabled(), net.active() ? &net.start() : nullptr, own_slot());
+                if (net.active() && event.kind == Kind::digivolution && event.slot >= 0 && event.slot < 4) {
+                    if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
+                        const auto& p = sys->players[std::size_t(event.slot)];
+                        if (p.joined && p.form_sets_on) net.remember_gear(event.slot, p.unique, p.form_sets);
+                    }
+                }
+            }
             view.slots = dw4::game::local_slots(bool(online), net.active(), own_slot());
             if (trace_events)
                 for (const auto& e : events)
@@ -3012,7 +3036,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the own slot) as a toast; test runs print it.
             if (!engine.replay())
                 for (const auto& e : events) {
-                    if (e.kind != dw4::engine::PortEvent::Kind::pickup_refused) continue;
+                    using Event = dw4::engine::PortEvent::Kind;
+                    if (e.kind != Event::pickup_refused && e.kind != Event::pickup_banked && e.kind != Event::bits_stowed && e.kind != Event::gear_restored) continue;
                     const bool local = view.slots(e.slot);
                     int joined = 0;
                     if (const auto* sys = engine.get<dw4::engine::GameSystem>())
@@ -3256,6 +3281,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             ++engine_generation;
             fed_press.clear();
             exit_answer.clear();
+            combat_pads = {};
             state_loaded_stage = stage_key();
             labels.reset();
             // The replay loaded with the state's load timing and play rules;
@@ -3285,6 +3311,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (The host's Card A for the session's start, read once when it starts
         // hosting: the game is paused while it waits, nothing saves meanwhile.)
         std::vector<dw4::game::CardFile> lan_host_card;
+        dw4::game::CardGear lan_host_gear;
         auto begin_session = [&] {
             const auto& started = net.start();
             gestures_over();
@@ -3317,6 +3344,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             ++engine_generation;
             fed_press.clear();
             exit_answer.clear();
+            combat_pads = {};
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -3373,6 +3401,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             ++engine_generation;
             fed_press.clear();
             exit_answer.clear();
+            combat_pads = {};
             labels.reset();
             input_log.clear();
             log_serial = 0;
@@ -3391,6 +3420,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             ++engine_generation;
             fed_press.clear();
             exit_answer.clear();
+            combat_pads = {};
             gestures_over();
             labels.reset();
             input_log.clear();
@@ -4386,6 +4416,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (request->kind == LanKind::host && !net.active() && !net.in_lobby()) {
                     const bool loopback = options.smoke_frames != 0;
                     if (net.host(request->port, request->players, dw4::game::lan::kDefaultDelay, data_hash(engine.resources()), error, loopback)) {
+                        lan_host_gear = card_gear(my_card);
                         lan_host_card = std::move(my_card);
                         lan_page.addresses = loopback ? std::vector<std::string>{"127.0.0.1"} : dw4::game::local_addresses();
                         // (A test run hosts on loopback; it still asks for the machine's addresses and logs how many, not
@@ -4405,7 +4436,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         settings.lan_address = request->address;
                         settings_changed = true;
                     }
-                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), std::move(my_card), error))
+                    if (net.join(request->target.host, request->target.port, data_hash(engine.resources()), my_card, error, card_gear(my_card)))
                         lobby_status.clear();
                     else
                         lan_page.failed(error, true);
@@ -4429,7 +4460,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 start.stage = "stagis10"; // everyone meets at the title
                 start.cheats = std::uint8_t((engine.cheats().god ? 1 : 0) | (engine.cheats().infinite_mp ? 2 : 0) |
                                             (engine.cheats().one_hit ? 4 : 0));
-                if (net.role() == dw4::game::NetSession::Role::host) start.card_a = lan_host_card; // (a guest's start is the host's)
+                if (net.role() == dw4::game::NetSession::Role::host) {
+                    start.card_a = lan_host_card;
+                    start.gear_a = lan_host_gear;
+                }
                 start.exp_rate = engine.cheats().exp_rate;
                 start.damage_dealt = engine.cheats().damage_dealt;
                 start.damage_taken = engine.cheats().damage_taken;
@@ -4999,6 +5033,26 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION") && !driven)
                     for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
                         if (pads[i].connected) pads[i].buttons |= exit_answer.step(engine, one_pad ? own_slot() : int(i));
+                // Run the helpers once on local input. LAN and online only
+                // see the resulting presses. Idle detection uses live devices.
+                const bool modern = (engine.play_rules() & dw4::engine::play_rule::kFightRules) != 0;
+                const bool easy = modern && own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS");
+                const bool technique = modern && own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE");
+                const int delay = online ? online->session().delay() : net.active() ? net.start().delay : 0;
+                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) {
+                    auto& sample = pads[i];
+                    const bool rapid = (sample.buttons & dw4::game::kRapidHeld) != 0;
+                    sample.buttons &= ~dw4::game::kRapidHeld;
+                    if (!modern) {
+                        sample.buttons &= ~(dw4::pad_button::buffs | dw4::pad_button::heal_technique);
+                        combat_pads[i] = {};
+                        continue;
+                    }
+                    if (technique && (sample.buttons & dw4::pad_button::y)) {
+                        sample.buttons |= dw4::pad_button::heal_technique;
+                    }
+                    combat_pads[i].step(sample, engine, one_pad ? own_slot() : int(i), rapid, easy, delay);
+                }
                 const bool aim_help = own_play_choice(&dw4::game::PlayOptions::aim_help, "DW4_AIM_HELP");
                 if (!online)
                     for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) dw4::game::set_aim_help(pads[i], aim_help);
@@ -5046,7 +5100,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // randomizer's bond (new games), the online character
                 // (card_written), the weapon window or the full-folder notice
                 // (folder_notice.hpp: every game but a test run) want them.
-                if (const bool collect = achievements_on() || trace_events || (!net.active() && randomizer_settings().active()) || online ||
+                if (const bool collect = achievements_on() || trace_events || gear_enabled() || net.active() || (!net.active() && randomizer_settings().active()) || online ||
                                              !options.smoke_frames || view.comfort(&dw4::game::ComfortOptions::weapon_window);
                     engine.port_events_enabled() != collect)
                     engine.set_port_events(collect);
@@ -5158,7 +5212,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (The lobby fast travel's permission for this step, logged with it.)
                 const bool travel = dw4::game::travel_step(view.comfort(&dw4::game::ComfortOptions::lobby_travel), net.active(), engine.main_lobby(),
                                                            engine.online().enabled ? std::popcount(unsigned(engine.online().present)) : 1, pads);
-                engine.set_lan_game(net.active());
+                engine.set_lobby_options(play_rules_choice());
                 engine.set_own_skip_film((play_rules_choice() & dw4::engine::play_rule::kSkipFilm) != 0);
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
@@ -5259,6 +5313,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
                 if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
+                    // Show the rules the running engine actually latched, alongside
+                    // the private choices used to build this machine's input.
+                    std::printf("[%d] active rules=%u aim=%d area=%d form_sets=%d easy=%d heal=%d\n", frame,
+                                unsigned(engine.play_rules()), int(engine.aim_help(0)),
+                                int(own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION")),
+                                int(gear_enabled()), int(own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS")),
+                                int(own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE")));
                     // With the system generator's state (not in the netplay
                     // fingerprint): a draw more or less shows up here first.
                     // The generator's text through FNV-1a 64 (the value MSVC's
@@ -5366,6 +5427,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (session.take_engine_replaced()) {
                     fed_press.clear();
                     exit_answer.clear();
+                    combat_pads = {};
                     gesture_wheel.close(); // (the gestures went with the engine: hooks.fresh_engine)
                     labels.reset();
                     input_log.clear();
@@ -6484,7 +6546,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             ImGui::EndDisabled();
                             ImGui::PushTextWrapPos(0.0f);
                             if (net.active())
-                                ImGui::TextDisabled("Online, the host's loading choice applies to everyone.");
+                                ImGui::TextDisabled("On LAN, the host's loading choice applies to everyone.");
                             else if (online)
                                 ImGui::TextDisabled("Online always loads fast; this choice is for offline play.");
                             else if (fast)
@@ -6911,7 +6973,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         ImGui::PopTextWrapPos();
                         if (gameplay_changed) f1.gameplay_changed(); // (offline only)
                         ImGui::EndDisabled();
-                        if (net.active()) ImGui::TextDisabled("Online, the host's settings apply.");
+                        if (net.active()) ImGui::TextDisabled("On LAN, the host's settings apply.");
                         if (auto* sys = engine.get<dw4::engine::GameSystem>(); sys && !cheats_online) {
                             for (int slot = 0; slot < 4; ++slot) {
                                 auto& player = sys->players[std::size_t(slot)];
@@ -7477,7 +7539,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     ImGui::End();
                 }
                 // The menu button for touch (Android), over the fade too.
-                dw4::game::draw_touch_menu_button(view);
+                const bool rapid_touch = view.touch_ui && (engine.play_rules() & dw4::engine::play_rule::kFightRules) &&
+                                         !free_camera && !title_online.active && !chat_overlay.typing() && !field_typing &&
+                                         !gesture_wheel.open() && dw4::game::PadHelper::ready_player(engine, own_slot());
+                dw4::game::draw_touch_menu_button(view, rapid_touch);
                 dw4::game::render_ui();
 
                 const bool shoot = (!options.screenshot.empty() &&

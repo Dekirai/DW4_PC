@@ -84,14 +84,19 @@ void best_times_table(HostView& view, const F1Actions& actions) {
     if (lines.empty() || !ImGui::BeginTable("best times", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) return;
     ImGui::TableSetupColumn("dungeon", ImGuiTableColumnFlags_WidthStretch, 3.2f);
     for (int players = 1; players <= 4; ++players) ImGui::TableSetupColumn(best_times_column(players), ImGuiTableColumnFlags_WidthStretch, 1.0f);
-    ImGui::TableNextRow();
-    ImGui::TableNextColumn();
-    for (int players = 1; players <= 4; ++players) {
-        ImGui::TableNextColumn();
-        at_right_edge(best_times_column(players));
-        ImGui::TextDisabled("%s", best_times_column(players));
-    }
+    int group = 0;
     for (const auto& line : lines) {
+        if (group != line.rules) {
+            group = line.rules;
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(best_times_group(group));
+            for (int players = 1; players <= 4; ++players) {
+                ImGui::TableNextColumn();
+                at_right_edge(best_times_column(players));
+                ImGui::TextDisabled("%s", best_times_column(players));
+            }
+        }
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
         ImGui::TextUnformatted(line.place.c_str());

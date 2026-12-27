@@ -1,6 +1,7 @@
 // The box of the relay's WELCOME against the one that was entered (release 0.4.0): the own story's key is (member, box), so
 // a session whose relay names another box ends before anything of that WELCOME counts. Against the in-process fake hub.
 #include "online_fake_hub.hpp"
+#include "online_run.hpp"
 
 #include <functional>
 #include <iostream>
@@ -28,7 +29,7 @@ struct World {
         client.name = "kim";
         SessionConfig config;
         config.ticket = "t";
-        config.protocol = 62;
+        config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 1;
         config.own_name = "kim";
         config.box = 2;

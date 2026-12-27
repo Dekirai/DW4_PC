@@ -459,6 +459,10 @@ void pickups_observe_only() {
 void folder_notices() {
     using dw4::game::FolderNotices;
     FolderNotices notices;
+    const PortEvent banked{PortEvent::Kind::pickup_banked, 1, 96, 25, "Sword"};
+    check(!notices.observe(banked, false, false, 1), "no notice for a partner's bank");
+    const auto sent = notices.observe(banked, true, true, 1);
+    check(sent && sent->text == "Sword sent to bank (96 of 96)", "name and remaining space");
     const PortEvent device{PortEvent::Kind::pickup_refused, 0, 1, 25, "weapon"};
     const PortEvent disk{PortEvent::Kind::pickup_refused, 1, 0, 3, "conItem"};
     check(!notices.observe(device, false, false, 100.0), "another machine's player: no toast");

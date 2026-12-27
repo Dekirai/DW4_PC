@@ -8,6 +8,8 @@
 
 #include "dw4/engine/play_rule.hpp"
 #include "dw4/engine/security_hole.hpp"
+#include "dw4/engine/trip_bank.hpp"
+#include "dw4/engine/online_membership.hpp"
 
 #include <cstring>
 
@@ -21,7 +23,7 @@ void the_byte() {
     check(cheats.play_rules == 0 && cheats.original(), "the original by default");
     cheats.play_rules = play_rule::kAll;
     check(cheats.original(), "the play rules are no cheat");
-    check(play_rule::kAll == 15 && play_rule::kOnline == 7, "four bits, three of them for everybody online");
+    check(play_rule::kAll == 127 && play_rule::kOnline == 23, "seven bits, four of them for everybody online");
     for (const std::uint8_t own : {std::uint8_t(0), play_rule::kSkipFilm, play_rule::kAll}) {
         cheats.play_rules = own;
         check(online_cheats(cheats).play_rules == play_rule::kOnline, "online the same rules for everybody, the film's bit never");
@@ -31,21 +33,80 @@ void the_byte() {
 void states() {
     StageSnapshot snapshot;
     snapshot.stage = "dng101b1";
+    auto system = std::make_shared<GameSystem>();
+    auto& slot = system->players[2];
+    slot.hp_rest = 97;
+    slot.mp_rest = 15;
+    slot.stowed_bits = 901;
+    slot.form_sets_on = true;
+    slot.stow_if_redirected = true;
+    PlayerCarry transfer;
+    transfer.slot = slot;
+    const auto joined = decode_carry(encode_carry(transfer));
+    check(joined.slot.stow_if_redirected && joined.slot.stowed_bits == 901, "trip intent survives a late join");
+    slot.form_sets[16][14] = {321u, 3};
+    snapshot.system = system;
     snapshot.cheats.exp_rate = 150;
     snapshot.cheats.rand_zones = 2;
     for (int rules = 0; rules <= play_rule::kAll; ++rules) {
         snapshot.cheats.play_rules = std::uint8_t(rules);
         const auto back = decode_snapshot(encode_snapshot(snapshot));
+        const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];
+        check(saved.form_sets == slot.form_sets && saved.form_sets_on && saved.hp_rest == 97 && saved.mp_rest == 15 &&
+              saved.stowed_bits == 901, "the last form and trip state survive a snapshot");
         check(back.cheats.play_rules == rules && back.cheats.rand_zones == 2 && back.cheats.exp_rate == 150, "a state keeps its rules");
     }
     for (std::uint32_t version = 43; version <= 48; ++version) {
         const auto back = decode_snapshot(encode_snapshot_as(snapshot, version));
+        const auto& saved = static_cast<const GameSystem*>(back.system.get())->players[2];
+        check(!saved.form_sets_on && !saved.hp_rest && !saved.mp_rest && !saved.stowed_bits &&
+              saved.form_sets[16][14] == gear::Reference{}, "older snapshots get empty trip fields");
         check(back.cheats.play_rules == 0 && back.cheats.rand_zones == 2 && back.cheats.exp_rate == 150,
               "a state of version " + std::to_string(version) + " plays the original rules");
     }
 }
 
 // The bit is out of the pads whatever the step is, offline and online.
+void inventory() {
+    Engine engine{dw4::MountedResources{}};
+    engine.set_port_events(true);
+    auto& sys = *engine.get<GameSystem>();
+    auto& player = sys.players[1];
+    player.bits = 9999989;
+    sys.control_item("BIT", "ADD", 1, "", 12, 0, 0, &engine);
+    sys.control_item("BIT", "ADD", 1, "", -5, 0, 0, &engine);
+    sys.control_item("BIT", "SET", 1, "", 12, 0, 0, &engine);
+    const auto credits = engine.take_port_events();
+    check(credits.size() == 1 && credits.front().slot == 1 && credits.front().kind == PortEvent::Kind::bits_earned &&
+          credits.front().value == 10, "report the actual gain after the cap, never SET or spending");
+    player.joined = true;
+    for (const int wallet : {0, 1, 237, 9999999})
+        for (const int bank : {0, 1, 9999998, 9999999}) {
+            player.bits = wallet;
+            player.bank_bits = bank;
+            trip_bank::depart(engine, player, 1);
+            trip_bank::depart(engine, player, 1);
+            const int stored = std::min(wallet, 9999999 - bank);
+            check(player.bits == wallet - stored && player.bank_bits == bank + stored && player.stowed_bits == stored, "deposit once within cap");
+            trip_bank::home(player);
+            trip_bank::home(player);
+            check(!player.stowed_bits && player.bits == wallet && player.bank_bits == bank, "no loss or duplication");
+        }
+    player.bank_bits = 500;
+    player.bits = 80;
+    trip_bank::depart(engine, player, 1);
+    player.bits = 9999989;
+    trip_bank::home(player);
+    check(player.bank_bits == 570 && player.bits == 9999999 && !player.stowed_bits, "new earnings leave excess in bank");
+    for (const auto& event : engine.take_port_events()) check(event.kind == PortEvent::Kind::bits_stowed, "a transfer earns nothing");
+    player.devices.resize(35);
+    player.bank_devices.resize(95);
+    check(GameSystem::store_device(player, {}, true) == 1, "prefer the last bag place");
+    check(GameSystem::store_device(player, {}, false) == 0, "bank disabled");
+    check(GameSystem::store_device(player, {}, true) == 2, "last bank place");
+    check(!GameSystem::store_device(player, {}, true) && player.devices.size() == 36 && player.bank_devices.size() == 96, "both full");
+}
+
 void the_bit() {
     Engine engine{dw4::MountedResources{}};
     engine.set_pad_input_enabled(true);
@@ -133,6 +194,7 @@ int main(int argc, char** argv) {
     try {
         the_byte();
         states();
+        inventory();
         the_bit();
         if (argc > 1 && *argv[1] && std::filesystem::exists(argv[1])) in_play(argv[1]);
         else std::cout << "play_rules: no game data, the rules in play skipped\n";

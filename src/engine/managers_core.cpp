@@ -3928,7 +3928,7 @@ bool GameSystem::script_call(Engine& engine, const std::string& method, std::spa
         // (GAMERAM always answers in the original; without the row the
         // port still applies the change.)
         if (engine.messenger().send(engine, "GAMERAM", std::nullopt, -1, "CTRLITEM", packet) == 0)
-            return control_item(folder, arg_str(0), player, packet.string(2), a, b, c);
+            return control_item(folder, arg_str(0), player, packet.string(2), a, b, c, &engine);
         if (std::string_view(folder) == "BIT") return packet.ints.empty() ? 0 : int(packet.ints[0]);
         return int(packet.bools.empty() ? engine.messenger().stale_bool() : packet.bools[0]);
     };

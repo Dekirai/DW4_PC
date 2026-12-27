@@ -180,6 +180,17 @@ struct Writer {
         f32(p.right.y);
         u32(p.buttons);
     }
+    void gear(const CardGear& book) {
+        u8(book.enabled);
+        u8(std::uint8_t(std::min<std::size_t>(book.sets.size(), 4)));
+        int count = 0;
+        for (const auto& [id, sets] : book.sets) {
+            if (++count > 4) break;
+            u32(id);
+            for (const auto& set : sets)
+                for (const auto ref : set) { u32(ref.word); u8(ref.ordinal); }
+        }
+    }
     void cards(const std::vector<CardFile>& files) {
         u32(std::uint32_t(files.size()));
         for (const auto& f : files) {
@@ -238,6 +249,18 @@ struct Reader {
         p.buttons = u32();
         return p;
     }
+    CardGear gear() {
+        CardGear book;
+        book.enabled = u8() != 0;
+        const int count = u8();
+        if (count > 4) throw std::runtime_error("too many gear sets");
+        for (int i = 0; i < count; ++i) {
+            auto& sets = book.sets[u32()];
+            for (auto& set : sets)
+                for (auto& ref : set) { ref.word = u32(); ref.ordinal = u8(); }
+        }
+        return book;
+    }
     std::vector<CardFile> cards() {
         std::vector<CardFile> files(u32());
         if (files.size() > 127) throw std::runtime_error("too many card files");
@@ -260,6 +283,7 @@ struct NetSession::Peer {
     bool connecting{}; // a guest's connect to the host is under way (nothing is sent before it is done)
     std::chrono::steady_clock::time_point connect_until;
     std::vector<CardFile> cards;
+    CardGear gear;
     std::uint64_t last_frame{}; // highest input frame received
 };
 
@@ -314,7 +338,7 @@ bool NetSession::host(int port, int players, int delay, std::uint64_t data_hash,
 }
 
 bool NetSession::join(const std::string& host_name, int port, std::uint64_t data_hash, std::vector<CardFile> card_a,
-                      std::string& error) {
+                      std::string& error, const CardGear& gear) {
     // (Only a machine whose math self-test passes: online/cpu_gate.hpp.)
     if (const auto refusal = online::lan_refusal()) {
         error = *refusal;
@@ -365,6 +389,7 @@ bool NetSession::join(const std::string& host_name, int port, std::uint64_t data
     hello.text(online::kLanGame);
     hello.u64(data_hash_);
     hello.cards(card_a_);
+    hello.gear(gear);
     send(*peers_.front(), kHello, hello.out);
     return true;
 }
@@ -535,6 +560,7 @@ void NetSession::handle(Peer& peer, std::uint8_t type, const std::vector<std::ui
             if (const auto note = online::lan_refused_note(protocol, kProtocol)) refused_note_ = *note;
             return;
         }
+        peer.gear = r.gear();
         peer.hello = true;
         peer.cards = std::move(cards);
         // (A slot freed before the start plays from step 1 for its new guest.)
@@ -565,6 +591,9 @@ void NetSession::handle(Peer& peer, std::uint8_t type, const std::vector<std::ui
         start_.play_rules = r.u8();
         start_.card_a = r.cards();
         start_.card_b = r.cards();
+        start_.gear_a = r.gear();
+        start_.gear_b = r.gear();
+        for (auto& enabled : start_.use_gear) enabled = r.u8() != 0;
         const auto mask = r.u8();
         // (The start's mask says who plays from step 1: a leave heard in the
         // lobby, from a host of the same LAN protocol before this fix, counts no more.)
@@ -677,8 +706,15 @@ bool NetSession::lobby(const SessionStart& host_start, std::string& status, std:
     start_.players = players_wanted_;
     start_.delay = delay_;
     start_.card_b.clear();
-    for (const auto& peer : peers_)
-        if (peer->hello && !peer->closed && peer->slot == 1) start_.card_b = peer->cards;
+    start_.use_gear[0] = start_.gear_a.enabled;
+    for (const auto& peer : peers_) {
+        if (!peer->hello || peer->closed || peer->slot < 1 || peer->slot > 3) continue;
+        start_.use_gear[std::size_t(peer->slot)] = peer->gear.enabled;
+        if (peer->slot == 1) {
+            start_.card_b = peer->cards;
+            start_.gear_b = peer->gear;
+        }
+    }
     std::uint8_t mask = 0;
     for (int slot = 0; slot < 4; ++slot)
         if (joined_[std::size_t(slot)]) mask |= std::uint8_t(1 << slot);
@@ -698,6 +734,9 @@ bool NetSession::lobby(const SessionStart& host_start, std::string& status, std:
     w.u8(start_.play_rules);
     w.cards(start_.card_a);
     w.cards(start_.card_b);
+    w.gear(start_.gear_a);
+    w.gear(start_.gear_b);
+    for (bool enabled : start_.use_gear) w.u8(enabled);
     w.u8(mask);
     broadcast(kStart, w.out);
     poll();

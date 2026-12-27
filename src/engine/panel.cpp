@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/fight_rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,15 @@
 namespace dw4::engine {
 namespace {
 constexpr std::int64_t kFireNg = 266'666'666; // 0.2667 s "FIRE" / "EMGHEAL" timers
+
+// A single press can schedule each status at most once. The low three bits
+// are pending statuses 4..6. Keep the last cast's shorter close delay separate
+// from the FIRE timer, which must continue across a close or a panel switch.
+constexpr std::uint8_t kPending = 7, kBuffLock = 0x40, kAuto = 0x80;
+bool may_close_buff(std::uint8_t queue, const std::optional<NodeTimer>& fire, std::int64_t now) {
+    // At frame 20, allowing for the quantisation of the world clock.
+    return (queue & kBuffLock) && fire && timer_time(*fire, now) >= 20 * kFrameNs - (1 << 18);
+}
 
 // The named RAM timers (8031DE44 start, 8031E238 check: a missing timer counts
 // as run out, otherwise end < the 2^18 ns quantised clock since the start).
@@ -70,18 +80,33 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
     int id = -1;
     for (int i = 0; i < 11; ++i)
         if (command == names[i]) id = i;
+    const bool modern = (engine.play_rules() & play_rule::kFightRules) != 0;
+    if (modern && command == "CASTBUFFS") id = 11;
     if (id < 0) return false;
     // Opening waits while the status window (SUBWND) runs: 8034AF60 asks
     // SUBWND RAM 0 (0x8034B284..0x8034B28C: no name, index 0); a stage
     // without the status window (stag0001, stag0203) gives no answer, which
     // counts as not running (0x8034B294).
-    if (id < 4) {
+    if (id < 4 || id == 11) {
         Packet run;
         engine.messenger().send(engine, "SUBWND", std::nullopt, 0, "ISRUN", run);
         if (!run.bools.empty() && run.bools[0]) return true;
     }
     switch (id) {
+    case 11: {
+        const auto trigger = engine.player_pad(ram.index).buttons.trigger;
+        if (!(trigger & pad_button::buffs) && (!ram.running || ram.kind != 0)) return true;
+        if (!timer_out(ram.fire_timer, engine.time()) || ram.fire || ram.decided || (ram.buff_queue & kAuto)) return true;
+        if (!queue_buff(engine, ram, true)) {
+            play_sound(engine, "CURSOR_NG");
+            return true;
+        }
+        if (!ram.running || ram.kind != 0) open(ram, 0);
+        packet.bools.push_back(1);
+        return true;
+    }
     case 0: case 1: case 2:
+        ram.buff_queue = 0;
         open(ram, id == 0 ? 1 : id == 1 ? 0 : 2);
         for (auto& list : ram.lists) list.fire_request = false;
         packet.bools.push_back(1);
@@ -89,8 +114,15 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
     case 3: {
         // Emergency heal: the best HP disk, else the last affordable healing
         // technique, preselected and fired at once; otherwise CURSOR_NG.
-        if (emergency_item(engine, ram)) open(ram, 1);
-        else if (emergency_waza(engine, ram)) open(ram, 0);
+        const bool technique = modern && (engine.player_pad(ram.index).buttons.trigger & pad_button::heal_technique);
+        const bool disk_panel = ram.running && ram.kind == 1;
+        if (modern) {
+            for (auto& list : ram.lists) list.fire_request = false;
+            ram.buff_queue &= kBuffLock;
+        }
+        if (technique && !disk_panel && emergency_waza(engine, ram)) open(ram, 0);
+        else if (emergency_item(engine, ram)) open(ram, 1);
+        else if (!technique && emergency_waza(engine, ram)) open(ram, 0);
         else if (timer_out(ram.emgheal_timer, engine.time())) {
             play_sound(engine, "CURSOR_NG");
             timer_restart(ram.emgheal_timer, engine.time(), kFireNg);
@@ -99,7 +131,7 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
         return true;
     }
     case 4:
-        packet.bools.push_back(ram.running ? 1 : 0);
+        packet.bools.push_back(ram.running && !(ram.state >= 2 && (ram.buff_queue & kBuffLock)) ? 1 : 0);
         if (ram.kind == 1) {
             packet.bools.push_back(1);
             packet.bools.push_back(ram.decided ? 1 : 0);
@@ -111,9 +143,14 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
             packet.bools.push_back(ram.decided ? 1 : 0);
             packet.strings.emplace_back(ram.label);
         }
+        if (modern) packet.bools.push_back(!ram.decided && may_close_buff(ram.buff_queue, ram.fire_timer, engine.time()) ? 1 : 0);
         ram.decided = false;
         return true;
     case 5:
+        if (modern) {
+            ram.buff_queue = 0;
+            for (auto& list : ram.lists) list.fire_request = false;
+        }
         if (ram.running) ram.state = 2, ram.fire = ram.counter = 0, ram.decided = false;
         return true;
     case 6: ram.no_gate_disk = packet.integer(0, 0) == 1; return true;
@@ -171,6 +208,42 @@ bool PanelManager::emergency_waza(Engine& engine, PanelRam& ram) {
     list.cursor = std::min(position, 3);
     list.scroll = position - list.cursor;
     list.fire_request = true;
+    return true;
+}
+
+// Discover the pending buffs once, then recheck the player's current MP,
+// stage bans and status at each pick (a teammate may have refreshed it).
+// The panel's usual select() pays for and starts each cast.
+bool PanelManager::queue_buff(Engine& engine, PanelRam& ram, bool start) {
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* actor = models ? models->player(ram.index) : nullptr;
+    auto* sys = engine.get<GameSystem>();
+    auto* db = engine.get<DatabaseManager>();
+    if (!actor || !sys || !db || ram.no_para_up) return false;
+    const auto& player = sys->players[std::size_t(ram.index)];
+    if (player.hp <= 0) return false;
+    int position = -1;
+    int affordable = player.mp;
+    std::uint8_t pending = 0;
+    for (std::size_t i = 0; i < player.wazalist.size(); ++i) {
+        const int row = player.wazalist[i];
+        const int status = fight::buff_status(row);
+        if (status < 0 || !fight::buff_due(*actor, status, engine.time())) continue;
+        const auto bit = std::uint8_t(1u << (status - 4));
+        if ((!start && !(ram.buff_queue & bit)) || (pending & bit)) continue;
+        const int cost = db->number("pcTech", row, "MP").value_or(0);
+        if (cost > affordable) continue;
+        if (!engine.cheats().infinite_mp) affordable -= cost;
+        if (position < 0) position = int(i);
+        pending |= bit;
+    }
+    if (!pending) return false;
+    auto& list = ram.lists[0];
+    display(engine, ram, list);
+    list.cursor = std::min(position, 3);
+    list.scroll = position - list.cursor;
+    list.fire_request = true;
+    ram.buff_queue = kAuto | pending;
     return true;
 }
 
@@ -240,7 +313,7 @@ void PanelManager::display(Engine& engine, PanelRam& ram, List& list) {
             names.push_back(db->text("pcTech", row, "NAME"));
             int color = player.mp < db->number("pcTech", row, "MP").value_or(0) ? 1 : 0;
             if (ram.no_healing && row >= 40 && row <= 49) color = 2;
-            if (ram.no_para_up && ((row >= 65 && row <= 69) || (row >= 75 && row <= 84))) color = 2;
+            if (ram.no_para_up && fight::buff_status(row) >= 0) color = 2;
             if (ram.no_cureling && row >= 50 && row <= 64) color = 2;
             colors.push_back(color);
         }
@@ -328,6 +401,13 @@ std::int64_t PanelManager::select(Engine& engine, PanelRam& ram, List& list) {
             return 0;
         }
         ram.label = db->text("pcTech", row, "LABEL");
+        if (engine.play_rules() & play_rule::kFightRules) {
+            const int status = fight::buff_status(row);
+            if (status >= 0) {
+                ram.buff_queue |= kBuffLock;
+                ram.buff_queue &= std::uint8_t(~(1u << (status - 4)));
+            } else ram.buff_queue = 0;
+        }
         // 80349584..8034961C: the MP drops at once; the HUD meter (whole
         // percent, 100 * MP / MMP) and number are posted with 1 frame.
         if (!engine.cheats().infinite_mp) {
@@ -371,6 +451,7 @@ std::int64_t PanelManager::select(Engine& engine, PanelRam& ram, List& list) {
         close = true;
     }
     --count;
+    ram.buff_queue = 0;
     // 80349BC4..80349D1C: records 0..5, 7 and 9 heal, 6 cures, 8 and the rest
     // show nothing. The effect is posted (0x80349C88 / 0x80349D1C): sent at
     // once it would be lost to the SQ_ITEM the player selects in this frame.
@@ -414,6 +495,7 @@ void PanelManager::update(Engine& engine) {
             continue;
         }
         if (ram.state == 3) {
+            ram.buff_queue = 0;
             ram.running = false;
             continue;
         }
@@ -424,14 +506,37 @@ void PanelManager::update(Engine& engine) {
             ram.state = 1;
             ram.fire = ram.counter = 0;
         }
-        if (ram.fire == 1) {
-            if (timer_out(ram.fire_timer, engine.time())) ram.fire = ram.counter = 0;
-        } else if (timer_out(ram.fire_timer, engine.time())) {
-            const bool press_a = (trigger & pad_button::a) && list.count > 0 && ram.kind != 2;
-            if (list.fire_request || press_a) {
+        const bool modern = (engine.play_rules() & play_rule::kFightRules) != 0;
+        constexpr auto cancel = pad_button::a | pad_button::b | pad_button::x | pad_button::y | pad_button::heal_technique |
+                                pad_button::l | pad_button::r | pad_button::z | pad_button::start;
+        const bool cancelled = (ram.buff_queue & kAuto) && ((trigger & cancel) || ram.no_para_up);
+        if (cancelled) {
+            ram.buff_queue &= kBuffLock;
+            list.fire_request = false;
+        }
+        const bool ready = timer_out(ram.fire_timer, engine.time());
+        const bool close_buff = modern && !ram.decided && may_close_buff(ram.buff_queue, ram.fire_timer, engine.time());
+        if (close_buff && (ram.buff_queue & kAuto) && !(ram.buff_queue & kPending)) {
+            ram.state = 2;
+        } else if (ready && ram.fire == 1 && (ram.buff_queue & kAuto) && !ram.decided) {
+            if (queue_buff(engine, ram, false)) {
+                ram.fire = 0;
+                ram.counter = 2;
+            } else ram.state = 2;
+        }
+        const bool unlocked = ready && ram.fire == 0;
+        if (ram.fire == 1 && ready && ram.state == 1 && (!modern || !ram.decided)) {
+            ram.fire = ram.counter = 0;
+            ram.buff_queue = 0;
+        }
+        if (ram.state == 1 && (unlocked || (modern && !list.fire_request))) {
+            const bool press_a = !cancelled && (trigger & pad_button::a) && list.count > 0 && ram.kind != 2;
+            if (unlocked && (list.fire_request || press_a)) {
                 if (ram.counter >= 2) {
                     const std::int64_t delay = select(engine, ram, list);
                     if (delay == 0) {
+                        if (ram.buff_queue & kAuto) list.fire_request = false;
+                        ram.buff_queue = 0;
                         timer_restart(ram.fire_timer, engine.time(), kFireNg);
                         ++ram.fire;
                         ram.counter = 0;
@@ -458,8 +563,10 @@ void PanelManager::update(Engine& engine) {
                         play_sound(engine, "CURSOR_MOVE");
                     }
                 }
-            } else if (trigger & (pad_button::r | pad_button::l | pad_button::z)) {
-                const int wanted = (trigger & pad_button::r) ? 0 : (trigger & pad_button::l) ? 1 : 2;
+            } else if (((unlocked || close_buff) && (trigger & (pad_button::r | pad_button::l | pad_button::z))) ||
+                       (close_buff && (trigger & pad_button::b))) {
+                const int wanted = (trigger & pad_button::b) && close_buff ? ram.kind :
+                                   (trigger & pad_button::r) ? 0 : (trigger & pad_button::l) ? 1 : 2;
                 if (ram.kind != wanted) {
                     ram.kind = wanted;
                     ram.state = 0;
@@ -470,7 +577,7 @@ void PanelManager::update(Engine& engine) {
                     play_sound(engine, "CURSOR_CANCEL");
                 }
             }
-            if (ram.counter < 2) ++ram.counter;
+            if (unlocked && ram.counter < 2) ++ram.counter;
         }
         // 8034A9A4 shows the list picked at the start of the frame (8034A298,
         // r29): after a switch the new kind's base and lines follow on the
@@ -488,7 +595,7 @@ void PanelManager::update(Engine& engine) {
             if (!(shown.fire_request && ram.fire == 1)) play_sound(engine, "WINDOW_OPEN");
             ram.reopen = false;
         }
-        const bool cursor = !(ram.state == 1 && ram.fire == 1) && shown.count > 0;
+        const bool cursor = (modern || !(ram.state == 1 && ram.fire == 1)) && shown.count > 0;
         if (cursor) {
             const int line = std::clamp(shown.cursor + shown.line_mode, 0, 3);
             if (!ram.cursor_shown) {

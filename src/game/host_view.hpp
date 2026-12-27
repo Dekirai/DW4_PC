@@ -37,6 +37,7 @@
 #include "settings.hpp"
 #include "stat_icons.hpp"
 #include "team_arrows.hpp"
+#include "touch_rapid.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -243,6 +244,7 @@ struct HostView {
     // few seconds after a touch and while the F1 menu is open
     // (draw_touch_menu_button); the last touch anywhere on the window.
     bool touch_ui = false;
+    RapidTouch touch_rapid;
     std::chrono::steady_clock::time_point last_touch;
     // The AYN Thor's controller style as the device reports it (Android's
     // persist.sys.gamepad.type, read again every second; nullopt: unknown)
@@ -588,16 +590,13 @@ void start_text_input(SDL_Window* window, bool secret, bool numeric = false, boo
 // ---- Touch (Android; DW4_TOUCH_UI=1 shows it in a PC test run)
 // The menu button stays under the map in play. The normalized bottom edge
 // keeps drawing and hit testing together across window and touch coordinates.
-struct TouchRect {
-    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
-};
 TouchRect touch_menu_rect(float width, float height, float below = 0);
 // The button over the picture (ImGui's foreground): three lines on a dark
 // square, shown after a touch for kTouchButtonSeconds and while the F1 menu
 // is open, then fading out; its tap (host_event) opens and closes the menu.
 inline constexpr double kTouchButtonSeconds = 4.0;
-void draw_touch_menu_button(HostView& view);
+// The separate rapid attack button is shown only in combat.
+void draw_touch_menu_button(HostView& view, bool rapid);
 
 // ---- Android's display and the app's lifecycle
 // The rate the game presents at asked of the display (Android: 60, or a

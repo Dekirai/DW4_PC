@@ -9,6 +9,7 @@
 // guest's Card A (as Card B) are copied to every machine at the start and
 // written back to their owners when the session ends.
 #include "dw4/pad.hpp"
+#include "dw4/engine/gear_set.hpp"
 #include "gesture_table.hpp"
 
 #include <array>
@@ -29,6 +30,12 @@ struct CardFile {
     std::vector<std::uint8_t> bytes;
 };
 
+struct CardGear {
+    bool enabled{};
+    std::map<std::uint32_t, engine::gear::FormSets> sets;
+    bool operator==(const CardGear&) const = default;
+};
+
 struct SessionStart {
     int players{};            // joined machines (host included)
     int delay{};              // input delay in steps
@@ -41,6 +48,8 @@ struct SessionStart {
     std::uint8_t rand_enemies{}, rand_zones{};                  // enemy / loading zone shuffle modes
     std::uint8_t play_rules{};                                  // the host's play rules (Cheats::play_rules)
     std::vector<CardFile> card_a, card_b;
+    CardGear gear_a, gear_b;
+    std::array<bool, 4> use_gear{};
 };
 
 class NetSession {
@@ -57,12 +66,29 @@ public:
     // nobody hosts or answers there). Errors are the players' texts.
     // loopback: listen on 127.0.0.1 only (test runs; no firewall prompt).
     bool host(int port, int players, int delay, std::uint64_t data_hash, std::string& error, bool loopback = false);
-    bool join(const std::string& address, int port, std::uint64_t data_hash, std::vector<CardFile> card_a, std::string& error);
+    bool join(const std::string& address, int port, std::uint64_t data_hash, std::vector<CardFile> card_a, std::string& error, const CardGear& gear = {});
     // Lobby: accept / handshake until the session starts. The host passes
     // what the start message carries (its stage, cheats and Card A).
     // Returns true once started; `status` describes the wait.
     bool lobby(const SessionStart& host_start, std::string& status, std::string& error);
     const SessionStart& start() const { return start_; }
+    // A card can be called several times without closing the session.
+    // Every machine has observed this same digivolution. Reuse its references
+    // on the next call instead of reverting to the initial START message.
+    void remember_gear(int slot, std::uint32_t id, const engine::gear::FormSets& sets) {
+        if (!id || slot < 0 || slot >= 4 || !start_.use_gear[std::size_t(slot)]) return;
+        for (auto* gear : {&start_.gear_a, &start_.gear_b}) {
+            if (auto item = gear->sets.find(id); item != gear->sets.end()) {
+                item->second = sets;
+                return;
+            }
+        }
+        // A new character is unknown to the initial card. Only the two
+        // players supplying cards can persist a previously unseen slot.
+        if (slot > 1) return;
+        auto& card = (slot ? start_.gear_b : start_.gear_a).sets;
+        if (card.size() < 4) card.emplace(id, sets);
+    }
 
     // Ends the session (or the lobby): sockets close, the game plays on alone.
     void close();

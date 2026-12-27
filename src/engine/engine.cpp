@@ -1,3 +1,4 @@
+#include "dw4/engine/trip_bank.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/sim_format.hpp"
@@ -674,6 +675,11 @@ void Engine::set_display_text(std::shared_ptr<const i18n::GameTextCatalog> catal
 
 void Engine::request_stage(std::string name) {
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    // Before the barrier takes a copy of the slot, including departures
+    // requested by travel or a redirect instead of a stage script.
+    if (!name.empty() && lobby_rule(play_rule::kStowBits) && !hub_stage(name))
+        if (auto* sys = get<GameSystem>())
+            for (int i = 0; i < 4; ++i) trip_bank::depart(*this, sys->players[std::size_t(i)], i);
     pending_stage_ = std::move(name);
 }
 
@@ -815,7 +821,18 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     loader_fast_ = cheats_.fast_loading;
     if (loader_fast_ && std::getenv("DW4_TRACE_LOADER")) log("loader: fast loading");
     play_rules_ = cheats_.play_rules;
-    if (!restoring) grant_story_forms();
+    if (!restoring) {
+        if (auto* sys = get<GameSystem>()) {
+            const bool home = hub_stage(next);
+            for (int i = 0; i < 4; ++i) {
+                auto& player = sys->players[std::size_t(i)];
+                player.hp_rest = player.mp_rest = 0;
+                if (home) trip_bank::home(player);
+                else if (player.stow_if_redirected) trip_bank::depart(*this, player, i);
+            }
+        }
+        grant_story_forms();
+    }
     // What survives into this stage, for save states.
     StageSnapshot snapshot;
     snapshot.stage = next;

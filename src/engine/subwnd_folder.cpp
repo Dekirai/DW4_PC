@@ -3,6 +3,94 @@
 #include <numeric>
 #include <utility>
 
+namespace dw4::engine::quick_menus {
+namespace {
+
+// 803900A4 (record ascending) and 8038FD5C (value descending, the unknown
+// records moved behind), both stable selections.
+void by_record(const std::vector<ItemDevice>& devices, std::vector<int>& order) {
+    std::stable_sort(order.begin(), order.end(),
+                     [&](int a, int b) { return devices[std::size_t(a)].record < devices[std::size_t(b)].record; });
+}
+void by_value(const std::vector<ItemDevice>& devices, std::vector<int>& order, bool fast) {
+    std::stable_sort(order.begin(), order.end(),
+                     [&](int a, int b) { return devices[std::size_t(a)].value > devices[std::size_t(b)].value; });
+    // A repeat of the bank shortcut should leave an already sorted list in
+    // place. Only the original folder reverses the unidentified tail.
+    if (fast) {
+        std::stable_partition(order.begin(), order.end(), [&](int i) { return !subwnd::DeviceList::unknown(devices[std::size_t(i)]); });
+        return;
+    }
+    for (int i = int(order.size()) - 1; i > -1; --i) {
+        if (!subwnd::DeviceList::unknown(devices[std::size_t(order[std::size_t(i)])])) continue;
+        order.push_back(order[std::size_t(i)]);
+        order.erase(order.begin() + i);
+    }
+}
+
+// Each equipped slot followed by its pockets, then favorites, then weapons,
+// boards, accessories and chips. Sort indices so identical copies stay distinct.
+void arrange(std::vector<ItemDevice>& devices, GameSystem::PlayerSlot* folder, bool favorites_first) {
+    std::vector<int> order(devices.size());
+    std::iota(order.begin(), order.end(), 0);
+    by_record(devices, order);
+    std::vector<int> sorted;
+    auto equip = [&](int index) {
+        if (index < 0) return;
+        const auto it = std::find(order.begin(), order.end(), index);
+        if (it == order.end()) return;
+        sorted.push_back(index);
+        order.erase(it);
+    };
+    auto add = [&](const std::vector<int>& slots, const std::vector<int>* pockets) {
+        for (std::size_t i = 0; i < slots.size(); ++i) {
+            equip(slots[i]);
+            if (i == 0 && pockets)
+                for (const int chip : *pockets) equip(chip);
+        }
+    };
+    if (folder) {
+        add(folder->power_socket, &folder->power_pocket);
+        add(folder->main_slot, &folder->main_pocket);
+        add(folder->sub_slot, nullptr);
+    }
+    const auto fixed = sorted.size();
+    std::vector<int> kinds[5]; // Keep even a malformed entry, at the end.
+    for (const int i : order) {
+        const int type = devices[std::size_t(i)].type;
+        kinds[type >= 0 && type < 4 ? type : 4].push_back(i);
+    }
+    for (int k = 0; k < 3; ++k) by_value(devices, kinds[k], favorites_first);
+    for (const auto& kind : kinds) sorted.insert(sorted.end(), kind.begin(), kind.end());
+    if (favorites_first)
+        std::stable_partition(sorted.begin() + std::ptrdiff_t(fixed), sorted.end(),
+                              [&](int i) { return devices[std::size_t(i)].favorite; });
+    std::vector<ItemDevice> after;
+    after.reserve(devices.size());
+    std::vector<int> moved(devices.size(), -1);
+    for (const int index : sorted) {
+        moved[std::size_t(index)] = int(after.size());
+        after.push_back(devices[std::size_t(index)]);
+    }
+    devices = std::move(after);
+    if (folder)
+        for (auto* slots : {&folder->power_socket, &folder->power_pocket, &folder->main_slot, &folder->main_pocket, &folder->sub_slot})
+            for (int& entry : *slots)
+                if (entry >= 0) entry = entry < int(moved.size()) ? moved[std::size_t(entry)] : -1;
+}
+
+} // namespace
+
+void sort_folder(GameSystem::PlayerSlot& player, bool favorites_first) {
+    arrange(player.devices, &player, favorites_first);
+}
+
+void sort_bank(GameSystem::PlayerSlot& player) {
+    arrange(player.bank_devices, nullptr, true);
+}
+
+} // namespace dw4::engine::quick_menus
+
 namespace dw4::engine::subwnd {
 namespace {
 
@@ -68,64 +156,6 @@ struct DeviceMenu : Window {
         auto* sys = engine.get<GameSystem>();
         return sys && sys->device_may_leave(engine, player, device);
     }
-    // 803900A4 (record ascending) and 8038FD5C (value descending, the unknown
-    // records moved behind), both stable selections.
-    static void by_record(const std::vector<ItemDevice>& devices, std::vector<int>& order) {
-        std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return devices[std::size_t(a)].record < devices[std::size_t(b)].record; });
-    }
-    static void by_value(const std::vector<ItemDevice>& devices, std::vector<int>& order) {
-        std::stable_sort(order.begin(), order.end(),
-                         [&](int a, int b) { return devices[std::size_t(a)].value > devices[std::size_t(b)].value; });
-        for (int i = int(order.size()) - 1; i > -1; --i) {
-            if (!DeviceList::unknown(devices[std::size_t(order[std::size_t(i)])])) continue;
-            order.push_back(order[std::size_t(i)]);
-            order.erase(order.begin() + i);
-        }
-    }
-    // Sub 2: equipped devices first (each slot followed by the pockets of its
-    // first slot), then weapons, boards, accessories and chips.
-    void sort_folder(Engine& engine) {
-        auto* p = player_slot(engine);
-        if (!p) return;
-        std::vector<int> order(p->devices.size());
-        std::iota(order.begin(), order.end(), 0);
-        by_record(p->devices, order);
-        std::vector<int> equipped;
-        auto add = [&](const std::vector<int>& slots, const std::vector<int>* pockets) {
-            for (std::size_t i = 0; i < slots.size(); ++i) {
-                if (slots[i] >= 0) equipped.push_back(slots[i]);
-                if (i == 0 && pockets)
-                    for (const int chip : *pockets)
-                        if (chip >= 0) equipped.push_back(chip);
-            }
-        };
-        add(p->power_socket, &p->power_pocket);
-        add(p->main_slot, &p->main_pocket);
-        add(p->sub_slot, nullptr);
-        for (const int index : equipped)
-            if (auto found = std::find(order.begin(), order.end(), index); found != order.end()) order.erase(found);
-        std::vector<int> kinds[4];
-        for (const int index : order) {
-            const int type = p->devices[std::size_t(index)].type;
-            if (type >= 0 && type < 4) kinds[type].push_back(index);
-        }
-        for (int k = 0; k < 3; ++k) by_value(p->devices, kinds[k]);
-        by_record(p->devices, kinds[3]);
-        std::vector<int> sorted = equipped;
-        for (const auto& kind : kinds) sorted.insert(sorted.end(), kind.begin(), kind.end());
-        std::vector<ItemDevice> devices;
-        std::vector<int> moved(p->devices.size(), -1);
-        for (const int index : sorted) {
-            moved[std::size_t(index)] = int(devices.size());
-            devices.push_back(p->devices[std::size_t(index)]);
-        }
-        p->devices = std::move(devices);
-        for (auto* slots : {&p->power_socket, &p->power_pocket, &p->main_slot, &p->main_pocket, &p->sub_slot})
-            for (int& entry : *slots)
-                if (entry >= 0) entry = entry < int(moved.size()) ? moved[std::size_t(entry)] : -1;
-    }
-
     // The weapon preview keeps the chosen row's weapon, below this menu, as
     // long as the menu is there, also while it closes (states 2 and 3). Never
     // settled, and never a look at `device`: after Break, Sort and Give that
@@ -208,7 +238,7 @@ struct DeviceMenu : Window {
             if (child_done()) next_state(2);
             return;
         case 2: // sort
-            sort_folder(engine);
+            quick_menus::sort_folder(*p, quick_menus::enabled(engine));
             next_state(2);
             return;
         case 3: // give
@@ -295,6 +325,7 @@ struct DeviceMenu : Window {
                        device >= 0 && device < int(p.devices.size())) {
                 note.text_script(engine, "txt_status.lua", 131);
                 ItemDevice moved = p.devices[std::size_t(device)];
+                if (moved.type == 3) moved.rank = 0; // a gift does not carry a weapon binding
                 p.remove_device(device);
                 other->devices.push_back(moved);
             } else {

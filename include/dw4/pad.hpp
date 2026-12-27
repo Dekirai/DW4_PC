@@ -10,6 +10,9 @@ namespace dw4 {
 // These differ from the raw PADStatus bits and from SDL button indices.
 namespace pad_button {
 inline constexpr std::uint32_t start = 0x0008;
+// Explicit panel commands in the same 16-bit stream as an ordinary press.
+inline constexpr std::uint32_t buffs = 0x0002;
+inline constexpr std::uint32_t heal_technique = 0x0004;
 inline constexpr std::uint32_t up = 0x0010;
 inline constexpr std::uint32_t right = 0x0020;
 inline constexpr std::uint32_t down = 0x0040;

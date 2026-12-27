@@ -150,7 +150,7 @@ void DevPresent::apply(Settings& settings) const {
         settings.play = file.play;
         // A copy that names none of the play options was made before they came: such a run plays the original.
         for (const auto& row : kPlayRows)
-            if (!file.ini().get(kPlaySection, row.key)) settings.play.*row.on = false;
+            if (!file.ini().get("gameplay", row.key)) settings.play.*row.on = false;
         settings.skip_intro = file.skip_intro;
         settings.minimap = file.minimap;
     }

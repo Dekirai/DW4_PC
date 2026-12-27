@@ -4,6 +4,7 @@
 // predicates, the session context, the pad redirect, the net fingerprint and
 // the process-wide guards. Nothing here runs while Engine::online().enabled
 // is off (the MXCSR guard is a no-op with the default MXCSR).
+#include "dw4/engine/trip_bank.hpp"
 #include "online_detail.hpp"
 #include "menu_text.hpp"
 #include "playable_forms.hpp"
@@ -191,9 +192,8 @@ const std::vector<std::string_view>& online_presentation_env() {
         // the comfort update's pictures in a test run (comfort_options.hpp's table: this machine's HUD and text lines only)
         "DW4_CHARGE_BAR", "DW4_WEAPON_WINDOW", "DW4_STAT_ICONS", "DW4_ITEM_NEEDS", "DW4_TEAM_ARROWS",
         "DW4_ITEM_VALUES", "DW4_STATUS_TIME", "DW4_STATUS_TIME_OTHERS", "DW4_TECHNIQUE_VALUES",
-        // F1's Play rows of the own player in a test run (play_options.hpp): the aim help's bit in the own pad and the A
-        // pressed at an exit's question, both in the pad every machine gets, as a real controller's
-        "DW4_AIM_HELP", "DW4_AREA_QUESTION",
+        // Personal Play options in a test run. The shared input or character data carries their effects.
+        "DW4_AIM_HELP", "DW4_AREA_QUESTION", "DW4_FORM_SETS", "DW4_EASY_SPECIALS", "DW4_HEAL_TECHNIQUE",
         // the panel with the results after a boss, and invented ones for its pictures (hud_results.hpp)
         "DW4_RESULTS", "DW4_RESULTS_PREVIEW", "DW4_TEST_BEST_TIMES",
         // the lobby fast travel in a test run (lobby_travel.hpp: a window in the member's own private lobby, never in a
@@ -805,6 +805,10 @@ PlayerCarry Engine::carry_player(int slot) const {
     if (const auto* sys = get<GameSystem>()) {
         carry.slot = sys->players[std::size_t(s)];
         carry.slot.joined = true;
+        // A trip to the terminal can be redirected to a friend's floor
+        // after the barrier has captured the player. Carry the choice, so
+        // every machine makes the same transfer when it receives the JOIN.
+        carry.slot.stow_if_redirected = lobby_rule(play_rule::kStowBits) && hub_stage(pending_stage_);
         carry.chip = sys->bit_chips[std::size_t(s)];
     }
     carry.personal = personal_session(s);
@@ -828,6 +832,7 @@ bool Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance
     auto& player = sys->players[std::size_t(slot)];
     player = carry.slot;
     player.joined = true;
+    if (player.stow_if_redirected && !hub_stage(stage_name_)) trip_bank::depart(*this, player, slot);
     sys->bit_chips[std::size_t(slot)] = carry.chip;
     personal_[std::size_t(slot)] = carry.personal;
     // (0.2.6 security round, relay-1: the JOIN clears whatever staff state

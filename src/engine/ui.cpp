@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/quick_menus.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/text_fixes.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
@@ -778,6 +779,12 @@ bool SelectCtrlManager::command(Engine& engine, Ram& base, std::string_view comm
         packet.bools.push_back(1);
         return true;
     }
+    if (command == "ENABLELINES") {
+        // An in-place refresh of an idle list. No page turn or cursor reset.
+        if (ram.running && ram.state == 1 && !ram.sub && int(packet.bools.size()) == ram.items)
+            ram.enabled = packet.bools;
+        return true;
+    }
     if (command == "FO2TOP") {
         // A new page: an idle cursor returns to the top with the new count
         // and enables (state 10 plays SQ_FO2TOP).
@@ -854,7 +861,11 @@ void SelectCtrlManager::update(Engine& engine) {
             }
         } else if (ram.state == 1) {
             if (ram.sub == 0) {
-                if (sticks || dpad) {
+                // A wrap selects its destination directly. SQ_LINESL is the
+                // resting pose, so use a short repeat delay in place of
+                // waiting for an adjacent-line animation that cannot run.
+                if (ram.counter > 0) --ram.counter;
+                if ((sticks || dpad) && !ram.counter) {
                     if (ram.busy) {
                         if (!is_seq(ram, ram.sequence)) ram.busy = 0;
                     } else {
@@ -877,7 +888,13 @@ void SelectCtrlManager::update(Engine& engine) {
                                 moved = true;
                             }
                         }
-                        if (moved) {
+                        if (!moved && ram.items > 1 && quick_menus::enabled(engine) && quick_menus::window_model(ram.info_name) &&
+                            (ram.vertical ? up || down : left || right)) {
+                            ram.cursor = ram.cursor == 0 ? ram.items - 1 : 0;
+                            std::snprintf(buffer, sizeof buffer, "SQ_LINESL%02d", ram.cursor);
+                            seq(ram, buffer);
+                            ram.counter = 4;
+                        } else if (moved) {
                             ram.cursor = next;
                             seq(ram, buffer);
                             ++ram.busy;

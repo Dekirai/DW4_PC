@@ -930,9 +930,9 @@ void quick_presses(const std::filesystem::path& data) {
     check(before && after, "quick presses: the waits reach from before the fade's removal to after it");
 
     // The repair itself: an action left frozen by a model that is gone thaws
-    // with the window, but not in a step another machine computes too (0.3.2
-    // plays with 0.3.3), nor in the steps of an older state's log.
-    const auto thaws = [&](const char* stage, bool lan, std::uint8_t present, bool repairs) {
+    // with the window in shared steps too (LAN 53 and online 63). A state's
+    // log made before the repairs still replays with the original behaviour.
+    const auto thaws = [&](const char* stage, std::uint8_t present, bool repairs) {
         Rig rig(data, "travel_quick");
         tell(rig, {"", 4, kSide, true});
         if (!check(rig.enter(stage, 0), std::string("quick presses: ") + stage)) return false;
@@ -944,7 +944,6 @@ void quick_presses(const std::filesystem::path& data) {
             if ((action = const_cast<ActionManager::ActionRam*>(engine.get<ActionManager>()->find(ram->info_name, ram->index)))) break;
         }
         if (!check(action != nullptr, std::string("quick presses: a model that is gone in ") + stage)) return false;
-        engine.set_lan_game(lan);
         engine.step({}, false, false, repairs);
         if (present) {
             OnlineRules rules;
@@ -959,13 +958,13 @@ void quick_presses(const std::filesystem::path& data) {
         if (present) engine.set_online({});
         return !still;
     };
-    check(thaws("stagml11", false, 0, true), "thaw: offline");
-    check(thaws("stagml11", false, 1, true), "thaw: online, alone in the lobby");
-    check(thaws("stag0101", false, 0, true), "thaw: offline in a field");
-    check(!thaws("stagml11", true, 0, true), "no thaw on LAN");
-    check(!thaws("stagml11", false, 3, true), "no thaw with two members");
-    check(!thaws("stag0101", false, 1, true), "no thaw online in a field, where somebody may join and replay the step");
-    check(!thaws("stagml11", false, 0, false), "no thaw in the log of a state before the repairs");
+    check(thaws("stagml11", 0, true), "thaw: offline or LAN");
+    check(thaws("stagml11", 1, true), "thaw: online, alone in the lobby");
+    check(thaws("stag0101", 0, true), "thaw: offline in a field");
+    check(thaws("stagml11", 3, true), "thaw with two members");
+    check(thaws("stag0101", 1, true), "thaw in an online field before another player joins");
+    check(thaws("stag0101", 15, true), "thaw in a full online field");
+    check(!thaws("stagml11", 0, false), "no thaw in the log of a state before the repairs");
 }
 
 } // namespace

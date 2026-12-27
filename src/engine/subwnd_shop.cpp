@@ -1,6 +1,9 @@
 #include "subwnd_windows.hpp"
+#include "form_change.hpp"
 
 #include "dw4/engine/boost_price.hpp"
+#include "dw4/engine/gear.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 
@@ -93,29 +96,6 @@ void list_marker(Engine& engine, Window& window, int line) {
     window.marker_at(engine, "i_stcursor04", opens[std::clamp(line, 0, 11)], kShopList);
 }
 
-// Page turns of the shop lists (8037E7A8 / 8037E8C8).
-bool turn_page(Engine& engine, Window& window, int& page, int pages, bool right) {
-    const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(window.player, window.player))]; // (the window owner, or the leader for a leaving one: 6.5)
-    const std::uint32_t stick = pad.left_directions.trigger | pad.left_directions.repeat;
-    const std::uint32_t buttons = pad.buttons.trigger | pad.buttons.repeat;
-    const bool pressed = right ? (stick & pad_direction::positive_x) || (buttons & pad_button::right)
-                               : (stick & pad_direction::negative_x) || (buttons & pad_button::left);
-    const bool vertical = (pad.left_directions.held & (pad_direction::positive_y | pad_direction::negative_y)) != 0;
-    if (!pressed || vertical) return false;
-    if (right) {
-        if (page >= pages - 1) return false;
-        ++page;
-        window.model(engine, "i_stcursorright", 0, page == pages - 1 ? "SQ_MOVEEND" : "SQ_MOVENEXT");
-        window.model(engine, "i_stcursorleft", 0, "SQ_SELECT");
-    } else {
-        if (page <= 0) return false;
-        --page;
-        window.model(engine, "i_stcursorleft", 0, page ? "SQ_MOVENEXT" : "SQ_MOVEEND");
-        window.model(engine, "i_stcursorright", 0, "SQ_SELECT");
-    }
-    return true;
-}
-
 bool select_idle(Engine& engine, Window& window, const Select& select) {
     Packet idle;
     engine.messenger().send(engine, "SELECTCTRL", select.cursor, window.player, "ISFO2TOP", idle);
@@ -137,18 +117,8 @@ struct DeviceSell : Window {
     int line{};                       // +92
     std::vector<std::uint8_t> sellable; // +96
 
-    // (port) A start weapon: ISHAKAI 0, the ten weapons 266-275 the original
-    // never let go; their sale price may be 0.
-    static bool start_weapon(Engine& engine, const ItemDevice& d) {
-        auto* db = engine.get<DatabaseManager>();
-        return db && d.type == 0 && d.record != 276 && db->number("weapon", d.record, "ISHAKAI").value_or(1) == 0;
-    }
-    // (port) Folder device `at` may leave the folder (the last weapon the
-    // form can equip and the last one a form could use stay).
-    bool may_leave(Engine& engine, int at) const {
-        auto* sys = engine.get<GameSystem>();
-        return sys && sys->device_may_leave(engine, player, at);
-    }
+    std::vector<int> prices;
+    std::vector<std::uint32_t> shown_copies;
 
     // 803A1338
     int page_lines(Engine& engine) {
@@ -158,14 +128,13 @@ struct DeviceSell : Window {
         const int rest = size - 12 * page;
         const int n = rest < 12 ? rest % 12 : 12;
         sellable.clear();
-        for (int i = 0; i < 12; ++i) {
-            const int at = i + 12 * page;
-            if (at >= size) continue;
-            const auto& d = p->devices[std::size_t(at)];
-            sellable.push_back(!d.flag && (device_price(engine, d, false) >= 1 || start_weapon(engine, d)) &&
-                                       may_leave(engine, at)
-                                   ? 1
-                                   : 0);
+        prices.clear();
+        shown_copies.clear();
+        for (int i = 0; i < n; ++i) {
+            const auto sale = quick_menus::quote(engine, player, i + 12 * page);
+            sellable.push_back(sale.allowed ? 1 : 0);
+            prices.push_back(sale.price);
+            shown_copies.push_back(p->devices[std::size_t(i + 12 * page)].pack());
         }
         return n;
     }
@@ -178,13 +147,13 @@ struct DeviceSell : Window {
         if (names) {
             for (int i = 0; i < 12; ++i) {
                 const int at = i + 12 * page;
-                const bool shown = at < size;
+                const bool shown = at < size && std::size_t(i) < prices.size();
                 if (shown) {
                     const auto& d = p->devices[std::size_t(at)];
                     std::string name = d.flag ? "\x81\xba" : "\x8a\x71";
                     name += db->text(device_table(d), d.record, "NAME");
                     textset(engine, "STWINFONT14", kLines[i], name);
-                    textset(engine, "STWINFONT17", kLines[i], d.favorite ? "F" : std::to_string(device_price(engine, d, false)));
+                    textset(engine, "STWINFONT17", kLines[i], d.favorite ? "F" : std::to_string(prices[std::size_t(i)]));
                     const Vec3f rgb = device_color(d);
                     textctl(engine, "STWINFONT14", kLines[i], "COLOR", &rgb);
                     const bool ok = std::size_t(i) < sellable.size() && sellable[std::size_t(i)];
@@ -203,6 +172,8 @@ struct DeviceSell : Window {
                 const auto& d = p->devices[std::size_t(at)];
                 std::string txt = db->text(device_table(d), d.record, "TXT");
                 if ((d.type == 0 && d.record != 276) || (d.type == 1 && d.record != 31)) txt += char('0' + d.rank);
+                if (const int who = form_change::worn_by(*p, at); who >= 0)
+                    txt += "\nWorn by " + form_name(*db, who);
                 textset(engine, "STWINFONT29", "font000", txt);
             }
             switch_line(engine, "STWINFONT29", "font000", shown);
@@ -270,7 +241,19 @@ struct DeviceSell : Window {
                 if (selection == last) {
                     auto* select = find_child<SelectE1>();
                     if (!select || !select_idle(engine, *this, *select)) return;
-                    if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                    if (quick_menus::enabled(engine)) {
+                        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))];
+                        const int at = 12 * page + selection;
+                        if ((pad.buttons.trigger & pad_button::x) && at >= 0 && at < int(p->devices.size())) {
+                            auto& d = p->devices[std::size_t(at)];
+                            d.favorite = !d.favorite;
+                            page_lines(engine);
+                            select->refresh_enabled(engine, sellable);
+                            fill(engine, true, false);
+                            return;
+                        }
+                    }
+                    if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                         select->next_state(4);
                         select->count = page_lines(engine);
                         select->enabled = sellable;
@@ -293,14 +276,14 @@ struct DeviceSell : Window {
             return;
         }
         // Sub 5: confirm and sell.
-        if (step == 0) {
+        if (step == 0 && !quick_menus::enabled(engine)) {
             shop_message(*this, engine, 1561);
             mark();
             set_step(1);
             return;
         }
-        if (step == 1) {
-            if (!child_done()) return;
+        if (step < 2) {
+            if (step == 1 && !child_done()) return;
             add_child<ShopSelect01>(engine).mode = 1562;
             mark();
             set_step(2);
@@ -309,16 +292,11 @@ struct DeviceSell : Window {
         if (!child_done()) return;
         if (selection == 0) {
             const int at = line + 12 * page;
-            if (at >= int(p->devices.size())) {
-                next_state(2);
-            } else if (!may_leave(engine, at)) {
-                // (port) Not reachable from the greyed line; kept as the rule's
-                // last guard before the device leaves the folder.
+            const auto* device = p->device(at);
+            if (!device || std::size_t(line) >= shown_copies.size() || device->pack() != shown_copies[std::size_t(line)] ||
+                !quick_menus::sell(engine, player, at)) {
                 next_state(2);
             } else {
-                const int price = device_price(engine, p->devices[std::size_t(at)], false);
-                p->bits = std::min(p->bits + price, 9999999);
-                p->remove_device(at);
                 subwnd(engine, "UPDATE");
                 const int size = int(p->devices.size());
                 if (size >= 1) {
@@ -335,6 +313,11 @@ struct DeviceSell : Window {
         }
         if (state == 1) set_sub(4);
         if (parent) list_marker(engine, *parent, -1);
+    }
+    std::vector<ShownDevice> shown_devices(const Engine& engine) const override {
+        const auto* p = player_slot(engine);
+        if (!running || state != 1 || !p || sub != 4 || step != 2) return {};
+        return device_page(p->devices, page, kLines, true);
     }
     // The folder device under the cursor (the host's weapon preview). Not
     // settled while a page turns, through the question and in the picture
@@ -492,14 +475,14 @@ struct DiskSell : Window {
             amount = held - selection;
             return;
         case 8: // confirm
-            if (step == 0) {
+            if (step == 0 && !quick_menus::enabled(engine)) {
                 shop_message(*this, engine, 1561);
                 mark();
                 set_step(1);
                 return;
             }
-            if (step == 1) {
-                if (!child_done()) return;
+            if (step < 2) {
+                if (step == 1 && !child_done()) return;
                 add_child<ShopSelect01>(engine).mode = 1562;
                 mark();
                 set_step(2);
@@ -508,7 +491,9 @@ struct DiskSell : Window {
             if (!child_done()) return;
             hide_amount(engine);
             if (selection == 0) {
-                p->bits = std::min(p->bits + price * amount, 9999999);
+                const int credited = std::min(price * amount, 9999999 - p->bits);
+                p->bits += credited;
+                engine.record_bits_earned(player, credited);
                 subwnd(engine, "UPDATE");
                 p->disks[std::size_t(std::clamp(line, 0, 11))].count -= amount;
             }
@@ -953,7 +938,7 @@ struct ShopSales : Window {
                 if (selection == last) {
                     auto* select = find_child<SelectE1>();
                     if (!select || !select_idle(engine, *this, *select)) return;
-                    if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                    if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                         select->next_state(4);
                         set_step(1);
                         select->count = page_lines();
@@ -1189,12 +1174,17 @@ struct ShopEditBit : Window {
                 const std::uint32_t buttons = pad.buttons.trigger | pad.buttons.repeat;
                 const bool up = (stick & pad_direction::positive_y) || (buttons & pad_button::up);
                 const bool down = (stick & pad_direction::negative_y) || (buttons & pad_button::down);
-                if (!up && !down) return;
-                int step_value = 1;
-                for (int k = 1; k < 7 - selection; ++k) step_value *= 10;
+                const bool all = quick_menus::enabled(engine) && (pad.buttons.trigger & pad_button::y);
+                if (!up && !down && !all) return;
                 const int before = amount;
-                if (up) amount = std::min(amount + step_value, amount_max);
-                else amount = std::max(amount - step_value, 0);
+                if (all) {
+                    amount = quick_menus::all_bits(amount, amount_max);
+                } else {
+                    int step_value = 1;
+                    for (int k = 1; k < 7 - selection; ++k) step_value *= 10;
+                    if (up) amount = std::min(amount + step_value, amount_max);
+                    else amount = std::max(amount - step_value, 0);
+                }
                 if (amount != before) {
                     show_digits(engine, *children.front(), amount, 7 - selection, digit_lines());
                     Packet sound;
@@ -1412,7 +1402,9 @@ struct ShopBank : Window {
                         return;
                     }
                     if (at >= 0 && at < int(p->bank_devices.size())) {
-                        p->devices.push_back(p->bank_devices[std::size_t(at)]);
+                        auto stored = p->bank_devices[std::size_t(at)];
+                        if (stored.type == 3) stored.rank = 0;
+                        p->devices.push_back(stored);
                         p->bank_devices.erase(p->bank_devices.begin() + at);
                     }
                     if (!p->bank_devices.empty()) {
@@ -1431,7 +1423,9 @@ struct ShopBank : Window {
                     auto* sys = engine.get<GameSystem>();
                     if (at >= 0 && at < int(p->devices.size()) && !p->devices[std::size_t(at)].flag && sys &&
                         sys->device_may_leave(engine, player, at, true)) {
-                        p->bank_devices.push_back(p->devices[std::size_t(at)]);
+                        auto stored = p->devices[std::size_t(at)];
+                        if (stored.type == 3) stored.rank = 0;
+                        p->bank_devices.push_back(stored);
                         p->remove_device(at);
                     }
                     folder->set_step(1);
@@ -1468,6 +1462,7 @@ struct ShopBank : Window {
                 if (withdraw) {
                     p->bits += selection;
                     p->bank_bits -= selection;
+                    p->stowed_bits = std::max(0, p->stowed_bits - selection);
                 } else {
                     p->bits -= selection;
                     p->bank_bits += selection;
@@ -1765,7 +1760,7 @@ struct XdataChip : Window {
                 if (last == selection) {
                     auto* select = find_child<SelectE1>();
                     if (!select || !select_idle(engine, *this, *select)) return;
-                    if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                    if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                         select->next_state(4);
                         set_sub(1);
                         select->count = page_lines();
@@ -2330,7 +2325,7 @@ struct FusionWindow : Window {
                 if (selection == last) {
                     auto* select = find_child<SelectE1>();
                     if (!select || !select_idle(engine, *this, *select)) return;
-                    if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                    if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                         select->next_state(4);
                         select->count = page_lines();
                         select->enabled = complete;
@@ -2674,7 +2669,7 @@ struct BoxWindow : Window {
                 return;
             }
             if (!child_done()) {
-                if (turn_page(engine, *this, page, kPages, false) || turn_page(engine, *this, page, kPages, true)) odds(engine, *p, false);
+                if (turn_list_page(engine, page, kPages, false) || turn_list_page(engine, page, kPages, true)) odds(engine, *p, false);
                 return;
             }
             set_sub(0);
@@ -2993,6 +2988,8 @@ constexpr const char* kFormLines[16][2] = {
 // with their level, stats and weapon skills; choosing one digivolves.
 // ---------------------------------------------------------------------------
 struct ShopEvolve : Window {
+    static constexpr int restored = 2; // skip the equipment question for a complete set
+    int outcome = -1;
     int page{};    // +84
     int pages = 1; // +88
     int line{};    // +92
@@ -3050,14 +3047,21 @@ struct ShopEvolve : Window {
     }
     // 8039CA4C: CURRENT2BASE, BASE2CURRENT, WEAPONEQUIPSTRONG, boards and
     // chips taken off.
-    void evolve(Engine& engine, int species) {
+    bool evolve(Engine& engine, int species) {
         auto* sys = engine.get<GameSystem>();
         auto* p = player_slot(engine);
-        if (!sys || !p || !playable_forms::reached(engine, player, *p, species)) return;
-        const int before = p->stats.species;
+        if (!sys || !p || species == p->stats.species || !playable_forms::reached(engine, player, *p, species) ||
+            !sys->weapon_usable(engine, player, species)) return false;
+        // The current form still owns the equipped slots up to this point.
+        const auto before = *p;
+        form_change::Notices notices(engine);
+        const auto removed = gear::current(*p);
+        gear::remember(*p);
+        if (weapon_medals::enabled(engine))
+            for (auto& item : p->devices)
+                if (weapon_medals::marked(item)) item.rank = 0;
         sys->store_species(player);
         sys->load_species(engine, player, species);
-        if (before != species) engine.port_event({PortEvent::Kind::digivolution, player, species, before, {}}); // observe-only
         recalc(engine);
         sys->equip_strongest_weapon(engine, player);
         for (auto* list : {&p->main_slot, &p->sub_slot, &p->power_pocket, &p->main_pocket})
@@ -3066,8 +3070,22 @@ struct ShopEvolve : Window {
                 index = -1;
             }
         recalc(engine);
+        const int missing = gear::restore(engine, player, removed);
+        if (p->stats.species != species || p->power_socket.empty() || !p->device(p->power_socket[0]) || p->weapons[0].empty()) {
+            *p = before;
+            return false;
+        }
+        outcome = missing == 0 ? restored : 1;
+        engine.port_event({PortEvent::Kind::digivolution, player, species, before.stats.species, {}});
+        notices.commit();
         subwnd(engine, "UPDATE");
         if (parent) status_panel(*parent, engine, player, true);
+        return true;
+    }
+    void no_weapon(Engine& engine) {
+        set_sub(4);
+        set_step(1);
+        cursor_ng(engine);
     }
     void cursor_ng(Engine& engine) {
         Packet sound;
@@ -3145,7 +3163,7 @@ struct ShopEvolve : Window {
                 }
                 auto* select = find_child<SelectE1>();
                 if (!select || !select_idle(engine, *this, *select)) return;
-                if (turn_page(engine, *this, page, pages, false) || turn_page(engine, *this, page, pages, true)) {
+                if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                     select->next_state(4);
                     select->count = page_count();
                     set_sub(1);
@@ -3174,7 +3192,7 @@ struct ShopEvolve : Window {
             }
             return;
         }
-        case 3: // confirm twice, then digivolve
+        case 3: // The original asks for a second confirmation after a message.
             switch (step) {
             case 0:
             case 4:
@@ -3191,27 +3209,40 @@ struct ShopEvolve : Window {
             case 3:
             case 5:
                 if (!child_done()) return;
-                if (selection != 0) set_sub(0);
-                else set_step(step + 1);
+                if (selection != 0) {
+                    set_sub(0);
+                } else if (step == 1 && quick_menus::enabled(engine)) {
+                    const auto* f = form(line + 8 * page);
+                    if (!f || !evolve(engine, f->species)) {
+                        no_weapon(engine);
+                        return;
+                    }
+                    if (parent) parent->selection = outcome;
+                    next_state(2);
+                } else {
+                    set_step(step + 1);
+                }
                 return;
             case 6: {
+                const auto* f = form(line + 8 * page);
+                if (!f || !evolve(engine, f->species)) {
+                    no_weapon(engine);
+                    return;
+                }
                 auto& note = shop_message(*this, engine, 0);
                 note.remember("STWINFONT29", "font000");
                 note.remember("STWINFONT29", "font100");
                 text_script(engine, "txt_shop.lua", 1260);
-                if (const auto* f = form(line + 8 * page)) {
-                    if (auto* db = engine.get<DatabaseManager>())
-                        textset(engine, "STWINFONT29", "font000", form_description(*db, f->species));
-                    switch_line(engine, "STWINFONT29", "font000", true);
-                    evolve(engine, f->species);
-                }
+                if (auto* db = engine.get<DatabaseManager>())
+                    textset(engine, "STWINFONT29", "font000", form_description(*db, f->species));
+                switch_line(engine, "STWINFONT29", "font000", true);
                 mark();
                 set_step(7);
                 return;
             }
             default:
                 if (!child_done()) return;
-                if (parent) parent->selection = 1;
+                if (parent) parent->selection = outcome;
                 next_state(2);
                 return;
             }
@@ -3293,7 +3324,14 @@ struct ShopLab : Window {
             clear_lines(engine);
             close_children();
             next_state(3);
-            if (demo) engine.run_script("demo_digilab.lua");
+            if (demo && engine.skip_film()) {
+                // The film ends by clearing the evolution flag and returning
+                // to point 3. Reload even in this room to rebuild the actors.
+                engine.flags()[364] = 0;
+                engine.lobby_depart("stagML12", 3);
+            } else if (demo) {
+                engine.run_script("demo_digilab.lua");
+            }
             return;
         }
         if (state == 3) {
@@ -3342,9 +3380,9 @@ struct ShopLab : Window {
                 return;
             }
             if (!child_done()) return;
-            if (selection == 1) {
+            if (selection == 1 || selection == ShopEvolve::restored) {
                 evolved = true;
-                set_sub(3);
+                set_sub(selection == ShopEvolve::restored ? 0 : 3);
             } else {
                 set_sub(0);
             }

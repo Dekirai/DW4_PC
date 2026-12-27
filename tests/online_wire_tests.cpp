@@ -1587,7 +1587,7 @@ void other_messages() {
                                                 7, 2}));
 }
 
-// Protocol 62 (release 0.4.0): the members' gestures and their rows of a dungeon's result.
+// Release 0.4.0 (protocol 63) keeps the gesture and dungeon result messages of the protocol 62 development build.
 void round_040_messages() {
     const auto sent = [](const std::string& name, const w::GestureWire& m) { check(w::decode_gesture(golden(name, w::encode(m))) == m, name + " decodes"); };
     sent("GESTURE", {2, 1, 0x102, 3, 1000});
@@ -1606,7 +1606,7 @@ void round_040_messages() {
     check(throws([&] { auto bad = row; bad.players = 5; (void)w::encode(bad); }) && throws([&] { auto bad = row; bad.dungeon.clear(); (void)w::encode(bad); }),
           "a row the relay refuses is not sent");
     check(std::uint8_t(w::Type::gesture) == 0x21 && std::uint8_t(w::Type::run_totals) == 0x22 && std::uint8_t(w::Type::gesture_of) == 0xA1 &&
-              std::uint8_t(w::Type::run_totals_of) == 0xA5, "the numbers of protocol 62");
+              std::uint8_t(w::Type::run_totals_of) == 0xA5, "gesture and result message IDs have stayed the same since protocol 62");
 }
 
 // What wire.json's "refused" lists: payloads neither decoder may take.

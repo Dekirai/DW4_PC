@@ -978,6 +978,7 @@ void PanelManager::tick_state(TickArchive& a) {
         a.io(r->kind);
         a.io(r->fire_timer);
         a.io(r->emgheal_timer);
+        a.io(r->buff_queue);
         a.io(r->label);
         for (auto& l : r->lists) {
             a.io(l.kind);

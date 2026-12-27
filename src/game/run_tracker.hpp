@@ -39,6 +39,11 @@
 
 namespace dw4::game {
 
+// Profile keys keep these numbers across versions. A run uses the rules
+// latched on its first live step, even if a later floor uses different ones.
+inline constexpr int kOriginalRunRules = 1;
+inline constexpr int kRunRules = 2;
+
 // ---- A result
 
 struct RunRow {
@@ -83,6 +88,7 @@ struct RunResult {
     // may be one: a run from the start that never left the dungeon, without
     // cheats, rebalancing, a bot or an administrator's help.
     bool ranked = false;
+    int rules = kRunRules;
     bool randomizer = false;      // played with the randomizer: a list of its own
     std::int64_t new_best = 0;    // the best time it set (milliseconds), 0: none
     std::int64_t best_before = 0; // the one of before, 0: none
@@ -160,6 +166,7 @@ struct RunStep {
     bool state_loaded{};   // a save state was loaded in this stage
     bool assisted{};       // cheats, rebalancing or a bot in this stage (achievements.hpp, AchievementGate)
     bool randomizer{};
+    int rules = kOriginalRunRules;
     std::vector<std::uint32_t> staff_ops{}; // what administrators did for the players here so far (the ids; almost always none)
     bool silent{};         // a timed run of its own fills the panel (a later release)
 };
@@ -171,6 +178,7 @@ public:
     // Every result since the program started, the newest first (at most kKept).
     static constexpr std::size_t kKept = 50;
     const std::deque<RunResult>& results() const { return results_; }
+    int active_rules() const { return active_rules_; }
     const RunResult* find(std::uint32_t serial) const;
     // A kept result with more in it (the best time, another member's totals), by its serial.
     bool update(const RunResult& result);
@@ -192,7 +200,8 @@ private:
         std::int64_t steps{};
         int members{};
         bool left{}; // it was in the town or the field meanwhile
-        bool assisted{}, randomizer{};
+        bool assisted{}, randomizer{}, changed_rules{};
+        int rules = kOriginalRunRules;
         std::vector<std::uint32_t> staff_ops; // those known, from its first step on
         std::vector<Total> totals;
     };
@@ -203,6 +212,7 @@ private:
     void finish(const RunStep& step, const Run& run, RunMoment moment);
     RunResult keep(RunResult result);
 
+    int active_rules_ = kRunRules;
     std::optional<Run> run_;
     std::map<std::string, Run> blows_; // this visit's: the run as the last blow on an enemy ("blosso") left it
     std::uint64_t visit_{}, tick_{};

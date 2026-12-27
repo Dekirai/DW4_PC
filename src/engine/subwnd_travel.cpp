@@ -1,4 +1,5 @@
 #include "subwnd_travel.hpp"
+#include "dw4/engine/security_hole.hpp"
 
 #include "dw4/i18n/game_text.hpp"
 
@@ -58,6 +59,7 @@ struct TravelWindow : Window {
         if (players()) {
             for (const auto& row : travel_player_lines(engine)) out.push_back({row.text, row.enabled, -1});
         } else {
+            if (hole::lobby_available(engine)) out.push_back({"Digivolve", true, hole::kLobbyChoice});
             for (const auto* place : travel::open_places(engine, travel::Part(page)))
                 out.push_back({place->name, true, travel::kFirstPoint + place->id});
         }

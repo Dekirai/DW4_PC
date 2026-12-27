@@ -14,6 +14,9 @@ struct CtrlSkill : Window {
     int page{};  // +84
     int pages = 1; // +88
     int kind{};  // +96: 0 forms, 1 skills, 2 techniques
+    int techniques_player() const override {
+        return running && state == 1 && sub == 3 && kind == 2 && step > 0 ? player : -1;
+    }
     struct Form {
         int row{}, level{};
         std::string name;
@@ -68,28 +71,6 @@ struct CtrlSkill : Window {
             if (at < int(forms.size()))
                 textset(engine, "STWINFONT29", "font000", form_description(*db, forms[std::size_t(at)].row));
         }
-    }
-    // 8037E7A8 / 8037E8C8 on this page's arrows.
-    bool turn(Engine& engine, bool right) {
-        const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))]; // (the window owner, or the leader for a leaving one: 6.5)
-        const std::uint32_t stick = pad.left_directions.trigger | pad.left_directions.repeat;
-        const std::uint32_t buttons = pad.buttons.trigger | pad.buttons.repeat;
-        const bool pressed = right ? (stick & pad_direction::positive_x) || (buttons & pad_button::right)
-                                   : (stick & pad_direction::negative_x) || (buttons & pad_button::left);
-        const bool vertical = (pad.left_directions.held & (pad_direction::positive_y | pad_direction::negative_y)) != 0;
-        if (!pressed || vertical) return false;
-        if (right) {
-            if (page >= pages - 1) return false;
-            ++page;
-            model(engine, "i_stcursorright", 0, page == pages - 1 ? "SQ_MOVEEND" : "SQ_MOVENEXT");
-            model(engine, "i_stcursorleft", 0, "SQ_SELECT");
-        } else {
-            if (page <= 0) return false;
-            --page;
-            model(engine, "i_stcursorleft", 0, page ? "SQ_MOVENEXT" : "SQ_MOVEEND");
-            model(engine, "i_stcursorright", 0, "SQ_SELECT");
-        }
-        return true;
     }
     void update(Engine& engine) override {
         if (state == 2) {
@@ -219,7 +200,7 @@ struct CtrlSkill : Window {
             Packet idle;
             engine.messenger().send(engine, "SELECTCTRL", select->cursor, player, "ISFO2TOP", idle);
             if (idle.bools.empty() || idle.bools[0]) return;
-            if (turn(engine, false) || turn(engine, true)) {
+            if (turn_list_page(engine, page, pages, false) || turn_list_page(engine, page, pages, true)) {
                 select->next_state(4);
                 select->count = form_lines(forms.size(), page);
                 set_step(1);

@@ -7,6 +7,7 @@
 #include "online/character.hpp"
 #include "online/characters_api.hpp"
 #include "online/json.hpp"
+#include "online_run.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -34,7 +35,7 @@ CharacterSync make_sync(const OnlineCard& card, FakeHttp& http, const Which& whi
     config.card = card;
     config.which = which;
     config.several = true;
-    config.context.protocol = 62;
+    config.context.protocol = dw4::game::kOnlineProtocol;
     config.submit = [&http](HttpRequest r) { return http.submit(std::move(r)); };
     return CharacterSync(config);
 }

@@ -1,4 +1,5 @@
 #include "dw4/engine/loot_box.hpp"
+#include "dw4/engine/play_rule.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -91,6 +92,10 @@ bool GameSystem::cheat_device_valid(const Engine& engine, const ItemDevice& devi
 int GameSystem::cheat_device(const Engine& engine, int slot, const ItemDevice& device, bool bank_too) {
     if (!cheat_device_valid(engine, device)) return -1;
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+    return store_device(player, device, bank_too);
+}
+
+int GameSystem::store_device(PlayerSlot& player, const ItemDevice& device, bool bank_too) {
     if (player.devices.size() < kFolderDevices) {
         player.devices.push_back(device);
         return 1;
@@ -274,7 +279,9 @@ void ModelCtrlManager::update_item(Engine& engine, ModelRam& ram) {
         // Only a generator's Bits drop carries a multiplier. A staff drop
         // uses the same model but always starts with the original rate.
         if (engine.online().enabled && ram.item_bits_rate != 100) amount = int(std::int64_t(amount) * ram.item_bits_rate / 100);
+        const int before = slot.bits;
         slot.bits = std::min(slot.bits + amount, 9999999);
+        engine.record_bits_earned(nearest, slot.bits - before);
         engine.log("player " + std::to_string(nearest) + " picked up " + std::to_string(amount) + " bits (" +
                    std::to_string(slot.bits) + ")");
         show_number(engine, 4, amount, Vec3f{m(3, 0), m(3, 1), m(3, 2)});
@@ -437,6 +444,7 @@ bool ModelCtrlManager::pick_item(Engine& engine, ModelRam& ram, int player) {
         engine.port_event({PortEvent::Kind::pickup_refused, player, folder, ram.item_record, GameSystem::item_tables[std::clamp(ram.item_table, 0, 6)]});
         return false;
     };
+    bool banked = false;
     if (ram.item_table == 0) {
         auto& count = slot.disk_count(ram.item_record);
         if (count >= 9) return refused(0);
@@ -444,11 +452,13 @@ bool ModelCtrlManager::pick_item(Engine& engine, ModelRam& ram, int player) {
     } else if (ram.item_table == 2) {
         sys->flag_folder[ram.item_record] = 1;
     } else {
-        if (slot.devices.size() >= 36) return refused(1);
-        slot.devices.push_back(ram.item_device);
+        const int destination = GameSystem::store_device(slot, ram.item_device, (engine.play_rules() & play_rule::kBankOverflow) != 0);
+        if (!destination) return refused(1);
+        banked = destination == 2;
     }
     std::string name;
     if (auto* db = engine.get<DatabaseManager>()) name = db->text(GameSystem::item_tables[ram.item_table], ram.item_record, "NAME");
+    if (banked) engine.port_event({PortEvent::Kind::pickup_banked, player, int(slot.bank_devices.size()), ram.item_record, game_text_utf8(name)});
     engine.log("player " + std::to_string(player) + " picked up " + game_text_utf8(name));
     ram.item_table = -1;
     select_sequence(engine, ram, "SQ_DDMG");
@@ -462,7 +472,7 @@ bool ModelCtrlManager::pick_item(Engine& engine, ModelRam& ram, int player) {
 // remove c (0..9), IS / ISMAX query. FLAG: SET / CLR succeed on a change, IS
 // reads. BIT: SET, GET, ADD (0..9999999). Answers 0 when nothing changes.
 int GameSystem::control_item(std::string_view folder, std::string_view command, int player, std::string_view table,
-                             int a, int b, int c) {
+                             int a, int b, int c, Engine* engine) {
     auto& slot = players[std::size_t(std::clamp(player, 0, 3))];
     if (folder == "DEVICE") {
         auto& devices = slot.devices;
@@ -525,7 +535,11 @@ int GameSystem::control_item(std::string_view folder, std::string_view command, 
     if (folder == "BIT") {
         if (command == "SET") slot.bits = a;
         else if (command == "GET") return slot.bits;
-        else if (command == "ADD") slot.bits = int(std::clamp<long long>(static_cast<long long>(slot.bits) + a, 0, 9999999));
+        else if (command == "ADD") {
+            const int before = slot.bits;
+            slot.bits = int(std::clamp<long long>(static_cast<long long>(slot.bits) + a, 0, 9999999));
+            if (engine) engine->record_bits_earned(player, slot.bits - before);
+        }
         return 0;
     }
     return 0;

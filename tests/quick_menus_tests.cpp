@@ -1,0 +1,400 @@
+// Usage: dw4_quick_menus_tests [DATA_ROOT]
+#include "comfort_rig.hpp"
+#include "dw4/engine/gear.hpp"
+#include "dw4/engine/quick_menus.hpp"
+#include "dw4/engine/weapon_medals.hpp"
+#include "dw4/save_data.hpp"
+
+namespace {
+using namespace dw4::engine;
+using namespace comfort;
+using Slot = GameSystem::PlayerSlot;
+namespace quick = quick_menus;
+
+std::vector<std::uint32_t> words(const std::vector<ItemDevice>& items, bool sorted = false) {
+    std::vector<std::uint32_t> out;
+    for (const auto& d : items) out.push_back(d.pack());
+    if (sorted) std::sort(out.begin(), out.end());
+    return out;
+}
+
+void lists() {
+    Slot p;
+    for (int count : {0, 1, 96}) {
+        p.bank_devices.clear();
+        for (int i = 0; i < count; ++i)
+            p.bank_devices.push_back({i % 4, (17 - i % 17), false, i % 6, i % 9, i % 7 == 0});
+        const auto all = words(p.bank_devices, true);
+        quick::sort_bank(p);
+        check(all == words(p.bank_devices, true), "bank: every copy exactly once at size " + std::to_string(count));
+        check(std::is_partitioned(p.bank_devices.begin(), p.bank_devices.end(), [](const ItemDevice& d) { return d.favorite; }),
+              "favorites first in the bank");
+        const auto once = words(p.bank_devices);
+        quick::sort_bank(p);
+        check(once == words(p.bank_devices), "sorting the bank twice is stable");
+    }
+    p.devices = {{3, 10, true}, {0, 6, false, 1, 3}, {1, 3, true}, {3, 9, false, 0, 0, true},
+                 {0, 5, true, 3, 1}, {0, 8, false, 1, 20}, {0, 276, false, 0, 100}};
+    p.power_socket = {4, -1, -1};
+    p.power_pocket[0] = 0;
+    p.main_slot[0] = 2;
+    const auto all = words(p.devices, true);
+    quick::sort_folder(p, false);
+    check(p.devices[3].record == 8 && p.devices[4].record == 6 && p.devices[5].record == 276 && p.devices[6].favorite,
+          "original order puts a favorite chip behind the weapons");
+    quick::sort_folder(p, true);
+    check(all == words(p.devices, true) && p.devices[3].favorite && p.devices[4].record == 8 && p.devices[6].record == 276,
+          "the favorite follows the equipped items and unidentified weapons still follow known ones");
+    check(p.power_socket[0] == 0 && p.devices[0].record == 5 && p.power_pocket[0] == 1 && p.devices[1].record == 10 &&
+          p.main_slot[0] == 2 && p.devices[2].record == 3, "sort preserves sockets, pockets and their exact copies");
+    check(quick::all_bits(0, 0) == 0 && quick::all_bits(0, 9999999) == 9999999 &&
+          quick::all_bits(9999999, 9999999) == 0 && quick::all_bits(17, 91) == 91, "Y: no room, all, none, partial amount");
+}
+
+void clocks() {
+    Engine engine{dw4::MountedResources{}};
+    engine.step({});
+    const auto delta = engine.frame_delta();
+    check(delta > 0, "one field");
+    ActionManager::ActionRam a;
+    a.info_name = "i_stcursor01@3";
+    a.timers["WAIT"] = {};
+    a.timers["FADE"] = {};
+    quick::advance(engine, a);
+    check(a.node_clock.bias == delta && a.timers.at("WAIT").bias == delta && a.timers.at("FADE").bias == 0,
+          "only a window's own motion and wait get an extra field");
+    for (const auto* name : {"p_agumon", "i_stpnl05", "i_fadewn01", "i_zzstchgwn", "j_mapcur", "j_shadow", "i_bosshp"}) {
+        a.info_name = name;
+        quick::advance(engine, a);
+        check(a.node_clock.bias == delta && a.timers.at("WAIT").bias == delta, std::string(name) + " is not a menu");
+    }
+}
+
+int cursor(Rig& rig, std::string_view name, int count = 0) {
+    for (const auto& m : rig.engine->get<SelectCtrlManager>()->open_selects())
+        if (m.taking_input && name == m.name && (!count || m.items == count)) return m.cursor;
+    return -1;
+}
+
+void open(Rig& rig, const char* program) {
+    Packet packet;
+    packet.ints = {0};
+    packet.strings = {program};
+    rig.engine->messenger().send(*rig.engine, "SUBWND", std::nullopt, -1, "GENERATE", packet);
+    rig.idle(150);
+    check(rig.window(), std::string(program) + " opens");
+}
+
+void close(Rig& rig) {
+    for (int i = 0; i < 10 && rig.window(); ++i) rig.press(b::b, 80);
+    check(!rig.window(), "menu closes");
+}
+
+struct Timing {
+    int open{}, scroll{};
+};
+
+Timing bank(Rig& rig, bool fast) {
+    auto& p = rig.player();
+    p.bank_devices.clear();
+    for (int i = 13; i > 0; --i) p.bank_devices.push_back({3, i});
+    open(rig, "BANK");
+    rig.press(b::down);
+    rig.press(b::a, 60);
+    Timing t;
+    constexpr auto list = "i_stcursor01";
+    for (; t.open < 180 && cursor(rig, list, 12) != 0; ++t.open) rig.step(t.open < 3 ? b::a : 0u);
+    check(t.open < 180, "bank list opens");
+    rig.idle(30);
+    for (; t.scroll < 180 && cursor(rig, list) != 7; ++t.scroll) rig.step(b::down);
+    check(t.scroll < 180, "hold Down through seven rows");
+    rig.idle(30);
+    rig.press(b::right);
+    check(cursor(rig, list, 1) == 0, "the last page has one row");
+    rig.press(b::x);
+    check(p.bank_devices[12].favorite == fast, "only fast menus mark the bank's hovered row");
+    rig.press(b::right);
+    check(cursor(rig, list, fast ? 12 : 1) == 0, "page wrap is optional");
+    if (fast) {
+        rig.press(b::up);
+        check(cursor(rig, list) == 11, "first row wraps to last");
+        rig.press(b::down);
+        check(cursor(rig, list) == 0, "last row wraps to first");
+        rig.press(b::left);
+        check(cursor(rig, list, 1) == 0, "first page wraps to last");
+        rig.press(b::right);
+    }
+    rig.press(b::y);
+    check(p.bank_devices.front().record == (fast ? 1 : 13) && p.bank_devices.front().favorite == fast,
+          "Y sorts only in fast mode");
+    const auto old_count = p.devices.size();
+    rig.press(b::a, 90);
+    check(p.bank_devices.size() == 12 && p.devices.size() == old_count + 1 && p.devices.back().record == 1 &&
+          p.devices.back().favorite == fast, "the shown copy moves with its favorite");
+    close(rig);
+    return t;
+}
+
+void bits(Rig& rig, bool fast) {
+    auto& p = rig.player();
+    p.bits = 320;
+    p.bank_bits = 9999935;
+    open(rig, "BANK");
+    rig.press(b::a, 60);
+    rig.press(b::down);
+    rig.press(b::a, 90);
+    check(cursor(rig, "i_stcursor03") == 6, "deposit editor opens");
+    rig.press(b::y);
+    rig.press(b::y);
+    rig.press(b::y);
+    rig.press(b::a, 60);
+    if (fast) rig.press(b::a, 90);
+    check(p.bank_bits == (fast ? 9999999 : 9999935) && p.bits == (fast ? 256 : 320), "Y deposits only what fits");
+    close(rig);
+    if (!fast) return;
+    p.stowed_bits = 100;
+    open(rig, "BANK");
+    rig.press(b::down);
+    rig.press(b::a, 60);
+    rig.press(b::down);
+    rig.press(b::a, 90);
+    rig.press(b::y);
+    rig.press(b::a, 60);
+    rig.press(b::a, 90);
+    check(p.bits == 9999999 && p.bank_bits == 256 && p.stowed_bits == 0, "withdrawal respects wallet and trip balance");
+    close(rig);
+}
+
+void seller(Rig& rig) {
+    auto& p = rig.player();
+    auto& e = *rig.engine;
+    const auto before = p.devices.size();
+    p.devices.push_back({1, 1, false, 2, 100});
+    const int row = int(before);
+    const auto sale = quick::quote(e, 0, row);
+    check(sale.allowed && sale.price > 2 && !quick::quote(e, 0, -1).allowed && !quick::quote(e, 5, row).allowed,
+          "quote: sellable board, invalid row and invalid player");
+    check(!quick::sell(e, 0, p.power_socket[0]), "equipped weapon stays");
+    p.bits = 9999997;
+    open(rig, "WPU");
+    rig.press(b::down);
+    rig.press(b::a, 60);
+    rig.press(b::a, 90);
+    for (int i = 0; i < row; ++i) rig.press(b::down, 20);
+    check(cursor(rig, "i_stcursor01") == row, "pointing at the spare board");
+    rig.press(b::x);
+    check(p.devices.back().favorite && !quick::sell(e, 0, row), "favorite cannot be sold");
+    rig.press(b::a, 60);
+    check(cursor(rig, "i_stcursor01") == row, "favorite's line immediately refuses A");
+    rig.press(b::x);
+    rig.press(b::a, 60);
+    check(cursor(rig, "i_stmesscr", 2) == 0, "unmarked line opens the sole confirmation");
+    rig.press(b::b, 90);
+    check(p.devices.size() == before + 1 && p.bits == 9999997, "cancellation leaves the item and Bits alone");
+    rig.press(b::a, 60);
+    int earned = 0;
+    for (int i = 0; i < 100; ++i) {
+        rig.step(i < 3 ? b::a : 0u);
+        for (const auto& event : rig.events)
+            if (event.kind == PortEvent::Kind::bits_earned && event.slot == 0) earned += event.value;
+    }
+    check(p.devices.size() == before && p.bits == 9999999 && earned == 2, "one sale credits and reports only the two Bits that fit");
+    close(rig);
+}
+
+void lab(Rig& rig) {
+    auto& e = *rig.engine;
+    const int before = rig.player().stats.species;
+    rig.sys().cheat_form(0, 3);
+    open(rig, "LABO");
+    rig.press(b::a, 90);
+    rig.press(b::a);
+    rig.press(b::b, 90);
+    check(rig.player().stats.species == before && cursor(rig, "i_stcursor01") == 0, "cancel digivolution");
+    rig.press(b::a);
+    rig.press(b::a, 120);
+    if (!check(rig.player().stats.species == 3, "one confirmation chooses the new form")) return;
+    if (cursor(rig, "i_messky") >= 0) rig.press(b::a);
+    if (cursor(rig, "i_messcr", 2) >= 0) {
+        rig.press(b::down);
+        rig.press(b::a, 90);
+    }
+    if (!check(cursor(rig, "i_messcr", 3) == 0, "back to the lab menu")) return;
+    const auto serial = e.stage_snapshot()->serial;
+    rig.press(b::b);
+    if (cursor(rig, "i_messky") >= 0) rig.press(b::a);
+    if (cursor(rig, "i_messcr", 2) >= 0) rig.press(b::a);
+    bool film = false;
+    for (int i = 0; i < 2400; ++i) {
+        rig.step();
+        film |= e.stage_name() == "stagml14";
+        if (rig.settled() && e.stage_snapshot() && e.stage_snapshot()->serial != serial) break;
+    }
+    check(!film && rig.settled() && e.stage_snapshot() && e.stage_snapshot()->serial != serial &&
+          e.stage_name() == "stagml12" && rig.player().stats.species == 3 && !e.flags()[364],
+          "skip film reloads the Digi-Lab and leaves the new form playable");
+}
+
+// A complete saved set bypasses just the optional equipment prompt. Both
+// the long dialogue and the fast one still go back to the lab main menu.
+void restored_lab(const std::filesystem::path& data, bool fast) {
+    Rig rig(data, fast ? "restored_fast_lab" : "restored_original_lab");
+    auto& e = *rig.engine;
+    if (fast) e.cheats().play_rules = play_rule::kQuickMenus;
+    if (!check(rig.enter("stagml12"), "enter the lab for saved gear")) return;
+    auto& p = rig.player();
+    rig.sys().cheat_form(0, 3);
+    const int best = rig.sys().strongest_weapon(e, 0, 3);
+    if (!check(best >= 0, "test form has a weapon")) return;
+    p.form_sets_on = true;
+    p.form_sets[3][0].word = gear::key(*p.device(best));
+    open(rig, "LABO");
+    rig.press(b::a, 90);
+    rig.press(b::a, 60);
+    if (!check(cursor(rig, "i_stmesscr", 2) == 0, "first lab question")) return;
+    rig.press(b::a, 90);
+    if (!fast) {
+        if (!check(cursor(rig, "i_stmessky") >= 0, "long lab transition")) return;
+        rig.press(b::a, 60);
+        if (!check(cursor(rig, "i_stmesscr", 2) == 0, "second question in original lab")) return;
+        rig.press(b::a, 90);
+        if (!check(cursor(rig, "i_stmessky") >= 0, "long lab success message")) return;
+        rig.press(b::a, 120);
+    }
+    check(p.stats.species == 3 && p.power_socket[0] == best && cursor(rig, "i_messcr", 3) == 0,
+          fast ? "complete gear returns straight to the fast lab menu" : "complete gear returns straight to the long lab menu");
+}
+
+// Three real socket rotations, including an empty first pocket on a new
+// weapon. A borrowed medal must not lose its owner when another is equipped.
+void medals(const std::filesystem::path& data, bool fast) {
+    Rig rig(data, fast ? "medals" : "original_medals");
+    auto& e = *rig.engine;
+    if (fast) e.cheats().play_rules = play_rule::kFightRules;
+    if (!check(rig.enter("stagml12"), "enter the lobby to test medals")) return;
+    auto& p = rig.player();
+    const auto& db = *e.get<DatabaseManager>();
+    std::vector<int> chips;
+    for (const auto* tag : {"fire", "ice", "thunder"}) {
+        for (int i = 0; i < db.rows("abChip"); ++i) {
+            if (i == 185 || !db.number("abChip", i, "WU").value_or(0)) continue;
+            if (db.text("abChip", i, "ZOKUSEI") == tag) {
+                chips.push_back(i);
+                break;
+            }
+        }
+    }
+    if (!check(chips.size() == 3, "three elemental weapon chips")) return;
+    // The pocket editor rejects two chips raising the same attribute. Pick
+    // a compatible shared chip instead of two grades of the same medal.
+    for (int i = 0; i < db.rows("abChip"); ++i) {
+        if (i == 185 || !db.number("abChip", i, "WU").value_or(0)) continue;
+        bool overlap = false;
+        for (const char* stat : {"TSUYOSA", "KASHIKOSA", "SEISHIN", "SUBAYASA", "RES_FIRE", "RES_ICE",
+                                 "RES_THUNDER", "RES_DARK", "CHIMEIRITSU", "HPDRAIN", "MPDRAIN", "CHOHATURITSU"})
+            if (db.number("abChip", i, stat).value_or(0) > 0)
+                for (int chip : chips)
+                    if (db.number("abChip", chip, stat).value_or(0) > 0) overlap = true;
+        if (!overlap && std::find(chips.begin(), chips.end(), i) == chips.end()) {
+            chips.push_back(i);
+            break;
+        }
+    }
+    if (!check(chips.size() == 4, "compatible shared weapon chip")) return;
+    p.devices = {{0, 266, true, 5}, {0, 267, true, 1}, {0, 268, true, 5},
+                 {3, chips[0], true}, {3, chips[1]}, {3, chips[2]}, {3, chips[3], true}};
+    p.power_socket = {0, 1, 2};
+    p.power_pocket = {3, 6, -1, -1, -1};
+    rig.sys().recalc_player(e, 0);
+    const auto rotate = [&](bool next, int weapon, int chip) {
+        const auto ok = e.get<SubWindowManager>()->cycle_weapon(e, 0, next);
+        check(ok && p.power_socket[0] == weapon && p.power_pocket[0] == chip && p.devices[std::size_t(chip)].flag &&
+              p.power_pocket[1] == 6 && p.devices[6].flag, "rotate to " + std::to_string(weapon) + ", medal " + std::to_string(chip));
+    };
+    rotate(true, 1, 3);
+    check(p.devices[3].rank == (fast ? 2 : 0), "the borrowed medal keeps its first weapon's socket");
+    if (!fast) {
+        p.devices[4].rank = 2;
+        rotate(false, 0, 3);
+        check(p.devices[4].rank == 2, "original rules leave the waiting marker unread");
+        return;
+    }
+    const auto replace = [&](int chip) {
+        p.devices[std::size_t(p.power_pocket[0])].flag = false;
+        p.power_pocket[0] = chip;
+        p.devices[std::size_t(chip)].flag = true;
+    };
+    replace(4);
+    check(weapon_medals::first(e, p, 2) == 3 && weapon_medals::first(e, p, 1) == 4,
+          "the first weapon has a medal, the other unassigned socket borrows the active one");
+    check(!rig.sys().device_may_leave(e, 0, 3) && rig.sys().device_may_leave(e, 0, 3, true) &&
+          !quick::sell(e, 0, 3), "a waiting medal can be banked but not sold, dropped or given");
+    rotate(true, 2, 4);
+    replace(5);
+    rotate(true, 0, 3);
+    rotate(false, 2, 5);
+    rotate(false, 1, 4);
+    rotate(false, 0, 3);
+    check(!p.devices[4].flag && !p.devices[5].flag && p.devices[4].rank == 1 && p.devices[5].rank == 2,
+          "complete round trips preserve the two reserve medals");
+    const auto record = rig.sys().make_record(e, 0);
+    const auto file = dw4::save::write_file({}, std::span(&record, 1));
+    const auto saved = dw4::save::read_file(file);
+    if (check(bool(saved) && !saved->empty(), "an ordinary memory card record loads")) {
+        rig.sys().apply_record(e, 1, saved->at(0), false);
+        const auto& copy = rig.player(1);
+        check(words(copy.devices) == words(p.devices) && copy.power_pocket == p.power_pocket &&
+              copy.power_socket == p.power_socket, "the equipment flags and waiting medals survive saving");
+    }
+    p.devices[1].rank = 0;
+    p.devices[4].rank = 0;
+    rotate(true, 1, 3);
+    rotate(true, 2, 5);
+    rotate(true, 0, 3);
+    check(!p.devices[4].flag && !p.devices[4].rank, "rank zero borrows but never claims a chip");
+    quick::sort_folder(p, true);
+    const auto* reserve = p.device(weapon_medals::first(e, p, 2));
+    check(reserve && reserve->record == chips[2] && reserve->rank == 2, "sorting follows the chip, not its index");
+    const std::array<int, 3> before{p.power_socket[0], p.power_socket[1], p.power_socket[2]};
+    p.devices[std::size_t(before[2])].flag = false;
+    p.power_socket[2] = -1;
+    weapon_medals::changed(e, p, before);
+    check(std::none_of(p.devices.begin(), p.devices.end(), weapon_medals::marked), "removing a weapon releases its medal");
+}
+
+Timing walk(const std::filesystem::path& data, bool fast) {
+    Rig rig(data, fast ? "quick_menus" : "original_menus");
+    if (fast) rig.engine->cheats().play_rules = play_rule::kQuickMenus | play_rule::kSkipFilm;
+    if (!check(rig.enter("stagml12"), "enter the lobby")) return {};
+    const auto timing = bank(rig, fast);
+    bits(rig, fast);
+    if (fast) {
+        seller(rig);
+        lab(rig);
+    }
+    return timing;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        lists();
+        clocks();
+        const auto data = test_data(argc, argv);
+        if (!data.empty()) {
+            medals(data, false);
+            medals(data, true);
+            restored_lab(data, false);
+            restored_lab(data, true);
+            const auto original = walk(data, false);
+            const auto fast = walk(data, true);
+            std::cout << "Bank opening " << original.open << " -> " << fast.open << ", seven rows "
+                      << original.scroll << " -> " << fast.scroll << " frames\n";
+            check(fast.open <= original.open && fast.scroll < original.scroll, "the list opens without extra delay and scrolls faster");
+        } else std::cout << "No game data, menu walks skipped\n";
+        return finish("quick menus");
+    } catch (const std::exception& e) {
+        std::cerr << "quick menus: " << e.what() << '\n';
+        return 1;
+    }
+}

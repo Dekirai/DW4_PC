@@ -61,6 +61,7 @@ void offline() {
     machine.join(2, u"", true);
     auto seen = machine.see();
     check(seen.stage == "dng101b1" && seen.visit == 5 && seen.live && seen.difficulty == 2 && seen.tick == machine.engine.frame(), "the step's facts");
+    check(seen.rules == kOriginalRunRules, "the original engine has its own list");
     check(!seen.late && seen.story == 0 && !seen.state_loaded && !seen.silent && seen.quest_seconds == -1, "nothing online, no clock");
     const auto& kim = seen.members[0];
     check(kim.present && kim.here && kim.own && kim.id == 1 && kim.name == "Kim", "the save's name");

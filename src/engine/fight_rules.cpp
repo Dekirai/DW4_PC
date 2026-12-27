@@ -1,8 +1,145 @@
 #include "dw4/engine/fight_rules.hpp"
+#include "dw4/engine/gekko_math.hpp"
+#include "dw4/sim_math.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <numbers>
 
 namespace dw4::engine::fight {
+namespace {
+using ModelRam = ModelCtrlManager::ModelRam;
+constexpr float kDegree = std::numbers::pi_v<float> / 180.0f;
+} // namespace
 
-// (Empty until the fights' lane: slow turning while attacking and guarding, slow walking while charging.)
-void steer(Engine&, ModelCtrlManager::ModelRam&, dw4::MotionStep&) {}
+int charged_damage(int damage, int kind, int enemy_record) {
+    return kind / 10000 == 2 && enemy_record >= 0 ? std::min(99999, damage + (damage + 3) / 4) : damage;
+}
+
+int drain_share(int damage, int percent, std::uint8_t& rest) {
+    const auto sum = std::int64_t(damage) * percent + rest;
+    rest = std::uint8_t(sum % 100);
+    return int(sum / 100);
+}
+
+float stick_heading(Engine& engine, int slot, const PadStick& stick) {
+    const float sx = stick.x, sy = stick.y;
+    // 8034C65C..8034C6B8: the desired heading. The inverse of the
+    // viewer's view matrix (8012A92C into an identity, its status
+    // ignored) turns +Z (8012D434, 804F8B10) into the camera's forward
+    // direction; heading = frsp(atan2(fwd.x, fwd.z)) + frsp(atan2(stick
+    // x, -stick y)) (double MSL atan2 800A2C74, fadds).
+    FrameCamera camera;
+    if (auto* cameras = engine.get<CameraManager>()) cameras->frame_camera(engine, camera, slot); // per-slot cameras: the player's own
+    Mat4 inverse;
+    gekko::invert(camera.view, inverse);
+    const Vec3f forward = gekko::rotate({0.0f, 0.0f, 1.0f}, inverse);
+    const float camera_yaw = float(gekko::atan2(forward.x, forward.z));
+    const float stick_yaw = float(gekko::atan2(sx, -sy));
+    const float heading = gekko::adds(camera_yaw, stick_yaw);
+    // DW4_TRACE_STICK: the stick and the wanted yaw as float bits, in
+    // the format of the Dolphin M log (hook 0x8034C6B8); DW4_TRACE_VIEW
+    // adds the view matrix and the forward direction (V, hook 0x8034C690).
+    if (static const bool trace = std::getenv("DW4_TRACE_STICK") != nullptr; trace)
+        std::printf("[%llu] M %08x %08x %08x\n", static_cast<unsigned long long>(engine.frame()),
+                    std::bit_cast<std::uint32_t>(sx), std::bit_cast<std::uint32_t>(sy),
+                    std::bit_cast<std::uint32_t>(heading));
+    if (static const bool trace = std::getenv("DW4_TRACE_VIEW") != nullptr; trace) {
+        std::printf("[%llu] V", static_cast<unsigned long long>(engine.frame()));
+        for (int row = 0; row < 4; ++row)
+            for (int column = 0; column < 3; ++column)
+                std::printf(" %08x", std::bit_cast<std::uint32_t>(camera.view(row, column)));
+        for (float v : {forward.x, forward.y, forward.z}) std::printf(" %08x", std::bit_cast<std::uint32_t>(v));
+        std::printf("\n");
+    }
+    return heading;
+}
+
+bool steer(Engine& engine, ModelRam& ram, MotionStep& step, float frames) {
+    const bool attack = ram.seq_name == "SQ_ATCK1";
+    if (!attack && ram.seq_name != "SQ_GUARD" && ram.seq_name != "SQ_GUARD2") return false;
+    if (!ram.control_enabled || ram.frozen || ram.ride || !ram.on_ground || frames <= 0.0f) return false;
+    if (ram.status && (ram.status->timer[3] || ram.status->timer[8] || ram.status->timer[9])) return false;
+    const auto& pad = engine.player_pad(ram.index);
+    if (!pad.left_directions.held) return false;
+    const float heading = stick_heading(engine, ram.index, pad.left);
+    if (attack && (ram.wait_name == "Atck02" || ram.wait_name == "Atck03")) {
+        // Express the camera-relative step in the unturned model's axes.
+        // This takes the same wall, floor and fall path as a walking step.
+        const float local = heading - ram.applied[1];
+        const float distance = 0.2f * frames;
+        step.translation[0] += distance * sim::sin(local);
+        step.translation[2] += distance * sim::cos(local);
+        step.translation_updated = true;
+        return false;
+    }
+    ram.desired[1] = heading;
+    ram.turn_rate_y = kDegree;
+    return true;
+}
+
+bool aim(Mat4& shot, std::string_view model, std::string_view stage,
+         const std::vector<std::unique_ptr<ModelRam>>& models) {
+    if (model != "x_100gunv01" && model != "x_200cutter01" && model != "x_200bomb01") return false;
+    // The river's targets are objects. A redirected shot may hit the boat.
+    if (stage == "stag0103") return false;
+    const ModelRam* target = nullptr;
+    float nearest = 0, obstacle = 0;
+    float yaw = 0;
+    for (const auto& other : models) {
+        if (!other->generated || !other->node || !other->control_enabled || other->hp <= 0 || other->muteki != 0 ||
+            other->seq_name == "SQ_DDMG" || other->seq_name == "SQ_DEAD" || other->seq_name == "SQ_ERAS" ||
+            other->seq_name == "SQ_ERAS2" || other->seq_name == "SQ_HIDE" || other->seq_name == "SQ_SILENT")
+            continue;
+        const bool enemy = other->category == "ENEMY";
+        // Keep the intended line to a chest, switch or breakable wall.
+        if (!enemy && (!other->info_name.starts_with("g_") || !other->hit || !other->hit->player_bullet ||
+                       other->hit->boxes.empty() || other->hit->player_talk)) continue;
+        const auto& m = other->node->matrix;
+        const float dx = m(3, 0) - shot(3, 0), dz = m(3, 2) - shot(3, 2);
+        const float d2 = dx * dx + dz * dz;
+        if (d2 > 100.0f * 100.0f) continue;
+        const float along = shot(2, 0) * dx + shot(2, 2) * dz;
+        const float across = shot(2, 2) * dx - shot(2, 0) * dz;
+        // The cone includes both of its edges (tan 10 degrees, rounded up).
+        if (along <= 0.0f || std::abs(across) > 0.176327f * along) continue;
+        if (!enemy) {
+            if (obstacle == 0 || d2 < obstacle) obstacle = d2;
+        } else if (!target || d2 < nearest || (d2 == nearest && other->index < target->index)) {
+            target = other.get();
+            nearest = d2;
+            yaw = sim::atan2(across, along);
+        }
+    }
+    if (!target || (obstacle > 0 && obstacle < nearest)) return false;
+    // Rotate the basis in world space, leaving the spawn point, pitch, and
+    // the original in-flight height control alone.
+    const float c = sim::cos(yaw), s = sim::sin(yaw);
+    for (int i = 0; i < 3; ++i) {
+        const float x = shot(i, 0), z = shot(i, 2);
+        shot(i, 0) = c * x + s * z;
+        shot(i, 2) = c * z - s * x;
+    }
+    return true;
+}
+
+int buff_status(int row) {
+    if (row >= 65 && row <= 69) return 5;
+    if (row >= 75 && row <= 79) return 4;
+    if (row >= 80 && row <= 84) return 6;
+    return -1;
+}
+
+bool buff_due(const ModelRam& player, int status, std::int64_t now) {
+    static constexpr std::string_view names[] = {"REFRACT", "SPEEDUP", "POWERUP"};
+    if (status < 4 || status > 6) return false;
+    if (!player.status || !player.status->timer[std::size_t(status)]) return true;
+    if (player.status->start[std::size_t(status)]) return false;
+    const auto timer = player.named_timers.find(names[status - 4]);
+    return timer != player.named_timers.end() && timer_time(timer->second, now) > timer->second.end / 2;
+}
 
 } // namespace dw4::engine::fight

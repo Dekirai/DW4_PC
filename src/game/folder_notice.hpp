@@ -33,7 +33,17 @@ public:
     // seconds of a steady clock. A notice for a refused pickup of a local
     // player whose last notice is at least kQuietSeconds old, else none.
     std::optional<FolderNotice> observe(const engine::PortEvent& event, bool local, bool named, double now) {
-        if (event.kind != engine::PortEvent::Kind::pickup_refused || !local || event.slot < 0 || event.slot > 3) return std::nullopt;
+        if (!local || event.slot < 0 || event.slot > 3) return std::nullopt;
+        using Kind = engine::PortEvent::Kind;
+        const auto who = named ? "Player " + std::to_string(event.slot + 1) + ": " : std::string{};
+        if (event.kind == Kind::gear_restored)
+            return FolderNotice{who + "Equipment restored", event.value ? "Missing or unusable pieces: " + std::to_string(event.value)
+                                                                          : "All saved pieces equipped."};
+        if (event.kind == Kind::pickup_banked)
+            return FolderNotice{who + "Bag full", (event.text.empty() ? "Item" : event.text) + " sent to bank (" + std::to_string(event.value) + " of 96)"};
+        if (event.kind == Kind::bits_stowed)
+            return FolderNotice{who + "Bank", std::to_string(event.value) + " Bits are safe in the bank."};
+        if (event.kind != Kind::pickup_refused) return std::nullopt;
         auto& last = last_[std::size_t(event.slot)];
         if (last && now - *last < kQuietSeconds) return std::nullopt;
         last = now;

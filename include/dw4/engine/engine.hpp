@@ -16,7 +16,6 @@
 #include "dw4/resources.hpp"
 
 #include <array>
-#include <bit>
 #include <span>
 #include <random>
 #include <cstdint>
@@ -1075,15 +1074,6 @@ public:
     // effects end with their model, the last boss's mechas find their merge
     // point, no drop lies behind a barrier that only stops players.
     bool repairs() const { return repairs_; }
-    // Whether another machine computes this step too, now or later: a LAN
-    // game (the host says so before every step) and online every stage outside
-    // the hubs, also for a member alone there (somebody who joins replays its
-    // steps). Those machines may run different releases of one protocol, so a
-    // repair that came without a new number stays out of such steps (0.3.3:
-    // the frozen action, ModelCtrlManager's OFFREEZE). It can hold everywhere
-    // from the next number on.
-    void set_lan_game(bool on) { lan_game_ = on; }
-    bool steps_shared() const { return lan_game_ || scenes_scoped() || std::popcount(online_.present) > 1; }
     bool travel_allowed() const { return travel_allowed_; }
     // The player of `slot` has the aim help on in this step (pad_button::aim in
     // its sample; an absent or leaving slot has not) and the stage runs with the
@@ -1321,6 +1311,10 @@ public:
     void port_event(PortEvent event) {
         if (port_events_enabled_ && port_events_.size() < kMaxPortEvents) port_events_.push_back(std::move(event));
     }
+    void record_bits_earned(int player, int credited) {
+        if (credited > 0 && player >= 0 && player < 4)
+            port_event({PortEvent::Kind::bits_earned, player, credited, 0, {}});
+    }
     std::vector<PortEvent> take_port_events() {
         std::vector<PortEvent> taken;
         taken.swap(port_events_);
@@ -1392,6 +1386,10 @@ public:
     // the members' states must stay equal).
     bool skip_film() const;
     void set_own_skip_film(bool skip) { own_skip_film_ = skip; }
+    void set_lobby_options(std::uint8_t rules) { own_lobby_rules_ = rules; }
+    bool lobby_rule(std::uint8_t bit) const {
+        return ((online_.enabled ? own_lobby_rules_ : play_rules_) & bit) != 0 && hub_stage(stage_name_);
+    }
     const std::vector<LoadedFile>& loaded_files() const { return files_; }
     std::vector<std::string>& common_file_queue() { return common_queue_; }
     // Loads a common package now and registers its infos (a direct stage
@@ -1569,6 +1567,7 @@ private:
     bool loader_common_{true};               // see StageSnapshot::loader_common
     bool loader_fast_{};                     // see fast_loading()
     std::uint8_t play_rules_{};              // see play_rules()
+    std::uint8_t own_lobby_rules_{}; // private lobby choices only, never consulted on a shared floor
     bool own_skip_film_{};                   // see skip_film(); the host's, in no state
     bool stage_active_{}; // beSystem +0x2C, see stage_active()
     bool classic_keeper_{}; // see classic_keeper()
@@ -1629,7 +1628,6 @@ private:
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
     bool repairs_ = true;    // the same
-    bool lan_game_ = false;  // set_lan_game
     std::array<bool, 4> aim_help_{}; // the same (aim_help)
     travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;

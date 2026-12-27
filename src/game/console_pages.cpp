@@ -418,7 +418,7 @@ void general_root(Builder& b) {
         r.desc = world  ? "Online always loads fast; this choice is for offline play."
                  : fast ? "A stage change skips the GameCube's disc reads and loading waits."
                         : "A stage change takes as long as on the GameCube.";
-        if (a.net_active && a.net_active()) r.locked = "Online, the host's choice applies.";
+        if (a.net_active && a.net_active()) r.locked = "On LAN, the host's choice applies.";
     }
     if (a.play_shown && a.play_lock && a.set_play) {
         // (How the game plays: play_options.hpp.)
@@ -888,7 +888,9 @@ void controls_bindings(Builder& b, int group) {
     if (family == PadFamily::gamecube && settings.gamecube_layout == GameCubeLayout::original)
         b.info("A GameCube controller plays 1:1 and does not use these bindings.", InfoTone::warn);
     b.info(std::string("Pictures: ") + family_name(family));
-    if (group == int(PadGroup::dpad)) b.info("Left / right cycles equipped weapons, down opens the lobby's fast travel. Chips return to the Device Folder.");
+    if (group == int(PadGroup::dpad)) b.info(kWeaponBindHelp);
+    if (group == int(PadGroup::dpad) || group == int(PadGroup::buttons)) b.info(kBuffBindHelp);
+    if (group == int(PadGroup::buttons)) b.info(kRapidBindHelp);
     static const char* ids[] = {"buttons", "stick", "dpad", "cstick"};
     for (std::size_t k = 0; k < settings.pad.size(); ++k) {
         if (pad_key_group(PadKey(k)) != PadGroup(group)) continue;
@@ -1045,7 +1047,7 @@ void cheats_root(Builder& b) {
             field = int(std::lround(v));
             if (a.gameplay_changed) a.gameplay_changed();
         });
-        if (off) r.locked = "Online, the host's settings apply.";
+        if (off) r.locked = a.net_active && a.net_active() ? "On LAN, the host's settings apply." : "Online, the server's settings apply.";
     };
     rate("cheats.exp_rate", "EXP from enemies", settings.exp_rate);
     rate("cheats.damage_dealt", "Damage of your hits", settings.damage_dealt);

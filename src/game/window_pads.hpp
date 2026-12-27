@@ -19,9 +19,16 @@ class WindowPads {
 public:
     // Whether the player of each controller has a window open (the host, once a pass).
     std::array<bool, 4> open{};
-    // A controller's input for the game: `in` through the bindings, `own` the
-    // controller's own buttons (menu_keys).
-    HostPadInput apply(std::size_t controller, const HostPadInput& in, const MenuKeys& own);
+    // The controller in its own binding space (binding_state), before any
+    // remapping. A face button can be bound even to a stick direction.
+    HostPadInput apply(std::size_t controller, const Settings& bindings, GamepadState layout);
+
+private:
+    struct Held {
+        bool window{};
+        std::uint32_t faces{}, blocked{}, mapped{}, blocked_mapped{};
+    };
+    std::array<Held, 4> held_{};
 };
 
 // A window of the game that takes A and B is open for the player in `slot`.

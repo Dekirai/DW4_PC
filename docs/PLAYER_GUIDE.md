@@ -723,6 +723,7 @@ services and full bag rule apply to everybody. Aim help is your own choice.
   bank. If the bag is full, an eligible piece you just took off may go to the
   bank in exchange. A missing piece stays off. You keep a usable weapon.
   The list belongs to this device. A new device learns it as you change forms.
+  Set this option before choosing your character or starting your LAN session.
 - Each equipped weapon can have its own first Mod. The remaining places are shared.
 - *Full bag* sends equipment picked up from the ground to the bank when the
   bag's 36 places are taken. If the bank's 96 places are also taken, the item

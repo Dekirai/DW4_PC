@@ -75,7 +75,8 @@ target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_
   src/engine/text_fixes.cpp)
 # The play rules (0.4.0, Cheats::play_rules): the new fights, the game's
 # windows at double speed and the services at a Security Hole.
-target_sources(dw4_engine PRIVATE src/engine/fight_rules.cpp src/engine/quick_menus.cpp src/engine/security_hole.cpp)
+target_sources(dw4_engine PRIVATE src/engine/gear.cpp src/engine/fight_rules.cpp src/engine/quick_menus.cpp src/engine/security_hole.cpp
+  src/engine/subwnd_hole.cpp src/engine/form_change.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -451,6 +452,20 @@ if(BUILD_TESTING)
   add_executable(dw4_play_rules_tests tests/play_rules_tests.cpp)
   target_link_libraries(dw4_play_rules_tests PRIVATE dw4_engine)
   add_test(NAME play_rules COMMAND dw4_play_rules_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_security_hole_tests tests/security_hole_tests.cpp)
+  target_link_libraries(dw4_security_hole_tests PRIVATE dw4_engine)
+  add_test(NAME security_hole COMMAND dw4_security_hole_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_form_gear_tests tests/form_gear_tests.cpp)
+  target_link_libraries(dw4_form_gear_tests PRIVATE dw4_engine)
+  target_include_directories(dw4_form_gear_tests PRIVATE src/game)
+  add_test(NAME form_gear COMMAND dw4_form_gear_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_fight_rules_tests tests/fight_rules_tests.cpp)
+  target_link_libraries(dw4_fight_rules_tests PRIVATE dw4_engine)
+  target_include_directories(dw4_fight_rules_tests PRIVATE src/game)
+  add_test(NAME fight_rules COMMAND dw4_fight_rules_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_quick_menus_tests tests/quick_menus_tests.cpp)
+  target_link_libraries(dw4_quick_menus_tests PRIVATE dw4_engine)
+  add_test(NAME quick_menus COMMAND dw4_quick_menus_tests "${DW4_TEST_DATA}")
   add_executable(dw4_weapon_row_tests tests/weapon_row_tests.cpp)
   target_link_libraries(dw4_weapon_row_tests PRIVATE dw4_engine)
   add_test(NAME weapon_row COMMAND dw4_weapon_row_tests "${DW4_TEST_DATA}")
@@ -842,6 +857,13 @@ if(DW4_BUILD_APP)
     add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
+    add_executable(dw4_comfort_hud_tests tests/comfort_hud_tests.cpp src/game/hud_item_values.cpp
+      src/game/hud_status_time.cpp src/game/hud_technique.cpp src/game/window_pads.cpp
+      src/game/game_font.cpp src/game/hud_panel_items.cpp src/game/stat_art.cpp src/game/item_needs.cpp
+      src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
+    target_include_directories(dw4_comfort_hud_tests PRIVATE src/game src/engine)
+    target_link_libraries(dw4_comfort_hud_tests PRIVATE dw4_engine SDL3::SDL3)
+    add_test(NAME comfort_hud COMMAND dw4_comfort_hud_tests "${DW4_TEST_DATA}")
     # The AFK mark's clock (idle_tracker.hpp): what counts as input, from made-up SDL events and controller
     # states (no device, no window), its dead zone against gamepad_input's.
     add_executable(dw4_idle_tracker_tests tests/idle_tracker_tests.cpp src/game/idle_tracker.cpp src/game/controls.cpp

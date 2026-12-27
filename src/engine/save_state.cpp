@@ -151,6 +151,24 @@ void serialize(StateArchive& a, GameSystem::PlayerSlot& v) {
         v.stats.real_max_hp = v.max_hp;
         v.stats.real_max_mp = v.max_mp;
     }
+    if (a.at_least(49)) {
+        a.io(v.hp_rest);
+        a.io(v.mp_rest);
+        a.io(v.stowed_bits);
+        a.io(v.stow_if_redirected);
+        a.io(v.form_sets_on);
+        for (auto& set : v.form_sets)
+            for (auto& piece : set) {
+                a.io(piece.word);
+                a.io(piece.ordinal);
+            }
+    } else if (a.reading()) {
+        v.hp_rest = v.mp_rest = 0;
+        v.stowed_bits = 0;
+        v.stow_if_redirected = false;
+        v.form_sets_on = false;
+        v.form_sets = {};
+    }
 }
 void serialize(StateArchive& a, GameSystem::BitChip& v) {
     a.io(v.stage);

@@ -31,6 +31,10 @@ struct HudInsert {
     const engine::Node* anchor{};
     engine::DrawItem item;
     std::ptrdiff_t at = -1;
+    // The value columns sometimes need a shorter caption. Apply this to
+    // the anchor in the presentation list only, once for the whole row.
+    float anchor_scale = 1.0f;
+    const engine::GeometryData* short_caption{};
 };
 
 // What a part reads: the engine after its step, the list this picture
@@ -75,8 +79,12 @@ inline std::size_t insert_after_anchors(const std::vector<engine::DrawItem>& in,
         place_at(index);
         out.push_back(item);
         if (!item.node) continue;
+        const auto anchor = out.size() - 1;
         for (std::size_t i = 0; i < inserts.size(); ++i) {
             if (placed[i] || inserts[i].anchor != item.node) continue;
+            if (inserts[i].short_caption) out[anchor].geometry = inserts[i].short_caption;
+            if (inserts[i].anchor_scale != 1.0f)
+                out[anchor].model = engine::scaling(inserts[i].anchor_scale, 1, 1) * item.model;
             out.push_back(inserts[i].item);
             placed[i] = true;
             ++count;
