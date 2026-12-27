@@ -21,6 +21,7 @@
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/random.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/randomizer_loot.hpp"
 #include "dw4/igb_document.hpp"
@@ -133,12 +134,15 @@ void dealing() {
             if (place.dealt && place.holds(LootGroup(g))) ++members[{place.area, g}];
     for (std::uint32_t seed = 1; seed <= kSeeds; ++seed) {
         std::map<std::pair<int, int>, std::array<int, 8>> area;
+        std::set<std::tuple<int, int, int>> cores;
         for (std::size_t i = 0; i < places.size(); ++i)
             for (int g = 0; g < rnd::kLootGroups; ++g) {
                 const int kind = rnd::place_kind(seed, places[i], LootGroup(g));
                 const int kinds = int(rnd::loot_groups()[std::size_t(g)].first.size());
                 check(places[i].holds(LootGroup(g)) ? kind >= 0 && kind < kinds : kind == -1, "a kind of the group, none for a group the place has not");
                 if (kind < 0) continue;
+                if (places[i].dealt && LootGroup(g) == LootGroup::core)
+                    check(cores.emplace(places[i].area, places[i].core_deck, kind).second, "different Cores in each deal of three");
                 ++hits[i][std::size_t(g)][std::size_t(kind)];
                 if (places[i].dealt) ++area[{places[i].area, g}][std::size_t(kind)];
             }
@@ -241,9 +245,11 @@ std::string pinned() {
         for (const int first : g.first) out << ' ' << first;
         out << '\n';
     }
-    out << "# place NAME AREA dealt|own: the groups found there\n";
+    out << "# place NAME AREA dealt CORE_DECK|own: the groups found there\n";
     for (const auto& p : rnd::loot_places()) {
-        out << "place " << p.name << ' ' << p.area << (p.dealt ? " dealt:" : " own:");
+        out << "place " << p.name << ' ' << p.area;
+        if (p.dealt) out << " dealt " << int(p.core_deck) << ':';
+        else out << " own:";
         for (const auto& g : rnd::loot_groups())
             if (p.holds(g.group)) out << ' ' << g.name;
         out << '\n';
@@ -425,6 +431,31 @@ std::vector<DropList> drop_lists(const Disc& disc) {
     return out;
 }
 
+// A seed may replace the line. It must not change a single rank, colour
+// or random draw, including at the top end of the level table.
+void rarity() {
+    auto& random = fight::generator();
+    const auto old = random;
+    for (const int level : {1, 25, 100, 500, 999})
+        for (int t = 0; t < 4; ++t) {
+            std::vector<ItemDevice> plain;
+            random.seed(5150);
+            for (int n = 0; n < 4096; ++n) plain.push_back(roll_item_device(t + 3, n % kTables[t].rows, level));
+            const auto after = random;
+            random.seed(5150);
+            for (std::size_t n = 0; n < plain.size(); ++n) {
+                const auto& original = plain[n];
+                const int record = rnd::place_record(std::uint32_t(n + 1), "dng101b1", kTables[t].name, original.record);
+                const auto got = roll_item_device(t + 3, record, level);
+                const auto a = device_color(original), b = device_color(got);
+                check(original.rank == got.rank && original.value == got.value && a.x == b.x && a.y == b.y && a.z == b.z,
+                      "a shuffled item keeps its rank, +value and colour");
+            }
+            check(random == after, "the equipment shuffle leaves the fight generator alone");
+        }
+    random = old;
+}
+
 void value(const Disc& disc, const std::vector<DropList>& lists) {
     const auto places = rnd::loot_places();
     std::vector<int> price[4];
@@ -434,6 +465,7 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
     // only picks one kind for each place and group.
     struct Sums {
         double fixed{}, original{};
+        std::array<double, 2> weapons{}; // actual drop weights of light and heavy weapons
         std::array<std::array<double, 8>, 8> group{};
     };
     std::vector<Sums> sums[4][3];
@@ -445,6 +477,7 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
             const double weight = double(drop.weight) * list.times;
             at.original += weight * price[drop.table][std::size_t(drop.row)];
             const auto kind = rnd::loot_kind(kTables[drop.table].name, drop.row);
+            if (kind && drop.table == 0) at.weapons[std::size_t(kind->group)] += weight;
             if (!kind) at.fixed += weight * price[drop.table][std::size_t(drop.row)];
             else
                 for (int k = 0; k < int(rnd::loot_group(kind->group).first.size()); ++k)
@@ -453,6 +486,7 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
     }
     // (Column 3: all difficulties together.)
     std::vector<double> whole[4][4], best, worst;
+    std::array<double, 10> by_line[4][3]{};
     for (std::uint32_t seed = 1; seed <= kSeeds; ++seed) {
         std::vector<std::array<int, 8>> kinds(places.size());
         for (std::size_t i = 0; i < places.size(); ++i)
@@ -464,6 +498,11 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
                 double now = 0, original = 0;
                 for (std::size_t i = 0; i < places.size(); ++i) {
                     const auto& at = sums[players][d][i];
+                    for (std::size_t g = 0; g < 2; ++g)
+                        if (at.weapons[g] > 0) {
+                            const auto line = std::size_t(kinds[i][g]) + (g == 0 ? 0u : 4u);
+                            by_line[players][d].at(line) += at.weapons[g];
+                        }
                     double here = at.fixed;
                     for (std::size_t g = 0; g < 8; ++g)
                         if (kinds[i][g] >= 0) here += at.group[g][std::size_t(kinds[i][g])];
@@ -486,6 +525,35 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
     };
     std::printf("  price of all finds of a game against the original, %u seeds\n", kSeeds);
     constexpr const char* kDifficulty[] = {"Normal", "Hard", "Very Hard", "all three"};
+    // Weight every line by its real generators. An area with unusually
+    // many drops must not favour a skill across the seeds either.
+    constexpr const char* skills[] = {"Blunt", "Slash", "Stab", "Bash", "Shot", "Crush"};
+    std::array<double, 6> weights{};
+    double total_weight = 0;
+    double largest = 0;
+    for (int players = 0; players < 4; ++players)
+        for (int d = 0; d < 3; ++d) {
+            const auto& lines = by_line[players][d];
+            std::array<double, 6> got{}, expected{};
+            double light = 0, heavy = 0;
+            for (std::size_t i = 0; i < lines.size(); ++i) (i < 4 ? light : heavy) += lines[i];
+            for (std::size_t i = 0; i < lines.size(); ++i) {
+                const auto skill = std::size_t(disc.number("weapon", int(i) * 25, "SKILL"));
+                const double target = i < 4 ? light / 4 : heavy / 6;
+                check(target > 0 && std::abs(lines[i] / target - 1) < 0.05, "weighted weapon line " + str(int(i)) + " is balanced");
+                got.at(skill) += lines[i];
+                expected.at(skill) += target;
+            }
+            for (std::size_t i = 0; i < got.size(); ++i) {
+                check(expected[i] > 0 && std::abs(got[i] / expected[i] - 1) < 0.05, std::string(skills[i]) + " stays balanced");
+                largest = std::max(largest, std::abs(got[i] / expected[i] - 1));
+                weights[i] += got[i];
+                total_weight += got[i];
+            }
+        }
+    for (std::size_t i = 0; i < weights.size(); ++i)
+        std::printf("  %s %.2f %% of shuffled weapons\n", skills[i], 100 * weights[i] / total_weight);
+    std::printf("  six weapon skills by actual drop weight, largest relative difference from an even deal: %.2f %%\n", 100 * largest);
     for (int players = 0; players < 4; ++players)
         for (int d = 3; d >= 0; --d) {
             auto& v = whole[players][d];
@@ -495,15 +563,13 @@ void value(const Disc& disc, const std::vector<DropList>& lists) {
     std::printf("  the best place of a seed: %s\n", line(best).c_str());
     std::printf("  the worst place of a seed: %s\n", line(worst).c_str());
     check(best.back() < 1.25 && worst.front() > 0.75, "no place is worth much more or less than before");
-    // (Rules 2 were planned with 0.95 to 1.05 for a whole game. Upwards that
-    // holds; downwards one of the 10,000 seeds has 0.949, with two players.
-    // On a single difficulty fewer finds count, so it varies a little more.)
+    // On a single difficulty fewer finds count, so it varies a little more.
     for (const auto& players : whole)
         for (int d = 0; d < 4; ++d) {
             const auto& v = players[d];
             check(v[v.size() / 2] > 0.98 && v[v.size() / 2] < 1.02, "a seed is worth as much as the original");
             check(v.back() < (d == 3 ? 1.05 : 1.08), "no seed is worth rolling for");
-            check(v.front() > (d == 3 ? 0.94 : 0.92), "no seed takes much away");
+            check(v.front() > (d == 3 ? 0.95 : 0.92), "no seed takes much away");
         }
 
     // How much changes: the distance between the original and the new share of
@@ -544,6 +610,7 @@ int main(int argc, char** argv) {
         tables();
         dealing();
         start_weapons();
+        rarity();
         if (argc < 2) throw std::runtime_error("argument 1: tests/randomizer_rules2.txt");
         pinned_file(argv[1]);
         if (argc >= 3 && *argv[2]) {

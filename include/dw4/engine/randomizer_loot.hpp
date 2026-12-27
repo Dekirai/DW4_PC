@@ -24,7 +24,9 @@
 // all its floors, a boss room or a field, so that a player can remember it:
 // "guns drop in the Ancient Ruins". In an area the dungeons and fields are
 // dealt the kinds of a group like cards: none comes twice before all came
-// once. Quest dungeons, boss rooms and the fortress behind the gob gate draw
+// once. The busiest Core drops in each area get a full deck of their own
+// so the most common finds do not all roll the same price. Quest dungeons,
+// boss rooms and the fortress behind the gob gate draw
 // for themselves.
 //
 // The tables below belong to the number of the rules: a change of any row
@@ -77,6 +79,7 @@ struct LootPlace {
     int area;            // 1-4 (the area it is reached from)
     bool dealt;          // takes part in the dealing of its area
     std::uint8_t groups; // bit n: LootGroup n is found here (any players, any difficulty)
+    std::uint8_t core_deck{}; // deals of three similarly valuable places within the area
     bool holds(LootGroup group) const { return ((groups >> int(group)) & 1) != 0; }
 };
 // Every place whose enemies leave equipment behind.

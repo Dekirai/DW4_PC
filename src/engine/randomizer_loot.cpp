@@ -45,38 +45,42 @@ constexpr std::uint8_t kNoMedals = bits("lhcbBwr");
 
 // What the generators of the disc drop with four player counts and three
 // difficulties (the test reads it again from the game data). The order of the
-// rows decides the dealing.
+// rows decides the dealing. For Cores, group places by the usual value of
+// their drops: the three busiest places of each area (deck 1) must offer
+// all three kinds, then the next three, then the remaining places. Price
+// affects neither which kind is drawn nor the chance of any individual
+// find. The fixed groups, like the rest of the table, are part of rules 2.
 constexpr LootPlace kPlaces[] = {
     // Death Valley
-    {"dng101", 1, true, kAll},
-    {"dng102", 1, true, kAll},
-    {"dng103", 1, true, kAll},
-    {"stag0101", 1, true, kNoMedals},
-    {"stag0102", 1, true, kNoMedals},
-    {"stag0104", 1, true, kNoMedals},
+    {"dng101", 1, true, kAll, 2},
+    {"dng102", 1, true, kAll, 1},
+    {"dng103", 1, true, kAll, 1},
+    {"stag0101", 1, true, kNoMedals, 2},
+    {"stag0102", 1, true, kNoMedals, 1},
+    {"stag0104", 1, true, kNoMedals, 2},
     // Dry Land
-    {"dng204", 2, true, kAll},
-    {"dng205", 2, true, kAll},
-    {"dng206", 2, true, kAll},
-    {"stag0201", 2, true, kAll},
-    {"stag0202", 2, true, kAll},
-    {"stag0204", 2, true, kNoMedals},
-    {"stag0205", 2, true, bits("lhcbB")},
+    {"dng204", 2, true, kAll, 2},
+    {"dng205", 2, true, kAll, 1},
+    {"dng206", 2, true, kAll, 2},
+    {"stag0201", 2, true, kAll, 1},
+    {"stag0202", 2, true, kAll, 1},
+    {"stag0204", 2, true, kNoMedals, 2},
+    {"stag0205", 2, true, bits("lhcbB"), 3},
     // Venom Jungle
-    {"dng307", 3, true, kNoMedals},
-    {"dng308", 3, true, kNoMedals},
-    {"dng309", 3, true, kAll},
-    {"dng310", 3, true, kAll},
-    {"stag0301", 3, true, kAll},
-    {"stag0302", 3, true, kAll},
-    {"stag0303", 3, true, kAll},
-    {"stag0304", 3, true, bits("lhcbBw")},
+    {"dng307", 3, true, kNoMedals, 2},
+    {"dng308", 3, true, kNoMedals, 2},
+    {"dng309", 3, true, kAll, 1},
+    {"dng310", 3, true, kAll, 2},
+    {"stag0301", 3, true, kAll, 1},
+    {"stag0302", 3, true, kAll, 1},
+    {"stag0303", 3, true, kAll, 3},
+    {"stag0304", 3, true, bits("lhcbBw"), 3},
     // Machine Pit
-    {"dng411", 4, true, kAll},
-    {"dng412", 4, true, kAll},
-    {"stag0401", 4, true, kAll},
-    {"stag0403", 4, true, kNoMedals},
-    {"stag0404", 4, true, bits("lhcmwr")},
+    {"dng411", 4, true, kAll, 2},
+    {"dng412", 4, true, kAll, 1},
+    {"stag0401", 4, true, kAll, 1},
+    {"stag0403", 4, true, kNoMedals, 1},
+    {"stag0404", 4, true, bits("lhcmwr"), 2},
     // Drawing for themselves: the fortress behind the gob gate, the boss
     // rooms, the quest dungeons.
     {"staggf01", 1, false, bits("lhcbB")},
@@ -147,8 +151,13 @@ int place_kind(std::uint32_t seed, const LootPlace& place, LootGroup group) {
     std::uint64_t state = draw(loot, std::string("deal/") + kinds.name, std::uint64_t(place.area));
     shuffle(order, places, state);
     shuffle(deck, count, state);
-    for (std::size_t i = 0; i < places; ++i)
-        if (std::string_view(kPlaces[std::size_t(order[i])].name) == place.name) return deck[i % count];
+    std::size_t dealt = 0;
+    for (std::size_t i = 0; i < places; ++i) {
+        const auto& other = kPlaces[std::size_t(order[i])];
+        if (group == LootGroup::core && other.core_deck != place.core_deck) continue;
+        if (std::string_view(other.name) == place.name) return deck[dealt % count];
+        ++dealt;
+    }
     return -1;
 }
 

@@ -588,9 +588,13 @@ Randomized games are not the original game (`Cheats::original()`), so they
 count as their own category wherever that matters. The save bond is described
 in [SAVES.md](SAVES.md#randomizer-bond-pc-option).
 
-Test runs: `DW4_RANDOMIZER=seed[,enemies[,zones[,drops]]]` (a bare seed turns
-everything on; `zones` is the rule number: 1 the round 48 table, 2 the current
-one, which a bare seed takes); `DW4_CARD_DIR` places `randomizer.ini` in the
+For rules 2, test with `DW4_RANDOMIZER=4242,light` or
+`DW4_RANDOMIZER=4242,full`. A seed must be in 1 to 2147483647.
+`DW4_RANDOMIZER=seed[,enemies[,zones[,drops]]]` keeps the legacy rules 1
+for reproducible tests. A bare seed enables each-enemy draws, the current
+entrance rule and the old whole-table shuffle. The numeric `zones` field
+selects 1 for the round 48 entrance table or 2 for the current one.
+`DW4_CARD_DIR` places `randomizer.ini` in the
 GCI root as `--card-dir` does. `DW4_RANDOMIZER_SWEEP=1` makes every enemy
 generator of the stage spawn its wave in turn and logs one `sweep` line per
 generator (models, problems such as a missing hit script, a sound without a
@@ -602,6 +606,24 @@ that the generator's own does not (no hit script, hovering above the swing, a
 smaller climb or a deeper drop of its land cylinder; wider bodies and a missing
 entry sequence are noted). `DW4_RANDOMIZER_SWEEP=near` is the sweep with player 1
 beside each wave, so that the camera has it in view.
+
+Rules 2 change the kind of a drop while keeping the equipment group,
+grade and all original rolls for colour and Mods. The per-place table and
+20 sample seeds are in `tests/randomizer_rules2.txt`. A released table
+belongs to its rules number. Preserve it when adding a later rule.
+The `randomizer_loot` test reads the actual generator lists with
+`DW4_TEST_DATA`, weighs them for each player count and difficulty,
+and reports the value of 10,000 seeds and the frequency of each weapon
+skill. Its totals describe generator weights, not a particular player's
+route. It also checks each roll against the original with the same fight
+random numbers.
+
+For Cores the busiest three places of each area draw three different
+kinds. The next three draw from a fresh deck, followed by any remaining
+places. This keeps a seed from favouring one price across the largest
+sources. Quest dungeons, the fortress and boss rooms draw independently.
+The other seven equipment groups and the start weapons use separate
+draws. Rules 1 never consult this table.
 
 `DW4_TRACE_ENEMIES=1` (test runs, `enemy_watch.hpp`) looks every generated enemy
 up in the scene after each step and prints one `watch` line per life: how many

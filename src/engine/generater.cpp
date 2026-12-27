@@ -785,9 +785,10 @@ void GeneraterManager::static_check(Engine& engine) {
                     text += wide;
                 }
             }
-            if (!seq.empty() && !models->enters_with(family, seq))
-                text += std::string("(enters with ") + (engine.cheats().randomizer.rules == randomizer::kRulesPlaces
-                                                          ? randomizer::entry_sequence(family) : "SQ_ENTR") + ")";
+            const std::string_view fallback = engine.cheats().randomizer.rules == randomizer::kRulesPlaces
+                                                  ? randomizer::entry_sequence(family) : "SQ_ENTR";
+            if ((seq.empty() || seq == "SQ_ENTR" || !models->enters_with(family, seq)) && seq != fallback)
+                text += "(enters with " + std::string(fallback) + ")";
         }
         if (!problem.empty()) {
             text += " | PROBLEM" + problem;

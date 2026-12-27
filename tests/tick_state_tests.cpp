@@ -1022,6 +1022,7 @@ int main(int argc, char** argv) {
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
         if (!data.empty() && std::filesystem::exists(data)) {
             std::vector<Scenario> set;
+            const bool randomizer_only = argc == 3 && std::string_view(argv[2]) == "--randomizer";
             if (argc > 5) {
                 Scenario sc;
                 sc.stage = argv[2];
@@ -1036,7 +1037,7 @@ int main(int argc, char** argv) {
                 }
                 if (argc > 9) sc.join_at = std::uint64_t(std::atoll(argv[9]));
                 set.push_back(sc);
-            } else {
+            } else if (!randomizer_only) {
                 // (stage, players, species, steps, trial spacing, own window at, dump range, join at)
                 set.push_back({"stag0101", 2, {"p_agumon", "p_dorumon"}, 3000, 61, 0, 0, 0, 1200});
                 set.push_back({"dng101b1", 2, {"p_agumon", "p_vmon"}, 4000, 61, 700});
@@ -1056,8 +1057,8 @@ int main(int argc, char** argv) {
                 set.push_back({"stagBS01", 2, {"p_dorumon", "p_girumon"}, 3000, 61});
                 set.push_back({"dngq1b2e", 2, {"p_agumon", "p_dorumon"}, 3000, 61});
             }
-            if (argc <= 5) stage_change_restore(data);
-            if (argc <= 5) split_then_stage_change(data);
+            if (argc <= 5 && !randomizer_only) stage_change_restore(data);
+            if (argc <= 5 && !randomizer_only) split_then_stage_change(data);
             if (argc <= 5) shuffled_wave_after_join(data);
             for (const auto& sc : set) run(data, sc, argc <= 5);
         } else {

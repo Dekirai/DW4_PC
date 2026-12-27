@@ -9,33 +9,33 @@ group late armor2 3: 15 18 21 24 27 36 39
 group medal abChip 15: 45 60 75 90
 group chip abChip 15: 0 15 30 120 135 150 165
 group ram abChip 5: 105 110 115 180
-# place NAME AREA dealt|own: the groups found there
-place dng101 1 dealt: light heavy core board late medal chip ram
-place dng102 1 dealt: light heavy core board late medal chip ram
-place dng103 1 dealt: light heavy core board late medal chip ram
-place stag0101 1 dealt: light heavy core board late chip ram
-place stag0102 1 dealt: light heavy core board late chip ram
-place stag0104 1 dealt: light heavy core board late chip ram
-place dng204 2 dealt: light heavy core board late medal chip ram
-place dng205 2 dealt: light heavy core board late medal chip ram
-place dng206 2 dealt: light heavy core board late medal chip ram
-place stag0201 2 dealt: light heavy core board late medal chip ram
-place stag0202 2 dealt: light heavy core board late medal chip ram
-place stag0204 2 dealt: light heavy core board late chip ram
-place stag0205 2 dealt: light heavy core board late
-place dng307 3 dealt: light heavy core board late chip ram
-place dng308 3 dealt: light heavy core board late chip ram
-place dng309 3 dealt: light heavy core board late medal chip ram
-place dng310 3 dealt: light heavy core board late medal chip ram
-place stag0301 3 dealt: light heavy core board late medal chip ram
-place stag0302 3 dealt: light heavy core board late medal chip ram
-place stag0303 3 dealt: light heavy core board late medal chip ram
-place stag0304 3 dealt: light heavy core board late chip
-place dng411 4 dealt: light heavy core board late medal chip ram
-place dng412 4 dealt: light heavy core board late medal chip ram
-place stag0401 4 dealt: light heavy core board late medal chip ram
-place stag0403 4 dealt: light heavy core board late chip ram
-place stag0404 4 dealt: light heavy core medal chip ram
+# place NAME AREA dealt CORE_DECK|own: the groups found there
+place dng101 1 dealt 2: light heavy core board late medal chip ram
+place dng102 1 dealt 1: light heavy core board late medal chip ram
+place dng103 1 dealt 1: light heavy core board late medal chip ram
+place stag0101 1 dealt 2: light heavy core board late chip ram
+place stag0102 1 dealt 1: light heavy core board late chip ram
+place stag0104 1 dealt 2: light heavy core board late chip ram
+place dng204 2 dealt 2: light heavy core board late medal chip ram
+place dng205 2 dealt 1: light heavy core board late medal chip ram
+place dng206 2 dealt 2: light heavy core board late medal chip ram
+place stag0201 2 dealt 1: light heavy core board late medal chip ram
+place stag0202 2 dealt 1: light heavy core board late medal chip ram
+place stag0204 2 dealt 2: light heavy core board late chip ram
+place stag0205 2 dealt 3: light heavy core board late
+place dng307 3 dealt 2: light heavy core board late chip ram
+place dng308 3 dealt 2: light heavy core board late chip ram
+place dng309 3 dealt 1: light heavy core board late medal chip ram
+place dng310 3 dealt 2: light heavy core board late medal chip ram
+place stag0301 3 dealt 1: light heavy core board late medal chip ram
+place stag0302 3 dealt 1: light heavy core board late medal chip ram
+place stag0303 3 dealt 3: light heavy core board late medal chip ram
+place stag0304 3 dealt 3: light heavy core board late chip
+place dng411 4 dealt 2: light heavy core board late medal chip ram
+place dng412 4 dealt 1: light heavy core board late medal chip ram
+place stag0401 4 dealt 1: light heavy core board late medal chip ram
+place stag0403 4 dealt 1: light heavy core board late chip ram
+place stag0404 4 dealt 2: light heavy core medal chip ram
 place staggf01 1 own: light heavy core board late
 place staggf02 1 own: light heavy
 place staggf03 1 own: light heavy core board late
@@ -58,30 +58,30 @@ start 267: 268 266 273
 start 268: 267 266 273
 start 269: 267 266 273
 dng101: 1 4 1 1 0 2 6 3
-dng102: 0 1 0 3 1 3 1 1
-dng103: 3 0 1 0 2 0 0 1
+dng102: 0 1 1 3 1 3 1 1
+dng103: 3 0 0 0 2 0 0 1
 stag0101: 2 5 2 4 4 - 3 0
-stag0102: 2 3 0 2 5 - 5 0
-stag0104: 3 2 2 1 6 - 4 2
-dng204: 0 4 1 2 6 3 0 3
-dng205: 2 3 0 3 5 2 5 0
+stag0102: 2 3 2 2 5 - 5 0
+stag0104: 3 2 0 1 6 - 4 2
+dng204: 0 4 0 2 6 3 0 3
+dng205: 2 3 2 3 5 2 5 0
 dng206: 1 1 2 1 4 3 4 1
-stag0201: 0 4 2 0 1 1 1 2
-stag0202: 1 0 0 1 3 0 3 2
+stag0201: 0 4 0 0 1 1 1 2
+stag0202: 1 0 1 1 3 0 3 2
 stag0204: 3 2 1 3 2 - 6 1
 stag0205: 2 5 2 4 0 - - -
-dng307: 1 1 2 0 2 - 4 0
-dng308: 0 0 1 0 1 - 6 1
+dng307: 1 1 0 0 2 - 4 0
+dng308: 0 0 2 0 1 - 6 1
 dng309: 3 4 1 4 3 2 3 2
-dng310: 3 2 0 4 4 2 1 3
+dng310: 3 2 1 4 4 2 1 3
 stag0301: 1 5 0 2 5 3 5 1
 stag0302: 2 4 2 3 4 1 5 0
 stag0303: 2 0 2 3 0 0 2 2
 stag0304: 0 3 1 1 6 - 0 -
 dng411: 2 3 2 4 4 2 5 3
-dng412: 0 2 2 0 1 1 2 2
-stag0401: 2 5 0 3 5 0 6 0
-stag0403: 3 0 1 2 3 - 0 1
+dng412: 0 2 1 0 1 1 2 2
+stag0401: 2 5 2 3 5 0 6 0
+stag0403: 3 0 0 2 3 - 0 1
 stag0404: 1 4 1 - - 3 1 2
 staggf01: 0 0 2 4 2 - - -
 staggf02: 2 2 - - - - - -
@@ -103,32 +103,32 @@ start 266: 275 268 270
 start 267: 275 268 270
 start 268: 275 268 270
 start 269: 275 268 270
-dng101: 2 2 0 0 1 1 3 0
+dng101: 2 2 1 0 1 1 3 0
 dng102: 1 1 2 2 0 0 5 3
 dng103: 2 3 0 2 5 2 6 3
-stag0101: 3 5 1 3 4 - 2 0
-stag0102: 0 0 2 4 2 - 4 1
-stag0104: 1 4 1 1 3 - 0 2
-dng204: 2 5 2 1 4 1 1 2
-dng205: 3 4 1 2 6 2 3 3
-dng206: 1 1 2 3 3 0 4 0
+stag0101: 3 5 2 3 4 - 2 0
+stag0102: 0 0 1 4 2 - 4 1
+stag0104: 1 4 0 1 3 - 0 2
+dng204: 2 5 0 1 4 1 1 2
+dng205: 3 4 2 2 6 2 3 3
+dng206: 1 1 1 3 3 0 4 0
 stag0201: 2 3 1 4 2 3 2 3
-stag0202: 0 0 1 3 0 2 6 1
-stag0204: 1 2 0 1 1 - 0 1
-stag0205: 3 2 0 0 5 - - -
-dng307: 1 0 2 4 1 - 0 2
-dng308: 0 4 1 1 2 - 3 3
+stag0202: 0 0 0 3 0 2 6 1
+stag0204: 1 2 2 1 1 - 0 1
+stag0205: 3 2 1 0 5 - - -
+dng307: 1 0 0 4 1 - 0 2
+dng308: 0 4 2 1 2 - 3 3
 dng309: 3 3 0 3 3 1 1 0
-dng310: 3 3 0 0 6 0 4 3
-stag0301: 2 2 0 1 4 0 6 2
+dng310: 3 3 1 0 6 0 4 3
+stag0301: 2 2 2 1 4 0 6 2
 stag0302: 1 5 1 2 5 3 5 1
-stag0303: 2 2 1 4 0 2 2 0
-stag0304: 0 1 2 0 0 - 6 -
-dng411: 0 4 2 4 6 0 1 2
-dng412: 3 5 0 0 0 1 6 2
-stag0401: 0 0 1 1 2 2 5 3
+stag0303: 2 2 0 4 0 2 2 0
+stag0304: 0 1 1 0 0 - 6 -
+dng411: 0 4 1 4 6 0 1 2
+dng412: 3 5 1 0 0 1 6 2
+stag0401: 0 0 0 1 2 2 5 3
 stag0403: 2 2 2 3 3 - 4 1
-stag0404: 1 3 1 - - 3 0 0
+stag0404: 1 3 2 - - 3 0 0
 staggf01: 0 5 2 0 4 - - -
 staggf02: 0 3 - - - - - -
 staggf03: 2 0 1 0 0 - - -
@@ -149,32 +149,32 @@ start 266: 268 266 273
 start 267: 268 266 273
 start 268: 267 266 273
 start 269: 267 266 273
-dng101: 0 1 1 3 3 3 1 2
+dng101: 0 1 0 3 3 3 1 2
 dng102: 2 0 2 0 6 2 4 0
 dng103: 0 3 0 2 5 1 3 2
 stag0101: 1 5 1 3 0 - 5 3
-stag0102: 3 4 0 4 2 - 0 3
+stag0102: 3 4 1 4 2 - 0 3
 stag0104: 1 2 2 1 4 - 6 1
 dng204: 2 2 2 3 2 1 4 3
-dng205: 1 1 1 2 1 0 5 2
-dng206: 1 0 2 1 5 3 3 1
-stag0201: 0 3 0 3 4 2 2 0
-stag0202: 0 5 0 2 6 3 1 1
+dng205: 1 1 0 2 1 0 5 2
+dng206: 1 0 1 1 5 3 3 1
+stag0201: 0 3 2 3 4 2 2 0
+stag0202: 0 5 1 2 6 3 1 1
 stag0204: 3 4 0 4 0 - 6 2
-stag0205: 2 3 1 0 3 - - -
-dng307: 0 0 2 3 6 - 6 1
-dng308: 2 4 0 1 1 - 6 3
+stag0205: 2 3 0 0 3 - - -
+dng307: 0 0 1 3 6 - 6 1
+dng308: 2 4 2 1 1 - 6 3
 dng309: 3 3 1 2 3 0 0 2
-dng310: 3 1 1 0 5 2 5 0
-stag0301: 1 5 2 1 5 3 2 2
+dng310: 3 1 0 0 5 2 5 0
+stag0301: 1 5 0 1 5 3 2 2
 stag0302: 2 2 2 4 4 0 1 3
 stag0303: 1 5 0 3 0 1 4 0
-stag0304: 0 4 0 0 2 - 3 -
+stag0304: 0 4 2 0 2 - 3 -
 dng411: 0 2 1 3 6 1 1 3
-dng412: 1 1 2 2 0 2 0 3
-stag0401: 3 4 0 1 5 0 6 1
+dng412: 1 1 0 2 0 2 0 3
+stag0401: 3 4 1 1 5 0 6 1
 stag0403: 2 3 2 0 2 - 3 2
-stag0404: 2 0 1 - - 3 4 0
+stag0404: 2 0 2 - - 3 4 0
 staggf01: 2 1 2 4 2 - - -
 staggf02: 3 1 - - - - - -
 staggf03: 2 5 2 2 2 - - -
@@ -196,28 +196,28 @@ start 267: 270 275 267
 start 268: 270 275 267
 start 269: 270 275 267
 dng101: 3 5 1 0 0 0 6 3
-dng102: 2 1 1 4 6 2 4 2
-dng103: 3 3 2 3 5 1 1 2
+dng102: 2 1 2 4 6 2 4 2
+dng103: 3 3 0 3 5 1 1 2
 stag0101: 1 4 0 1 3 - 5 0
-stag0102: 0 0 0 2 2 - 0 1
+stag0102: 0 0 1 2 2 - 0 1
 stag0104: 1 2 2 3 4 - 2 0
-dng204: 0 1 1 0 6 1 2 2
+dng204: 0 1 2 0 6 1 2 2
 dng205: 3 4 1 4 1 2 5 1
-dng206: 2 3 0 2 4 3 3 2
+dng206: 2 3 1 2 4 3 3 2
 stag0201: 2 1 2 1 2 0 0 3
 stag0202: 1 5 0 1 3 1 6 1
-stag0204: 0 0 2 2 0 - 1 0
+stag0204: 0 0 0 2 0 - 1 0
 stag0205: 3 2 0 3 5 - - -
-dng307: 1 0 2 0 2 - 1 2
-dng308: 1 1 0 2 3 - 0 1
-dng309: 2 5 1 0 0 2 2 0
-dng310: 0 2 1 4 4 3 4 3
-stag0301: 3 3 0 1 1 2 6 1
-stag0302: 0 3 2 3 4 1 3 2
+dng307: 1 0 1 0 2 - 1 2
+dng308: 1 1 2 2 3 - 0 1
+dng309: 2 5 2 0 0 2 2 0
+dng310: 0 2 0 4 4 3 4 3
+stag0301: 3 3 1 1 1 2 6 1
+stag0302: 0 3 0 3 4 1 3 2
 stag0303: 2 2 1 2 5 0 5 0
 stag0304: 3 4 2 3 6 - 0 -
-dng411: 3 4 0 3 2 0 3 0
-dng412: 2 2 1 4 5 3 4 3
+dng411: 3 4 1 3 2 0 3 0
+dng412: 2 2 0 4 5 3 4 3
 stag0401: 2 3 1 2 4 1 6 2
 stag0403: 1 0 2 0 3 - 2 2
 stag0404: 0 5 2 - - 2 0 1
@@ -241,26 +241,26 @@ start 266: 273 271 270
 start 267: 273 271 270
 start 268: 273 271 270
 start 269: 272 271 270
-dng101: 0 5 0 4 3 3 5 1
+dng101: 0 5 2 4 3 3 5 1
 dng102: 0 0 1 0 2 0 1 3
-dng103: 2 3 2 2 6 1 0 2
+dng103: 2 3 0 2 6 1 0 2
 stag0101: 2 4 0 1 5 - 3 0
 stag0102: 1 2 2 3 1 - 6 0
 stag0104: 3 1 1 2 0 - 4 2
-dng204: 0 0 0 0 3 0 3 2
+dng204: 0 0 1 0 3 0 3 2
 dng205: 1 4 2 3 5 3 4 0
-dng206: 3 5 1 2 1 2 1 3
-stag0201: 2 3 0 2 6 0 0 1
+dng206: 3 5 0 2 1 2 1 3
+stag0201: 2 3 1 2 6 0 0 1
 stag0202: 1 1 0 4 2 1 6 0
-stag0204: 0 2 1 1 0 - 2 3
-stag0205: 3 1 2 1 4 - - -
-dng307: 2 4 0 4 1 - 2 3
-dng308: 0 5 1 1 5 - 0 2
-dng309: 3 3 2 1 2 0 3 3
-dng310: 3 0 1 2 3 3 4 0
+stag0204: 0 2 2 1 0 - 2 3
+stag0205: 3 1 0 1 4 - - -
+dng307: 2 4 1 4 1 - 2 3
+dng308: 0 5 0 1 5 - 0 2
+dng309: 3 3 0 1 2 0 3 3
+dng310: 3 0 2 2 3 3 4 0
 stag0301: 1 1 2 4 0 0 1 2
 stag0302: 1 5 1 0 6 2 2 1
-stag0303: 2 2 0 3 6 1 6 0
+stag0303: 2 2 1 3 6 1 6 0
 stag0304: 0 1 0 3 4 - 5 -
 dng411: 0 4 1 0 2 1 3 3
 dng412: 0 2 2 3 4 2 4 2
@@ -287,31 +287,31 @@ start 266: 275 266 268
 start 267: 275 266 268
 start 268: 275 266 268
 start 269: 275 266 268
-dng101: 1 5 1 0 4 3 6 3
+dng101: 1 5 2 0 4 3 6 3
 dng102: 3 0 2 3 0 0 2 0
 dng103: 0 4 0 1 6 2 4 2
-stag0101: 2 1 1 4 3 - 3 0
-stag0102: 3 3 2 1 2 - 0 2
-stag0104: 0 2 0 2 1 - 5 1
+stag0101: 2 1 0 4 3 - 3 0
+stag0102: 3 3 1 1 2 - 0 2
+stag0104: 0 2 1 2 1 - 5 1
 dng204: 0 0 2 3 1 1 0 1
-dng205: 2 1 2 3 3 2 1 3
+dng205: 2 1 1 3 3 2 1 3
 dng206: 1 3 1 2 6 0 4 0
-stag0201: 2 1 1 1 4 1 5 0
-stag0202: 1 2 0 0 0 3 3 1
-stag0204: 3 5 1 4 5 - 2 2
-stag0205: 3 4 0 2 2 - - -
-dng307: 0 4 1 3 4 - 3 3
-dng308: 3 5 0 2 1 - 1 2
+stag0201: 2 1 0 1 4 1 5 0
+stag0202: 1 2 2 0 0 3 3 1
+stag0204: 3 5 0 4 5 - 2 2
+stag0205: 3 4 1 2 2 - - -
+dng307: 0 4 0 3 4 - 3 3
+dng308: 3 5 2 2 1 - 1 2
 dng309: 3 0 0 4 6 2 5 0
 dng310: 0 5 1 0 0 1 0 0
-stag0301: 1 0 0 4 5 2 4 1
-stag0302: 2 1 1 0 2 3 2 1
-stag0303: 2 3 2 1 5 0 6 2
-stag0304: 1 2 2 1 3 - 0 -
+stag0301: 1 0 1 4 5 2 4 1
+stag0302: 2 1 2 0 2 3 2 1
+stag0303: 2 3 1 1 5 0 6 2
+stag0304: 1 2 0 1 3 - 0 -
 dng411: 3 3 2 4 3 3 4 2
-dng412: 2 2 0 0 5 1 0 0
-stag0401: 1 0 1 1 2 2 5 3
-stag0403: 0 5 2 3 1 - 1 1
+dng412: 2 2 1 0 5 1 0 0
+stag0401: 1 0 2 1 2 2 5 3
+stag0403: 0 5 0 3 1 - 1 1
 stag0404: 2 1 0 - - 0 3 1
 staggf01: 0 1 1 1 0 - - -
 staggf02: 2 4 - - - - - -
@@ -334,31 +334,31 @@ start 267: 273 267 275
 start 268: 273 267 275
 start 269: 272 267 275
 dng101: 2 5 0 1 2 0 0 3
-dng102: 1 2 1 0 1 3 2 3
-dng103: 0 1 1 3 3 2 5 0
+dng102: 1 2 2 0 1 3 2 3
+dng103: 0 1 0 3 3 2 5 0
 stag0101: 3 3 2 2 5 - 6 2
-stag0102: 1 0 0 1 4 - 1 0
-stag0104: 2 4 2 4 6 - 3 1
+stag0102: 1 0 1 1 4 - 1 0
+stag0104: 2 4 1 4 6 - 3 1
 dng204: 1 1 0 4 3 0 2 0
-dng205: 2 5 0 4 6 1 5 2
+dng205: 2 5 1 4 6 1 5 2
 dng206: 3 4 2 1 5 2 0 1
-stag0201: 2 0 1 2 0 2 1 3
+stag0201: 2 0 2 2 0 2 1 3
 stag0202: 1 3 0 0 4 3 6 3
 stag0204: 3 2 1 2 2 - 3 1
-stag0205: 0 0 2 3 1 - - -
+stag0205: 0 0 0 3 1 - - -
 dng307: 0 1 2 4 3 - 4 0
-dng308: 2 5 1 1 6 - 1 3
-dng309: 1 3 0 3 1 1 6 2
-dng310: 1 5 2 1 4 0 5 1
+dng308: 2 5 0 1 6 - 1 3
+dng309: 1 3 1 3 1 1 6 2
+dng310: 1 5 1 1 4 0 5 1
 stag0301: 2 2 0 2 2 0 1 2
-stag0302: 3 0 0 2 0 2 2 1
-stag0303: 3 3 1 4 5 3 0 0
-stag0304: 0 4 2 0 2 - 3 -
+stag0302: 3 0 2 2 0 2 2 1
+stag0303: 3 3 2 4 5 3 0 0
+stag0304: 0 4 0 0 2 - 3 -
 dng411: 0 4 1 1 3 3 4 3
 dng412: 2 3 1 3 4 1 1 2
-stag0401: 0 1 2 2 2 2 3 1
+stag0401: 0 1 0 2 2 2 3 1
 stag0403: 1 0 2 0 0 - 6 0
-stag0404: 3 5 0 - - 0 2 0
+stag0404: 3 5 2 - - 0 2 0
 staggf01: 0 1 2 4 5 - - -
 staggf02: 1 0 - - - - - -
 staggf03: 2 1 0 0 6 - - -
@@ -380,31 +380,31 @@ start 267: 268 274 275
 start 268: 267 274 275
 start 269: 267 274 275
 dng101: 1 3 2 4 0 0 0 2
-dng102: 3 0 2 2 1 1 4 3
-dng103: 1 1 0 3 3 2 5 2
+dng102: 3 0 1 2 1 1 4 3
+dng103: 1 1 2 3 3 2 5 2
 stag0101: 2 5 1 1 6 - 3 3
 stag0102: 2 4 0 0 2 - 2 1
-stag0104: 0 2 1 0 5 - 1 0
-dng204: 3 2 1 2 3 2 4 3
+stag0104: 0 2 0 0 5 - 1 0
+dng204: 3 2 2 2 3 2 4 3
 dng205: 3 5 2 4 6 0 3 1
-dng206: 0 0 2 1 5 1 0 3
+dng206: 0 0 1 1 5 1 0 3
 stag0201: 1 4 1 3 1 3 2 0
 stag0202: 1 0 0 3 4 0 6 1
 stag0204: 2 3 0 0 0 - 1 2
 stag0205: 0 1 1 2 2 - - -
-dng307: 0 5 0 1 4 - 4 2
+dng307: 0 5 1 1 4 - 4 2
 dng308: 0 5 0 0 3 - 0 3
 dng309: 2 3 1 4 6 3 1 1
-dng310: 1 0 1 2 1 2 5 0
-stag0301: 3 4 2 2 2 0 0 2
+dng310: 1 0 2 2 1 2 5 0
+stag0301: 3 4 0 2 2 0 0 2
 stag0302: 2 1 2 3 5 0 6 3
-stag0303: 1 2 2 4 0 1 2 1
-stag0304: 3 3 0 1 4 - 3 -
+stag0303: 1 2 0 4 0 1 2 1
+stag0304: 3 3 2 1 4 - 3 -
 dng411: 2 1 1 0 4 3 0 0
-dng412: 0 0 2 3 6 1 4 0
-stag0401: 1 2 2 1 3 0 3 3
-stag0403: 3 5 0 2 0 - 6 1
-stag0404: 3 4 1 - - 2 1 2
+dng412: 0 0 0 3 6 1 4 0
+stag0401: 1 2 1 1 3 0 3 3
+stag0403: 3 5 2 2 0 - 6 1
+stag0404: 3 4 2 - - 2 1 2
 staggf01: 2 5 1 2 0 - - -
 staggf02: 2 3 - - - - - -
 staggf03: 0 4 1 4 4 - - -
@@ -426,30 +426,30 @@ start 267: 274 270 269
 start 268: 274 270 269
 start 269: 274 270 269
 dng101: 2 3 1 0 4 0 4 0
-dng102: 1 2 0 4 1 2 0 1
-dng103: 2 5 0 1 2 1 3 3
-stag0101: 1 4 1 2 6 - 2 1
-stag0102: 3 1 2 0 5 - 5 2
+dng102: 1 2 2 4 1 2 0 1
+dng103: 2 5 1 1 2 1 3 3
+stag0101: 1 4 0 2 6 - 2 1
+stag0102: 3 1 0 0 5 - 5 2
 stag0104: 0 0 2 3 0 - 6 3
 dng204: 3 5 0 2 6 0 4 0
-dng205: 1 0 2 1 3 3 6 2
+dng205: 1 0 0 1 3 3 6 2
 dng206: 3 1 1 3 4 1 5 2
-stag0201: 2 2 2 4 1 2 3 3
+stag0201: 2 2 1 4 1 2 3 3
 stag0202: 1 4 2 0 5 0 2 0
-stag0204: 0 3 0 1 2 - 1 1
-stag0205: 0 5 1 4 0 - - -
-dng307: 2 5 2 0 1 - 5 2
+stag0204: 0 3 2 1 2 - 1 1
+stag0205: 0 5 2 4 0 - - -
+dng307: 2 5 1 0 1 - 5 2
 dng308: 1 3 0 4 2 - 5 2
 dng309: 3 1 2 1 2 0 6 0
-dng310: 0 4 0 2 5 3 2 1
+dng310: 0 4 2 2 5 3 2 1
 stag0301: 3 3 1 3 3 2 4 0
-stag0302: 1 2 1 3 6 1 1 3
-stag0303: 2 0 1 2 0 2 3 1
-stag0304: 0 5 0 4 4 - 0 -
-dng411: 1 4 1 0 5 0 3 2
-dng412: 1 2 0 3 4 2 6 3
-stag0401: 0 0 2 2 0 3 4 0
-stag0403: 2 3 2 1 3 - 0 1
+stag0302: 1 2 0 3 6 1 1 3
+stag0303: 2 0 0 2 0 2 3 1
+stag0304: 0 5 1 4 4 - 0 -
+dng411: 1 4 2 0 5 0 3 2
+dng412: 1 2 2 3 4 2 6 3
+stag0401: 0 0 1 2 0 3 4 0
+stag0403: 2 3 0 1 3 - 0 1
 stag0404: 3 1 1 - - 1 5 3
 staggf01: 1 5 1 3 6 - - -
 staggf02: 1 1 - - - - - -
@@ -472,30 +472,30 @@ start 267: 275 274 271
 start 268: 275 274 271
 start 269: 275 274 271
 dng101: 0 0 1 4 3 1 1 1
-dng102: 0 1 2 1 5 2 6 2
+dng102: 0 1 0 1 5 2 6 2
 dng103: 1 5 2 3 1 3 5 3
-stag0101: 2 4 0 0 6 - 3 3
+stag0101: 2 4 2 0 6 - 3 3
 stag0102: 3 3 1 2 4 - 4 1
 stag0104: 1 2 0 4 2 - 2 0
 dng204: 0 2 0 3 2 2 2 1
-dng205: 3 3 0 0 0 0 6 0
-dng206: 2 4 1 1 4 1 5 1
-stag0201: 1 2 2 2 3 3 4 3
-stag0202: 3 5 0 0 6 0 3 2
-stag0204: 0 1 2 2 5 - 1 2
-stag0205: 2 0 1 4 1 - - -
-dng307: 3 1 1 2 5 - 4 0
+dng205: 3 3 2 0 0 0 6 0
+dng206: 2 4 2 1 4 1 5 1
+stag0201: 1 2 0 2 3 3 4 3
+stag0202: 3 5 1 0 6 0 3 2
+stag0204: 0 1 1 2 5 - 1 2
+stag0205: 2 0 0 4 1 - - -
+dng307: 3 1 0 2 5 - 4 0
 dng308: 2 1 1 3 4 - 5 2
-dng309: 3 5 2 0 6 0 1 1
+dng309: 3 5 0 0 6 0 1 1
 dng310: 0 4 2 3 3 1 2 0
 stag0301: 0 2 2 0 1 3 3 3
-stag0302: 1 0 0 1 3 0 3 1
-stag0303: 1 3 0 4 0 2 0 2
+stag0302: 1 0 1 1 3 0 3 1
+stag0303: 1 3 2 4 0 2 0 2
 stag0304: 2 4 1 1 2 - 6 -
 dng411: 2 1 2 1 0 2 1 2
-dng412: 3 2 2 2 1 3 4 1
-stag0401: 1 0 1 0 2 1 3 3
-stag0403: 3 4 0 3 5 - 5 2
+dng412: 3 2 0 2 1 3 4 1
+stag0401: 1 0 2 0 2 1 3 3
+stag0403: 3 4 1 3 5 - 5 2
 stag0404: 0 3 1 - - 0 6 0
 staggf01: 0 2 0 2 0 - - -
 staggf02: 1 4 - - - - - -
@@ -523,25 +523,25 @@ dng103: 2 3 2 4 0 0 2 0
 stag0101: 1 4 0 1 5 - 6 2
 stag0102: 0 2 1 1 2 - 3 0
 stag0104: 0 1 2 0 1 - 5 1
-dng204: 1 4 1 0 6 1 1 0
-dng205: 0 2 0 3 2 3 2 3
+dng204: 1 4 2 0 6 1 1 0
+dng205: 0 2 1 3 2 3 2 3
 dng206: 1 1 0 1 5 0 0 3
-stag0201: 3 5 2 0 0 3 3 2
-stag0202: 3 0 1 4 4 2 6 1
-stag0204: 2 3 0 2 3 - 4 2
-stag0205: 2 4 2 1 1 - - -
-dng307: 0 3 2 0 5 - 2 2
-dng308: 3 5 0 4 3 - 0 2
-dng309: 0 3 1 0 1 1 4 3
-dng310: 2 4 1 3 4 1 5 3
+stag0201: 3 5 0 0 0 3 3 2
+stag0202: 3 0 2 4 4 2 6 1
+stag0204: 2 3 1 2 3 - 4 2
+stag0205: 2 4 0 1 1 - - -
+dng307: 0 3 1 0 5 - 2 2
+dng308: 3 5 2 4 3 - 0 2
+dng309: 0 3 0 0 1 1 4 3
+dng310: 2 4 0 3 4 1 5 3
 stag0301: 1 1 2 4 3 2 6 0
-stag0302: 1 5 2 2 6 0 3 1
+stag0302: 1 5 1 2 6 0 3 1
 stag0303: 2 2 0 1 2 3 6 1
-stag0304: 3 0 0 2 0 - 1 -
+stag0304: 3 0 2 2 0 - 1 -
 dng411: 3 2 2 4 2 3 5 3
-dng412: 0 4 1 1 5 2 1 0
-stag0401: 0 5 0 2 3 1 3 3
-stag0403: 1 3 2 0 4 - 0 1
+dng412: 0 4 0 1 5 2 1 0
+stag0401: 0 5 2 2 3 1 3 3
+stag0403: 1 3 1 0 4 - 0 1
 stag0404: 2 0 1 - - 0 4 2
 staggf01: 3 5 1 1 2 - - -
 staggf02: 1 5 - - - - - -
@@ -563,32 +563,32 @@ start 266: 272 271 266
 start 267: 272 271 266
 start 268: 271 272 266
 start 269: 271 272 266
-dng101: 0 5 0 0 5 0 6 0
-dng102: 1 4 1 3 2 1 5 1
+dng101: 0 5 1 0 5 0 6 0
+dng102: 1 4 2 3 2 1 5 1
 dng103: 2 2 1 2 1 3 4 3
 stag0101: 0 1 2 2 3 - 1 3
-stag0102: 2 0 2 4 4 - 2 0
+stag0102: 2 0 0 4 4 - 2 0
 stag0104: 3 3 0 1 6 - 0 2
 dng204: 0 0 1 4 3 3 1 2
-dng205: 2 5 0 3 2 0 4 0
+dng205: 2 5 1 3 2 0 4 0
 dng206: 1 1 2 2 6 1 2 1
 stag0201: 0 2 0 1 1 1 6 2
-stag0202: 1 5 1 4 0 2 3 0
-stag0204: 3 4 1 0 5 - 0 3
-stag0205: 3 3 2 0 4 - - -
-dng307: 3 1 0 3 5 - 3 0
+stag0202: 1 5 2 4 0 2 3 0
+stag0204: 3 4 0 0 5 - 0 3
+stag0205: 3 3 1 0 4 - - -
+dng307: 3 1 1 3 5 - 3 0
 dng308: 0 4 0 4 3 - 6 2
-dng309: 2 5 2 0 2 2 2 3
+dng309: 2 5 1 0 2 2 2 3
 dng310: 3 0 2 2 2 2 5 3
-stag0301: 1 2 1 0 1 1 0 0
-stag0302: 1 5 0 3 6 0 4 2
-stag0303: 0 4 1 1 4 3 0 1
+stag0301: 1 2 0 0 1 1 0 0
+stag0302: 1 5 2 3 6 0 4 2
+stag0303: 0 4 0 1 4 3 0 1
 stag0304: 2 3 2 2 0 - 1 -
-dng411: 3 3 2 3 4 1 6 2
+dng411: 3 3 0 3 4 1 6 2
 dng412: 2 4 0 1 1 2 2 0
 stag0401: 1 2 2 0 0 3 4 3
-stag0403: 3 0 0 2 5 - 3 1
-stag0404: 0 5 1 - - 0 1 2
+stag0403: 3 0 1 2 5 - 3 1
+stag0404: 0 5 2 - - 0 1 2
 staggf01: 1 1 2 2 0 - - -
 staggf02: 1 3 - - - - - -
 staggf03: 1 5 2 4 1 - - -
@@ -610,26 +610,26 @@ start 267: 268 273 275
 start 268: 267 273 275
 start 269: 267 273 275
 dng101: 2 3 1 0 3 1 6 3
-dng102: 1 4 1 4 2 3 0 3
-dng103: 0 2 2 2 0 0 4 2
-stag0101: 3 1 2 1 4 - 3 0
+dng102: 1 4 2 4 2 3 0 3
+dng103: 0 2 1 2 0 0 4 2
+stag0101: 3 1 0 1 4 - 3 0
 stag0102: 1 0 0 3 6 - 1 1
-stag0104: 2 5 0 3 5 - 5 2
-dng204: 3 4 1 3 0 2 2 0
-dng205: 2 2 2 4 4 3 0 2
+stag0104: 2 5 2 3 5 - 5 2
+dng204: 3 4 2 3 0 2 2 0
+dng205: 2 2 1 4 4 3 0 2
 dng206: 2 0 1 2 6 0 4 3
 stag0201: 1 3 2 1 1 2 3 3
 stag0202: 0 5 0 1 5 1 5 1
-stag0204: 1 1 1 0 2 - 1 0
-stag0205: 3 1 0 0 3 - - -
-dng307: 2 2 0 2 5 - 6 1
-dng308: 0 4 1 0 1 - 2 0
+stag0204: 1 1 0 0 2 - 1 0
+stag0205: 3 1 1 0 3 - - -
+dng307: 2 2 2 2 5 - 6 1
+dng308: 0 4 0 0 1 - 2 0
 dng309: 1 1 2 0 0 3 2 2
-dng310: 3 5 0 4 6 0 3 1
-stag0301: 2 5 1 3 3 3 5 0
-stag0302: 0 0 2 1 4 1 1 3
-stag0303: 3 3 2 3 6 2 4 3
-stag0304: 1 1 0 1 2 - 0 -
+dng310: 3 5 1 4 6 0 3 1
+stag0301: 2 5 0 3 3 3 5 0
+stag0302: 0 0 1 1 4 1 1 3
+stag0303: 3 3 0 3 6 2 4 3
+stag0304: 1 1 2 1 2 - 0 -
 dng411: 3 1 2 2 6 3 2 3
 dng412: 3 0 0 3 2 0 4 0
 stag0401: 0 3 1 4 0 1 1 2
@@ -655,32 +655,32 @@ start 266: 274 272 269
 start 267: 274 272 269
 start 268: 274 272 269
 start 269: 274 272 269
-dng101: 3 1 2 1 4 2 4 1
+dng101: 3 1 0 1 4 2 4 1
 dng102: 1 0 1 3 2 3 3 2
 dng103: 2 2 0 3 6 1 1 3
-stag0101: 2 3 0 2 0 - 6 2
-stag0102: 1 5 1 0 1 - 5 3
-stag0104: 0 4 2 4 5 - 0 0
-dng204: 3 2 1 0 4 0 2 3
+stag0101: 2 3 2 2 0 - 6 2
+stag0102: 1 5 2 0 1 - 5 3
+stag0104: 0 4 1 4 5 - 0 0
+dng204: 3 2 2 0 4 0 2 3
 dng205: 2 5 0 4 2 3 0 1
-dng206: 0 3 1 1 0 3 4 0
+dng206: 0 3 0 1 0 3 4 0
 stag0201: 3 2 2 3 6 2 1 3
 stag0202: 0 0 1 2 5 1 5 2
-stag0204: 1 4 2 2 3 - 3 0
-stag0205: 1 1 0 1 1 - - -
-dng307: 3 2 1 4 1 - 2 3
+stag0204: 1 4 1 2 3 - 3 0
+stag0205: 1 1 1 1 1 - - -
+dng307: 3 2 2 4 1 - 2 3
 dng308: 0 0 0 3 5 - 1 0
-dng309: 2 1 0 3 0 1 4 1
-dng310: 3 5 0 2 1 1 6 0
-stag0301: 0 3 2 1 2 2 5 3
-stag0302: 2 4 1 1 4 3 5 2
-stag0303: 1 3 2 2 3 0 0 1
+dng309: 2 1 2 3 0 1 4 1
+dng310: 3 5 1 2 1 1 6 0
+stag0301: 0 3 1 1 2 2 5 3
+stag0302: 2 4 0 1 4 3 5 2
+stag0303: 1 3 0 2 3 0 0 1
 stag0304: 1 5 1 0 6 - 3 -
 dng411: 1 2 1 3 6 1 2 0
-dng412: 3 5 0 0 0 3 1 0
-stag0401: 0 0 2 4 5 0 6 1
+dng412: 3 5 1 0 0 3 1 0
+stag0401: 0 0 0 4 5 0 6 1
 stag0403: 2 1 2 1 1 - 3 2
-stag0404: 2 4 1 - - 2 4 3
+stag0404: 2 4 2 - - 2 4 3
 staggf01: 2 3 0 3 4 - - -
 staggf02: 2 0 - - - - - -
 staggf03: 0 3 1 2 3 - - -
@@ -701,32 +701,32 @@ start 266: 271 270 273
 start 267: 270 271 273
 start 268: 270 271 273
 start 269: 270 271 273
-dng101: 2 0 0 2 5 1 1 1
-dng102: 3 3 2 3 1 2 4 0
-dng103: 1 2 2 4 4 0 2 2
+dng101: 2 0 2 2 5 1 1 1
+dng102: 3 3 1 3 1 2 4 0
+dng103: 1 2 0 4 4 0 2 2
 stag0101: 0 4 1 1 6 - 5 1
-stag0102: 3 5 1 0 2 - 0 2
+stag0102: 3 5 2 0 2 - 0 2
 stag0104: 0 1 0 3 3 - 6 3
-dng204: 2 0 2 3 5 2 1 0
+dng204: 2 0 1 3 5 2 1 0
 dng205: 3 3 0 2 3 1 6 1
-dng206: 1 1 2 0 1 3 4 0
+dng206: 1 1 0 0 1 3 4 0
 stag0201: 0 5 1 4 0 0 2 3
-stag0202: 2 4 0 3 4 0 0 2
-stag0204: 1 2 0 1 6 - 5 3
-stag0205: 0 4 1 2 2 - - -
-dng307: 1 3 2 0 2 - 1 2
+stag0202: 2 4 2 3 4 0 0 2
+stag0204: 1 2 2 1 6 - 5 3
+stag0205: 0 4 0 2 2 - - -
+dng307: 1 3 1 0 2 - 1 2
 dng308: 3 0 2 2 4 - 1 2
-dng309: 2 5 1 3 3 0 6 1
-dng310: 0 2 2 4 6 3 3 1
-stag0301: 1 1 0 3 1 2 2 3
-stag0302: 2 5 0 1 0 2 5 3
-stag0303: 0 3 1 4 0 1 4 0
-stag0304: 3 4 0 2 5 - 0 -
-dng411: 3 3 1 4 3 1 0 1
+dng309: 2 5 0 3 3 0 6 1
+dng310: 0 2 0 4 6 3 3 1
+stag0301: 1 1 1 3 1 2 2 3
+stag0302: 2 5 2 1 0 2 5 3
+stag0303: 0 3 0 4 0 1 4 0
+stag0304: 3 4 2 2 5 - 0 -
+dng411: 3 3 0 4 3 1 0 1
 dng412: 0 4 1 3 6 0 1 1
 stag0401: 1 1 0 1 2 3 5 0
-stag0403: 2 0 0 2 5 - 6 2
-stag0404: 2 5 2 - - 2 4 3
+stag0403: 2 0 2 2 5 - 6 2
+stag0404: 2 5 1 - - 2 4 3
 staggf01: 3 2 1 3 2 - - -
 staggf02: 1 1 - - - - - -
 staggf03: 2 5 1 4 1 - - -
@@ -747,31 +747,31 @@ start 266: 267 270 275
 start 267: 266 271 275
 start 268: 266 271 275
 start 269: 266 271 275
-dng101: 1 1 0 4 6 3 2 3
-dng102: 0 3 0 3 3 0 3 1
+dng101: 1 1 1 4 6 3 2 3
+dng102: 0 3 2 3 3 0 3 1
 dng103: 3 2 1 4 0 1 1 2
-stag0101: 0 4 2 1 1 - 4 0
-stag0102: 2 5 1 2 2 - 0 1
+stag0101: 0 4 0 1 1 - 4 0
+stag0102: 2 5 0 2 2 - 0 1
 stag0104: 3 0 2 0 4 - 5 2
-dng204: 1 3 0 3 6 0 4 0
+dng204: 1 3 2 3 6 0 4 0
 dng205: 1 4 2 1 3 1 3 3
-dng206: 0 1 2 1 0 2 0 1
-stag0201: 3 2 2 0 4 0 5 0
+dng206: 0 1 1 1 0 2 0 1
+stag0201: 3 2 0 0 4 0 5 0
 stag0202: 2 0 1 4 1 3 2 2
 stag0204: 2 5 0 2 5 - 6 3
-stag0205: 0 3 1 0 2 - - -
+stag0205: 0 3 2 0 2 - - -
 dng307: 0 5 1 4 2 - 1 0
 dng308: 3 0 0 0 0 - 4 0
-dng309: 1 2 0 3 1 1 4 3
+dng309: 1 2 2 3 1 1 4 3
 dng310: 3 4 2 4 3 1 2 1
-stag0301: 2 3 2 2 1 3 5 2
-stag0302: 2 0 1 0 4 0 0 3
-stag0303: 0 5 2 3 5 2 6 1
-stag0304: 1 1 1 1 6 - 3 -
+stag0301: 2 3 1 2 1 3 5 2
+stag0302: 2 0 0 0 4 0 0 3
+stag0303: 0 5 1 3 5 2 6 1
+stag0304: 1 1 2 1 6 - 3 -
 dng411: 0 3 0 4 5 0 5 0
-dng412: 3 4 1 1 2 2 4 3
-stag0401: 1 0 0 0 4 1 6 1
-stag0403: 2 1 2 2 1 - 2 2
+dng412: 3 4 2 1 2 2 4 3
+stag0401: 1 0 1 0 4 1 6 1
+stag0403: 2 1 0 2 1 - 2 2
 stag0404: 1 2 1 - - 3 0 2
 staggf01: 1 1 1 2 1 - - -
 staggf02: 1 3 - - - - - -
@@ -800,25 +800,25 @@ stag0101: 2 0 1 0 2 - 5 1
 stag0102: 0 1 0 4 6 - 6 0
 stag0104: 0 4 2 3 1 - 1 2
 dng204: 3 0 1 2 1 2 0 0
-dng205: 1 3 1 0 4 0 2 2
-dng206: 2 4 0 3 3 2 6 3
-stag0201: 2 1 0 1 5 3 5 3
-stag0202: 0 5 2 1 2 1 4 2
+dng205: 1 3 0 0 4 0 2 2
+dng206: 2 4 2 3 3 2 6 3
+stag0201: 2 1 2 1 5 3 5 3
+stag0202: 0 5 1 1 2 1 4 2
 stag0204: 3 2 0 4 6 - 3 1
-stag0205: 0 1 2 3 0 - - -
+stag0205: 0 1 0 3 0 - - -
 dng307: 2 4 1 2 3 - 3 0
-dng308: 0 2 2 2 5 - 6 3
+dng308: 0 2 0 2 5 - 6 3
 dng309: 3 0 2 1 1 3 0 2
-dng310: 1 0 1 3 3 0 4 3
-stag0301: 0 5 1 3 0 0 1 0
-stag0302: 2 1 0 4 6 1 5 2
+dng310: 1 0 2 3 3 0 4 3
+stag0301: 0 5 0 3 0 0 1 0
+stag0302: 2 1 1 4 6 1 5 2
 stag0303: 1 3 0 0 4 2 5 1
-stag0304: 3 3 0 4 2 - 2 -
+stag0304: 3 3 1 4 2 - 2 -
 dng411: 2 3 0 1 3 3 4 1
 dng412: 3 4 1 4 0 0 0 2
 stag0401: 1 0 0 3 4 2 5 3
-stag0403: 0 5 1 2 1 - 6 3
-stag0404: 0 1 2 - - 1 3 0
+stag0403: 0 5 2 2 1 - 6 3
+stag0404: 0 1 1 - - 1 3 0
 staggf01: 1 5 0 3 4 - - -
 staggf02: 3 3 - - - - - -
 staggf03: 0 5 1 0 2 - - -
@@ -845,25 +845,25 @@ dng103: 2 1 1 3 6 1 6 0
 stag0101: 3 3 1 1 2 - 3 1
 stag0102: 3 2 0 4 5 - 2 1
 stag0104: 0 5 2 4 0 - 0 3
-dng204: 2 1 1 0 1 1 0 1
-dng205: 2 3 0 4 0 0 6 0
-dng206: 0 5 2 3 4 0 4 3
-stag0201: 1 1 2 1 3 2 1 2
-stag0202: 1 2 0 2 6 3 3 1
+dng204: 2 1 0 0 1 1 0 1
+dng205: 2 3 1 4 0 0 6 0
+dng206: 0 5 1 3 4 0 4 3
+stag0201: 1 1 0 1 3 2 1 2
+stag0202: 1 2 2 2 6 3 3 1
 stag0204: 0 0 2 0 2 - 2 2
-stag0205: 3 4 1 2 5 - - -
+stag0205: 3 4 2 2 5 - - -
 dng307: 1 5 0 4 1 - 5 0
 dng308: 0 5 1 4 6 - 2 2
 dng309: 2 3 2 2 2 3 1 1
 dng310: 2 0 2 3 5 2 2 3
-stag0301: 3 3 2 3 0 0 0 3
-stag0302: 3 4 0 1 1 3 4 0
-stag0303: 0 1 1 1 3 1 3 1
+stag0301: 3 3 0 3 0 0 0 3
+stag0302: 3 4 1 1 1 3 4 0
+stag0303: 0 1 2 1 3 1 3 1
 stag0304: 1 2 1 0 4 - 6 -
-dng411: 3 2 2 2 3 0 6 3
-dng412: 0 4 0 4 6 1 3 0
+dng411: 3 2 0 2 3 0 6 3
+dng412: 0 4 1 4 6 1 3 0
 stag0401: 2 5 0 3 5 3 2 2
-stag0403: 1 1 1 0 1 - 0 1
+stag0403: 1 1 2 0 1 - 0 1
 stag0404: 0 3 2 - - 2 1 1
 staggf01: 1 2 1 0 3 - - -
 staggf02: 0 0 - - - - - -
@@ -891,25 +891,25 @@ dng103: 2 5 0 0 2 3 1 1
 stag0101: 0 3 1 2 4 - 6 3
 stag0102: 1 2 1 4 0 - 0 0
 stag0104: 0 1 0 3 5 - 4 3
-dng204: 3 4 0 2 5 3 3 0
-dng205: 2 0 0 1 6 1 5 1
-dng206: 1 4 2 0 3 0 0 1
+dng204: 3 4 2 2 5 3 3 0
+dng205: 2 0 1 1 6 1 5 1
+dng206: 1 4 1 0 3 0 0 1
 stag0201: 2 1 2 0 4 0 4 0
-stag0202: 0 3 2 4 2 2 1 2
-stag0204: 1 5 1 4 1 - 6 3
-stag0205: 0 2 1 3 0 - - -
-dng307: 1 5 0 4 0 - 1 1
-dng308: 2 5 1 4 5 - 5 2
+stag0202: 0 3 0 4 2 2 1 2
+stag0204: 1 5 0 4 1 - 6 3
+stag0205: 0 2 2 3 0 - - -
+dng307: 1 5 1 4 0 - 1 1
+dng308: 2 5 2 4 5 - 5 2
 dng309: 3 2 2 2 3 3 3 1
-dng310: 0 1 2 0 4 1 0 0
-stag0301: 1 3 0 0 2 2 4 3
-stag0302: 3 4 2 3 6 0 6 0
-stag0303: 2 0 1 1 1 3 2 3
+dng310: 0 1 0 0 4 1 0 0
+stag0301: 1 3 1 0 2 2 4 3
+stag0302: 3 4 0 3 6 0 6 0
+stag0303: 2 0 2 1 1 3 2 3
 stag0304: 0 3 1 1 6 - 1 -
-dng411: 0 1 1 0 1 2 5 0
-dng412: 2 2 0 3 2 3 6 2
-stag0401: 3 5 0 1 4 0 0 2
-stag0403: 1 3 2 2 6 - 1 1
+dng411: 0 1 0 0 1 2 5 0
+dng412: 2 2 2 3 2 3 6 2
+stag0401: 3 5 1 1 4 0 0 2
+stag0403: 1 3 0 2 6 - 1 1
 stag0404: 2 0 1 - - 1 4 3
 staggf01: 0 1 1 1 6 - - -
 staggf02: 2 3 - - - - - -
@@ -931,31 +931,31 @@ start 266: 272 267 275
 start 267: 272 267 275
 start 268: 271 268 275
 start 269: 271 268 275
-dng101: 2 1 1 3 6 2 2 2
+dng101: 2 1 0 3 6 2 2 2
 dng102: 3 4 2 4 3 1 4 1
-dng103: 2 3 0 2 1 0 5 3
+dng103: 2 3 1 2 1 0 5 3
 stag0101: 3 5 1 1 4 - 3 2
-stag0102: 0 2 2 3 2 - 0 3
-stag0104: 1 0 0 0 0 - 6 0
+stag0102: 0 2 0 3 2 - 0 3
+stag0104: 1 0 2 0 0 - 6 0
 dng204: 0 1 2 4 5 1 5 2
-dng205: 3 3 2 3 6 2 6 1
-dng206: 1 5 0 2 2 1 4 3
+dng205: 3 3 0 3 6 2 6 1
+dng206: 1 5 1 2 2 1 4 3
 stag0201: 3 2 1 0 1 3 2 0
-stag0202: 2 0 1 4 4 0 3 3
+stag0202: 2 0 2 4 4 0 3 3
 stag0204: 1 4 0 0 3 - 1 0
 stag0205: 2 2 2 1 0 - - -
-dng307: 1 5 0 0 1 - 5 2
-dng308: 0 0 1 1 6 - 4 0
-dng309: 0 4 2 4 1 3 3 2
-dng310: 2 3 2 3 0 0 2 3
-stag0301: 1 2 0 4 3 3 1 3
-stag0302: 2 4 1 2 2 2 0 1
+dng307: 1 5 2 0 1 - 5 2
+dng308: 0 0 0 1 6 - 4 0
+dng309: 0 4 1 4 1 3 3 2
+dng310: 2 3 1 3 0 0 2 3
+stag0301: 1 2 2 4 3 3 1 3
+stag0302: 2 4 0 2 2 2 0 1
 stag0303: 3 2 1 1 4 1 6 0
 stag0304: 3 1 2 3 5 - 5 -
 dng411: 0 4 0 0 4 0 6 3
-dng412: 2 2 1 4 6 3 5 0
-stag0401: 1 3 0 1 0 1 3 1
-stag0403: 0 1 2 3 3 - 1 3
+dng412: 2 2 2 4 6 3 5 0
+stag0401: 1 3 1 1 0 1 3 1
+stag0403: 0 1 0 3 3 - 1 3
 stag0404: 3 0 1 - - 2 2 2
 staggf01: 0 3 1 1 3 - - -
 staggf02: 3 3 - - - - - -

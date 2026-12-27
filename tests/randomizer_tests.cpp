@@ -608,7 +608,7 @@ void borrowed_bodies(const std::filesystem::path& data) {
         const auto fresh = std::count_if(pool.begin(), pool.end(), [&](const auto& name) { return missing.contains(name); });
         if (fresh < std::min<std::ptrdiff_t>(2, std::ptrdiff_t(missing.size()))) continue;
         ++loads;
-        Stage run(data, stage, seed);
+        Stage run(data, stage, rnd::Run{seed, rnd::kRulesPlaces, rnd::kPresetLight});
         const auto hung = run.scene(false);
         for (const auto& ram : run.models->rams()) {
             if (!ram->node) continue;
@@ -625,7 +625,9 @@ void borrowed_bodies(const std::filesystem::path& data) {
             const auto& at = player->node->matrix;
             Packet generate;
             generate.vectors = {{at(3, 0) + 20.0f, at(3, 1), at(3, 2)}, {}};
-            generate.strings.emplace_back("SQ_ENTR");
+            const auto* entry = rnd::entry_sequence(name);
+            check(run.models->has_sequence(name, entry), name + " has an ordinary entrance");
+            generate.strings.emplace_back(entry);
             generate.ints = {int(row - rows.begin()), 100};
             run.engine.messenger().send(run.engine, "MODELCTRL", name, 0, "GENERATE", generate);
             run.step(5);
