@@ -41,8 +41,8 @@ UnsentSave send_unsent_save(const OnlineCard& card, const character_api::Which& 
     std::int64_t play_seconds = state.play_seconds;
     if (const auto server = character_api::parse_character(*look)) {
         if (server->character != of.character || server->box != of.box) return UnsentSave::waits;
-        // (A look may leave the extra form out although the character has it: the server names it only once this login's game
-        // knows it. So such a save is neither sent nor given up here; its box's own load decides.)
+        // (A look names the extra form for a character that had it in a game, while the account has it. Without its name such a save
+        // is neither sent nor given up here; its box's own load decides.)
         if (record->extra && !server->record.extra) return UnsentSave::waits;
         const auto plan = plan_unsent(state, *record, *server);
         if (plan.what == UnsentPlan::What::aside) return aside();

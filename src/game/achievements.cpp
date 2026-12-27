@@ -685,9 +685,20 @@ AchievementProfile::Character& AchievementTracker::character(const AchievementPl
         entry = &it->second;
         fresh = made;
         // (What 0.3.2 kept of box 1's character by its UNIQUE. One that only begins has none: another one's UNIQUE is the same.)
-        if (const auto old = profile_.characters.find(p.unique); fresh && old_entry_ && !begins && old != profile_.characters.end()) {
-            *entry = old->second;
+        // And when 0.3.2 was played in between: it began one in the middle of the story, with what was played there.
+        if (const auto old = profile_.characters.find(p.unique);
+            old_entry_ && !begins && old != profile_.characters.end() && (fresh || !old->second.from_start)) {
+            const auto was = old->second;
             profile_.characters.erase(old);
+            if (fresh) {
+                *entry = was;
+            } else {
+                entry->play_frames += was.play_frames;
+                entry->defeats += was.defeats;
+                entry->assisted |= was.assisted;
+                entry->coop_very_hard |= was.coop_very_hard;
+                entry->beyond_rookie |= was.beyond_rookie;
+            }
             fresh = false;
             dirty_ = true;
         }

@@ -169,6 +169,8 @@ public:
     std::string bring_back_lock(const characters_api::Ended& ended) const;
     void refresh_characters();
     const std::string& characters_error() const { return characters_error_; } // the list did not load
+    // The same for the home page while there is no list, so no "Your characters" ("" when error() says it already).
+    std::string characters_missing() const { return characters_ || characters_error_ == error_ ? std::string() : characters_error_; }
     bool remembered() const { return remembered_; }
     bool busy() const;
     const std::string& busy_text() const { return busy_text_; }

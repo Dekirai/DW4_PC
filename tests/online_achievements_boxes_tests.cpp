@@ -159,6 +159,66 @@ void in_game_times() {
     check(h.sync->tracker().profile().numbered.at(77).play_frames == 1, "a new one starts at nothing");
 }
 
+// 0.3.2 was played in between: it knows no numbers and began an entry by the UNIQUE again, in the middle of the story.
+void in_between_032() {
+    const auto after = [](const std::string& entry) {
+        const Folder folder;
+        std::filesystem::create_directories(folder.path);
+        std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nonline_char " << kKim << " 6000 1 1 0 0 0\n" << entry << "\nend\n";
+        Harness h(playing(folder, 1, kKim));
+        auto step = room_step(0, true);
+        step.players[0].level = 30;
+        for (int i = 0; i < 2; ++i) h.sync->observe(step, {}, AchievementGate::open, false, 1, 0);
+        return h.sync->tracker().profile();
+    };
+    auto profile = after("char 500 3000 2 0 0 1 1");
+    const auto& kim = profile.numbered.at(kKim);
+    check(kim.play_frames == 9002 && kim.defeats == 3 && kim.from_start && !kim.assisted && kim.coop_very_hard && kim.beyond_rookie && profile.characters.empty(),
+          "the time and the defeats in between count: " + std::to_string(kim.play_frames));
+    check(after("char 500 3000 0 0 1 0 0").numbered.at(kKim).assisted, "so do cheats");
+    // One from its start is the character before this one, with the same UNIQUE.
+    profile = after("char 500 3000 2 1 0 0 0");
+    check(profile.numbered.at(kKim).play_frames == 6002 && profile.characters.at(500).play_frames == 3000, "another character's stays its own");
+}
+
+// ... and sent the Numemon without the special ones among them: the server refuses a batch with more special ones than Numemon.
+void special_numemon_after_032() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nstat kills 50\nstat numemon_kills 7\nstat special_numemon_kills 3\n"
+                                                      "stat sent.enemies_defeated 40\nstat sent.numemon_defeated 6\nend\n";
+    auto config = playing(folder, 1, kKim);
+    config.stats_interval = 60;
+    Harness h(config);
+    h.sync->pass(0);
+    h.sync->pass(60);
+    const auto stats = h.take("/stats");
+    const auto d = body(stats.at(0))["deltas"];
+    check(d["enemies_defeated"].i64() == 10 && d["numemon_defeated"].i64() == 1 && d["special_numemon_defeated"].i64() == 1, "at most the batch's Numemon: " + stats[0].request.body);
+    h.reply(stats[0].id, 200, R"({"totals":{},"unlocked":[]})");
+    h.sync->pass(61);
+    h.sync->pass(121);
+    check(h.take("/stats").empty(), "the rest is not owed");
+}
+
+// When the older game sent all Numemon, its special kills must not be attributed to the next box.
+void ordinary_after_032() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary) << "DW4PROFILE 1\nstat numemon_kills 7\nstat special_numemon_kills 3\n"
+                                                      "stat sent.numemon_defeated 7\nstat sent.special_numemon_defeated 1\nend\n";
+    auto config = playing(folder, 2, kLee);
+    config.stats_interval = 60;
+    Harness h(config);
+    check(h.sync->old_stats().empty(), "no empty batch for the previous character");
+    h.sync->pass(0);
+    h.sync->observe(room_step(0, true), std::vector{kill(3)}, AchievementGate::open, false, 1, 1);
+    h.sync->pass(60);
+    const auto stats = h.take("/stats");
+    const auto d = body(stats.at(0))["deltas"];
+    check(d["numemon_defeated"].i64() == 1 && !d.find("special_numemon_defeated"), "an ordinary kill stays ordinary after switching boxes");
+}
+
 // The enemy records 636 and 637: Numemon like the others, and counted once more beside them, in the same batch.
 void special_numemon() {
     const Folder folder;
@@ -200,6 +260,9 @@ int main() {
         box_one_goes_on();
         in_game_times();
         special_numemon();
+        in_between_032();
+        special_numemon_after_032();
+        ordinary_after_032();
     } catch (const std::exception& error) {
         std::cerr << "FAIL: " << error.what() << '\n';
         return 1;

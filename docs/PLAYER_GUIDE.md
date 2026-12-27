@@ -1087,7 +1087,8 @@ skills and boosts of her own.
   progress stays in the file, and back in this version you find her at the
   Digi-Lab as you left her.
 - Save, copy into another box, import, cloud backup and save states all keep her.
-  A save state in which somebody has her needs 0.4.0 or later.
+  A save state in which somebody has her needs 0.4.0 or later: after a finished
+  Normal story that is every new state, whoever is played. Saves work in both.
 - A build without her figure shows her as Agumon and says so.
 
 **Save states.** F5 saves and F9 loads state 1; the Settings tab has four
@@ -1237,7 +1238,8 @@ there do not count. In Barbarian Cave it is the original's own clock.
   nobody can move yet. A server notice or an offer to go along comes first.
 - **Online every game tells its own numbers** (from 0.4.0): the others' rows
   come from their own games, so everybody sees the same table, also when you
-  were on different floors. The longest time counts. Behind the name of
+  were on different floors. The longest time counts: if you follow the others to
+  the next floor, the time you were on your way counts, too. Behind the name of
   somebody who came later stands *joined later*.
 - **A dash** stands for a player whose game does not tell its numbers (0.3.2)
   and of whom this game did not see the whole run: they came later, left for a

@@ -77,7 +77,7 @@ RunStep run_step(const engine::Engine& engine, const AchievementStep& step, cons
         // (Once the server has answered at the way out, the session names the next stage's owner while this one still stands.)
         const auto [member, box] = session->visit_owner();
         if (session->mode() != online::Mode::transition) out.story = std::uint64_t(member) << 8 | box;
-        out.late = session->joined_tick().has_value();
+        if (const auto joined = session->joined_tick()) out.late = true, out.late_tick = *joined;
     }
     // (The rest only where a run can be: the town and the field need none of it.)
     const auto* area = find_area(step.stage);

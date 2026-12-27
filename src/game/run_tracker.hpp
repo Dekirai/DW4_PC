@@ -17,6 +17,9 @@
 // a dungeon somebody else has begun end it without a result. Numbers belong to
 // a member, not to a slot.
 //
+// Online whoever comes to a later floor after the others has missed steps of the
+// group: from the last step before the way there until the JOIN they count too.
+//
 // The own row is always right: what this machine's players do, it simulates.
 // (A catch-up runs without events, but only over ticks the own player did
 // not play: a lost link, an own join, a resync. It stays in its visit: the
@@ -49,6 +52,7 @@ struct RunRow {
     std::uint64_t id = 0; // who it is (RunMember::id)
     bool late = false;    // its own machine came later than the run (joined_later says when that shows)
     bool told = false;    // the numbers are its own machine's (take_totals)
+    std::array<std::int64_t, 3> held{}; // told by a member who came later than the run, not shown yet: damage, defeated, best hit (take_totals)
     bool operator==(const RunRow&) const = default;
 };
 
@@ -84,8 +88,8 @@ struct RunResult {
     std::int64_t best_before = 0; // the one of before, 0: none
 };
 
-// "joined later" belongs behind the row's name: the table is a whole run's, and
-// this member was not there from its start.
+// "joined later" belongs behind the row's name: the table is a whole run's, or
+// that of a visit that was an old one already, and this member came after it began.
 bool joined_later(const RunResult& result, const RunRow& row);
 
 // The rows whose number is the best of its column (bit: the row's index),
@@ -121,6 +125,8 @@ std::optional<RunTotals> own_totals(const RunResult& result);
 // start a machine that joined later gets the whole time: the table is that
 // run's then, the own row the one that joined later (joined_later), and what
 // was counted here for a member who tells nothing is not enough any more: "-".
+// Until such a member tells, "since you joined" stays what was counted here since
+// then, the time as well: the others' own numbers wait in RunRow::held.
 // False, and nothing changes: another
 // dungeon's, or nobody's here but the own player's. RunTracker::update and
 // HudResults::refresh then show the result.
@@ -147,6 +153,8 @@ struct RunStep {
     std::array<RunMember, 4> members{};
     std::uint64_t story{}; // whose story the stage belongs to (online: its owner's key, 0 while the session goes on to the next; offline 0)
     bool late{};           // online: this machine came after the visit's first tick
+    std::int64_t late_tick{}; // `late`: the visit's tick it came at (the group had played so many steps by then)
+    double now{};          // a steady clock's seconds
     bool clean{};          // the visit's flags 100..299 are as its first floor's start script leaves them
     std::int64_t quest_seconds = -1; // the first side quest's own clock (COUNTER 0), -1: none
     bool state_loaded{};   // a save state was loaded in this stage
@@ -198,6 +206,7 @@ private:
     std::optional<Run> run_;
     std::map<std::string, Run> blows_; // this visit's: the run as the last blow on an enemy ("blosso") left it
     std::uint64_t visit_{}, tick_{};
+    double live_at_{};     // RunStep::now of the last live step
     bool counted_ = false; // a live step of this visit was seen
     bool over_ = false;    // this visit had its result
     std::string inside_;   // the dungeon of the last live step, "" in the town and the field

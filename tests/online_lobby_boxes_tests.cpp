@@ -443,6 +443,18 @@ void list_missing() {
     h.pass(6);
     const auto ready = lobby.take_ready();
     check(ready && ready->entry.box == 2, "it asks again and plays the right one");
+    { // Nobody pressed Play: the home page asks again by itself, and says meanwhile why "Your characters" is not there.
+        Harness waits;
+        waits.list_fails = true;
+        waits.login();
+        check(!waits.lobby->shows_boxes() && !waits.lobby->characters_missing().empty() && waits.lobby->error().empty(), "the home page says it");
+        waits.list_fails = false;
+        waits.pass(120);
+        check(waits.lobby->screen() == Screen::home && waits.lobby->shows_boxes() && waits.lobby->characters_missing().empty(), "and has it ten seconds later");
+        waits.queue->sent.clear();
+        waits.pass(300);
+        check(!waits.queue->sent_path("GET", "/online-characters"), "then it asks no more");
+    }
     lobby.session_failed("x");
     h.pass();
     lobby.refresh_characters(); // (its answer comes after the logout's)
@@ -471,6 +483,9 @@ void words() {
     check(plain_name("\xEF\xBC\xAB\xEF\xBC\xA9\xEF\xBC\xAD\xE3\x80\x80") == "KIM" && plain_name("  A b ") == "A b" && plain_name("\xC3\xA4") == "\xC3\xA4" &&
               plain_name("\xEF\xBC") == "\xEF\xBC",
           "names");
+    // The long dash and the middle dot of the name entry's fourth row: no font of the menu has them, so they show and are typed as - and .
+    check(plain_name("\xEF\xBC\xAB\xE3\x83\xBC\xE3\x83\xBB\xEF\xBC\xA9") == "K-.I" && confirms("k-.i", "\xEF\xBC\xAB\xE3\x83\xBC\xE3\x83\xBB\xEF\xBC\xA9"),
+          "the two signs of the name entry");
     check(erase_word("") == "ERASE" && erase_word("\xE3\x80\x80") == "ERASE" && confirms("erase", "") && !confirms("", "") && !confirms("", "KIM"), "ERASE");
     check(confirms("k\xEF\xBD\x89m ", "KIM") && !confirms("KI", "KIM") && !confirms("ERASE", "KIM"), "typed names");
     Box b;

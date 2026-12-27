@@ -36,3 +36,6 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
   skills and boosts are each character's own. Offline she belongs to each save by itself. She has no gestures.
 * A gesture is a picture only. It protects nobody, and walking, fighting or talking ends it.
 * A save of another box that did not reach the server before goes up at your next Play, whichever character you start.
+* Going back to 0.3.2 for a while: your saves work in both, but save states made here after a finished Normal story load
+  only here. With several online characters better stay with 0.4.0: 0.3.2 knows box 1 only, and achievements and counters
+  that another box had not sent yet can get lost there.

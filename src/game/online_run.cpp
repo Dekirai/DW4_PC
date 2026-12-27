@@ -563,16 +563,16 @@ bool OnlineRun::load_character(const std::filesystem::path& online_folder, const
 #endif
     (void)session_->take_staff_applied(); // (a new character sync: the new engine's ops only)
     character_ = std::make_unique<online::CharacterSync>(std::move(config));
+    // (Without a start, too, the player hears what became of a save: take_notices.)
+    const auto failed = [&] {
+        for (auto& told : character_->take_notices()) notices_.push_back(std::move(told));
+        character_.reset();
+        return false;
+    };
     const auto response = http_->wait(http_->submit(online::character_api::get_request(true, character_->which())));
-    if (!character_->enter(response, error)) {
-        character_.reset();
-        return false;
-    }
+    if (!character_->enter(response, error)) return failed();
     // (Stage C: a recovered save's answer and the server's record after it, before the title may load the card.)
-    if (!character_->settle([http = http_.get()](std::uint64_t id) { return http->wait(id); }, error)) {
-        character_.reset();
-        return false;
-    }
+    if (!character_->settle([http = http_.get()](std::uint64_t id) { return http->wait(id); }, error)) return failed();
     return true;
 }
 

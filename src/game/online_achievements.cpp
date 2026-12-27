@@ -43,6 +43,13 @@ OnlineAchievements::OnlineAchievements(std::unique_ptr<api::RequestQueue> queue,
 // The counters are the account's and go on; what the last character of this machine left unsent is that one's.
 void OnlineAchievements::begin_character() {
     auto& stats = tracker_.profile().stats;
+    // Older builds report Numemon but not the special subset. Reconcile this before the first
+    // new kill or a later ordinary Numemon could absorb a special kill from a previous game.
+    const auto& profile = tracker_.profile();
+    const auto owed = std::max<std::int64_t>(0, profile.stat("numemon_kills") - profile.stat("sent.numemon_defeated"));
+    const auto already_counted = profile.stat("special_numemon_kills") - owed;
+    if (already_counted > profile.stat("sent.special_numemon_defeated"))
+        stats["sent.special_numemon_defeated"] = already_counted;
     const auto last = tracker_.profile().stat(kCounting);
     if (last != config_.character && !(last == 0 && config_.box == 1)) {
         if (auto deltas = unsent(); !deltas.empty()) {

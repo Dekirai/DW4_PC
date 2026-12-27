@@ -3,6 +3,7 @@
 #include "presence_data.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <utility>
@@ -64,7 +65,7 @@ std::string run_time_text(std::int64_t milliseconds) {
     return text;
 }
 
-bool joined_later(const RunResult& result, const RunRow& row) { return row.late && result.start == RunStart::from_start; }
+bool joined_later(const RunResult& result, const RunRow& row) { return row.late && result.start != RunStart::since_joined; }
 
 std::string run_number_text(std::int64_t value) {
     std::string text = std::to_string(std::max<std::int64_t>(0, value));
@@ -84,17 +85,22 @@ std::optional<RunTotals> own_totals(const RunResult& result) {
 bool take_totals(RunResult& result, const RunTotals& totals) {
     const auto row = std::find_if(result.rows.begin(), result.rows.end(), [&](const RunRow& r) { return !r.own && r.id != 0 && r.id == totals.member; });
     if (row == result.rows.end() || totals.dungeon != result.dungeon) return false;
-    row->counted = true;
-    row->damage = std::max<std::int64_t>(0, totals.damage);
-    row->defeated = std::max<std::int64_t>(0, totals.defeated);
-    row->best_hit = std::max<std::int64_t>(0, totals.best_hit);
-    row->late = !totals.from_start;
+    const auto show = [](RunRow& r) {
+        r.counted = r.told;
+        r.damage = r.held[0], r.defeated = r.held[1], r.best_hit = r.held[2];
+    };
+    // (In an old visit nobody was there from the start: later than this machine is who was missing here and has the shorter time.)
+    if (result.start != RunStart::not_from_start) row->late = !totals.from_start;
+    else if (!row->told) row->late = !totals.from_start && !row->counted && milliseconds_of(totals.steps) < result.milliseconds;
     row->told = true;
-    if (totals.from_start && result.start == RunStart::since_joined) {
+    row->held = {std::max<std::int64_t>(0, totals.damage), std::max<std::int64_t>(0, totals.defeated), std::max<std::int64_t>(0, totals.best_hit)};
+    if (result.start == RunStart::since_joined) {
+        if (!totals.from_start) return true;
         result.start = RunStart::from_start;
         for (auto& other : result.rows)
-            if (!other.own && !other.told) other.counted = false, other.damage = other.defeated = other.best_hit = 0;
+            if (!other.own) show(other);
     }
+    show(*row);
     result.milliseconds = std::max(result.milliseconds, milliseconds_of(totals.steps));
     return true;
 }
@@ -250,6 +256,7 @@ std::optional<RunResult> RunTracker::observe(const RunStep& step, std::span<cons
     const std::string_view dungeon = area && area->dungeon ? area->dungeon : "";
     const bool arrived = !std::exchange(counted_, true);
     const std::uint64_t before = std::exchange(tick_, step.tick);
+    const double away = step.now - std::exchange(live_at_, step.now);
     const bool outside = std::exchange(inside_, std::string(dungeon)) != dungeon;
     if (dungeon.empty()) {
         if (run_) run_->left = true;
@@ -265,6 +272,8 @@ std::optional<RunResult> RunTracker::observe(const RunStep& step, std::span<cons
         begin(step, dungeon, fresh);
         roster(step, true, false);
     } else if (run_) {
+        // The group fought on while this machine was on its way (its load, the wait for the JOIN), at most since the floor began.
+        if (arrived && step.late) run_->steps += std::clamp<std::int64_t>(std::llround(away * 60000.0 / 1001.0) - 1, 0, std::max<std::int64_t>(0, step.late_tick));
         roster(step, false, !arrived && step.tick != before + 1);
     }
     if (run_) {
