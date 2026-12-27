@@ -7,6 +7,7 @@
 // the input latency statistics, the link quality and the rotated online log
 // of round 62.
 #include "online/leave_combo.hpp"
+#include "online/look.hpp"
 #include "online/net_log.hpp"
 #include "online/net_stats.hpp"
 #include "online/pacing.hpp"
@@ -1743,6 +1744,20 @@ int main(int argc, char** argv) {
         if (args.size() > 1) throw std::runtime_error("usage: dw4_online_wire_tests [--write] [data/online/wire.json]");
         const std::filesystem::path file = args.empty() ? std::filesystem::path(DW4_SOURCE_DIR) / "data/online/wire.json" : std::filesystem::path(args.back());
         contract.load(read_text(file), write);
+        const auto looks = json::parse(read_text(std::filesystem::path(DW4_SOURCE_DIR) / "data/online/looks.json"));
+        check(looks && (*looks)["format"].str() == "dw4-looks/1", "the look contract");
+        const auto& bits = (*looks)["bits"];
+        check(bits["randomizer"].u64() == look::randomizer && bits["extrasSelf"].u64() == look::extras &&
+              bits["firstChoiceSelf"].u64() == look::first_choice && bits["symbol"].u64() == 6 &&
+              bits["colour"].u64() == 56 && bits["floor"].u64() == 192, "public and private look bits");
+        const auto& palette = (*looks)["colours"].items;
+        check(palette.size() + 1 == look::inks.size(), "number of colours");
+        for (std::size_t n = 0; n < palette.size(); ++n) {
+            const auto& entry = palette[n].items;
+            check(entry.size() == 2 && entry[0].str().value_or("") == look::colours[n + 1], "the website's colour names");
+            const auto rgba = std::uint32_t(std::stoul(entry[1].str().value_or("0"), nullptr, 16)) * 256u + 255u;
+            check(rgba == look::inks[n + 1], "exact RGB values used by the shared colour distance tests");
+        }
         pads();
         messages();
         form_permissions();

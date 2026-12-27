@@ -444,6 +444,13 @@ void gesture_buttons() {
     check(ui.wheel[3].id == 12 && ui.wheel[4].id == 12 && ui.wheel[3].playing && ui.wheel[4].playing && ui.wheel[6].id == 1, "the known ones beside them");
     fill(s, 0, true, true, 0, 0);
     check(ui.wheel[0].id == 1 && ui.wheel[0].label == "Victory", "the place filled again");
+    odd.gesture_wheel[0] = 128;
+    fill_gesture_ui(ui, odd, 0, true, true, 0, {}, true, false);
+    check(ui.all.size() == 15 && ui.wheel[0].id == 128 && ui.wheel[0].grey == kGestureBooster, "locked but the choice remains");
+    fill_gesture_ui(ui, odd, 0, true, false, 0, {}, true, true);
+    check(ui.wheel[0].grey.empty() && ui.all.back().id == 130 && ui.all.back().grey.empty(), "extras are usable in fields");
+    fill_gesture_ui(ui, odd, 0, true, true, 0, {});
+    check(ui.all.size() == 12 && ui.wheel[0].id == 128 && ui.wheel[0].grey == kGestureBooster, "offline or LAN does not lose a wheel assignment");
 }
 
 // settings.ini [hud] next_level (the HUD's Next LV line): online when the

@@ -2006,6 +2006,32 @@ Finds are what enemies, chests, crates and barrels leave. An event can be
 limited to some of the four areas. "Normal rates apply here now." then also
 appears when your group leaves them. Quest rewards count everywhere.
 
+### Discord booster looks
+
+Link Discord under **Account > Discord & boost rewards** on the website. If you boost
+the community server, use **Check now** there or wait for the next check. The
+existing 5,000 daily Bits and one-time 200 X-Data for linking with a boost
+keep their usual requirements.
+
+Open **Account > Look** to preview a star or an egg in one of six colours,
+a ring or trail and a short arrival effect. Keep **No look** for a plain
+name. Your public profile can have a frame, a background and a favourite
+Digimon even with a plain name. A private profile hides this on the website.
+In the game, **F1 > Online** opens the same page. The floor and arrival
+effects appear only in the lobby. Other players can hide them and your
+symbol and colour in their chat settings with **Looks of other players**.
+The purple **R** identifies a Randomizer character and stays visible.
+
+While playing online, boosters can also put **Show-off**, **Power Up** and
+**Big Finish** on the [gesture wheel](#gestures), or use `/showoff`,
+`/powerup` and `/bigfinish` in chat. You can play them with **No look**.
+They end by themselves and everyone can see them. The usual restrictions on
+gestures still apply.
+
+Your look and these gestures last until 72 hours after the last confirmed
+boost. Unlinking Discord ends them immediately. Your choices stay saved
+for the next boost. That grace period applies only to appearance and gestures.
+
 ### Chat
 
 Online you can send text and emotes to other players. The game keeps

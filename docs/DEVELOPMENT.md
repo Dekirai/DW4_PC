@@ -1105,6 +1105,29 @@ gesture in the middle, one that never comes shows nothing, and no fingerprint
 knows of either. With `DW4_ONLINE_TRACE` an online session prints
 `gesture ...` for what it sends and `gesture_of ...` for what it hears.
 
+### Online appearance
+
+The wire sends LOOK_OF (0xA3, member and style as two little-endian u32 values)
+and ENTRANCE_OF (0xA4, member as u32). The style uses the masks in
+data/online/looks.json. The two high flags for the gesture grant and the
+first-choice hint belong only to the local member. Both messages are
+informational. A WELCOME clears styles and queued entrances. Chat lines keep
+the public style as it stood when the line arrived.
+
+LobbyLooks appends a single depth-tested streamed mesh before rendering.
+The own position and the visible remote figures are independent of labels.
+The renderer can skip the mesh completely. It never writes to the engine,
+input, saves or snapshots. The gesture loader opens s_ only for Show-off and
+Power Up. It samples scene rotations by bone name, discards scene travel
+and keeps the base form's bone lengths. Big Finish uses the existing p_ clips.
+
+The tests online_wire, online_session, chat, labels, ghosts, gestures,
+gesture_pose, gesture_name, menu_ops and online_website cover these paths.
+For manual comparison use two local clients in stagML11. Turn off name
+tags on the second one, move both across the steps and repeat with
+[hud] other_looks disabled on only one client. An arrival should play once.
+A warp must cut the trail. Compare the net fingerprints again in a field.
+
 ### Discord Rich Presence
 
 The program talks to the Discord app over its local pipe (`discord-ipc-0..9`)

@@ -528,6 +528,15 @@ void name_colours() {
     };
     const std::array<float, 3> own{1.0f, 0.92f, 0.55f}, party{0.45f, 0.95f, 0.45f}, friends{0.55f, 0.78f, 1.0f}, staff{1.0f, 0.80f, 0.20f},
         white{1.0f, 1.0f, 1.0f};
+    OverheadLabel decorated;
+    decorated.style = 0x53;
+    check(label_name_colour(decorated) == std::array<float, 3>{96 / 255.0f, 192 / 255.0f, 168 / 255.0f}, "Jade with both marks");
+    for (int flag : {1, 2, 4, 7}) {
+        decorated.relation = std::uint8_t(flag);
+        check(label_name_colour(decorated) == colour_of(false, flag), "known relations keep their colours");
+    }
+    decorated.own = true;
+    check(label_name_colour(decorated) == own, "own tag stays yellow");
     check(colour_of(true, 0) == own && colour_of(true, 7) == own, "the own name: pale yellow");
     check(colour_of(false, 2) == party && colour_of(false, 7 | 8) == party, "a party member's: green first");
     check(colour_of(false, 1) == friends && colour_of(false, 5) == friends, "a friend's: blue");
