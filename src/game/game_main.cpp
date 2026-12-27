@@ -2965,7 +2965,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // into their own list.
         auto randomized = [&] {
             const auto& cheats = engine.cheats();
-            return cheats.randomizer.active();
+            return cheats.randomizer.active() || (online && online->room().settings.run.active());
         };
         // The Digimon Lexicon and the results after a boss, after every step
         // this machine's players play themselves (offline and on LAN every

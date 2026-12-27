@@ -137,7 +137,7 @@ StageMonsters stage_monsters(const Engine& engine) {
 const char* entry_sequence(std::string_view model) {
     if (model == "e_blosso" || model == "e_mammos" || model == "e_skulgrey" || model == "e_anomalo" ||
         model == "e_diabolo" || model == "e_ldknight") return "SQ_NENTR";
-    return model == "e_mecha4" || model == "e_mecha5" || model == "e_pharaoh" ? "SQ_NENTR" : "SQ_ENTR";
+    return randomizer::entry_sequence(model);
 }
 } // namespace
 

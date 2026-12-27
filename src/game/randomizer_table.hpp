@@ -2,7 +2,7 @@
 
 // The randomizer's options, presets and sentences for players: one table for
 // the game's menus and the website. The numbers are those of
-// dw4/engine/randomizer_options.hpp. data/randomizer/options.json is this table
+// dw4/engine/randomizer_options.hpp. data/online/randomizer_options.json is this table
 // written out (dw4_randomizer_table_tests --export FILE); a ctest compares the
 // two byte for byte.
 //
@@ -65,7 +65,7 @@ std::string fill(std::string_view text, std::string_view host, int box = 0);
 // `world_only` for the question before a host's game.
 std::string list(std::uint32_t set, bool world_only);
 
-// data/randomizer/options.json.
+// data/online/randomizer_options.json.
 std::string json();
 
 } // namespace dw4::game::randomizer_table

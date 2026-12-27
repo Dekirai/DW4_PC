@@ -12,7 +12,7 @@ add_test(NAME randomizer_loot COMMAND dw4_randomizer_loot_tests "${CMAKE_CURRENT
 # The options as numbers and the table of their names and texts, which the website reads as a file.
 add_executable(dw4_randomizer_table_tests tests/randomizer_table_tests.cpp src/game/randomizer_table.cpp)
 target_include_directories(dw4_randomizer_table_tests PRIVATE src/game include)
-add_test(NAME randomizer_table COMMAND dw4_randomizer_table_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/randomizer/options.json")
+add_test(NAME randomizer_table COMMAND dw4_randomizer_table_tests "${CMAKE_CURRENT_SOURCE_DIR}/data/online/randomizer_options.json")
 
 # Every arrangement of the dungeon entrances can be finished: a calculation over the campaign driver's lists.
 add_executable(dw4_randomizer_solver_tests tests/randomizer_solver_tests.cpp src/game/campaign.cpp src/game/test_path.cpp)

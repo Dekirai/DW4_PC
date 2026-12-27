@@ -3,7 +3,7 @@
 // The randomizer's rules and options as numbers: what a Randomizer Digimon is
 // created with, what a host's game sends to its guests. Header only and
 // without an engine. The names and texts for players are the table of
-// src/game/randomizer_table.hpp; data/randomizer/options.json has both for
+// src/game/randomizer_table.hpp; data/online/randomizer_options.json has both for
 // the website.
 #include <cstdint>
 

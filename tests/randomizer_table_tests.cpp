@@ -2,7 +2,7 @@
 // the table of their names and texts (src/game/randomizer_table.hpp), without
 // an engine: which runs are taken and which refused, bit by bit; that the
 // table names every way of playing exactly once and in words the players
-// know; and that data/randomizer/options.json (argument 1) is the table
+// know; and that data/online/randomizer_options.json (argument 1) is the table
 // written out.
 //   dw4_randomizer_table_tests --export FILE   writes the file anew
 #include "randomizer_table.hpp"
@@ -149,7 +149,7 @@ void golden(const std::string& path) {
     std::ifstream in(path); // (text mode: a checkout with CR line ends reads the same)
     check(bool(in), "no file " + path);
     const std::string text{std::istreambuf_iterator<char>(in), {}};
-    check(text == table::json(), "data/randomizer/options.json is the table (regenerate: dw4_randomizer_table_tests --export FILE)");
+    check(text == table::json(), "data/online/randomizer_options.json is the table (regenerate: dw4_randomizer_table_tests --export FILE)");
     check(text.find("\"options\": 281") != std::string::npos, "with the numbers of the presets");
 }
 } // namespace
@@ -166,7 +166,7 @@ int main(int argc, char** argv) {
         runs();
         words();
         lists();
-        if (argc < 2) throw std::runtime_error("argument 1: data/randomizer/options.json");
+        if (argc < 2) throw std::runtime_error("argument 1: data/online/randomizer_options.json");
         golden(argv[1]);
     } catch (const std::exception& error) {
         std::cerr << "randomizer table test failed after " << checks << " checks: " << error.what() << '\n';

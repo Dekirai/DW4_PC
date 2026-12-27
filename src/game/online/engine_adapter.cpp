@@ -343,6 +343,8 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
         // Check the relay's grant before discarding the local engine. The
         // decoder has already checked rows against the mask in the bytes.
         if (!snapshot.online.enabled) return false;
+        // A remote state must match this visit, even if the embedded preset is valid on its own.
+        if (!rules && snapshot.cheats.randomizer != e().cheats().randomizer) return false;
         if (rules) {
             // Only our local fallback has replacement rules. It can receive
             // a new grant, but no revoked row may enter a new visit.

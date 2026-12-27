@@ -2879,8 +2879,8 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
         }
         ram.turn_rate_y = map.f32(6);
         float outside = map.f32(5);
-        if (engine.cheats().randomizer.rules == randomizer::kRulesPlaces && mode != "WPOS" && !ram.staff_spawned &&
-            engine.randomizer_donor(ram.info_name))
+        if (mode != "WPOS" && (ram.staff_spawned ||
+            (engine.cheats().randomizer.rules == randomizer::kRulesPlaces && engine.randomizer_donor(ram.info_name))))
             outside = randomizer::borrowed_range2(engine.stage_name(), outside);
         const std::uint16_t band = best < map.f32(3) ? 7 : best < map.f32(4) ? 8 : best < outside ? 9 : 10;
         const auto entries = map.list(band);

@@ -96,7 +96,7 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
         http.set_token(token);
         if (!online::save_token(token_folder, server, options.user, token)) std::cout << "online: the login could not be remembered\n";
     }
-    // What is in the box; an empty one is taken first (0.4.0; with one character per account box 1 may stay empty, as before).
+    // Command-line play explicitly takes a normal character, including a first box.
     namespace chars = online::characters_api;
     const auto list_response = http.wait(http.submit(chars::list_request()));
     const auto list = chars::parse_list(list_response);
@@ -105,7 +105,7 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
         return std::nullopt;
     }
     std::int64_t character = list->boxes[std::size_t(options.box - 1)].character;
-    if (!character && chars::shows_boxes(*list)) {
+    if (!character) {
         const auto taken = http.wait(http.submit(chars::take_request(options.box)));
         const auto box = chars::parse_box(taken);
         if (!box) {
