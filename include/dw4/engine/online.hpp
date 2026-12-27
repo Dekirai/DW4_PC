@@ -180,8 +180,8 @@ inline constexpr int kSpawnMaxCount = 5, kSpawnMaxAlive = 10;
 // not_here's value while a boss stands (above the monsters' 30 bits).
 inline constexpr std::int32_t kSpawnBossHere = 1 << 30;
 // The mark of a spawned monster (ModelRam::staff_spawned): 0 not spawned by
-// staff, 1 spawned and on the ground, 1 + n in the air for n steps. After
-// kSpawnAirborneTicks of them the monster goes, so its model is free again for
+// staff, 1 alive on the ground, 1 + n airborne or at zero HP for n steps.
+// After kSpawnAirborneTicks of them the monster goes, so its model is free for
 // the stage's own waves; the mark never passes kSpawnMarkMax.
 inline constexpr std::uint16_t kSpawnAirborneTicks = 360, kSpawnMarkMax = 1 + kSpawnAirborneTicks;
 // Whether an op 18 has one of the allowed sets of numbers (any other set is
