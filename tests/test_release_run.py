@@ -205,6 +205,16 @@ class ReleaseRunTest(unittest.TestCase):
         self.assertEqual(failed, ['Kuzuhamon model'])
         self.assertIn(self.model, checks['Kuzuhamon model'])
 
+    def test_local_release_refuses_a_github_build_claim(self):
+        path = os.path.join(self.repo, 'docs', 'changelog', '0.9.1.txt')
+        write(path, read(path) + '* Both programs were built by\n  GitHub from the public code.\n')
+        self.commit()
+        failed, checks = self.run_release()
+        self.assertEqual(failed, ['changelog'])
+        self.assertIn('-FromGitHub', checks['changelog'])
+        # The same notes pass the hosted-build check. The synthetic checkout has no tag.
+        self.assertEqual(self.run_release('-FromGitHub', '-Gh', self.gh)[0], ['GitHub tag'])
+
     def test_a_release_built_by_github(self):
         run = lambda *more: self.run_release('-FromGitHub', '-Gh', self.gh, *more)
         failed, checks = run()

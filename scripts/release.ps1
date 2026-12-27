@@ -712,6 +712,10 @@ if ($hasChangelog) {
     # (Its first line names the release; the run writes its own date there: scripts\release_notes.ps1.)
     $changelogText = Get-Content -Raw -Encoding UTF8 -LiteralPath $changelogSource
     $changelogProblem = Get-ChangelogHeadProblem $changelogText $release
+    # The footer describes the actual build. The same draft can also appear on the website.
+    if (-not $changelogProblem -and -not $FromGitHub -and $changelogText -match '\bbuilt\s+by\s+GitHub\b') {
+        $changelogProblem = 'Remove the "built by GitHub" claim for a local build. It requires -FromGitHub.'
+    }
     Add-Check 'changelog' (-not $changelogProblem) "docs\changelog\$release.txt$(if ($changelogProblem) { ": $changelogProblem" } else { ": its first line gets the date of the run ($(Get-Date -Format 'dd.MM.yyyy') today)" })"
 } elseif (-not $TestSign) {
     Add-Check 'changelog' $false "docs\changelog\$release.txt: missing (the release notes in English, committed with the release)"

@@ -78,11 +78,12 @@ translation) replaces a `game.tsv` of your own there: copy yours elsewhere
 first. When the online server needs a newer version, the game says *Update
 required*.
 
-**The file `kuzuhamon.dw4form`** is the model of Kuzuhamon Maid Mode. It is not
-in the zip: the game downloads it once from its release and keeps it beside
-`DW4_PC.exe`. With the updates switched off, take it from the release's
-*Assets* and put it there yourself. Without it everything works, only she looks
-like Agumon. The Android version has it inside.
+**Kuzuhamon Maid Mode's model** is included in the Windows and Android
+programs built locally for release. If a release instead lists
+`kuzuhamon.dw4form` among its *Assets*, the Windows game downloads that file
+once and keeps it beside `DW4_PC.exe`. If updates are off, download it from
+that same release and put it there yourself. Until the model is available,
+she looks like Agumon. The Android version includes the model in either case.
 
 **Uninstalling.** Back up `saves\`, then delete the folder.
 
@@ -1533,6 +1534,10 @@ An account can have up to **four online characters**, one per box. Each has
 its own form and level, items, bank, Bits and story. Friends, party, chat,
 achievements and quests belong to the account and stay the same whichever you
 play; a quest's or Discord's reward is paid once, to one of them.
+
+When 0.4.0 launches, you can still play your first character as usual. The
+server will open the other three boxes after the initial rollout. The menu
+below appears once the additional boxes open.
 
 *Your characters* on the home screen (also under *Account*, and on the second
 screen of a handheld) lists the boxes:
