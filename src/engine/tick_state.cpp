@@ -506,7 +506,8 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
         if (rules.enabled != online_.enabled || rules.kuzuhamon != mask || (rules.kuzuhamon & ~rules.present))
             throw TickStateError("engine", "unapproved extra Digimon permissions");
         const auto& run = incoming_cheats.randomizer;
-        if (rules.enabled && randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none)
+        if (rules.enabled && (run != cheats_.randomizer ||
+                              randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none))
             throw TickStateError("engine", "invalid randomizer world in online tick state");
         cheats_ = incoming_cheats;
         online_ = std::move(incoming);

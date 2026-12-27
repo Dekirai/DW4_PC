@@ -958,12 +958,12 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
     soft(swapped(guest) == host_swapped, what + std::to_string(swapped(guest)) + " shuffled waves at the guest, " + std::to_string(host_swapped) + " at the host");
     soft(guest_enemies == host_enemies, what + "other enemies at the guest:" + guest_enemies + " | host:" + host_enemies);
     soft(equal == prints.size(), what + "the fingerprints differ from step " + std::to_string(equal + 1) + " on");
-    // Refuse the character's start weapon in a world checkpoint, unknown
-    // flags and a non-empty timed run. None may change the live rules.
+    // Refuse another valid world, a character's start weapon, unknown flags
+    // and a non-empty timed run. None may change the live rules.
     constexpr std::array<std::uint8_t, 9> marker{0x92, 0x10, 0, 0, 2, 25, 0, 0, 0};
     const auto at_run = std::search(state.begin(), state.end(), marker.begin(), marker.end());
     check(at_run != state.end() && state.end() - at_run >= 15, what + "the world alone is in the tick state");
-    for (const int index : {6, 8, 11}) {
+    for (const int index : {0, 5, 6, 8, 11}) {
         auto bad = state;
         bad[std::size_t(at_run - state.begin()) + std::size_t(index)] = 1;
         bool refused = false;

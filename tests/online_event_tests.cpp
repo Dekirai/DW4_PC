@@ -446,8 +446,12 @@ void drops(Rig& rig) {
         check(item && item->item_bits_rate == (source.table != 1 || item->item_record > 3 ? 100 : item->item_record == 0 ? 300 : 250),
               "Bits and X-Data carry their rate, nothing else does");
     }
-    // No list here has a status up: the randomizer's permutation of insItem
-    // makes one of the Bits.
+    // Rules 2 keep Bits and their event multiplier on a real drop.
+    rig.engine.cheats().randomizer = {77, randomizer::kRulesPlaces, randomizer::option::loot_places};
+    const auto* bits = rig.kill(kFirst, 1500, 0, {.bits = 300, .xdata = 250});
+    check(bits && bits->item_table == 1 && bits->item_record == 0 && bits->item_bits_rate == 300, "a place shuffle keeps Bits and the event rate");
+    // No list here has a status up. Use the old table shuffle only as a
+    // test fixture to produce one from the same Bits roll.
     for (std::uint32_t seed = 1; seed <= 1000; ++seed) {
         rig.engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(seed, true, 0, 0);
         const int record = GeneraterManager::randomized_record(rig.engine, "insItem", 0);

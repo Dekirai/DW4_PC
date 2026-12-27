@@ -537,6 +537,9 @@ void active_runs(const std::filesystem::path& data) {
     engine.cheats().randomizer = {};
     check(hash != engine.net_fingerprint(), "a different world changes the peer check");
     sys->create_player(engine, 0);
+    check(weapons() == own, "an online direct start never depends on private creation options");
+    sys->direct_start = false; // a real new character at the title
+    sys->create_player(engine, 0);
     check(weapons() == initial, "a randomizer character in an original world gets its own weapons");
     check(engine.set_creation_run({}), "normal character selected");
     engine.cheats().randomizer = full.world();

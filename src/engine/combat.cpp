@@ -835,7 +835,12 @@ void GameSystem::create_player(Engine& engine, int slot) {
     std::array<int, 3> weapons{};
     for (std::size_t i = 0; i < weapons.size(); ++i)
         weapons[i] = db->number("shinka", stats.species, initial[i]).value_or(0);
-    if (const auto run = engine.creation_run(); run.starts()) weapons = randomizer::start_weapons(run.seed, weapons[0]);
+    // WELCOME belongs to one character. A shared stage, or a direct
+    // stage start replayed by a future guest, must never use this
+    // machine's private run to synthesize a player's equipment. A real
+    // online character is created alone, before its record is shared.
+    const bool own_creation = !engine.online().enabled || (!direct_start && !engine.online_shared());
+    if (const auto run = engine.creation_run(); own_creation && run.starts()) weapons = randomizer::start_weapons(run.seed, weapons[0]);
     for (int i = 0; i < 3; ++i) {
         ItemDevice weapon;
         weapon.record = weapons[std::size_t(i)];

@@ -625,6 +625,32 @@ sources. Quest dungeons, the fortress and boss rooms draw independently.
 The other seven equipment groups and the start weapons use separate
 draws. Rules 1 never consult this table.
 
+The pre-release comparison used seeds 1 through 10,000 and all three
+difficulties together, from 63,506 equipment lists in 243 files. Each
+range is the total selling price relative to the original game.
+
+| Players | Before grouping the Core draws | Rules 2 |
+|---|---|---|
+| 1 | 95.7–103.7% | 96.7–102.8% |
+| 2 | 94.9–104.0% | 96.1–103.6% |
+| 3 | 95.1–104.0% | 96.2–103.4% |
+| 4 | 95.9–103.5% | 96.8–102.7% |
+
+One seed used to fall below 95% with two players. All sampled totals now
+fall within 95–105%. A single difficulty can vary more, from 94.0% to
+105.3% in this sample. The measured shares by weapon skill were Blunt
+21.02%, Slash 20.89%, Stab 21.09%, Bash 20.96%, Shot 8.04% and Crush
+8.00%. Shot and Crush have only heavy lines. The largest relative
+difference from even draws within the light and heavy groups was 0.82%
+for a skill. In 81,920 paired equipment rolls every colour, rank and
++value was identical. These checks cover loot rolls and generator
+weights, independent of how often players visit each area.
+
+For a quick join check use `dw4_tick_state_tests DATA --randomizer`.
+The guest rebuilds a Full host's stage without the host's character
+options and compares 300 steps. A checkpoint cannot supply another
+world even when its options would be legal in some other game.
+
 `DW4_TRACE_ENEMIES=1` (test runs, `enemy_watch.hpp`) looks every generated enemy
 up in the scene after each step and prints one `watch` line per life: how many
 frames it had no body to be seen, in which sequence and why (`not-in-scene`,

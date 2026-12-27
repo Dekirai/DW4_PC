@@ -258,6 +258,9 @@ struct Rig {
     // Back to the start with these rates.
     void begin(const BonusRates& rates, int level) {
         engine.request_stage({}); // (the script of a cleared wave may have asked for one)
+        // A previous trial can have supplied a different world. Restore
+        // the authority of the original room before applying its checkpoint.
+        engine.cheats().randomizer = {};
         engine.apply_tick_state(start);
         sys->players[0].stats.level = level;
         engine.set_bonus_rates(rates);
@@ -694,7 +697,7 @@ void details(Rig& rig, const Row& row, int difficulty) {
     const auto frozen_plain = last(false, frozen);
     paid(rig, frozen_plain, last(true, frozen), row, difficulty, at, "a frozen generator");
     // The randomizer swaps the game's own drops, never the boss's.
-    const auto swapped = [&] { rig.engine.cheats().randomizer = dw4::engine::randomizer::legacy_run(77, true, 0, 0); };
+    const auto swapped = [&] { rig.engine.cheats().randomizer = {77, randomizer::kRulesPlaces, randomizer::option::loot_places}; };
     const auto swapped_plain = last(false, swapped);
     paid(rig, swapped_plain, last(true, swapped), row, difficulty, at, "with the randomizer");
     // Every line comes up.
