@@ -1,13 +1,15 @@
 Changelog (dd.mm.yyyy) - DW4_PC 0.4.0
 
-The game's own version is 0.57.0, with online protocol 62 and LAN version 52. Online you can also play with friends who
-still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every device. Older saves load as they are.
+The game's own version is 0.57.0, with online protocol 62 and LAN version 52. You can play online with friends on
+0.3.2 and 0.3.3. They will only see features supported by their version. LAN needs 0.4.0 on every device. Older saves
+load as they are.
 
 ## New
-* Up to four online characters. Your account has four boxes, as a memory card has: each holds a Digimon with its own
-  form, level, items, bank, Bits and story. Your characters on the online screen (F1 and the controller menu) shows them
-  all: play one, start a new one, or erase one. An erased character can be brought back for 30 days. Your friends,
-  party, achievements and quests belong to the account and stay the same whichever you play.
+* Up to four online characters. At launch you keep playing with one character as before. We plan to open the other
+  three boxes after a day or two of stable play. When they open, choose Your characters on the online screen in F1
+  or the controller menu to play, create or erase a character. You have 30 days to bring back an erased character.
+  Each Digimon has its own form, level, items, bank, Bits and story. Friends, party, achievements and quests stay
+  with your account.
 * Gestures. Hold D-pad Up (keyboard: B), tilt the right stick or move the mouse, and let go: your Digimon waves,
   dances, spins and more, twelve in all, four of them in the lobby only. Everybody where you are sees it, online, in LAN
   games and at the same screen. The wheel's eight places, its button and its key are yours to choose in F1 > Gestures,
@@ -18,16 +20,13 @@ still have 0.3.2; what is new here they do not see. LAN needs 0.4.0 on every dev
 * Best times. The results after a boss now tell you when you beat your best time and by how much, and F1 > Achievements >
   Results lists your best times on this device for each dungeon, difficulty and number of players.
 * Online the results after a boss show everybody's numbers from their own game: the table is the same for the whole group,
-  also when you were on different floors. For a friend with 0.3.2 a dash may stand.
+  also when you were on different floors. You may see a dash for a friend on 0.3.2 or 0.3.3.
 
 ## Changed
 * Online there is no randomizer for now: the switch under Online > Settings is gone, and the dungeons and enemies are the
   original's for everybody. With several characters it belongs to one of them: a later version offers it when you make a new
   Digimon, and it then stays with that Digimon. Offline and LAN games keep the randomizer as it was.
 * In the four towns the other players stand relaxed, as your own Digimon does. Until now they stood ready to fight.
-* The programs for Windows and Android are now built by GitHub from the public source code, and you can check that yours is
-  one of them (player guide, "Is my download the real one?"). The figure of Kuzuhamon Maid Mode is a file of its own on
-  Windows, kuzuhamon.dw4form: the check for updates downloads it once, until then she looks like Agumon.
 
 ## Good to know
 * You can play one character at a time, also on two devices: the one you start last goes on, and the other game says why
