@@ -34,6 +34,10 @@ public:
     }
     std::uint32_t next() const { return next_; }
 
+    // A picture between two ticks may see a change no tick of its own can
+    // take (Frontier). Remember it as sample() would with a full delay line.
+    void take(const WirePad& own);
+
     // The sample taken for `tick`: hand_out(tick, pad) for every tick up to
     // tick + delay that has no pad yet (none after the delay shrank).
     template <class F> void sample(std::uint32_t tick, int delay, const WirePad& own, F&& hand_out) {
@@ -63,7 +67,6 @@ private:
     static constexpr std::size_t kButtons = 16;
     static constexpr std::size_t kKept = 64; // pads kept for take_back (the delay is 15 at most)
 
-    void take(const WirePad& own);
     WirePad give(const WirePad& own);
 
     struct Stick {

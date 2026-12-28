@@ -18,7 +18,7 @@
 // One pass of the host, in this order:
 //
 //   const auto plan = frontier.pass({elapsed, sealed});
-//   for (const auto& own : frontier.sample(pad)) send INPUT;
+//   for (const auto& own : frontier.sample(pad)) send INPUT (a backlog: late() first);
 //   if (plan.confirm > 0) {
 //       if (frontier.guessing()) { restore the engine; frontier.restored(); }
 //       run plan.confirm sealed ticks, frontier.confirm(...) after each; commit;
@@ -26,13 +26,14 @@
 //   while (const auto guess = frontier.next_guess(the hold of the state the engine shows)) run guess->pads;
 //   frontier.end_pass(ms);
 #include "pacing.hpp"
-#include "pad_wire.hpp"
+#include "pad_stream.hpp"
 #include "rollback_line.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -42,7 +43,7 @@ inline constexpr int kMaxInputDelay = 15;   // DELAY and JOIN_REQ: 1..15
 inline constexpr int kMaxDepth = 15;        // guessed ticks on the screen at most (250 ms)
 inline constexpr int kFreeRunTicks = 30;    // the clock without a sealed tick: half a second, then it waits
 inline constexpr int kSlewTicks = 8;        // p, and the lead of the pads when the delay falls: a tick per this many
-inline constexpr int kKeptFields = 8;       // so long a button that was down while no pad was due waits for the next pad
+inline constexpr int kKeptFields = 8;       // how long to remember a pass with no pad due while the clock stands
 inline constexpr std::size_t kOwnPads = 64; // more than kFreeRunTicks + kMaxInputDelay, the farthest pad sent ahead
 
 // Why the picture may not go past the state the engine shows: the next step would do what a restore must not repeat, or
@@ -166,10 +167,16 @@ public:
         std::uint32_t passed{};  // the ticks the clock passed in this pass
     };
     Plan pass(const Pass& pass);
-    // The pads to send now, in order; the pad read in this pass goes into each, once decided and never read again. A button
-    // that was down while no pad was due goes with the next one, unless that is long ago (kKeptFields). `upto`: only what is
-    // due up to this clock tick (without rollback, once in each step).
+    // Pass the own slot of each incoming SEALED to PadStream as it comes in,
+    // before sampling a backlog, even if the tick will run much later.
+    void sealed_pad(std::uint32_t tick, const WirePad& pad) { stream_.sealed(tick, pad.buttons); }
+    // The pads to send now, in order. With rollback, sample every pass (even
+    // if plan.confirm is zero). Without it, sample once per step with its tick
+    // in upto. A shrinking delay can leave no pad due in that step.
     std::vector<OwnPad> sample(const WirePad& live, std::uint32_t upto = 0xFFFFFFFFu);
+    // Session's backlog flush: the same contiguous batch as on the wire, or
+    // a single pad after the batch. Keep the final buttons for guesses too.
+    void late(std::uint32_t first, std::span<WirePad> pads);
 
     bool guessing() const { return live_ > confirmed_; } // the engine shows a guess
     void restored();                                     // it is back at confirmed()
@@ -218,13 +225,11 @@ private:
     void pass_ticks(int ticks);
     void want_pads(std::uint32_t tick);
     void apply_delays(std::uint32_t passed); // those before the tick `passed`
-    void apply_delay(int delay, std::uint32_t at);
-    void add_dues(std::uint32_t end, bool repeat, std::uint32_t at);
+    void add_dues(std::uint32_t end, std::uint32_t at);
     void slew(double fields);
     std::uint32_t due_end() const; // one past the last tick the clock wants a pad for
     std::uint32_t due_shown() const;
     double behind() const; // how far behind the clock the picture belongs where nothing is guessed
-    std::uint16_t take_kept();
     WirePad own_pad(std::uint32_t tick, const WirePad& otherwise) const;
 
     bool rollback_;
@@ -262,15 +267,19 @@ private:
 
     struct Due {
         std::uint32_t tick{}, at{}; // (at: the clock tick it is due with)
-        bool repeat{};
     };
     std::vector<Due> dues_;
     std::uint32_t sampled_to_{};
     int fields_{};               // the whole fields that went by with this pass
     double beat_{};
-    WirePad last_own_{};
-    std::uint16_t kept_{};       // buttons read while no pad was due: they go with the next one
-    std::array<double, 16> kept_at_{}; // ... and when each was down last (time_)
+    PadStream stream_; // as in Session: the clock decides when, the stream decides what
+    // The clock can stop (no SEALED). Only recent samples go into the stream
+    // when it starts again. Repeating an unchanged sample refreshes its age.
+    struct Waiting {
+        double at{};
+        WirePad pad;
+    };
+    std::vector<Waiting> waiting_;
 
     struct Slot {
         std::uint32_t tick = 0xFFFFFFFFu;

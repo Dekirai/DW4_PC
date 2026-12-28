@@ -6,6 +6,7 @@
 #include "dw4/engine/sound_step.hpp"
 #include "online/confirmed_facts.hpp"
 #include "online/frontier.hpp"
+#include "online/pad_stream.hpp"
 #include "online/rollback_line.hpp"
 
 #include <algorithm>
@@ -396,13 +397,17 @@ struct Today {
     int delay = 5;
     std::uint32_t tick = 0, input_next = 0;
     WirePad last;
-    std::uint16_t skipped = 0;
+    PadStream pads;
     std::map<std::uint32_t, int> delays;
     std::vector<OwnPad> sent;
 
-    void send(const WirePad& pad) { sent.push_back({input_next++, pad}); }
+    void send(std::uint32_t at, const WirePad& pad) {
+        check(at == input_next++, "the reference session sends in order");
+        sent.push_back({at, pad});
+    }
     void begin() {
-        for (int k = 0; k < delay; ++k) send(last);
+        pads.start(input_next, last);
+        pads.sample(input_next, delay - 1, last, [&](std::uint32_t at, const WirePad& pad) { send(at, pad); });
     }
     int steps(double elapsed, std::uint32_t sealed, bool ends) {
         int due = pace.due_steps(elapsed, sealed - tick);
@@ -413,19 +418,13 @@ struct Today {
         if (joins) {
             member = true;
             input_next = tick + 1;
-            for (int k = 0; k < delay; ++k) send(last);
+            begin();
         }
-        if (const auto d = delays.find(tick); member && d != delays.end()) {
-            for (int k = delay; k < d->second; ++k) send(last);
-            delay = d->second;
-        }
+        // Session::step_pads since 0.5.0. DELAY applies to this sample, and
+        // PadStream sees it even when the step has no free tick of its own.
+        if (const auto d = delays.find(tick); member && d != delays.end()) delay = d->second;
         if (member) {
-            if (input_next > tick + std::uint32_t(delay)) skipped = std::uint16_t(skipped | own.buttons);
-            while (input_next <= tick + std::uint32_t(delay)) {
-                WirePad pad = own;
-                pad.buttons = std::uint16_t(pad.buttons | std::exchange(skipped, std::uint16_t(0)));
-                send(pad);
-            }
+            pads.sample(tick, delay, own, [&](std::uint32_t at, const WirePad& pad) { send(at, pad); });
             last = own;
         }
         ++tick;
@@ -491,6 +490,133 @@ void same_as_today() {
             check(frontier.input_next() == today.input_next || !today.member, "the next pad");
         }
         check(today.tick > 100 || end < 200, "it ran");
+    }
+}
+
+// A backlog runs in one pass. Check literal pad values as well as comparing
+// against the current session above: no shared implementation as the oracle.
+void pad_edges() {
+    constexpr WirePad pressed{kPress, 62, -10, -5, -63};
+    constexpr WirePad again{kPress};
+    constexpr WirePad new_pad{0x0200, 0, 50, -60, 0};
+    Frontier f(false);
+    f.begin({0, 6, 0, true, {0b11, {}}});
+    (void)f.fill({});
+    check(f.sample(pressed).empty(), "a pass without a delayed step does not read a pad");
+    f.delay_event(0, 2);  // no free ticks in steps 0..3
+    f.delay_event(8, 5);  // ticks 10..13 get the sample of step 8
+    f.delay_event(9, 1);
+    f.delay_event(10, 3); // tick 13 has a pad already
+    const auto plan = f.pass({kFieldSeconds, 14});
+    check(plan.backlog && plan.confirm == 13, "all steps of the backlog, except the playout tick");
+    for (int k = 0; k < plan.confirm; ++k) {
+        const auto tick = f.confirmed();
+        WirePad pad;
+        if (tick == 0) pad = pressed;
+        if (tick == 2) pad = again;
+        if (tick == 8) pad = new_pad;
+        const auto sent = f.sample(pad, tick);
+        if (tick < 4 || tick == 9 || tick == 10) {
+            check(sent.empty(), "there is no free tick to send");
+        } else if (tick == 8) {
+            check(sent == std::vector<OwnPad>{{10, new_pad}, {11, new_pad}, {12, new_pad}, {13, new_pad}},
+                  "a rise fills the gap with this step's buttons and sticks");
+        } else {
+            const WirePad want = tick == 4 ? pressed : tick == 6 ? again : WirePad{};
+            check(sent == std::vector<OwnPad>{{tick + (tick < 8 ? 2u : 3u), want}},
+                  "both stick flicks and two button edges, one change per tick");
+        }
+        f.confirm({0b11, {}}, false);
+    }
+    f.end_pass(0);
+    check(f.input_next() == 16 && !f.guessing(), "a rise after a fall sent no extra pads");
+}
+
+// The group saw the first press, then let go while this game stalled. A
+// packet of late pads must not start that press again. The sticks and a new
+// press remain, including in the ring from which LEAD_FROM plays.
+void late_pads() {
+    constexpr WirePad held{kPress};
+    constexpr WirePad both{kPress | 0x0200, 60, 0, 0, -60};
+    constexpr WirePad second{0x0200, 60, 0, 0, -60};
+    Frontier f(false);
+    f.begin({100, 2, 0, true, {0b11, {}}});
+    (void)f.fill(held);
+    f.sealed_pad(100, held);
+    f.sealed_pad(101, {});
+    f.sealed_pad(100, held); // a duplicate cannot put the button back down
+    for (std::uint32_t t = 102; t < 110; ++t) f.sealed_pad(t, {});
+    const auto plan = f.pass({kFieldSeconds, 110});
+    check(plan.backlog && plan.confirm == 9, "a backlog while the button was down");
+    std::vector<WirePad> batch;
+    for (int k = 0; k < plan.confirm; ++k) {
+        auto sent = f.sample(both, f.confirmed());
+        check(sent.size() == 1 && sent.front().pad == both, "before the late packet is filtered");
+        if (sent.front().tick < 110) {
+            batch.push_back(sent.front().pad);
+        } else {
+            f.late(102, batch);
+            f.late(sent.front().tick, {&sent.front().pad, 1});
+            check(sent.front().pad == second, "the first free tick after the packet uses the same filter");
+        }
+        f.confirm({0b11, {}}, false);
+    }
+    f.end_pass(0);
+    check(batch == std::vector<WirePad>(8, second), "only a new press and the sticks go with late pads");
+    const auto remembered = f.shown_own(102);
+    check(remembered.size() == 7, "the last picture ends at the playout tick");
+    for (const auto& own : remembered)
+        check(own.pad == second, "the ring contains the sent packet, without the press that would play twice");
+}
+
+// With prediction, the live pad can be neutral by the time the clock
+// assigns the earlier pulses. A restore must use the exact same sent pads.
+void guessed_edges() {
+    Frontier f(true);
+    for (int k = 0; k < 10; ++k) f.cost().step(0.1), f.cost().commit(0.05);
+    f.cost().pass(0.25, 16.6, 0);
+    f.begin({0, 5, 1, true, {0b11, {}}});
+    std::vector<OwnPad> sent = f.fill({});
+    std::uint32_t sealed = 0;
+    std::map<std::uint32_t, int> shown;
+    const auto pass = [&](double elapsed, WirePad pad) {
+        const auto plan = f.pass({elapsed, sealed});
+        for (const auto& own : f.sample(pad)) {
+            check(own.tick == sent.size(), "one pad per tick even after a gap");
+            sent.push_back(own);
+        }
+        if (plan.confirm) f.restored();
+        for (int k = 0; k < plan.confirm; ++k) {
+            TickPads actual{0b11, {}};
+            actual.pads[1] = sent.at(f.confirmed()).pad;
+            check(!f.confirm(actual, false), "a sealed pad exactly matches its earlier guess");
+        }
+        while (const auto guess = f.next_guess(Hold::none)) {
+            check(guess->pads.pads[1] == sent.at(guess->tick).pad, "a re-run uses the sent pad of the own slot");
+            ++shown[guess->tick];
+        }
+        f.end_pass(1);
+    };
+    for (int k = 0; k < 100; ++k) {
+        ++sealed;
+        pass(kFieldSeconds, {});
+    }
+    check(f.guessing() && f.depth() >= 3, "the picture is ahead");
+    const auto at = f.input_next();
+    constexpr WirePad press{kPress, -70, 0, 0, 65};
+    pass(0, press);
+    pass(0, {});
+    pass(0, {kPress});
+    pass(0, {});
+    check(f.input_next() == at, "no tick between the two presses");
+    for (int k = 0; k < 12; ++k) {
+        ++sealed;
+        pass(kFieldSeconds, {});
+    }
+    const std::array<WirePad, 4> expected{press, WirePad{}, WirePad{kPress}, WirePad{}};
+    for (std::uint32_t i = 0; i < expected.size(); ++i) {
+        check(sent.at(at + i).pad == expected[i], "two short presses, both flicks and releases on the wire");
+        check(shown[at + i] > 1, "the same pulse was predicted and re-run");
     }
 }
 
@@ -1163,6 +1289,9 @@ int main(int argc, char** argv) {
         table(false);
         delayed(false);
         same_as_today();
+        pad_edges();
+        late_pads();
+        guessed_edges();
         stalls();
         presses_in_a_standstill();
         moved_schedule();

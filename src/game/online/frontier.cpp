@@ -199,11 +199,11 @@ void Frontier::begin(const Start& start) {
     slot_ = start.own_slot & 3;
     member_ = start.member;
     last_sealed_ = start.last;
+    stream_.start(start.tick);
 }
 
 std::vector<OwnPad> Frontier::fill(const WirePad& pad) {
     std::vector<OwnPad> out;
-    last_own_ = pad;
     for (const auto end = confirmed_ + std::uint32_t(delay_); input_next_ < end;) {
         out.push_back({input_next_, pad});
         sent(out.back());
@@ -216,11 +216,11 @@ std::vector<OwnPad> Frontier::join(int delay, const WirePad& pad) {
     delay_ = std::clamp(delay, 1, kMaxInputDelay);
     lead_ = delay_;
     dues_.clear();
-    kept_ = 0;
+    waiting_.clear();
     p_ = std::min(p_, 0.0);
     std::vector<OwnPad> out;
-    last_own_ = pad;
     input_next_ = confirmed_ + 1;
+    stream_.start(input_next_, pad);
     for (int k = 0; k < delay_; ++k) {
         out.push_back({input_next_, pad});
         sent(out.back());
@@ -233,9 +233,11 @@ std::vector<OwnPad> Frontier::join(int delay, const WirePad& pad) {
 }
 
 void Frontier::sent(const OwnPad& own) {
-    own_[own.tick % kOwnPads] = own;
-    input_next_ = own.tick + 1;
-    last_own_ = own.pad;
+    if (own.tick != input_next_ || stream_.next() != own.tick) throw std::logic_error("frontier: gap in initial pads");
+    // A leader can already have sent some of the first pads. Start the
+    // stream with their actual edges, as if we had sampled them here.
+    stream_.sample(own.tick, 0, own.pad, [this](std::uint32_t tick, const WirePad& pad) { own_[tick % kOwnPads] = {tick, pad}; });
+    ++input_next_;
 }
 
 std::vector<OwnPad> Frontier::shown_own(std::uint32_t from) const {
@@ -394,7 +396,7 @@ void Frontier::pass_ticks(int ticks) {
         // DELAY counts from the tick it is stamped at, or at once when the clock has passed that already.
         apply_delays(clock_);
         for (int k = 0; k < ticks; ++k) apply_delays(++clock_);
-        add_dues(due_end(), false, clock_);
+        add_dues(due_end(), clock_);
     } else {
         for (int k = 0; k < ticks; ++k) want_pads(clock_++);
     }
@@ -403,77 +405,73 @@ void Frontier::pass_ticks(int ticks) {
 // Without rollback: the pads that go out as a tick runs.
 void Frontier::want_pads(std::uint32_t tick) {
     apply_delays(tick + 1);
-    add_dues(tick + 1 + std::uint32_t(delay_), false, tick);
+    add_dues(tick + 1 + std::uint32_t(delay_), tick);
 }
 
 void Frontier::apply_delays(std::uint32_t passed) {
     while (member_ && !delays_.empty() && delays_.front().first < passed) {
-        apply_delay(delays_.front().second, passed - 1);
+        delay_ = delays_.front().second;
         delays_.erase(delays_.begin());
+        // With rollback the lead grows at once and falls slowly (slew).
+        // Without it want_pads asks for exactly the free ticks through
+        // tick + delay, even if a rise follows a fall before those run out.
+        lead_ = rollback_ ? std::max(lead_, double(delay_)) : double(delay_);
     }
 }
 
-void Frontier::apply_delay(int delay, std::uint32_t at) {
-    // With rollback the lead of the pads grows at once and falls slowly (slew). Without it a longer delay repeats the last
-    // sample for the ticks in between, and a shorter one sends nothing until the pads sent have run out.
-    if (!rollback_) {
-        if (delay > delay_) add_dues(input_next_ + std::uint32_t(delay - delay_), true, at);
-        lead_ = delay;
-    } else {
-        lead_ = std::max(lead_, double(delay));
-    }
-    delay_ = delay;
-}
-
-void Frontier::add_dues(std::uint32_t end, bool repeat, std::uint32_t at) {
+void Frontier::add_dues(std::uint32_t end, std::uint32_t at) {
     if (!member_) return;
-    for (; input_next_ < end; ++input_next_) dues_.push_back({input_next_, at, repeat});
+    for (; input_next_ < end; ++input_next_) dues_.push_back({input_next_, at});
 }
 
 std::uint32_t Frontier::due_end() const { return std::uint32_t(std::int64_t(clock_) + std::int64_t(std::floor(part_ + lead_))); }
 std::uint32_t Frontier::due_shown() const { return std::uint32_t(std::max<std::int64_t>(std::int64_t(clock_) + std::int64_t(std::floor(part_ + p_)), 0)); }
 double Frontier::behind() const { return std::clamp(kDelayedWaiting - level_, 0.0, kLongestBehind); }
 
-// The buttons that were down since the last pad, without those of long ago: while the clock stands (before the first sealed
-// ticks, a long stall) presses would add up to a chord nobody pressed.
-std::uint16_t Frontier::take_kept() {
-    auto kept = std::exchange(kept_, std::uint16_t(0));
-    if (rollback_)
-        for (std::size_t bit = 0; bit < kept_at_.size(); ++bit)
-            if (time_ - kept_at_[bit] > double(kKeptFields)) kept = std::uint16_t(kept & ~(1u << bit));
-    return kept;
-}
-
 std::vector<OwnPad> Frontier::sample(const WirePad& live, std::uint32_t upto) {
     std::vector<OwnPad> out;
     if (!member_) return out;
-    bool read = false;
-    std::size_t taken = 0;
-    for (; taken < dues_.size() && (rollback_ || dues_[taken].at <= upto); ++taken) {
-        const auto& due = dues_[taken];
-        WirePad pad = last_own_;
-        if (!due.repeat) {
-            pad = live;
-            pad.buttons = std::uint16_t(pad.buttons | take_kept());
-            last_own_ = live;
-            read = true;
-        }
-        own_[due.tick % kOwnPads] = {due.tick, pad};
-        out.push_back({due.tick, pad});
-    }
-    dues_.erase(dues_.begin(), dues_.begin() + std::ptrdiff_t(taken));
-    // No pad to send: what is pressed now goes with the next one, so no press is lost in the short gaps of a running clock,
-    // however short it is. (Without rollback only a step reads the pad.)
     const auto end = upto >= clock_ ? clock_ : upto + 1;
     const bool step = end > sampled_to_;
     sampled_to_ = std::max(sampled_to_, end);
-    if (!read && (rollback_ || step)) {
-        kept_ = std::uint16_t(kept_ | live.buttons);
-        for (std::size_t bit = 0; bit < kept_at_.size(); ++bit)
-            if (live.buttons >> bit & 1) kept_at_[bit] = time_;
-        last_own_ = live;
+    std::size_t taken = 0;
+    while (taken < dues_.size() && (rollback_ || dues_[taken].at <= upto)) ++taken;
+    if (rollback_) std::erase_if(waiting_, [this](const Waiting& w) { return time_ - w.at > double(kKeptFields); });
+    if (!taken) {
+        // The delayed session samples only on a step. A fall in delay can
+        // leave several such steps without a free tick, even more than eight.
+        if (!rollback_) {
+            if (step) stream_.take(live);
+        } else if (!waiting_.empty() && waiting_.back().pad == live) {
+            waiting_.back().at = time_;
+        } else {
+            waiting_.push_back({time_, live});
+        }
+        return out;
     }
+
+    // Consume every change, including brief stick pushes between ticks.
+    // On a rise in delay the new sample fills the gap. A button can still
+    // have several changes due, one per tick, just as on the solo clock.
+    if (stream_.next() != dues_.front().tick) throw std::logic_error("frontier: pad stream out of step");
+    for (const auto& w : waiting_) stream_.take(w.pad);
+    waiting_.clear();
+    out.reserve(taken);
+    stream_.sample(dues_[taken - 1].tick, 0, live, [&](std::uint32_t tick, const WirePad& pad) {
+        own_[tick % kOwnPads] = {tick, pad};
+        out.push_back({tick, pad});
+    });
+    dues_.erase(dues_.begin(), dues_.begin() + std::ptrdiff_t(taken));
     return out;
+}
+
+void Frontier::late(std::uint32_t first, std::span<WirePad> pads) {
+    stream_.late(pads);
+    for (const auto& pad : pads) {
+        auto& own = own_[first % kOwnPads];
+        if (own.tick == first) own.pad = pad; // a long backlog may already have wrapped the ring
+        ++first;
+    }
 }
 
 void Frontier::restored() {
