@@ -43,6 +43,12 @@ the online engine in the arena with `DW4_ROLLBACK=1`. The real session still wai
   mismatch, left and saved again. The clients ran 5,445 and 3,015 speculative steps. All 1,182 and 657 restores
   matched, with no guard finding. The network checks covered 4,500 ticks together, 2,700 after resync. The background
   trials do not measure perceived input delay or play speculative sounds.
+- `dw4_rollback_frontier_tests <data> 20000` ran four slots in stag0102 with a simulated relay and the real arena and
+  engine. Replay of the same sealed inputs on an ordinary engine matched all 20,000 network fingerprints and all 1,000
+  ordered events (250 weapon inputs per slot). Of 99,838 speculative steps, 19,982 seals corrected the most recent
+  input guess. None corrected a local pad. The separate 1,200-tick route with longer excursions also matched the
+  changing slot readiness mask and all 47 events. This exercises the engine and clock together without a real relay,
+  character uploads, audio playback or a window. The short CTest version runs both routes for 1,200 ticks each.
 
 ## The shared headers
 

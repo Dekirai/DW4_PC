@@ -524,7 +524,7 @@ if(BUILD_TESTING)
   if(DW4_ROLLBACK AND WIN32)
     # With the replaced operator new: the engine's home and the arena's reset, the engine's entries and what crosses
     # them, the detectors and the torture mode (game data: DW4_TEST_DATA).
-    foreach(part home entry guard store picture sound)
+    foreach(part home entry guard store picture sound frontier)
       add_executable(dw4_rollback_${part}_tests tests/rollback_${part}_tests.cpp src/game/engine_home.cpp src/game/rollback_torture.cpp src/rollback/arena_new.cpp)
       target_include_directories(dw4_rollback_${part}_tests PRIVATE src/game)
       target_link_libraries(dw4_rollback_${part}_tests PRIVATE dw4_rollback)
@@ -534,6 +534,8 @@ if(BUILD_TESTING)
       endif()
       add_test(NAME rollback_${part} COMMAND dw4_rollback_${part}_tests "${DW4_TEST_DATA}")
     endforeach()
+    target_link_libraries(dw4_rollback_frontier_tests PRIVATE dw4_online)
+    set_tests_properties(rollback_frontier PROPERTIES SKIP_RETURN_CODE 77)
   endif()
   # The pause menu's loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md): the Weapon Slot page of the START menu
   # with scripted pads (game data), and the Digi-Lab's page unchanged; the Device Folder's quick equip also
