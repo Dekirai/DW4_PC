@@ -72,6 +72,10 @@ You can update directly from 0.3.3. The four character boxes, combat changes and
 * Enemies from other areas stay active farther away on the boat and the train. Two Mecha Rogues and Pharaohmon
   use a regular enemy entrance when they visit another stage.
 
+## Repaired
+* Opening START as the picture comes back at a gate no longer gets you stuck in online dungeons or on LAN.
+* Loading a save state leaves a newer save on your memory card alone.
+
 ## Good to know
 * The server chooses the roll for a new Randomizer Digimon. You cannot change the mode later. Giving back
   an unsaved box keeps its roll for 24 hours. Trading on the website needs two Normal characters.

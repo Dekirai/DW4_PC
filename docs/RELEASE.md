@@ -16,8 +16,8 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.57.0). It sets the APK's versionName
-and versionCode (570000), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.58.0). It sets the APK's versionName
+and versionCode (580000 for build 0), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
 late, and it stayed 0.56.1). A client release that keeps both protocols
@@ -30,7 +30,9 @@ the players' caps.
 The online tick state's version
 is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9, 48004 for 0.3.0
-and 49004 for 0.4.0 (snapshot 49: the play rules, `Cheats::play_rules`).
+and 49004 for the private 0.4.0 build (snapshot 49, `Cheats::play_rules`).
+Release 0.5.0 uses snapshot 50 and starts a new tick series at layout 1,
+giving tick state 50001.
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -48,7 +50,14 @@ and 49004 for 0.4.0 (snapshot 49: the play rules, `Cheats::play_rules`).
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 | 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
-| 0.4.0 | 0.57.0 | 63 | 53 | Windows zip and Android APK. Four online characters, gestures, results, new combat and menu options and Security Hole services. All players must update. |
+| 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Four online characters, gestures, combat and menu changes, Randomizer characters and booster looks. Everyone playing online or on LAN must update. |
+
+**For 0.5.0** use the 0.3.3 game manifest for the dry run and the update test.
+Players go directly from 0.3.3 to 0.5.0. Keep the signed 0.4.0 draft private.
+Its changes are included in 0.5.0. The last public server release was 0.3.2.
+Install and verify the 0.5.0 server before publishing the game. Then check
+that `releases/latest` names `v0.5.0` and that 0.3.3 finds the update on
+Windows and Android.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she
@@ -103,7 +112,7 @@ script, the Android APK and its release key, the German fan translation in
 the packages) reaches players with 0.2.3; the player docs (README.md,
 docs/PLAYER_GUIDE.md) name 0.2.3. `docs/changelog/0.2.2.txt` says so in its
 second line, and `release.ps1` never takes a release of its `$neverPublished`
-list (0.2.2) as the previous one (step 2).
+list (0.2.2 and 0.4.0) as the previous one (step 2).
 
 ## 1. How the client was released before this script
 
@@ -328,7 +337,7 @@ slipped in between the code and the download.
    Which release that is, it reads from the notes in `docs/changelog/`: the
    newest below this one whose second line is not `NEVER RELEASED: `. A signed
    draft that never goes out gets that mark and a place in the script's
-   `$neverPublished` list, as 0.2.2 did: its folder may stay in
+   `$neverPublished` list, as 0.2.2 and 0.4.0 did. Its folder may stay in
    `dist/release/`, it is skipped there and refused as `-PreviousManifest`.
    Only a `-TestSign` run does without a manifest. The same check fails when
    the game's versionCode is not above that release's, since an installed app

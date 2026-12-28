@@ -166,6 +166,13 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(self.pick_previous([('0.2.1', 50), ('0.2.2', 51)], '0.2.3', [('0.2.1', ''), self.DRAFT_022]),
                          ('0.2.1', 50, '0.2.2', []))
 
+    def test_the_signed_040_draft_is_skipped_even_if_its_folder_is_kept(self):
+        releases = [('0.3.3', 61), ('0.4.0', 63)]
+        notes = [('0.3.3', ''), ('0.4.0', 'NEVER RELEASED: stayed a draft.')]
+        self.assertEqual(self.pick_previous(releases, '0.5.0', notes), ('0.3.3', 61, '0.4.0', []))
+        _, _, _, failed = self.pick_previous(releases, '0.5.0', notes, previous_manifest='0.4.0')
+        self.assertTrue(any('never published' in check for check in failed), failed)
+
     def test_a_later_release_takes_0_2_3(self):
         self.assertEqual(self.pick_previous([('0.2.2', 51), ('0.2.3', 52)], '0.2.4', [self.DRAFT_022, ('0.2.3', '')]),
                          ('0.2.3', 52, '0.2.2', []))
