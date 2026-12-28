@@ -27,12 +27,8 @@ struct HoleWindow final : DeviceList {
     std::optional<WeaponRow> weapon_row(const Engine& e) const override {
         return devices() && step ? DeviceList::weapon_row(e) : std::nullopt;
     }
-    std::vector<ShownDevice> shown_devices(const Engine& e) const override {
-        if (!devices() || !step) return {};
-        const auto* items = folder(e);
-        if (!items || !running || state != 1) return {};
-        return device_page(*items, page, lines, view == Page::sell);
-    }
+    // The Hole uses the description area for the wallet and hints.
+    std::optional<ItemDevice> described_device(const Engine&) const override { return {}; }
     const PadState& pad(Engine& e) const { return e.pads()[std::size_t(e.pad_reader_slot(player, player))]; }
 
     void open(Engine& e) {

@@ -1366,10 +1366,10 @@ std::optional<SubWindowManager::WeaponRow> SubWindowManager::weapon_row(const En
     if (!program.running || !program.window) return std::nullopt;
     return program.window->weapon_row(engine);
 }
-std::vector<SubWindowManager::ShownDevice> SubWindowManager::shown_devices(const Engine& engine, int view_slot) const {
+std::optional<ItemDevice> SubWindowManager::described_device(const Engine& engine, int view_slot) const {
     const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;
     if (!program.running || !program.window) return {};
-    return program.window->shown_devices(engine);
+    return program.window->described_device(engine);
 }
 int SubWindowManager::techniques_player(int view_slot) const {
     const Program& program = own_window_open(view_slot) ? own_[std::size_t(view_slot)] : main_;

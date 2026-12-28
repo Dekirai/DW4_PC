@@ -405,6 +405,7 @@ struct ModelScriptContext {
     // Last FIGHTCALC results of this hit (80535A54..5C): damage, attribute, flag.
     std::int32_t damage{}, attribute = -1, damage_flag{};
     bool crowned_on_hit{}; // port event only, before the death sequence clears status
+    bool assisted_pistol{}; // this synchronous CHKBULLET came from the player's actual gun projectile
 };
 
 // What is in a memory card slot (Engine::card_setting). The card keeps its

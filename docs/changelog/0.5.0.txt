@@ -22,6 +22,13 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
   progress. You can hit a summoned Imperialdramon from below. The original boss encounters stay the same.
 
 ## Changed
+* Item names have the full line again in the Device Folder, bank, shops and on the ground. The selected
+  item's sell price appears in its description where it fits. You can turn it off under Display > Sell price.
+* Aim help for pistols picks up nearby enemies farther to the side and adjusts for height on slopes.
+  Enemies straight ahead take priority. When a pistol shot reaches an enemy up close, it has at least a 90% chance to hit.
+  The bonus fades between 12 and 30 units. Better odds stay the same.
+* A guest playing at a lower level can finish weak enemies in one hit when the host can do so with a regular
+  weapon attack in the same area. The guest still needs enough damage. Bosses keep the 60% limit.
 * Light and Full are also available offline. You can choose the settings separately there. On LAN everyone
   plays with the host's settings.
 * Story times and achievements have separate Standard and Randomizer lists. If your Digimon or the host's game

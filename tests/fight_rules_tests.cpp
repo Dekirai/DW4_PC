@@ -1,6 +1,7 @@
 // Usage: dw4_fight_rules_tests [DATA_ROOT]
 #include "comfort_rig.hpp"
 #include "dw4/engine/fight_rules.hpp"
+#include "dw4/engine/random.hpp"
 #include "pad_helper.hpp"
 #include "touch_rapid.hpp"
 
@@ -86,12 +87,24 @@ void timing() {
 }
 
 void aim() {
+    // Dorumon, starter Shot Pistol, Shot 1 vs the opening Goburimon.
+    check(fight::pistol_accuracy(6256, -1) == 6256, "unassisted shot keeps the normal roll");
+    check(fight::pistol_accuracy(6256, 0) == 9000 && fight::pistol_accuracy(6256, 12) == 9000,
+          "close gun contacts have a 90 percent floor");
+    check(fight::pistol_accuracy(6256, 21) == 7628 && fight::pistol_accuracy(6256, 30) == 6256 &&
+          fight::pistol_accuracy(6256, 80) == 6256, "the chance tapers back to normal");
+    check(fight::pistol_accuracy(9876, 3) == 9876 && fight::pistol_accuracy(10000, 25) == 10000,
+          "better accuracy stays better");
     std::vector<std::unique_ptr<Model>> actors;
     Node first, second, box;
+    ModelCtrlManager::HitBody body;
+    body.player_bullet = true;
+    body.boxes.push_back({{-2, 0, -2}, {2, 10, 2}});
     auto add = [&](Node& node, int slot) -> Model& {
         auto& m = *actors.emplace_back(std::make_unique<Model>());
         m.category = "ENEMY";
         m.node = &node;
+        m.hit = &body;
         m.generated = true;
         m.index = slot;
         return m;
@@ -135,7 +148,57 @@ void aim() {
     place(box, -11, 60);
     check(hit(), "crate outside the cone");
     o.generated = false;
+    // The starter pistol on Dorumon generates the bullet one unit ahead,
+    // 6.5 above the ground. Use the actual Goburimon body dimensions.
+    Node player;
+    Model owner;
+    owner.node = &player;
+    Mat4 pistol;
+    const auto fire = [&] {
+        pistol = translation(0, 6.5f, 1);
+        return fight::aim(pistol, "x_100gunv01", "stag0101", actors, &owner);
+    };
+    for (float angle : {-30.f, -15.f, 15.f, 30.f}) {
+        place(first, angle, 12);
+        check(fire() && pistol(2, 0) * angle > 0 && pistol(2, 1) == 0, "follow a close target on either side");
+        check(pistol(3, 0) == 0 && pistol(3, 1) == 6.5f && pistol(3, 2) == 1, "keep the actual muzzle origin");
+    }
+    place(first, 10, 40);
+    check(fire(), "a target on the player's cone edge counts despite the forward muzzle");
+    place(first, -35, 3);
+    check(fire() && std::abs(std::atan2(pistol(2, 0), pistol(2, 2))) <= 35.01f * degree, "limit the turn at point blank");
+    place(first, 40, 8);
+    check(!fire(), "do not turn toward a side target outside the close cone");
+    place(first, 160, 4);
+    check(!fire(), "do not shoot backwards in a crowd");
+    place(first, 20, 12);
+    check(!hit("x_200bomb01") && !hit("x_200cutter01"), "other projectiles keep their narrow cone");
+    o.generated = true;
+    place(box, 0, 6);
+    check(!fire(), "never deflect a shot away from a nearby crate");
+    place(first, 30, 12);
+    place(box, 0, 28);
+    check(!fire(), "keep a clear shot at a switch past a nearby side target");
+    o.generated = false;
+    place(first, 0, 24);
+    first.matrix(3, 1) = 8;
+    check(fire() && pistol(2, 1) > 0, "aim up a slope");
+    first.matrix(3, 1) = -12;
+    check(fire() && pistol(2, 1) < 0, "aim down a slope");
+    first.matrix(3, 1) = 40;
+    check(!fire(), "a target on a different floor cannot draw a shot");
+    first.matrix(3, 1) = 0;
+    e.hit = nullptr;
+    check(!fire(), "no target without a hit body");
+    e.hit = &body;
+    body.player_bullet = false;
+    check(!fire(), "a target that cannot receive a bullet cannot draw one");
+    body.player_bullet = true;
     add(second, 0);
+    place(first, 20, 12);
+    place(second, -2, 28);
+    check(fire() && pistol(2, 0) < 0, "a side target never takes the shot from the enemy ahead");
+    place(first, 5, 99);
     place(second, -5, 99);
     Mat4 shot;
     check(fight::aim(shot, "x_200bomb01", "stag0101", actors) && shot(2, 0) < 0, "equal range chooses lower index");
@@ -452,12 +515,34 @@ void weapons(const std::filesystem::path& data) {
     }
 }
 
+void pistol_rolls(Engine& engine) {
+    // Goburimon, enemy row 0. Check the real hit roll against a parallel
+    // stream. An extra roll would also change subsequent drops and replays.
+    GameSystem::Stats stats;
+    stats.weapon_skill_no = 4;
+    stats.meichuritsu = 80;
+    stats.subayasa = 60;
+    auto& dice = fight::generator();
+    const auto saved = dice;
+    for (auto [distance, threshold] : {std::pair{-1.f, 6256}, {7.f, 9000}, {21.f, 7628}, {30.f, 6256}}) {
+        auto expected = dice = saved;
+        bool correct = true;
+        for (int i = 0; i < 1000; ++i) {
+            const bool hit = fight::player_hits(engine, stats, 0, 10000, 0, distance);
+            correct &= hit == (int(expected() % 10000u) < threshold);
+        }
+        check(correct && dice == expected, "one roll per pistol contact at distance " + std::to_string(distance));
+    }
+    dice = saved;
+}
+
 void in_play(const std::filesystem::path& data) {
     Rig rig(data, "fight_rules");
     auto& engine = *rig.engine;
     engine.cheats().play_rules = play_rule::kFightRules;
     rig.keep_prints = true;
     if (!check(rig.enter("stag0101"), "loaded the combat stage")) return;
+    pistol_rolls(engine);
     const auto* actor = rig.model();
     if (!check(actor != nullptr, "has player")) return;
     rig.step(b::a);

@@ -2392,8 +2392,8 @@ public:
     // The window this picture shows: the member's own one if it runs, else
     // the shared one; never another member's (they run on every machine).
     std::optional<WeaponRow> weapon_row(const Engine& engine, int view_slot) const;
-    struct ShownDevice { std::string layer, line; ItemDevice item; bool price_shown{}; };
-    std::vector<ShownDevice> shown_devices(const Engine& engine, int view_slot) const;
+    // The device whose description is actually shown in the viewer's list.
+    std::optional<ItemDevice> described_device(const Engine& engine, int view_slot) const;
     int techniques_player(int view_slot) const;
     // GETSHOPDATA 9 also returns COUNTER[1] as it was when the junk stock was made.
     int junk_counter() const { return junk_counter_; }
@@ -2995,11 +2995,12 @@ namespace fight {
 std::uint32_t random();
 SystemRandom& generator(); // its state, for save states
 const char* bullet_name(int kind);
-bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record, int kind, int evade_down);
+bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record, int kind, int evade_down, float pistol_distance = -1);
 bool player_critical(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind);
 // GETPATKZOKUSEI (80373580): a technique's ZOKUSEI or the player's ATTACKZOKUSEI
 // as 0 fire .. 3 dark (-1 none).
 int player_attack_attribute(Engine& engine, const GameSystem::PlayerSlot& player, int kind);
+int base_weapon_damage(const GameSystem::Stats& stats, int defense);
 FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind, bool critical,
                           int defense_down);
 int damage_rank(int hp, int max_hp, const FightResult& fight, bool critical, int kind);

@@ -396,6 +396,9 @@ settings.ini):
   their own level or skill there, not the lowered one: that is what the item
   asks for. Nothing about the items or their rules changes (`[hud] item_needs`,
   on by default).
+- *Sell price* shows the selected item's value in Bits in the Device Folder
+  and bank description when there is space. Names keep the full width of the
+  list. Shops keep their own prices (`[hud] item_values`, on by default).
 - *Results after a boss*: the panel with everybody's numbers after a dungeon
   ([Results after a boss](#results-after-a-boss); `[hud] results`, on by
   default).
@@ -756,8 +759,12 @@ to wrap to the first row. The same applies when scrolling up.
 
 - A charged attack deals 25% more damage. While attacking or guarding you can
   turn slowly. Move slowly while charging and keep the direction of your attack.
-- *Aim help for shots* turns guns, cutters and bombs a little towards an enemy.
-  It is off in the Numenume River.
+- *Aim help for shots* turns guns, cutters and bombs towards an enemy.
+  Pistols can catch enemies farther to either side up close and aim up or down
+  a slope. A target straight ahead takes priority. When a pistol shot reaches
+  an enemy within 12 units of the shooter, its chance to hit is at least 90%.
+  This bonus fades smoothly to zero at 30 units. Higher chances stay intact.
+  Shots still need to reach the enemy. Aim help is off in the Numenume River.
 - You can act sooner after a buff. Assign *Cast buffs* and *Rapid attack (hold)*
   to spare buttons or keys in Controls. Hold the latter for repeated attacks.
 - *Easy special attacks* starts off. Turn it on, hold guard and a direction,
@@ -1892,8 +1899,12 @@ local co-op have no such rule.
   be the stronger one.
 - **The level of the Digimon form that is played counts,** for you and for the
   host. With a strong host on a fresh level 1 form the guests play at level 1.
-- **One hit of a lowered guest takes at most 60% of an enemy's full HP,** and
-  their Power Down lowers an enemy's value by at most 40%.
+- **Damage per hit.** A lowered guest normally deals up to 60% of an enemy's
+  full HP per hit. If the host is in the same area and their regular weapon hit
+  would do more to an ordinary enemy, the limit rises to that damage, up to the
+  enemy's full HP. This lets a guest finish a weak enemy in one hit if their own
+  attack is strong enough. Bosses keep the 60% limit. A lowered guest's Power
+  Down still lowers an enemy's value by at most 40%.
 - **A fall costs what it costs at the level you play at:** a fifth of that
   level's EXP step, and of your Bits only that level's share goes into the
   capsule (level 33 of 300: 11%). The rest stays in your wallet. It does not
@@ -2664,7 +2675,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops` (loot per place), `start_weapon`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
-| `[hud]` | `other_looks` (show other players' [booster looks](#discord-booster-looks), default `true`), `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `other_looks` (show other players' [booster looks](#discord-booster-looks), default `true`), `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `item_values` (sell price in descriptions, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

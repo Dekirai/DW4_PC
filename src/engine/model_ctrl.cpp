@@ -1024,6 +1024,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.owner_name = std::string(packet.string(0));
             ram.owner_index = packet.ints[0];
         }
+        float shot_pitch = 0;
         if (ram.node && effect_kind && packet.strings.size() >= 2) {
             ram.attach_name = std::string(packet.string(0));
             ram.attach_index = packet.ints.empty() ? 0 : packet.ints[0];
@@ -1033,8 +1034,12 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.aim_height = ram.attach_offset.y; // 0x8030D5E0: info work +0x54
             ram.attach_rotation = packet.vectors.size() > 1 ? packet.vectors[1] : Vec3f{};
             place_attached(ram);
-            if (engine.aim_help(ram.owner_index) && ram.owner_name.starts_with("p_") && !packet.boolean(0))
-                fight::aim(ram.node->matrix, ram.info_name, engine.stage_name(), rams_);
+            if (engine.aim_help(ram.owner_index) && ram.owner_name.starts_with("p_") && !packet.boolean(0)) {
+                auto& m = ram.node->matrix;
+                if (fight::aim(m, ram.info_name, engine.stage_name(), rams_, player(ram.owner_index)) &&
+                    ram.info_name == "x_100gunv01" && m(2, 1) != 0)
+                    shot_pitch = -sim::atan2(m(2, 1), std::sqrt(m(2, 0) * m(2, 0) + m(2, 2) * m(2, 2)));
+            }
             // The lock (bool 0, 80306A1C at 0x8030D40C) keeps the source's
             // node from the GETMATRIX reply (object 0: only a generated model
             // answers) as +AC and the offset as +BC..+C4, and sets _isPosLock
@@ -1067,7 +1072,7 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         if (ram.node) {
             // 8030DAA4..8030DADC: synchronize the Y heading with the placed matrix.
             const auto& m = ram.node->matrix;
-            ram.applied = {0, dw4::sim::atan2(m(2, 0), m(2, 2)), 0};
+            ram.applied = {shot_pitch, dw4::sim::atan2(m(2, 0), m(2, 2)), 0};
             ram.desired = ram.applied;
         }
         select_sequence(engine, ram, seq);
@@ -2332,6 +2337,10 @@ void ModelCtrlManager::fire_hitbox(Engine& engine, ModelRam& ram, const ModelRam
     // towards its translation.
     packet.matrices.push_back(m);
     packet.strings.emplace_back(owned ? ram.owner_name : ram.info_name);
+    // Keep the projectile identity until its hit script runs. The shooter
+    // may already have switched weapons while a shot was in flight.
+    if (owned && ram.info_name == "x_100gunv01" && engine.aim_help(ram.owner_index) && engine.stage_name() != "stag0103")
+        packet.strings.emplace_back(ram.info_name);
     engine.messenger().send(engine, categories[mode], std::nullopt, -1, "CHKBULLET", packet);
     // A delivered result (even false) runs the source's BHit script.
     if (!packet.bools.empty() && !ram.lua_bhit.empty()) run_model_script(engine, ram, ram.lua_bhit, "BHit");
@@ -3004,6 +3013,7 @@ bool ModelCtrlManager::hit_check(Engine& engine, ModelRam& ram, Packet& packet) 
     context.shooter = packet.integer(1, -1);
     context.shooter_name = std::string(packet.string(0));
     context.bullet_box = box;
+    context.assisted_pistol = ram.category == "ENEMY" && packet.string(1) == "x_100gunv01";
     // 0x8030E718..0x8030E76C, before the hit script: the translation of the
     // packet's matrix #0 (the firing hitbox model's own matrix, 0x803101F0)
     // and the own node's. The shooter name / index only feed GETRECNO and

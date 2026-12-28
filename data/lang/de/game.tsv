@@ -4658,7 +4658,7 @@ id	english_hash	translation	flags
 	b39c3456c33d0abf	Kampfregeln
 	603e9a1e5e8e56d4	Neu verbessert Angriffe und Drehungen.
 	f62752b14d1578a6	Zielhilfe
-	ebc7f1b684db2baa	Beim Schießen auf nahe Gegner zielen.
+	2a1098d90f5f82ef	Pistolen treffen aus der Nähe besser.
 	0d89e7df9bad3601	Schildstoß
 	f03c4604e68312f8	Blocken, Richtung halten und angreifen.
 	2c013bfa7d22c47c	Heilung
@@ -4695,8 +4695,8 @@ id	english_hash	translation	flags
 	6040292ca1b8df4e	Symbole in Status und Läden anzeigen.
 	762cdd0941a8f0d6	Anforderungen
 	937df6229a5d7825	Mit den eigenen Werten vergleichen.
-	ef51d586dab34d72	Itemwerte
-	881ec59480057b15	Mods, Boni und Preise anzeigen.
+	86370a52f41232e4	Verkaufspreis
+	01f2dd261bad5405	Preis in der Itembeschreibung anzeigen.
 	37c6c8de752e778a	Techniken
 	1e4cba789baec12f	Werte und Chancen der Techniken.
 	9bf35c23366c4bd9	Restzeit

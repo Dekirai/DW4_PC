@@ -666,7 +666,19 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const auto* stats = shooter_stats();
         auto* model = context_model();
         if (!stats || !model) return number(1);
-        return number(fight::player_hits(*this, *stats, model->record, bullet_kind, down_of(model, 3)) ? 1 : 0);
+        float pistol_distance = -1;
+        if (context && context->assisted_pistol && model->node) {
+            const auto* models = get<ModelCtrlManager>();
+            const auto* player = models ? models->player(context->shooter) : nullptr;
+            if (player && player->node) {
+                // Use the two actors, not the bullet (always touching the enemy here).
+                const auto& from = player->node->matrix;
+                const auto& to = model->node->matrix;
+                const float dx = from(3, 0) - to(3, 0), dy = from(3, 1) - to(3, 1), dz = from(3, 2) - to(3, 2);
+                pistol_distance = std::sqrt(dx * dx + dy * dy + dz * dz);
+            }
+        }
+        return number(fight::player_hits(*this, *stats, model->record, bullet_kind, down_of(model, 3), pistol_distance) ? 1 : 0);
     }
     if (method == "BLTisCritical") {
         const auto* slot = shooter_slot();
@@ -681,17 +693,16 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const auto* slot = shooter_slot();
         auto* model = context_model();
         if (!slot || !model || !context) return number(0);
-        auto result =
-            fight::player_damage(*this, *slot, model->record, bullet_kind, to_int(arg(0)) != 0, down_of(model, 5));
+        const int defense_down = down_of(model, 5);
+        auto result = fight::player_damage(*this, *slot, model->record, bullet_kind, to_int(arg(0)) != 0, defense_down);
         // Rebalancing option, then the one-hit cheat (all the target's HP;
         // online the shooter slot's staff one-hit, 0.2.6).
         if (cheats().damage_dealt != 100 && result.damage > 0)
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
-        // The level sync: no enemy falls to one hit of a lowered player (a
-        // technique still did at hosts of level 1 to 8). Enemies and bosses
-        // alone: a crate is no ENEMY and breaks from one hit as before.
+        // A guest in a low area can finish what the host's ordinary hit
+        // could finish. No extra roll or bonus. Crates keep their own rules.
         if (slot->stats.lowered() && model->category == "ENEMY")
-            result.damage = std::min(result.damage, std::max(1, int(std::int64_t(model->max_hp) * kLoweredHitPercent / 100)));
+            result.damage = std::min(result.damage, guest_hit_limit(*this, *model, defense_down));
         if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
         context->attribute = result.attribute;

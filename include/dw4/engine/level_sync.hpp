@@ -1,8 +1,8 @@
 #pragma once
 
 // The level sync's arithmetic (GuestLevel, online.hpp): what a player above
-// the host's level plays with. Pure functions: whole numbers, no random draw,
-// no engine state, nothing written; the same input gives the same output on
+// the host's level plays with. Whole numbers, no random draw, no changes to
+// engine state. The same input gives the same output on
 // every machine. GameSystem::recalc_player is the only place that puts the
 // results together; items, skills, boosts and the save stay untouched.
 
@@ -20,12 +20,19 @@ inline constexpr int kCoreFamilyRows = 9;  // armor1
 inline constexpr int kBoardFamilyRows = 3; // armor2
 
 // Two limits of a lowered player (Stats::lowered(); never GuestLevel::
-// gear_for_all alone) that the values do not give: one hit takes at most this
-// share of the full HP of a target of category ENEMY (a crate has 100 HP and
-// must still break from one), and a Power Down lowers an enemy's value by at
-// most this share (80 otherwise).
+// gear_for_all alone). The hit ceiling for an ordinary enemy can rise to
+// the host's normal weapon damage. Power Down has its own limit (80 otherwise).
 inline constexpr int kLoweredHitPercent = 60;
 inline constexpr int kLoweredDownPercent = 40;
+
+// This only limits a hit already rolled with the guest's own scaled stats.
+// Count at most one full bar even when the host can deal more (HP/MP drain).
+constexpr int lowered_hit_limit(int full_hp, int host_hit) {
+    const int base = std::max(1, int(std::int64_t(full_hp) * kLoweredHitPercent / 100));
+    return std::max(base, std::min(full_hp, host_hit));
+}
+
+int guest_hit_limit(const Engine& engine, const ModelCtrlManager::ModelRam& enemy, int defense_down);
 
 // The item as it counts in the fight. Record: the highest grade of its own
 // line, never above its own, that `cap` allows for a weapon (SKILLPOINT

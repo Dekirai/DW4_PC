@@ -111,7 +111,7 @@ const char* bullet_name(int kind) {
 // KAIHIRITSU down) / 100) is compared with a random value below 10000.
 // (The fight reads the skill a slot plays with, Stats::fight_skill: the
 // player's own without a level cap.)
-bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record, int kind, int evade_down) {
+bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record, int kind, int evade_down, float pistol_distance) {
     if (kind / 10000 == 4) return true;
     auto* db = engine.get<DatabaseManager>();
     const int enemy_speed = db ? db->number("enemy", enemy_record, "SUBAYASA").value_or(1) : 1;
@@ -120,7 +120,7 @@ bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_recor
     const std::uint32_t roll = random() % 10000u;
     if (divisor == 0) return true;
     const int value = stats.meichuritsu * (skill * 20 + 6000 + stats.subayasa * 30) / divisor;
-    return value > int(roll);
+    return pistol_accuracy(value, pistol_distance) > int(roll);
 }
 
 // 80371524: a technique bullet carries its family (kind % 1000, the TECHn
@@ -167,6 +167,13 @@ bool player_critical(Engine& engine, const GameSystem::PlayerSlot& player, int e
     return value > int(random() % 1000u);
 }
 
+// An ordinary weapon hit before element, critical, charge and variance.
+// The level sync can read this without rolling a second attack.
+int base_weapon_damage(const GameSystem::Stats& stats, int defense) {
+    const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
+    return defense != 0 ? std::clamp((stats.tsuyosa * 6 + skill * 4) / defense, 0, 99999) : 0;
+}
+
 // P2EDAMAGE (80372EC4).
 FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind, bool critical,
                           int defense_down) {
@@ -205,8 +212,7 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
     }
     const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
     const int defense = db->number("enemy", enemy_record, "MAMORI").value_or(1) - defense_down;
-    int damage = defense != 0 ? (stats.tsuyosa * 6 + skill * 4) / defense : 0;
-    damage = std::clamp(damage, 0, 99999);
+    int damage = base_weapon_damage(stats, defense);
     // Attack attribute: the enemy's resistance may add up to the full damage again.
     if (damage != 0 && stats.attack_zokusei >= 0 && stats.attack_zokusei <= 4) {
         static const char* resist[] = {"RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK", "RES_POISON"};

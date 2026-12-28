@@ -1056,9 +1056,13 @@ group and sends it; no engine derives it from a player's level
   and an upload always hold the own values. PRESENCE carries the own level.
 - `GameSystem::recalc_player` computes a capped slot's values twice, with the
   own numbers and with the capped ones, and is the only place that lowers them.
-  HP and MP keep their share. Two limits stop what the values alone do not: one
-  hit of a lowered guest takes at most 60 percent of an enemy's full HP, and
-  their Power Down at most 40 percent of a value.
+  HP and MP keep their share. A lowered guest's Power Down takes at most
+  40 percent of a value. The hit ceiling starts at 60 percent of maximum HP.
+  For an ordinary enemy, an exempt host present in this stage can raise that
+  ceiling to their base weapon damage against its current defence, up to full
+  HP. No second random draw, element, critical hit or charge enters the ceiling.
+  The guest's own damage still determines the hit. Bosses and groups without
+  the host keep the original limit.
 - A Resist spell's values end with the stage, with a cap and without one, as in
   the original (`status.cpp`, 803B02F4).
 - What the player sees hangs on `Stats::lowered()` (a level above the cap),

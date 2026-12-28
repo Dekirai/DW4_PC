@@ -314,11 +314,6 @@ struct DeviceSell : Window {
         if (state == 1) set_sub(4);
         if (parent) list_marker(engine, *parent, -1);
     }
-    std::vector<ShownDevice> shown_devices(const Engine& engine) const override {
-        const auto* p = player_slot(engine);
-        if (!running || state != 1 || !p || sub != 4 || step != 2) return {};
-        return device_page(p->devices, page, kLines, true);
-    }
     // The folder device under the cursor (the host's weapon preview). Not
     // settled while a page turns, through the question and in the picture
     // after a sale: the lines still show the device before.

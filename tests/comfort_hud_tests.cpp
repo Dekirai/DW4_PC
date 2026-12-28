@@ -2,6 +2,7 @@
 #include "comfort_rig.hpp"
 #include "exit_answer.hpp"
 #include "hud_item_values.hpp"
+#include "item_needs.hpp"
 #include "hud_status_time.hpp"
 #include "hud_technique.hpp"
 #include "window_pads.hpp"
@@ -12,13 +13,6 @@ using namespace dw4::game;
 using value_line::Columns;
 
 void columns() {
-    check(item_values({0, 1, false, 3, 5}, 3280, false) == Columns{"M3", "+5", "3280B"}, "weapon columns and sell price");
-    check(item_values({1, 2, false, 1, 17}, 123, true) == Columns{"M1", "+17", ""}, "native sale price once");
-    check(item_values({2, 1, false, 0, 23}, 100, false) == Columns{"", "+23", "100B"}, "board has no Mods");
-    check(item_values({3, 1, true, 2, 0}, 15, false) == Columns{"", "", "15B"}, "chip socket marker is not a Mod");
-    constexpr int unknown[] = {276, 31, 44, 185};
-    for (int type = 0; type < 4; ++type)
-        check(item_values({type, unknown[type], false, 5, 800}, 23600, false) == Columns{}, "unidentified device stays unknown");
     check(technique_values(18, 30, 1, 11500) == Columns{"18/30", "N 0.001%", "C 11.5%"}, "per-hit chances out of 100000");
     check(technique_values(30, 30, 0, 0) == Columns{"30/30", "N 0%", "C 0%"}, "limit reached");
 
@@ -133,9 +127,8 @@ void bank(const std::filesystem::path& data) {
     rig.press(b::a, 90);
     check(game_window_open(engine, 0) && !game_window_open(engine, 1), "bank input belongs to one player");
     const auto* windows = engine.get<eng::SubWindowManager>();
-    const auto rows = windows->shown_devices(engine, 0);
-    check(rows.size() == bank.size() && rows.front().item.pack() == bank.front().pack(), "bank exposes only its displayed page");
-
+    const auto chosen = windows->described_device(engine, 0);
+    check(chosen && chosen->pack() == bank.front().pack(), "bank exposes the selected copy with its own rank and value");
     eng::FrameCamera camera;
     eng::Vec4f clear;
     eng::ShadowFrame shadow;
@@ -145,44 +138,46 @@ void bank(const std::filesystem::path& data) {
     const LocalSlots slots;
     ItemValuesHud hud;
     std::vector<HudInsert> inserts;
+    ItemNeedsHud needs;
+    needs.collect({engine, items, slots}, inserts);
+    const auto before = inserts.size();
     hud.collect({engine, items, slots}, inserts);
-    check(inserts.size() == 4, "real bank: three weapon columns and chip price only");
-    for (const auto& insert : inserts)
-        check(insert.anchor_scale >= value_line::min_caption && insert.anchor_scale <= 1, "readable original name width");
-    check(insert_after_anchors(items, inserts, shown) == inserts.size(), "all value lines on the visible rows");
-    const auto* font = engine.get<eng::TextCtlManager>()->font("MINIMUM");
-    if (check(font && !inserts.empty(), "the bank font and first row are present")) {
-        const auto* original = drawn_item(items, inserts.front().anchor);
-        if (!check(original != nullptr, "first row belongs to the bank")) return;
-        auto name = *original;
-        GameTextLine long_name;
-        name.geometry = &long_name.get(*font, u"Very long weapon description 23");
-        name.model = eng::scaling(1, 1, 1);
-        value_line::Cache cache;
-        inserts.clear();
-        value_line::append(name, *font, {"M5", "+999", "48200B"}, {1.4f, 2.4f, 3.4f}, 1.68f, false, cache, 99, inserts);
-        if (!check(inserts.size() == 3 && inserts.front().short_caption, "abbreviate a long name instead of dropping the columns")) return;
-        check(insert_after_anchors({name}, inserts, shown) == 3 && shown.size() == 4, "copy the shortened row and all columns");
-        const auto* short_name = shown.front().geometry;
-        check(short_name != name.geometry && short_name->positions.size() < name.geometry->positions.size(),
-              "only the picture is shortened");
-        check(std::equal(short_name->texcoords.end() - 16, short_name->texcoords.end(), name.geometry->texcoords.end() - 16),
-              "the identifying suffix remains");
-        float edge = 0;
-        for (const auto& item : shown) {
-            float left = 1.68f, right = 0;
-            for (const auto& p : item.geometry->positions) {
-                const float x = eng::transform_point(p, item.model).x;
-                left = std::min(left, x);
-                right = std::max(right, x);
-            }
-            const float floor = &item == &shown.front() ? value_line::min_caption : value_line::min_value;
-            check(item.model(0, 0) >= floor - 0.0001f, "each text part keeps its minimum width");
-            check(left >= edge - 0.0001f && right <= 1.68f, "the columns do not overlap one another or the next field");
-            edge = right;
+    if (check(inserts.size() == before + 1, "one sell price fits alongside the native description and skill")) {
+        const auto& price = inserts.back();
+        const auto* original = drawn_item(items, price.anchor);
+        const auto* text = engine.get<eng::TextCtlManager>();
+        const auto description = original ? text->line_of(original->geometry) : std::nullopt;
+        check(description && description->layer == "STWINFONT29" && description->name == "font000",
+              "only the description receives a price");
+        check(!price.short_caption && price.anchor_scale == 1, "keep all native glyphs at original width");
+        check(insert_after_anchors(items, inserts, shown) == inserts.size(), "all inserts have a visible anchor");
+        int names = 0;
+        for (const auto& item : items) {
+            if (!item.node || !item.geometry) continue;
+            const auto line = text->line_of(item.geometry);
+            if (!line || line->layer != "STWINFONT14" || !line->text || line->text->empty()) continue;
+            const auto* after = drawn_item(shown, item.node);
+            check(after && after->geometry == item.geometry && after->model(0, 0) == item.model(0, 0),
+                  "the full name retains the native size");
+            ++names;
         }
+        check(names >= 3, "the native names of all three items are present");
+        // Another detail already occupies this part of the last row.
+        // Price collection must leave it alone, with no second price.
+        hud.collect({engine, items, slots}, inserts);
+        check(inserts.size() == before + 1, "no room on the final line: skip the price instead of squeezing");
     }
     check(engine.net_fingerprint() == fingerprint, "rendering the values changes no simulation state");
+    rig.press(b::down, 40);
+    const auto chip = windows->described_device(engine, 0);
+    check(chip && chip->pack() == bank[1].pack(), "read the highlighted chip, not the previous weapon");
+    rig.press(b::down, 40);
+    check(!windows->described_device(engine, 0), "unidentified gear reveals no sell price");
+    items.clear();
+    inserts.clear();
+    engine.render(items, camera, clear, &shadow);
+    hud.collect({engine, items, slots}, inserts);
+    check(inserts.empty(), "no stale price on an unidentified item");
 }
 
 void status_and_techniques(const std::filesystem::path& data) {

@@ -1271,6 +1271,16 @@ Hit strike(Rig& rig, int record, int max_hp, int kind) {
 }
 
 void no_one_hits(Rig& rig) {
+    check(lowered_hit_limit(50, 20) == 30 && lowered_hit_limit(50, 40) == 40 &&
+          lowered_hit_limit(50, 99999) == 50, "only lift the ceiling, never past the full HP");
+    check(lowered_hit_limit(1, 0) == 1 && lowered_hit_limit(99, 0) == 59,
+          "without a host, keep the old one-hit protection");
+    GameSystem::Stats host;
+    host.weapon_skill_no = 3;
+    host.skill[3] = 100;
+    host.tsuyosa = 100;
+    check(fight::base_weapon_damage(host, 20) == 50 && fight::base_weapon_damage(host, 0) == 0,
+          "use the host's active skill against the actual enemy defence");
     auto& t = *rig.tables;
     auto& p = rig.p();
     int strikes = 0, at_limit = 0, own_one_hits = 0;

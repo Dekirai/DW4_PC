@@ -58,7 +58,7 @@ inline constexpr PlayRow kPlayRows[] = {
     {&PlayOptions::hole_services, "hole_services", {"off", "on"}, "general.hole_services", "Services at Security Holes", {"Off", "On"},
      "Press D-pad Down at an open Security Hole to sell equipment or use the item and Bits banks.", engine::play_rule::kHoleServices},
     {&PlayOptions::aim_help, "aim_help", {"off", "on"}, "general.aim_help", "Aim help for shots", {"Off", "On"},
-     "Guns, cutters and bombs turn a little to the nearest enemy. Only with the new fight rules, never in the Numenume River.", 0},
+     "Aim guns, cutters and bombs. Close pistol shots roll at least 90% on contact. New fight rules only, off in the Numenume River.", 0},
     {&PlayOptions::skip_film, "digivolution_film", {"play", "skip"}, "general.digivolution_film", "Digivolution film", {"Play", "Skip"},
      "Skip: no film after you digivolve in the Digi-Lab.", engine::play_rule::kSkipFilm},
     {&PlayOptions::area_at_once, "area_question", {"ask", "go"}, "general.area_question", "Area changes", {"Ask", "Go at once"},

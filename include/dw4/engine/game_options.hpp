@@ -32,7 +32,7 @@ struct Page {
 
 inline constexpr Row kCombat[] = {
     {Key::fight_rules, "Fight rules", "New improves charge attacks and turning."},
-    {Key::aim_help, "Aim help", "Aim ranged attacks at nearby enemies."},
+    {Key::aim_help, "Aim help", "Aim shots. Better pistol odds up close."},
     {Key::easy_specials, "Shield dash", "Hold guard and a direction, then attack."},
     {Key::heal_technique, "Heal first", "Choose a disk or a healing technique."},
     {Key::charge_bar, "Charge bar", "Show your charge during attacks."},
@@ -54,7 +54,7 @@ inline constexpr Row kScreen[] = {
     {Key::smooth_motion, "Smooth motion", "Smooth motion above 60 frames a second."},
     {Key::stat_icons, "Stat icons", "Show icons in status and shops."},
     {Key::item_needs, "Item needs", "Compare your stats with item limits."},
-    {Key::item_values, "Item values", "Show mods, bonuses and prices."},
+    {Key::item_values, "Sell price", "Show the price in item descriptions."},
     {Key::technique_values, "Skill details", "Show values and chances for skills."},
     {Key::status_time, "Effect time", "Show seconds left on effects."},
     {Key::status_time_others, "Party time", "Show effect timers for others too."},

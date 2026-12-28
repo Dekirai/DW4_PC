@@ -296,7 +296,7 @@ struct HostView {
     ChargeBarHud charge_bar;
     WeaponWindowHud weapon_window;
     ItemNeedsHud item_needs;
-    ItemValuesHud item_values;     // Mods, +N and prices in lists and on the ground
+    ItemValuesHud item_values;     // Sale price in the item's description
     StatusTimeHud status_time;     // the seconds at the icons of buffs and status effects
     TechniqueHud technique_values; // the Techniques page's values
     HudResults results; // the panel after a boss or a dungeon

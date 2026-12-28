@@ -26,7 +26,7 @@
 //  - host_out: a host alone in his copy is never lowered by his old order
 //  - failed_join: the rules of the BARRIER_OK that ends it, then a second
 //    member; once with an order, once with event rates
-//  - hits: 60 percent per hit, for the lowered guest alone
+//  - hits: compare the ceiling with and without the host in this stage
 // Argument 2 names one case, for development.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/level_sync.hpp"
@@ -1035,7 +1035,7 @@ void play_hits(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>&, R
 void verify_hits(const Run& r) {
     std::cout << "    3 HP: after the guest's hit " << seen(r, "guest_left") << ", after the host's " << seen(r, "host_left") << '\n';
     check(seen(r, "guest_lowered") == 1 && seen(r, "host_lowered") == 0, "the guest plays lowered, the host does not");
-    check(seen(r, "guest_left") == 2, "60 percent of 3 HP at most: 1 HP per hit, so the enemy still stands");
+    check(seen(r, "guest_left") == 2, "without the host the guest remains limited to 60 percent, rounded down");
     check(seen(r, "host_left") < 2, "the host's hit has no such limit");
 }
 
@@ -1072,7 +1072,14 @@ std::vector<Case> cases() {
                    .rebuilds = {1020}});
     out.push_back({.name = "way_home", .levels = {30, 300, 0, 0}, .end = 2000, .play = play_way_home, .verify = verify_way_home, .identity = 1});
     out.push_back({.name = "host_out", .levels = {30, 300, 0, 0}, .end = 1650, .play = play_host_out, .verify = verify_host_out});
-    out.push_back({.name = "hits", .levels = {30, 300, 0, 0}, .end = 1300, .play = play_hits, .verify = verify_hits, .difficulty = 2});
+    out.push_back({.name = "hits without host", .levels = {30, 300, 0, 0}, .order = kMain.exempting(kNobody), .end = 1300,
+                   .play = play_hits, .verify = verify_hits, .rebuilds = {950}, .difficulty = 2});
+    out.push_back({.name = "hits", .levels = {30, 300, 0, 0}, .end = 1300, .play = play_hits,
+                   .verify = [](const Run& r) {
+                       check(seen(r, "guest_lowered") == 1 && seen(r, "host_lowered") == 0, "the guest is still lowered");
+                       check(seen(r, "guest_left") == 0 && seen(r, "host_left") == 0,
+                             "a normal enemy the host can finish in one hit is no longer protected from the guest");
+                   }, .rebuilds = {950}});
     for (auto& c : out) {
         c.end += kEntrance;
         for (auto& at : c.rebuilds) at += kEntrance;

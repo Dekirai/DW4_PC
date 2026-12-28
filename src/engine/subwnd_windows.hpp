@@ -50,13 +50,10 @@ struct SubWindowManager::Window {
     // that shows weapons itself overrides it (make_weapon_row) and tests its
     // own state there; it reads through the const player_slot and find_child
     // and changes nothing.
-    using ShownDevice = SubWindowManager::ShownDevice;
-    virtual std::vector<ShownDevice> shown_devices(const Engine& engine) const {
+    virtual std::optional<ItemDevice> described_device(const Engine& engine) const {
         if (!running || state >= 2) return {};
-        for (auto child = children.rbegin(); child != children.rend(); ++child) {
-            auto rows = (*child)->shown_devices(engine);
-            if (!rows.empty()) return rows;
-        }
+        for (auto child = children.rbegin(); child != children.rend(); ++child)
+            if (auto device = (*child)->described_device(engine)) return device;
         return {};
     }
     virtual int techniques_player() const {
@@ -64,17 +61,6 @@ struct SubWindowManager::Window {
         for (auto child = children.rbegin(); child != children.rend(); ++child)
             if (const int slot = (*child)->techniques_player(); slot >= 0) return slot;
         return -1;
-    }
-    static std::vector<ShownDevice> device_page(const std::vector<ItemDevice>& items, int page,
-                                                const char* const* lines, bool shop) {
-        std::vector<ShownDevice> rows;
-        for (int i = 0; i < 12; ++i) {
-            const int at = 12 * page + i;
-            if (at < 0 || std::size_t(at) >= items.size()) break;
-            const auto& d = items[std::size_t(at)];
-            rows.push_back({"STWINFONT14", lines[i], d, shop && !d.favorite});
-        }
-        return rows;
     }
     virtual std::optional<WeaponRow> weapon_row(const Engine& engine) const {
         if (state >= 2) return std::nullopt;
@@ -797,12 +783,18 @@ struct DeviceList : Window {
             next_state(1);
         }
     }
-    // The weapon under the cursor (subwnd.cpp).
-    std::vector<ShownDevice> shown_devices(const Engine& engine) const override {
+    // fill() has updated the description only when the cursor has settled.
+    // In particular a cancelled cursor on page two is not page one's last row.
+    std::optional<ItemDevice> described_device(const Engine& engine) const override {
+        if (!running || state != 1 || sub != 1 || selection < 0 || selection >= 12 || selection != last) return {};
         const auto* items = folder(engine);
-        if (!running || state != 1 || !items) return {};
-        return device_page(*items, page, lines, false);
+        const int at = 12 * page + selection;
+        if (!items || at < 0 || std::size_t(at) >= items->size()) return {};
+        const auto& d = (*items)[std::size_t(at)];
+        if (d.type < 0 || d.type > 3 || d.record < 0 || unknown(d) || (d.type == 3 && d.record == 185)) return {};
+        return d;
     }
+    // The weapon under the cursor (subwnd.cpp).
     std::optional<WeaponRow> weapon_row(const Engine& engine) const override;
 };
 

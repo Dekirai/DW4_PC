@@ -60,7 +60,7 @@ inline constexpr ComfortSwitch kComfortSwitches[] = {
      ComfortPage::screen},
     {&ComfortOptions::item_needs, "hud", "item_needs", "DW4_ITEM_NEEDS", "display.item_needs", "Show my value next to an item's needs", "",
      ComfortPage::screen},
-    {&ComfortOptions::item_values, "hud", "item_values", "DW4_ITEM_VALUES", "display.item_values", "Mods, +N and prices in lists and on the ground",
+    {&ComfortOptions::item_values, "hud", "item_values", "DW4_ITEM_VALUES", "display.item_values", "Sell price in item descriptions",
      "", ComfortPage::screen},
     {&ComfortOptions::status_time, "hud", "status_time", "DW4_STATUS_TIME", "display.status_time", "Time left of buffs and status effects",
      "In seconds, at their icons.", ComfortPage::screen},

@@ -7,7 +7,10 @@
 // comes at its tick, a slot follows it at its next GENERATE (model_ctrl.cpp)
 // or in the first step in which nothing holds it back. Both are simulation
 // state, so every member's engine changes the same slot in the same step.
+#include "dw4/engine/boss_reward.hpp"
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/level_sync.hpp"
+#include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -44,6 +47,26 @@ void show_level_cap(Engine& engine, const GameSystem::PlayerSlot& player, int sl
     post("NUMBERCTRL", "mpnm", "SETVALUE", player.mp);
 }
 } // namespace
+
+int guest_hit_limit(const Engine& engine, const ModelCtrlManager::ModelRam& enemy, int defense_down) {
+    const auto& group = engine.online();
+    const auto host = group.guest_level.host;
+    const auto ordinary = lowered_hit_limit(enemy.max_hp, 0);
+    if (!group.enabled || group.guest_level.none() || host >= 4 || !(group.present & (1u << host))) return ordinary;
+    const auto* sys = engine.get<GameSystem>();
+    const auto* db = engine.get<DatabaseManager>();
+    if (!sys || !db) return ordinary;
+    const auto& player = sys->players[host];
+    if (!player.joined || !player.stats.ready || player.stats.lowered()) return ordinary;
+    // Use known regular families only. The two Mecha story encounters
+    // reuse names which can also appear in ordinary waves.
+    const auto* family = randomizer::family(enemy.info_name);
+    if (!family || family->boss || enemy.label == "BOSS" ||
+        find_boss_reward(engine.stage_name(), enemy.info_name, sys->difficulty)) return ordinary;
+    const auto defense = db->number("enemy", enemy.record, "MAMORI");
+    if (!defense || *defense <= defense_down) return ordinary;
+    return lowered_hit_limit(enemy.max_hp, fight::base_weapon_damage(player.stats, *defense - defense_down));
+}
 
 void Engine::set_guest_level(const GuestLevel& level) {
     online_.guest_level = online_.enabled && level.valid() ? level : GuestLevel{};

@@ -6,6 +6,9 @@
 
 namespace dw4::engine::fight {
 
+// The hit roll uses 0..9999. Negative distance means an unassisted attack.
+int pistol_accuracy(int normal, float distance);
+
 // Charged weapon hits only, applied before the usual variance.
 int charged_damage(int damage, int kind, int enemy_record);
 
@@ -20,7 +23,8 @@ bool steer(Engine& engine, ModelCtrlManager::ModelRam& ram, MotionStep& step, fl
 
 // After placing a weapon shot, before its sequence samples the orientation.
 bool aim(Mat4& shot, std::string_view model, std::string_view stage,
-         const std::vector<std::unique_ptr<ModelCtrlManager::ModelRam>>& models);
+         const std::vector<std::unique_ptr<ModelCtrlManager::ModelRam>>& models,
+         const ModelCtrlManager::ModelRam* shooter = nullptr);
 
 // Status indices in ModelRam::Status or -1 for a technique other than a buff.
 int buff_status(int row);
