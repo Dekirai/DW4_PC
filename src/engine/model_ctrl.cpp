@@ -2961,7 +2961,14 @@ bool ModelCtrlManager::hit_check(Engine& engine, ModelRam& ram, Packet& packet) 
         const Vec3f w{c.x * m(0, 0) + c.y * m(1, 0) + c.z * m(2, 0) + m(3, 0),
                       c.x * m(0, 1) + c.y * m(1, 1) + c.z * m(2, 1) + m(3, 1),
                       c.x * m(0, 2) + c.y * m(1, 2) + c.z * m(2, 2) + m(3, 2)};
-        const Vec3f wmin{w.x - half.x, w.y - half.y, w.z - half.z}, wmax{w.x + half.x, w.y + half.y, w.z + half.z};
+        Vec3f wmin{w.x - half.x, w.y - half.y, w.z - half.z};
+        const Vec3f wmax{w.x + half.x, w.y + half.y, w.z + half.z};
+        // The original Imperialdramon is fought from raised ground. A staff
+        // spawn can stand on a flat floor where even shots pass below its
+        // body (13..28). Accept player attacks under the hovering guest.
+        // Never change the shared model, its footprint or its own attacks.
+        if (ram.staff_spawned && ram.info_name == "e_impdra" && packet.string(0).starts_with("p_"))
+            wmin.y = std::min(wmin.y, m(3, 1));
         if (trace) {
             char line[160];
             std::snprintf(line, sizeof line, "  body (%.1f,%.1f,%.1f)-(%.1f,%.1f,%.1f)", wmin.x, wmin.y, wmin.z, wmax.x, wmax.y, wmax.z);

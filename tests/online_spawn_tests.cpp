@@ -858,6 +858,48 @@ bool copies_itself(Rig& rig, int age, int wanted) {
     return false;
 }
 
+// Use the height of a normal player attack, not Rig::strike's tall box.
+// The same shape misses an unmarked target and a guest outside its reach.
+void low_attacks(const std::filesystem::path& data) {
+    Rig rig(data, "stag0101", 1);
+    rig.arrive("stag0101");
+    rig.wait_ready();
+    rig.quiet();
+    const auto done = rig.spawn(monster("e_impdra"));
+    check(is(done, StaffResult::applied, 1), "borrow Imperialdramon: " + text_of(done));
+    auto& target = *rig.spawned().at(0);
+    const auto ready = [&] {
+        return target.control_enabled && !target.muteki && target.seq_name != "SQ_ENTR" && target.seq_name != "SQ_NENTR";
+    };
+    for (int i = 0; i < 600 && !ready(); ++i) rig.step();
+    check(ready() && target.generated && target.node && target.hp > 0, "guest ready to fight");
+    auto& stats = rig.sys->players[0].stats;
+    stats.meichuritsu = 10000;
+    stats.tsuyosa = 1000000;
+    stats.chimeiritsu = 1000;
+    const auto hit = [&](float offset, float y) {
+        const auto& m = target.node->matrix;
+        const float x = m(3, 0) + offset, z = m(3, 2), base = m(3, 1) + y;
+        Packet packet;
+        packet.ints = {10001, 0};
+        packet.vectors = {Vec3f{x - 3, base + 1, z - 3}, Vec3f{x + 3, base + 8, z + 3}};
+        packet.matrices.push_back(rig.player()->node->matrix);
+        packet.strings.emplace_back(rig.player()->info_name);
+        rig.send("MODELCTRL", target.info_name, target.index, "CHKBULLET", std::move(packet));
+    };
+    const int hp = target.hp;
+    const auto mark = target.staff_spawned;
+    target.staff_spawned = 0;
+    hit(0, 0);
+    check(target.hp == hp, "the native encounter keeps its original height");
+    target.staff_spawned = mark;
+    hit(100, 0);
+    hit(0, -20);
+    check(target.hp == hp, "no wider footprint or hits through the floor");
+    hit(0, 0);
+    check(target.hp < hp, "an attack from ground level reaches a hovering guest");
+}
+
 void imperialdramon_and_infermon(Rig& rig) {
     auto& engine = rig.engine;
     rig.load("stag0404");
@@ -1469,6 +1511,7 @@ int main(int argc, char** argv) {
                 part("new fields", [&] { extra_fields(rig); });
                 part("sleeping waves", [&] { sleeping_waves(rig); });
             }
+            part("ground attacks under Imperialdramon", [&] { low_attacks(data); });
             part("guest monsters", [&] { donor_matrix(data, std::getenv("DW4_SPAWN_SWEEP") != nullptr); });
             part("shuffle after a staff spawn", [&] { shuffle_after_spawn(data); });
             part("guest checkpoint", [&] { donor_checkpoint(data); });
