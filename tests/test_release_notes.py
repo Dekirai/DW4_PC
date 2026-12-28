@@ -113,10 +113,10 @@ class ReleaseNotesTest(unittest.TestCase):
         return lines
 
     def pick_previous(self, manifests, release, notes=(), previous_manifest=None, test_sign=False, test_signed=False,
-                      manifest_format='dw4pc-release/2', version_code=90090900):
+                      manifest_format='dw4pc-release/2', version_code=90090900, version_codes=None):
         """release.ps1's lines from "$previous = $null" to its "previous release" check on a made-up checkout: a
         dist/release with these (version, online protocol) manifests (none: no such folder) and docs/changelog with these
-        (release, second line) notes. The run is the game 9.9.9's with this versionCode (the manifests' is 480000). Returns
+        (release, second line) notes. The run uses version_code. Manifests use version_codes or default to 480000. Returns
         the previous release's version or 'none', the protocol taken as the previous one, the skipped drafts and the failed
         checks."""
         repo = tempfile.mkdtemp(prefix='repo', dir=self.folder)
@@ -125,7 +125,7 @@ class ReleaseNotesTest(unittest.TestCase):
             os.makedirs(os.path.join(base, version))
             with open(os.path.join(base, version, 'manifest.json'), 'w', encoding='utf-8') as out:
                 json.dump({'format': manifest_format, 'version': version, 'test_signed': test_signed, 'commit': '0' * 40,
-                           'protocol': {'online': online}, 'android': {'versionCode': 480000}}, out)
+                           'protocol': {'online': online}, 'android': {'versionCode': (version_codes or {}).get(version, 480000)}}, out)
         os.makedirs(os.path.join(repo, 'docs', 'changelog'))
         for name, second in notes:
             with open(os.path.join(repo, 'docs', 'changelog', name + '.txt'), 'w', encoding='utf-8') as out:
@@ -166,12 +166,22 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(self.pick_previous([('0.2.1', 50), ('0.2.2', 51)], '0.2.3', [('0.2.1', ''), self.DRAFT_022]),
                          ('0.2.1', 50, '0.2.2', []))
 
-    def test_the_signed_040_draft_is_skipped_even_if_its_folder_is_kept(self):
+    def test_050_compares_with_the_published_040(self):
         releases = [('0.3.3', 61), ('0.4.0', 63)]
-        notes = [('0.3.3', ''), ('0.4.0', 'NEVER RELEASED: stayed a draft.')]
-        self.assertEqual(self.pick_previous(releases, '0.5.0', notes), ('0.3.3', 61, '0.4.0', []))
-        _, _, _, failed = self.pick_previous(releases, '0.5.0', notes, previous_manifest='0.4.0')
-        self.assertTrue(any('never published' in check for check in failed), failed)
+        notes = [('0.3.3', ''), ('0.4.0', '')]
+        codes = {'0.3.3': 560200, '0.4.0': 570000}
+        for named in (None, '0.4.0'):
+            with self.subTest(previous_manifest=named):
+                result = self.pick_previous(releases, '0.5.0', notes, previous_manifest=named,
+                                            manifest_format='dw4pc-release/3', version_code=580000, version_codes=codes)
+                self.assertEqual(result, ('0.4.0', 63, '', []))
+        # Players can also update from 0.3.3. The release comparison must still use 0.4.0.
+        for available, named in ((releases[:1], None), (releases, '0.3.3')):
+            with self.subTest(previous_manifest=named):
+                failed = self.pick_previous(available, '0.5.0', notes, previous_manifest=named,
+                                            manifest_format='dw4pc-release/3', version_code=580000, version_codes=codes)[3]
+                self.assertEqual(len(failed), 1, failed)
+                self.assertIn('not release 0.4.0', failed[0])
 
     def test_a_later_release_takes_0_2_3(self):
         self.assertEqual(self.pick_previous([('0.2.2', 51), ('0.2.3', 52)], '0.2.4', [self.DRAFT_022, ('0.2.3', '')]),
@@ -242,9 +252,10 @@ class ReleaseNotesTest(unittest.TestCase):
         folder = os.path.join(ROOT, 'docs', 'changelog')
         lines = self.run_powershell('\n'.join([
             ". '%s'" % NOTES.replace("'", "''"),
-            "foreach ($r in '0.2.3', '0.2.7', '0.2.10', '0.2.11') { \"$r after [$(Get-LastPublishedRelease '%s' $r)]\" }" % folder.replace("'", "''"),
+            "foreach ($r in '0.2.3', '0.2.7', '0.2.10', '0.2.11', '0.4.0', '0.5.0') { \"$r after [$(Get-LastPublishedRelease '%s' $r)]\" }" % folder.replace("'", "''"),
             "'DONE'", '']))
-        self.assertEqual(lines[:4], ['0.2.3 after []', '0.2.7 after [0.2.6]', '0.2.10 after [0.2.9]', '0.2.11 after [0.2.10]'])
+        self.assertEqual(lines[:6], ['0.2.3 after []', '0.2.7 after [0.2.6]', '0.2.10 after [0.2.9]', '0.2.11 after [0.2.10]',
+                                    '0.4.0 after [0.3.3]', '0.5.0 after [0.4.0]'])
 
     def write_sums(self, assets):
         """release.ps1's lines from "$sums = @(" to its SHA256SUMS.txt write (with its own Write-TextFile) on made-up

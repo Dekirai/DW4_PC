@@ -652,8 +652,7 @@ $previous = $null
 # Releases whose signed draft was never published (docs/RELEASE.md, the table): players never had them, so their
 # folder in dist\release (kept by the owner) is never the previous release, and -PreviousManifest may not name one.
 # 0.2.2: skipped by the owner's decision of 2 December 2026; players update from 0.2.1 (protocol 50) to 0.2.3.
-# 0.4.0 stayed a draft. Players go from 0.3.3 to 0.5.0.
-$neverPublished = @('0.2.2', '0.4.0')
+$neverPublished = @('0.2.2')
 $skippedDrafts = @()
 $previousProblem = ''
 # The manifests this script reads: /3 is its own, /2 (up to 0.2.10) also held the server's half, which nothing here needs.

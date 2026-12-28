@@ -1096,8 +1096,8 @@ Tests: `gesture_pose`, `gestures`, `gesture_wheel`, `gesture_name` and
 
 The members of an instance see each other's gestures through
 `Gestures::take_outgoing` and `apply_remote`; `gesture_link.hpp` ties them to
-the online session (protocol 63: GESTURE, GESTURE_OF) or to the LAN session
-(LAN protocol 53: message 9, `kGesture`, slot u8 | op u8 | gesture u8 | step
+the online session (GESTURE and GESTURE_OF since protocol 63) or to the LAN session
+(message 9 since LAN protocol 53, `kGesture`, slot u8 | op u8 | gesture u8 | step
 u64). A LAN message carries the player's slot like an input, because the host
 passes a guest's on to the other guests; it believes a guest its own slot
 only. No step waits for a gesture: a message that comes late starts its

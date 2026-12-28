@@ -30,7 +30,7 @@ the players' caps.
 The online tick state's version
 is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9, 48004 for 0.3.0
-and 49004 for the private 0.4.0 build (snapshot 49, `Cheats::play_rules`).
+and 49004 for release 0.4.0 (snapshot 49, `Cheats::play_rules`).
 Release 0.5.0 uses snapshot 50 and starts a new tick series at layout 1,
 giving tick state 50001.
 
@@ -50,14 +50,21 @@ giving tick state 50001.
 | 0.3.1 | 0.56.0 | 60 | 50 | Windows zip and Android APK. Kuzuhamon Maid Mode is restricted to online admins during testing. |
 | 0.3.2 | 0.56.1 | 61 | 51 | Windows zip, Android APK: a new protocol and LAN version, every player updates; repairs of the simulation, the comfort update, the 3D weapon preview, the results after a boss and the Digimon Lexicon |
 | 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
-| 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Four online characters, gestures, combat and menu changes, Randomizer characters and booster looks. Everyone playing online or on LAN must update. |
+| 0.4.0 | 0.57.0 | 63 | 53 | Windows zip and Android APK. Four online characters, gestures, results, new combat and menu options and Security Hole services. All players must update. |
+| 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Randomizer characters, Discord booster looks and more monsters for `/spawn`. Everyone playing online or on LAN must update. |
 
-**For 0.5.0** use the 0.3.3 game manifest for the dry run and the update test.
-Players go directly from 0.3.3 to 0.5.0. Keep the signed 0.4.0 draft private.
-Its changes are included in 0.5.0. The last public server release was 0.3.2.
-Install and verify the 0.5.0 server before publishing the game. Then check
-that `releases/latest` names `v0.5.0` and that 0.3.3 finds the update on
-Windows and Android.
+**For 0.5.0** use the published 0.4.0 game manifest for both the dry run
+and packaging. If the two checkouts are siblings, pass
+`-PreviousManifest ..\v40\dist\release\0.4.0\manifest.json` from the
+0.5.0 checkout. Keep the 0.4.0 Windows zip beside the manifest for the
+file comparison. Check the move from online protocol 63 to 64, LAN 53 to
+54 and Android versionCode 570000 to 580000 (build 0).
+
+Test updates from 0.4.0 on Windows and Android. Also test the direct
+upgrade from 0.3.3 on both platforms. Keep each installation's settings
+and saves and load the saved character after the update. Verify server
+support for protocol 64 before publishing the game. After publication,
+check that `releases/latest` names `v0.5.0` and both older versions find it.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she
@@ -112,7 +119,7 @@ script, the Android APK and its release key, the German fan translation in
 the packages) reaches players with 0.2.3; the player docs (README.md,
 docs/PLAYER_GUIDE.md) name 0.2.3. `docs/changelog/0.2.2.txt` says so in its
 second line, and `release.ps1` never takes a release of its `$neverPublished`
-list (0.2.2 and 0.4.0) as the previous one (step 2).
+list (currently 0.2.2) as the previous one (step 2).
 
 ## 1. How the client was released before this script
 
@@ -337,7 +344,7 @@ slipped in between the code and the download.
    Which release that is, it reads from the notes in `docs/changelog/`: the
    newest below this one whose second line is not `NEVER RELEASED: `. A signed
    draft that never goes out gets that mark and a place in the script's
-   `$neverPublished` list, as 0.2.2 and 0.4.0 did. Its folder may stay in
+   `$neverPublished` list, as 0.2.2 did. Its folder may stay in
    `dist/release/`, it is skipped there and refused as `-PreviousManifest`.
    Only a `-TestSign` run does without a manifest. The same check fails when
    the game's versionCode is not above that release's, since an installed app

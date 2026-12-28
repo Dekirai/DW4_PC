@@ -78,6 +78,9 @@ installs it when you quit. Your saves and settings stay. If you still have
 same page and open it on the device. Never uninstall the app to update it: that
 deletes your saves. [More about Android](docs/PLAYER_GUIDE.md#android-ayn-thor)
 
+**Updating to 0.5.0.** You can update directly from 0.4.0 or 0.3.3 on Windows
+and Android. Everyone playing online or in a LAN game needs 0.5.0.
+
 ## Playing online
 
 Choose **Online** on the title screen and make an account. There is nothing to

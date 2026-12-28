@@ -1,5 +1,4 @@
 Changelog (27.12.2026) - DW4_PC 0.4.0
-NEVER RELEASED: 0.4.0 stayed a draft. Its changes ship with 0.5.0 (docs/changelog/0.5.0.txt).
 
 Update before playing online or on LAN. This release uses game 0.57.0, online protocol 63 and LAN version 53.
 Everyone in a LAN game needs 0.4.0. Your existing saves still load.
