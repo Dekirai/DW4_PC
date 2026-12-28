@@ -2153,6 +2153,25 @@ void ModelCtrlManager::update_slot(Engine& engine, int slot) {
             // 8030DAE8..8030DB4C) 8031E8BC removes the AITIMER.
             if (ram.ai_maps || ram.homing) ram.ai_timer.reset();
             if (ram.is_player) ram.key_input = false;
+            // SQ_ITEM and SQ_WAZA can have no CTRL for most of the use.
+            // The panel has just handled a close or switch. Only reopen a
+            // closed list here, without running movement, ISCHECK or any
+            // other action that could interrupt this sequence.
+            if (ram.is_player && ram.control_enabled && (engine.play_rules() & play_rule::kFightRules) &&
+                (ram.seq_name == "SQ_ITEM" || ram.seq_name == "SQ_WAZA")) {
+                const auto trigger = engine.player_pad(ram.index).buttons.trigger;
+                if (ram.panel_open) {
+                    Packet run;
+                    engine.messenger().send(engine, "NDMWPANEL", std::nullopt, ram.index, "ISRUN", run);
+                    ram.panel_open = run.boolean(0);
+                }
+                if (!ram.panel_open && (trigger & (dw4::pad_button::l | dw4::pad_button::r))) {
+                    Packet open;
+                    const char* command = (trigger & dw4::pad_button::l) ? "GENERATEITEM" : "GENERATEWAZA";
+                    engine.messenger().send(engine, "NDMWPANEL", std::nullopt, ram.index, command, open);
+                    ram.panel_open = !open.bools.empty();
+                }
+            }
         }
         // 8030CD18: the class update (vtable +C0): the status of players and
         // enemies, the floor map's place and its cursors.

@@ -20,8 +20,13 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
 * For admins, /spawn can bring in enemies from other areas, including eight guest bosses and Imperialdramon.
   One guest boss can fight at a time. Summoned enemies give EXP and skill points without drops, Bits or quest
   progress. You can hit a summoned Imperialdramon from below. The original boss encounters stay the same.
+* Auto Equip. Press Z in the Device Folder to preview equipment from your bag. Press Z again for Mods,
+  A to apply or B to cancel. Favorites come first. The three strongest usable weapons can be of the same
+  type. Auto Equip also picks a Core and Board and fills free Mod slots. It leaves the bank alone.
 
 ## Changed
+* With the new fight rules, you can open, close and switch the disk and technique panels during recovery.
+  The next use still has to wait. Press again when ready.
 * Item names have the full line again in the Device Folder, bank, shops and on the ground. The selected
   item's sell price appears in its description where it fits. You can turn it off under Display > Sell price.
 * Aim help for pistols picks up nearby enemies farther to the side and adjusts for height on slopes.

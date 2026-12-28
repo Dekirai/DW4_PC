@@ -114,6 +114,9 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
     case 3: {
         // Emergency heal: the best HP disk, else the last affordable healing
         // technique, preselected and fired at once; otherwise CURSOR_NG.
+        // A press during FIRE must not leave an emergency use waiting in
+        // either list, even if the player just closed and reopened it.
+        if (modern && (ram.decided || !timer_out(ram.fire_timer, engine.time()))) return true;
         const bool technique = modern && (engine.player_pad(ram.index).buttons.trigger & pad_button::heal_technique);
         const bool disk_panel = ram.running && ram.kind == 1;
         if (modern) {
@@ -130,8 +133,11 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
         packet.bools.push_back(1);
         return true;
     }
-    case 4:
-        packet.bools.push_back(ram.running && !(ram.state >= 2 && (ram.buff_queue & kBuffLock)) ? 1 : 0);
+    case 4: {
+        // Release the player's panel flag on the close press. Otherwise a
+        // fresh L/R on the last fade frame is lost to the closed ISCHECK.
+        const bool closing = ram.state >= 2 && ((ram.buff_queue & kBuffLock) || (modern && !timer_out(ram.fire_timer, engine.time())));
+        packet.bools.push_back(ram.running && !closing ? 1 : 0);
         if (ram.kind == 1) {
             packet.bools.push_back(1);
             packet.bools.push_back(ram.decided ? 1 : 0);
@@ -146,6 +152,7 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
         if (modern) packet.bools.push_back(!ram.decided && may_close_buff(ram.buff_queue, ram.fire_timer, engine.time()) ? 1 : 0);
         ram.decided = false;
         return true;
+    }
     case 5:
         if (modern) {
             ram.buff_queue = 0;
@@ -524,7 +531,11 @@ void PanelManager::update(Engine& engine) {
                 ram.counter = 2;
             } else ram.state = 2;
         }
+        // Browsing never pays for a second use. ISCHECK must hand the
+        // selected action to the player before a change can clear its label.
         const bool unlocked = ready && ram.fire == 0;
+        const bool browse = modern && !unlocked && !ram.decided && ram.kind != 2 &&
+                            (engine.player_pad(ram.index).buttons.trigger & (pad_button::l | pad_button::r));
         if (ram.fire == 1 && ready && ram.state == 1 && (!modern || !ram.decided)) {
             ram.fire = ram.counter = 0;
             ram.buff_queue = 0;
@@ -535,7 +546,7 @@ void PanelManager::update(Engine& engine) {
                 if (ram.counter >= 2) {
                     const std::int64_t delay = select(engine, ram, list);
                     if (delay == 0) {
-                        if (ram.buff_queue & kAuto) list.fire_request = false;
+                        if (modern) list.fire_request = false;
                         ram.buff_queue = 0;
                         timer_restart(ram.fire_timer, engine.time(), kFireNg);
                         ++ram.fire;
@@ -551,10 +562,10 @@ void PanelManager::update(Engine& engine) {
                         list.fire_request = false;
                     }
                 }
-            } else if (up) {
+            } else if (up && !browse) {
                 if (list.cursor > 0) --list.cursor, play_sound(engine, "CURSOR_MOVE");
                 else if (list.scroll > 0) --list.scroll, play_sound(engine, "CURSOR_MOVE");
-            } else if (down) {
+            } else if (down && !browse) {
                 if (list.count && list.cursor != list.count - 1) {
                     if (list.cursor == 3) {
                         if (list.scroll + 4 < list.count) ++list.scroll, play_sound(engine, "CURSOR_MOVE");
@@ -563,10 +574,16 @@ void PanelManager::update(Engine& engine) {
                         play_sound(engine, "CURSOR_MOVE");
                     }
                 }
-            } else if (((unlocked || close_buff) && (trigger & (pad_button::r | pad_button::l | pad_button::z))) ||
+            } else if (browse || ((unlocked || close_buff) && (trigger & (pad_button::r | pad_button::l | pad_button::z))) ||
                        (close_buff && (trigger & pad_button::b))) {
                 const int wanted = (trigger & pad_button::b) && close_buff ? ram.kind :
                                    (trigger & pad_button::r) ? 0 : (trigger & pad_button::l) ? 1 : 2;
+                if (browse) {
+                    // Cancel the remaining buff chain and any preselection.
+                    // FIRE belongs to the player and survives both lists.
+                    ram.buff_queue = 0;
+                    for (auto& entry : ram.lists) entry.fire_request = false;
+                }
                 if (ram.kind != wanted) {
                     ram.kind = wanted;
                     ram.state = 0;

@@ -4518,7 +4518,14 @@ id	english_hash	translation	flags
 	3ad7a77d4fa9b705	Entschuldigung ...{BR}Das, das ist noch, äh, ausgerüstet.	
 	8b9c6488159caba5	Ich, äh, ich glaube ...{BR}Du kannst das nicht tauschen.{BR}Es tut mir leid. 	
 	ab6378f0885bfb60	Lv	
-	e0698667e5ca14fd	{X} Favorit (F)   {Y} Ausrüsten
+	e9a274acc9ad4ec9	{X} Favorit (F)   {Y} Ausrüsten   {Z} Auto
+	6c9a997e93e67cc6	Auto-Ausr.
+	9ec56d97b35d09e2	Waffen-Mods
+	3d165671f870cb1b	Kern-Mods
+	c5881a8b24dae41b	Bereits ausgerüstet.
+	f63e87c9262d68c8	Aus der Tasche ausrüsten?{BR}Favoriten haben Vorrang.{BR}Nur freie Modplätze auffüllen.
+	c73c0165883d573c	{A} Anlegen   {B} Zurück   {Z} Ausrüstung
+	c6c2396cdd5bf522	{A} Anlegen   {B} Zurück   {Z} Mods
 	59b90bef95507b5b	Item begutachten.	
 	4de81ee42f6368de	Waffe verbessern.	
 	cb10233bd957d40f	Lootbox kaufen.	

@@ -341,7 +341,7 @@ void panels(const std::filesystem::path& data) {
     const int after = player.mp;
     rig.press(b::buffs, 7);
     check(player.mp == after && !rig.model()->panel_open, "both buffs still fresh");
-    // Disks keep the full lock, including the control that closes the panel.
+    // Close during the disk delay and reopen before the next emergency heal.
     for (auto& disk : player.disks) disk.count = 0;
     player.disk_count(0) = player.disk_count(1) = 2;
     rig.press(b::l, 5);
@@ -349,8 +349,10 @@ void panels(const std::filesystem::path& data) {
     rig.press(b::down, 5);
     check(panels->disk_under_cursor(0) == 1, "move the cursor during a disk cooldown");
     rig.press(b::l, 8);
-    check(rig.model()->panel_open, "no early close for disks");
-    rig.idle(54);
+    check(!panels->disk_under_cursor(0), "L closes the disk panel during its cooldown");
+    rig.press(b::l, 5);
+    check(panels->disk_under_cursor(0) == 1, "reopen on the selected disk before the delay ends");
+    rig.idle(46);
     rig.press(b::heal_technique, 10);
     check(player.disk_count(1) == 1 && player.mp == after, "Y on disks still uses the best disk");
     rig.idle(70);
@@ -361,6 +363,119 @@ void panels(const std::filesystem::path& data) {
     player.mp = 0;
     rig.press(b::heal_technique, 10);
     check(player.disk_count(1) == 0, "without MP the disk is used");
+}
+
+// All navigation and uses go through the pad. In particular ISCHECK would
+// consume the player's decision, so only observe ISRUN and the disk cursor.
+void panel_cooldowns(const std::filesystem::path& data, bool modern) {
+    Rig rig(data, modern ? "fight_panel_delay" : "fight_panel_classic");
+    auto& engine = *rig.engine;
+    engine.cheats().play_rules = modern ? play_rule::kFightRules : 0;
+    auto& player = rig.player();
+    player.digimon = "p_weregaru";
+    if (!check(rig.enter("stag0101"), "loaded the cooldown stage")) return;
+    player.stats.level = 200;
+    player.stats.skill.fill(900);
+    rig.sys().prepare_player(engine, 0);
+    player.mp = player.max_mp;
+    for (auto& disk : player.disks) disk.count = 0;
+    player.disk_count(0) = 4;
+    const auto* panels = engine.get<PanelManager>();
+    const auto* db = engine.get<DatabaseManager>();
+    if (!check(panels && db && rig.model(), "loaded both quick panels")) return;
+    const std::string rules = modern ? "new rules: " : "classic: ";
+    const auto running = [&] {
+        Packet p;
+        engine.messenger().send(engine, "NDMWPANEL", std::nullopt, 0, "ISRUN", p);
+        return !p.bools.empty() && p.bools[0];
+    };
+    const auto tap = [&](std::uint32_t key) {
+        rig.step(key);
+        rig.idle(3); // close states 2 and 3, or the new list's first display
+    };
+    const auto disk_open = [&] { return running() && panels->disk_under_cursor(0) == 0; };
+    const auto tech_open = [&] { return running() && !panels->disk_under_cursor(0); };
+    const auto until = [&](std::size_t start, int ticks) {
+        const int elapsed = int(rig.log.size() - start);
+        if (check(elapsed <= ticks, rules + "input sequence fits the cooldown")) rig.idle(ticks - elapsed);
+    };
+
+    const int full = player.mp;
+    tap(b::l);
+    if (!check(disk_open(), rules + "start on the healing disk")) return;
+    rig.step(b::a);
+    const auto used = rig.log.size();
+    rig.idle(1);
+    if (!check(player.disk_count(0) == 3, rules + "one use starts the disk delay")) return;
+    tap(b::l);
+    check(modern ? !running() : disk_open(), rules + "L during SQ_ITEM");
+    if (modern) {
+        tap(b::l);
+        check(disk_open(), "L reopens the disk list during SQ_ITEM");
+    }
+    tap(b::r);
+    check(modern ? tech_open() : disk_open(), rules + "R during the disk delay");
+    tap(b::a);
+    // Let the use animation finish before asking for an auto-cast. Only
+    // the still-running FIRE timer should prevent it at this point.
+    until(used, 38);
+    if (modern) tap(b::buffs);
+    tap(b::l);
+    check(disk_open(), rules + "back on disks before FIRE expires");
+    tap(b::a);
+    if (modern) tap(b::y);
+    until(used, 55);
+    rig.step(b::a);
+    until(used, 67);
+    check(player.disk_count(0) == 3 && player.mp == full && disk_open() && rig.model()->panel_open,
+          rules + "no early use or queued heal, technique or buff when the disk lock expires");
+    rig.step(b::a);
+    check(player.disk_count(0) == 2, rules + "fresh A uses exactly one disk after its original delay");
+    rig.idle(70);
+    tap(b::l);
+    if (!check(!running() && !rig.model()->panel_open, rules + "disk list closes once ready")) return;
+
+    // Use a manual, non-buff technique. Read its own delay from the disc;
+    // the 20-frame shortcut for buffs must not be what makes this pass.
+    int line = -1, delay = 0, cost = 0;
+    for (int i = 0; i < int(player.wazalist.size()); ++i) {
+        const int row = player.wazalist[std::size_t(i)];
+        const int frames = db->number("pcTech", row, "DELAY").value_or(0);
+        const int mp = db->number("pcTech", row, "MP").value_or(0);
+        if (row < 50 && fight::buff_status(row) < 0 && mp > 0 && 2 * mp <= player.mp && frames > delay) {
+            line = i;
+            delay = frames;
+            cost = mp;
+        }
+    }
+    if (!check(line >= 0 && delay >= 24, "a learned ordinary technique with a measurable delay")) return;
+    tap(b::r);
+    for (int i = 0; i < line; ++i) tap(b::down);
+    if (!check(tech_open(), rules + "techniques open before the cast")) return;
+    const int before = player.mp;
+    rig.step(b::a);
+    const auto cast = rig.log.size();
+    rig.idle(1);
+    if (!check(player.mp == before - cost, rules + "one cast starts the technique delay")) return;
+    tap(b::r);
+    check(modern ? !running() : tech_open(), rules + "R during SQ_WAZA");
+    if (modern) {
+        tap(b::r);
+        check(tech_open(), "R reopens techniques during SQ_WAZA");
+    }
+    tap(b::l);
+    check(modern ? disk_open() : tech_open(), rules + "L during the technique delay");
+    tap(b::a);
+    tap(b::r);
+    check(tech_open(), rules + "back on techniques before FIRE expires");
+    until(cast, delay - 3);
+    rig.step(b::a);
+    until(cast, delay + 7);
+    check(player.mp == before - cost && player.disk_count(0) == 2 && tech_open() && rig.model()->panel_open,
+          rules + "switching never bypasses the shared timer or queues a second cast");
+    rig.step(b::a);
+    check(player.mp == before - 2 * cost && player.disk_count(0) == 2,
+          rules + "a fresh A casts the same technique once after its original delay");
 }
 
 // Delay the actual samples after the helper. The simulation responds to
@@ -589,6 +704,8 @@ int main(int argc, char** argv) {
         if (!data.empty() && std::filesystem::exists(data)) {
             in_play(data);
             panels(data);
+            panel_cooldowns(data, true);
+            panel_cooldowns(data, false);
             weapons(data);
         } else std::cout << "fight_rules: no game data, live combat checks skipped\n";
     } catch (const std::exception& e) {

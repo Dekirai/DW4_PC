@@ -531,6 +531,7 @@ struct DeviceList : Window {
     // equipped; a chip, an equipped or an unidentified device answers
     // CURSOR_NG. The parent reads quick when the list waits in sub 2.
     bool quick_equip{};
+    static constexpr int kAutoEquip = GameSystem::kFolderDevices; // outside the valid folder indices
     int quick = -1;
     // Port (docs/ROUND_WEAPON_NOTES.md; off for every list of the original
     // but the bank's deposit): greys a folder weapon that may not leave the
@@ -651,16 +652,17 @@ struct DeviceList : Window {
     // Port (quick_equip): Y on the idle cursor's line.
     void take_quick(Engine& engine, const Select& select) {
         const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))]; // (as turn)
-        if (!(pad.buttons.trigger & pad_button::y)) return;
+        const bool automatic = pad.buttons.trigger == pad_button::z;
+        if (!automatic && !(pad.buttons.trigger & pad_button::y)) return;
         const auto* devices = folder(engine);
         const int at = hovered();
         const ItemDevice* d = devices && at >= 0 && at < int(devices->size()) ? &(*devices)[std::size_t(at)] : nullptr;
         // (Sends of the port alone: the original reads no Y here.)
         const Messenger::PortOnly port_only(engine.messenger());
         Packet p;
-        if (d && d->type >= 0 && d->type <= 2 && !d->flag && !unknown(*d)) {
+        if (d && (automatic || (d->type >= 0 && d->type <= 2 && !d->flag && !unknown(*d)))) {
             engine.messenger().send(engine, "SELECTCTRL", select.cursor, player, "DECIDE", p);
-            if (!p.bools.empty() && p.bools[0]) quick = at;
+            if (!p.bools.empty() && p.bools[0]) quick = automatic ? kAutoEquip : at;
             return;
         }
         p.strings.emplace_back("CURSOR_NG");

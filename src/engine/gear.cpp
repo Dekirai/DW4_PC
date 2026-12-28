@@ -1,5 +1,6 @@
 #include "dw4/engine/gear.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "subwnd_windows.hpp"
 
 #include <algorithm>
@@ -84,6 +85,107 @@ std::string check(Engine& e, const Player& p, const Layout& layout) {
     return {};
 }
 
+
+namespace {
+// Work on a copy for the medal bindings, but ask about equipment permissions
+// on the real wearer. The online grant belongs to the slot, not the viewer.
+Layout proposal(Engine& engine, const Player& p, Player& next) {
+    const auto old = current(p);
+    const auto* db = engine.get<DatabaseManager>();
+    if (!db || !p.joined || !p.stats.ready || p.hp <= 0 || p.devices.size() > GameSystem::kFolderDevices ||
+        p.power_socket.size() != 3 || p.main_slot.size() != 1 || p.sub_slot.size() != 1 ||
+        p.power_pocket.size() != 5 || p.main_pocket.size() != 5) return old;
+    Layout out = old;
+    std::fill_n(out.begin(), 5, -1);
+    auto taken = [&](int i) { return std::find(out.begin(), out.end(), i) != out.end(); };
+    for (int n = 0; n < 5; ++n) {
+        std::tuple<bool, int, int, bool, bool> best{};
+        for (int i = 0; i < int(p.devices.size()); ++i) {
+            const auto& d = p.devices[std::size_t(i)];
+            if (d.type != types[n] || d.rank < 0 || d.rank > 5 || taken(i) || d.record < 0 ||
+                d.record >= db->rows(device_table(d)) || !identified(engine, p, d)) continue;
+            const auto field = d.type == 2 ? db->text("armor2", d.record, "SHUSEINOURYOKU") :
+                               std::string(d.type == 0 ? "TSUYOSA" : "MAMORI");
+            const int value = db->number(device_table(d), d.record, field).value_or(0) + d.value;
+            const auto score = std::tuple{d.favorite, value, d.rank, i == old[n], d.flag};
+            if (out[n] < 0 || score > best) {
+                best = score;
+                out[n] = i;
+            }
+        }
+    }
+    if (out[0] < 0) return old;
+    auto rank = [&](int n) { const auto* d = p.device(out[n]); return d ? d->rank : 0; };
+    // A lower hand rank only hides shared Mods. Release a Mod back into
+    // the folder only if none of the new weapons (or the Core) can hold it.
+    const int capacity = std::max({rank(0), rank(1), rank(2)});
+    for (int j = capacity; j < 5; ++j) out[5 + j] = -1;
+    for (int j = rank(3); j < 5; ++j) out[10 + j] = -1;
+    if (!check(engine, p, out).empty()) return old;
+    assign(next, out);
+    if (!std::equal(old.begin(), old.begin() + 3, out.begin())) {
+        weapon_medals::changed(engine, next, {old[0], old[1], old[2]});
+        out[5] = next.power_pocket[0];
+    }
+    for (int n = 5; n < 15; ++n) {
+        if (out[n] >= 0 || (n - 5) % 5 >= rank(n < 10 ? 0 : 3)) continue;
+        int choice = -1;
+        std::tuple<bool, int> best{};
+        for (int i = 0; i < int(next.devices.size()); ++i) {
+            const auto& d = next.devices[std::size_t(i)];
+            if (d.type != 3 || d.record == 185 || d.record < 0 || d.record >= db->rows("abChip") ||
+                weapon_medals::marked(d) || taken(i)) continue;
+            auto trial = out;
+            trial[n] = i;
+            if (!check(engine, p, trial).empty()) continue;
+            // Each reserve first Mod must still fit with all shared Mods.
+            if (n > 5 && n < 10) {
+                bool fits = true;
+                for (int j = 0; j < int(next.devices.size()); ++j) {
+                    if (!weapon_medals::waiting(engine, next.devices[std::size_t(j)])) continue;
+                    trial[5] = j;
+                    if (!check(engine, p, trial).empty()) { fits = false; break; }
+                }
+                if (!fits) continue;
+            }
+            int value = 0;
+            for (auto stat : {"TSUYOSA", "KASHIKOSA", "SEISHIN", "SUBAYASA", "RES_FIRE", "RES_ICE",
+                              "RES_THUNDER", "RES_DARK", "CHIMEIRITSU", "HPDRAIN", "MPDRAIN", "CHOHATURITSU"})
+                value = std::max(value, db->number("abChip", d.record, stat).value_or(0));
+            const auto score = std::tuple{d.favorite, value};
+            if (choice < 0 || score > best) {
+                choice = i;
+                best = score;
+            }
+        }
+        out[n] = choice;
+    }
+    return out;
+}
+} // namespace
+
+Layout suggest(Engine& engine, const Player& p) {
+    auto next = p;
+    return proposal(engine, p, next);
+}
+
+bool equip_suggested(Engine& engine, int slot, const Layout& preview) {
+    auto* sys = engine.get<GameSystem>();
+    const auto& rules = engine.online();
+    if (!sys || slot < 0 || slot >= 4 || (rules.enabled && !(rules.present & ~rules.leaving & (1u << slot)))) return false;
+    auto& p = sys->players[std::size_t(slot)];
+    if (current(p) == preview) return false;
+    auto next = p;
+    if (proposal(engine, p, next) != preview || !check(engine, p, preview).empty()) return false;
+    const auto before = p.weapons[0];
+    for (std::size_t i = 0; i < p.devices.size(); ++i) p.devices[i].rank = next.devices[i].rank;
+    assign(p, preview);
+    sys->recalc_player(engine, slot);
+    load_hand_weapons(engine, slot, before);
+    sys->change_hp(engine, slot, 0);
+    sys->change_mp(engine, slot, 0);
+    return true;
+}
 
 void remember(Player& p) {
     const auto form = std::size_t(p.stats.species);

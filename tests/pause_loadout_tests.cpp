@@ -31,9 +31,12 @@
 //    "arms" line); the list opens again on its page and line. Once in
 //    English (the hint's glyphs in both game fonts) and once with the
 //    committed German catalog (its row shown, no DW4_L10N_MISSES line): the
-//    same net fingerprints.
+//    same net fingerprints;
+//  - auto: Z in the same list, A to apply, B to cancel, Z for Mods. A
+//    local player and a guest use the same controls in English and German.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/game_options.hpp"
+#include "dw4/engine/gear.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/i18n/game_text.hpp"
@@ -52,6 +55,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -858,8 +862,8 @@ void full(const std::filesystem::path& data) {
 // board, 7 an accessory, 8 the unidentified weapon, 9 the board worn (main
 // slot) with 10 a blue chip in its pocket, 11 a red chip in socket 1's
 // pocket, 12 a second usable weapon Z (page 2).
-const char* const kHint = "STWINFONT29/font100: <2252> Favorite (F)   <2312> Equip";
-const char* const kHintDe = "text shown STWINFONT29/font100: <2252> Favorit (F)   <2312> Ausr<00fc>sten";
+const char* const kHint = "STWINFONT29/font100: <2252> Favorite (F)   <2312> Equip   <2235> Auto";
+const char* const kHintDe = "text shown STWINFONT29/font100: <2252> Favorit (F)   <2312> Ausr<00fc>sten   <2235> Auto";
 
 std::shared_ptr<const dw4::i18n::GameTextCatalog> german() {
 #ifdef DW4_SOURCE_DIR
@@ -976,7 +980,7 @@ std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_germ
     rig.press(b::a, 60);  // Folder
     rig.tap.lines.clear();
     rig.press(b::a, 90);  // Device Folder: line 0
-    check(rig.tap.has(std::string("text ") + kHint), "quick: the list's hint, the Y glyph cell (U+2312) and \"Equip\"");
+    check(rig.tap.has(std::string("text ") + kHint), "quick: the list's Favorite, Equip and Auto hint");
     if (in_german) check(rig.tap.has(kHintDe), "quick: the German hint from data/lang/de/game.tsv");
     else check(!rig.tap.has("text shown STWINFONT29/font100"), "quick: English shows the hint as it is");
 
@@ -1071,8 +1075,8 @@ std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_germ
     check(p.devices.size() == before.size(), "quick: no device gained or lost");
     if (!in_german) {
         // The hint's glyphs: every one in the game fonts (bectext.igb).
-        const auto hint = decode_game_text("\x81\xe0 Favorite (F)   \x81\xdc Equip");
-        check(hint == u"≒ Favorite (F)   ⌒ Equip", "quick: the hint's glyph bytes are the X and Y button cells");
+        const auto hint = decode_game_text("\x81\xe0 Favorite (F)   \x81\xdc Equip   \x81\xe6 Auto");
+        check(hint == u"≒ Favorite (F)   ⌒ Equip   \u2235 Auto", "quick: the hint's glyph bytes are the X, Y and Z button cells");
         for (const char* name : {"NORMAL", "MINIMUM"}) {
             const auto* font = engine.get<TextCtlManager>()->font(name);
             check(font != nullptr, std::string("quick: the font ") + name);
@@ -1081,6 +1085,137 @@ std::vector<std::uint64_t> quick(const std::filesystem::path& data, bool in_germ
     }
     std::cout << "  quick: " << (in_german ? "German" : "English") << ", " << rig.prints.size() << " presses\n";
     return rig.prints;
+}
+
+// Drive the real folder, including its cursor and its native preview. For
+// the online case the host watches while only the guest touches the pad.
+std::vector<std::uint64_t> auto_folder(const std::filesystem::path& data, bool online, bool in_german) {
+    const int slot = online ? 1 : 0;
+    comfort::Rig rig(data, "auto_folder", slot + 1);
+    auto& engine = *rig.engine;
+    if (online) {
+        OnlineRules rules;
+        rules.enabled = true;
+        rules.present = rules.player_cameras = 3;
+        rules.leash_off = true;
+        engine.set_online(rules);
+        engine.set_split_identity(1);
+        engine.flags()[505] = engine.flags()[507] = 1;
+        engine.cheats().play_rules = play_rule::kOnline;
+    }
+    check(rig.enter(online ? "stag0101" : "dng101b1", online ? 3 : 0), "auto: field with status menus");
+    if (in_german) engine.set_display_text(german());
+    auto& p = rig.player(slot);
+    const auto* db = engine.get<DatabaseManager>();
+    const auto* windows = engine.get<SubWindowManager>();
+    check(db && windows && p.devices.size() == 3 && p.devices[0].flag && p.main_slot[0] == -1 && p.sub_slot[0] == -1,
+          "auto: three starter weapons and empty armor slots");
+    auto armor = [&](const char* table, int unknown, bool fits) {
+        for (int r = 0; r < db->rows(table); ++r) {
+            const auto need = db->number(table, r, "LVPOINT");
+            if (r != unknown && need && (*need <= p.stats.level) == fits && !db->text(table, r, "NAME").empty()) return r;
+        }
+        throw std::runtime_error(std::string("auto: missing armor in ") + table);
+    };
+    // On the second page the first two lines are different copies: one
+    // unidentified weapon and the only usable Core. A reset to row 0 or a
+    // different page must fail even when the preview made no changes.
+    const int high = armor("armor1", 31, false);
+    while (p.devices.size() < 12) p.devices.push_back({1, high, false, 5, 800});
+    p.devices.push_back({0, 276});
+    p.devices.push_back({1, armor("armor1", 31, true), false, 1, 25});
+    p.devices.push_back({2, armor("armor2", 44, true), false, 0, 25});
+    check(!subwnd::device_usable(engine, slot, 3) && subwnd::device_usable(engine, slot, 13) &&
+              subwnd::device_usable(engine, slot, 14), "auto: level requirements separate the available copies");
+    auto gear = [](const GameSystem::PlayerSlot& player) {
+        std::vector<std::uint32_t> words;
+        for (const auto& d : player.devices) words.push_back(d.pack());
+        const std::array<std::vector<int>, 5> slots{player.power_socket, player.power_pocket, player.main_slot,
+                                                   player.main_pocket, player.sub_slot};
+        return std::pair{words, slots};
+    };
+    const auto before = gear(p), host = gear(rig.player(0));
+    LogTap tap;
+    tap.take(engine);
+    std::vector<std::uint64_t> prints;
+    auto press = [&](std::uint32_t key, int wait = 90) {
+        tap.lines.clear();
+        for (int frame = 0; frame < 3 + wait; ++frame) {
+            rig.step(frame < 3 ? key : 0u, false, slot);
+            tap.take(engine);
+        }
+        prints.push_back(engine.net_fingerprint());
+        if (online) check(gear(rig.player(0)) == host && !engine.own_window_open(0), "auto: guest input leaves the host alone");
+    };
+    auto folder = [&](int page, int line) {
+        const auto device = windows->described_device(engine, slot);
+        check(device && device->pack() == p.devices[std::size_t(12 * page + line)].pack(), "auto: same highlighted copy");
+        bool cursor = false;
+        for (const auto& menu : engine.get<SelectCtrlManager>()->open_selects())
+            if (menu.name == (online ? "i_stcursor01@1" : "i_stcursor01") && menu.taking_input &&
+                menu.items == (page ? 3 : 12) && menu.cursor == line) cursor = true;
+        check(cursor, "auto: device folder cursor on the same page and line");
+        check(tap.has(std::string("text ") + kHint) && (!in_german || tap.has(kHintDe)), "auto: folder hint with Z");
+    };
+    auto preview = [&](bool mods) {
+        check(!windows->described_device(engine, slot) &&
+                  tap.has(mods ? "text STWINFONT13/font000: Mods" : "text STWINFONT13/font000: Auto Equip") &&
+                  tap.has(mods ? "text STWINFONT23/font000: 2" : "text STWINFONT23/font000: 1"),
+              "auto: native preview title and page number");
+        if (in_german && !mods)
+            check(tap.has("text shown STWINFONT13/font000: Auto-Ausr."), "auto: German preview title");
+        const auto row = windows->weapon_row(engine, slot);
+        const auto offer = dw4::engine::gear::suggest(engine, p);
+        check(row && row->settled && row->weapon && p.device(offer[0]) &&
+                  row->weapon->pack() == p.device(offer[0])->pack(), "auto: 3D preview follows the proposed hand");
+        check(gear(p) == before, "auto: preview changes no worn item, pocket or inventory flag");
+    };
+    press(b::start, 120);
+    press(b::down, 20);
+    press(b::a, 60);
+    press(b::a);
+    folder(0, 0);
+    press(b::z); // already wearing the first weapon
+    preview(false);
+    press(b::z);
+    preview(true);
+    press(b::z);
+    preview(false);
+    press(b::b, 120);
+    folder(0, 0);
+    check(gear(p) == before, "auto: B on the equipment page cancels");
+
+    press(b::right, 45);
+    press(b::down, 20);
+    press(b::z);
+    preview(false);
+    press(b::z);
+    preview(true);
+    press(b::b, 120);
+    folder(1, 1);
+    check(gear(p) == before, "auto: B on Mods cancels without changing the second folder page");
+    press(b::z);
+    preview(false);
+    press(b::a, 120);
+    folder(1, 1);
+    check(p.main_slot[0] == 13 && p.sub_slot[0] == 14 && p.devices[13].flag && p.devices[14].flag,
+          "auto: A equips the usable Core and Board");
+    check(p.devices.size() == before.first.size(), "auto: no copies added or removed");
+    for (std::size_t i = 0; i < p.devices.size(); ++i) {
+        auto expected = ItemDevice::unpack(before.first[i]);
+        if (i == 13 || i == 14) expected.flag = true;
+        check(p.devices[i].pack() == expected.pack(), "auto: no other item or flag changes");
+    }
+    const auto equipped = gear(p);
+    press(b::z);
+    check(tap.has("text STWINFONT29/font000: Already equipped.") && gear(p) == equipped,
+          "auto: opening the same preview again reports no remaining upgrade");
+    press(b::b, 120);
+    folder(1, 1);
+    check(gear(p) == equipped, "auto: the current setup survives a second preview");
+    for (int i = 0; i < 6 && rig.window(); ++i) press(b::b, 90);
+    check(!rig.window(), "auto: B leaves the status menu normally");
+    return prints;
 }
 } // namespace
 
@@ -1130,6 +1265,14 @@ int main(int argc, char** argv) {
             check(first == second, "disks: the same pads twice: the same net fingerprints");
         }
         if (only.empty() || only == "full") full(data);
+        if (only.empty() || only == "auto") {
+            for (bool online : {false, true}) {
+                const auto english = auto_folder(data, online, false);
+#ifdef DW4_SOURCE_DIR
+                check(english == auto_folder(data, online, true), "auto: identical input and fingerprints in English and German");
+#endif
+            }
+        }
         if (only.empty() || only == "quick") {
             const auto english = quick(data, false);
             const auto in_german = quick(data, true);

@@ -767,6 +767,9 @@ to wrap to the first row. The same applies when scrolling up.
   Shots still need to reach the enemy. Aim help is off in the Numenume River.
 - You can act sooner after a buff. Assign *Cast buffs* and *Rapid attack (hold)*
   to spare buttons or keys in Controls. Hold the latter for repeated attacks.
+- With the new fight rules, L and R can open, switch and close the disk
+  and technique lists while you recover. The next use keeps its original
+  delay. An early press does not queue another use.
 - *Easy special attacks* starts off. Turn it on, hold guard and a direction,
   then tap attack for a shield dash. Spin attacks still use the original
   circular stick motion.
@@ -938,6 +941,21 @@ Use **Edit Slot** to fit them to the new weapon.
 
 Armor Slot and Sub Slot work as before (boards, accessories and their
 chips were always in the START menu).
+
+**Auto Equip with Z.** In START > Folder > Device Folder, press Z (right
+shoulder by default) for a preview. Press Z again to see the Mods. A applies
+the whole preview. B cancels. You return to the same page and line.
+
+- Only identified gear your character can wear from the bag is considered.
+  Favorites take priority, even over a stronger item. Among the rest it
+  compares weapon strength, Core defense or the Board's main stat, including
+  upgrades. The first three weapons go into your sockets, strongest first
+  within each group. All three can be the same type.
+- Existing Mods stay where they fit. Spare Mods fill open slots on the
+  active weapon and Core. Any Mod that no longer fits stays in your bag.
+  Check the Mods page before confirming.
+- This is a one-time action, available online, on LAN and offline. It never
+  takes gear from the bank or turns on equipment sets for online characters.
 
 **Quick equip with Y.** In START > Folder > Device Folder the hint line
 reads *Select an Item. Y Equip* (*Wähle ein Item. Y Ausrüsten*), with the

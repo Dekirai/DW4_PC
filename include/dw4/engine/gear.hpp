@@ -9,6 +9,10 @@ using Player = GameSystem::PlayerSlot;
 Layout current(const Player& player);
 std::uint32_t key(const ItemDevice& device);
 std::string check(Engine& engine, const Player& player, const Layout& layout);
+// Z in the Device Folder. Only existing folder indices, no stored sets.
+// Re-evaluate the preview for this wearer before changing any slots.
+Layout suggest(Engine& engine, const Player& player);
+bool equip_suggested(Engine& engine, int slot, const Layout& preview);
 void remember(Player& player);
 // Reapply a remembered set after the form's normal equipment reset.
 // Returns -1 for no set, else the number of unfilled saved places.
