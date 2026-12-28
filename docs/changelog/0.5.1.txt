@@ -1,0 +1,17 @@
+Changelog (29.12.2026) - DW4_PC 0.5.1
+
+This update is optional. 0.5.0 and 0.5.1 play together online and on LAN. The server needs no update.
+The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as in 0.5.0.
+
+## New
+* Rollback (experimental) for online co-op on Windows x64. With it on, you can see your character move, attack
+  or dodge sooner while playing with friends. Everyone can choose for themselves, even in the same group.
+* To try it, open F1 > Settings > Players > Online, turn on Rollback (experimental) and restart the game.
+  It starts off. On a controller you can also find it under Online.
+
+## What to expect
+* The game predicts the next few frames from your friends' last inputs. A teammate can jump a little when
+  they change direction. A hit or sound you saw or heard can turn out differently once everyone's inputs arrive.
+  Only confirmed actions count towards your progress and saves.
+* The game reduces prediction if your PC gets busy. You can switch it off again and restart at any time.
+* Solo play, LAN and Android keep their usual controls. Android players can join friends using Rollback.

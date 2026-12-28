@@ -861,11 +861,11 @@ try {
     # without tests, as every release zip since 0.2.1).
     $testDir = Join-Path $buildDir 'tests'
     $configure = @($vsCmake, '-S', $repoRoot, '-B', $testDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
-        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF', '-DDW4_ROLLBACK=OFF', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_TEST_DATA=$(([string]$TestData).Replace('\', '/'))") + $releaseDefinitions + $fetchContent
+        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF', '-DDW4_ROLLBACK=ON', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_TEST_DATA=$(([string]$TestData).Replace('\', '/'))") + $releaseDefinitions + $fetchContent
     $vcvarsLine = "call $(ConvertTo-CmdArgument $vcvars) >nul 2>nul || exit /b 1"
     Assert-IdleStep 'win_configure' @($vcvarsLine, (Join-CmdLine $configure))
     $cache = Get-Content -LiteralPath (Join-Path $testDir 'CMakeCache.txt')
-    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=OFF', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
+    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
         if ($cache -notcontains $expected) { Stop-Release "$testDir\CMakeCache.txt lacks $expected" }
     }
     if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'win_configure.log')) -notmatch 'DW4Online server pins: 2 ') { Stop-Release 'the configure did not take two server pins' }
@@ -932,7 +932,7 @@ try {
         Write-TextFile $packageScript ((@("`$ErrorActionPreference = 'Stop'", $packageCall, 'exit 0') -join "`r`n") + "`r`n")
         Assert-IdleStep 'win_package' @((Join-CmdLine @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packageScript)))
         $cache = Get-Content -LiteralPath (Join-Path $packageBuildDir 'CMakeCache.txt')
-        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=OFF', 'DW4_ROLLBACK_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
+        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
             if ($cache -notcontains $expected) { Stop-Release "$packageBuildDir\CMakeCache.txt lacks $expected" }
         }
     }
@@ -981,7 +981,7 @@ try {
             ForEach-Object { Get-Item -LiteralPath $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
         if ($abiCache.Count -eq 0) { Stop-Release "no CMake cache of the native release build for $abi under android\app\.cxx\RelWithDebInfo" }
         $cacheLines = Get-Content -LiteralPath $abiCache[0].FullName
-        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit")) {
+        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'DW4_ROLLBACK:BOOL=OFF', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
             if ($cacheLines -notcontains $expected) { Stop-Release "$($abiCache[0].FullName) lacks $expected" }
         }
     }

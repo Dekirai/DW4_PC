@@ -1113,7 +1113,7 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Update every device to 0.5.0 for online or LAN play.
+**Playing together.** Releases 0.5.0 and 0.5.1 play together online and on LAN.
 Older releases can still play offline.
 
 ## The X-Data shop: raising values
@@ -1236,7 +1236,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.5.0 for new save states. A state remembers the Randomizer settings
+Use 0.5.0 or 0.5.1 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -2359,6 +2359,22 @@ machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at
 yellow or red by how the link holds up; F1 > Settings can hide it, F1 > Online
 shows the details.
 
+**Rollback (experimental, Windows x64).** Turn it on under F1 > Settings >
+Players > Online and restart the game. With a controller, look under Online.
+The setting starts off. You can change it independently of your friends.
+
+While you share a stage online, the game can show your move before the
+server sends everyone's inputs back. It assumes the other players keep
+doing what they last did. When a friend changes direction, their character
+may jump a little. You may briefly see a hit or hear an effect that the
+server never confirms. The confirmed game decides who gets an item, how
+much damage a hit does and what you keep when you save.
+
+The indicator still shows the network delay. On a busy PC the game may
+predict fewer frames or return to waiting for the server. If corrections
+bother you, switch Rollback off and restart. Solo play, LAN and Android
+keep their usual controls.
+
 Every online session writes `saves/online.log` (the versions and protocols,
 the input delay and why it changed, the link every ten seconds, the game's
 pictures per second, vsync, the display's refresh rate and whether its window
@@ -2391,7 +2407,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.5.0 uses client version 0.58.0 and online protocol 64.
+- Release 0.5.1 uses client version 0.58.1 and the same online protocol (64) as 0.5.0.
   If you see "Update required", update the game before connecting again.
   The Android version
   plays online, LAN and the cloud backup with the same rules and the same
@@ -2521,7 +2537,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.5.0 uses LAN version 54. Update every device before you start.
+- Releases 0.5.0 and 0.5.1 both use LAN version 54.
   If the host still has 0.4.0, your game says "The host's game is older than
   yours: the host needs an update to play together (LAN version 54, the
   host's 53)."

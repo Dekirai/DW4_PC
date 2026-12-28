@@ -325,11 +325,17 @@ void commit_and_restore() {
     engine.set_pad_input_enabled(false);
     {
         DW4_ENGINE_WRITE(engine);
+        // Preview logs are silent. Use an actual transition request for
+        // the long-lived allocation that this restore must undo.
         engine.log(std::string(300, 'p'));
+        engine.request_stage(std::string(300, 's'));
     }
-    check(!engine.pad_input_enabled() && engine.log_lines().size() == lines + 1, "commit: the prediction changes the engine");
+    const auto pending = engine.pending_stage();
+    check(!engine.pad_input_enabled() && pending && pending->size() == 300 && home.arena()->heap()->owns(pending->data()),
+          "commit: the prediction changes the engine and allocates inside the arena");
+    check(engine.log_lines().size() == lines, "commit: a guess adds no log line");
     check(home.restore() > 0 && home.confirmed(), "commit: the restore puts pages back");
-    check(engine.pad_input_enabled() && engine.log_lines().size() == lines, "commit: the old values are back");
+    check(engine.pad_input_enabled() && !engine.pending_stage() && engine.log_lines().size() == lines, "commit: the old values are back");
     check(home.arena()->heap()->stats().live_blocks == blocks && walks(*home.arena()->heap()), "commit: and the allocator");
     check(home.arena()->differing_pages() == 0, "commit: the region equals its shadow");
     check(drops == 1, "commit: the drop listeners ran once");

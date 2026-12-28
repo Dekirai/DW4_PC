@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.58.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.58.1 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.5.0")
+set(DW4_PC_RELEASE "0.5.1")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -95,12 +95,13 @@ endif()
 # process-wide statics host memory (include/dw4/host_alloc.hpp) and open the
 # engine's heap at its entries (include/dw4/state_scope.hpp):
 # - DW4_ROLLBACK: the contract in the game itself (src/game/engine_home.hpp);
-#   dw4_game replaces operator new, and the run-time switch DW4_ROLLBACK=1 puts
-#   an online session's engine into the arena. Not in a release yet.
+#   dw4_game replaces operator new. The Windows x64 player can opt into
+#   the arena for online sessions in F1. Development clients also read
+#   DW4_ROLLBACK=1, including unattended runs.
 # - DW4_ROLLBACK_PROBE: the prototype's measurement probe
 #   (tests/rollback_probe.cpp). Test builds only.
 # Without either no source compiles differently.
-option(DW4_ROLLBACK "The rollback arena in the game (development builds until it ships)" OFF)
+option(DW4_ROLLBACK "Enable optional rollback in the game on Windows x64" OFF)
 option(DW4_ROLLBACK_PROBE "Rollback arena prototype and probe (test builds only)" OFF)
 if(DW4_ROLLBACK OR DW4_ROLLBACK_PROBE)
   target_compile_definitions(dw4_engine PUBLIC DW4_ROLLBACK_ARENA=1)
@@ -869,8 +870,8 @@ if(DW4_BUILD_APP)
   if(DW4_ROLLBACK AND WIN32)
     target_sources(dw4_game PRIVATE src/rollback/arena_new.cpp)
     target_link_libraries(dw4_game PRIVATE dw4_rollback)
-    if(MSVC)
-      # (Names for the detectors' reports, in a PDB beside the program; no effect on the code.)
+    if(MSVC AND DW4_ONLINE_DEV)
+      # Keep full symbols for the test client's detectors out of the player package.
       target_compile_options(dw4_game PRIVATE /Z7)
       target_compile_options(dw4_online PRIVATE /Z7)
       target_link_options(dw4_game PRIVATE /DEBUG /OPT:REF /OPT:ICF)

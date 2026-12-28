@@ -115,7 +115,7 @@ if ($NoPins) {
 }
 $configure = @('-S', $projectRoot, '-B', $buildDirectory, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
     '-DBUILD_TESTING=OFF', '-DDW4_ONLINE_DEV=OFF', '-DDW4_GAME_CONSOLE=OFF', '-DDW4_GHOST_PROBE=OFF',
-    '-DDW4_ROLLBACK=OFF', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_ONLINE_REQUIRE_PINS=$require",
+    '-DDW4_ROLLBACK=ON', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_ONLINE_REQUIRE_PINS=$require",
     "-DDW4_ONLINE_PINS=$pinsValue", "-DDW4_ONLINE_PINS_FILE=$($pinsFilePath -replace '\\', '/')")
 $configure += @($CMakeArgs | Where-Object { $_ -notmatch $pinsArgPattern })
 $configureOutput = & $cmakeExe @configure

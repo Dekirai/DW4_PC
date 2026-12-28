@@ -1,34 +1,49 @@
 # Rollback, stage E: guesses in an online session
 
-The follow-up of [ROLLBACK_D1.md](ROLLBACK_D1.md) (the engine in an arena) and [ROLLBACK_D2.md](ROLLBACK_D2.md) (what a
-restore must leave alone). Stage E runs the picture ahead of the sealed ticks on guessed pads and takes it back when the
-sealed ones come. It needs a `DW4_ROLLBACK` build and no change of the protocol or the relay. Nothing of it is in effect
-in a normal build.
+[The arena](ROLLBACK_D1.md) keeps a confirmed copy of the engine. [The stores](ROLLBACK_D2.md) own immutable files
+outside it. Rollback uses the same server and input packets as the delayed game. It changes which state a local player
+sees while waiting for the server.
 
 ## Integration on protocol 64
 
-The local development branch builds from 0.5.0. Both CMake switches are off by default. Windows test builds can put
-the online engine in the arena with `DW4_ROLLBACK=1`. The real session still waits for sealed input. The separate
-`DW4_ROLLBACK_TORTURE` test runs extra steps and restores immediately. It never advances the player's picture on a guess.
+In 0.5.1 the Windows x64 package builds with `DW4_ROLLBACK=ON` and `DW4_ROLLBACK_PROBE=OFF`. Players can enable it
+under F1 > Settings > Players > Online. The switch is local, off by default, and read once at startup. Android has
+both build switches off. In a development build, `DW4_ROLLBACK=1` enables prediction for an automated client.
+The heap guards, arena tuning and torture run are development tools. A probe alone does not enable a session.
 
-- **Arena and host.** The text manager copies option rows into the arena, including long labels. On dissolution, finish
-  the engine write before moving the guest's dungeon maps. A move can allocate a new sentinel for the old map on MSVC.
-  Host-side prefetched enemies can be adopted again after a restore. A gesture's skeleton and hidden nodes belong to a
-  single picture, even when the local pose outlives that picture.
-- **Outputs.** The live loop goes through `confirmed_outputs`. It checks the state before gestures, room updates or saves,
-  takes the port events once, and passes the actual inputs and events to the host. A call on a guessed step throws before
-  either callback. The effects of character uploads and host writes *between* steps still need the restore barrier before
-  any session can leave a predicted state on the screen.
-- **Input.** The isolated clock uses the same `PadStream` as 0.5.0. `ConfirmedFacts` owns the values a session can show
-  between ticks. Replace the whole record when the world, engine or slot changes. An empty slot has no presence. Ask for
-  story values only when due. For an unexpected story acknowledgement, restore first if the required values are absent.
-- **Sound.** `SoundOutput` contains the mixer, mirror and decoders. `SoundManager` still owns it in the same heap. Mixer
-  input is gathered at each render call. Moving playback to the host needs pinned files and banks, playback positions fed
-  back before a save and the separate handling of confirmed music and predicted effects. Never play speculative effects
-  through this intermediate path.
-- **Still to connect.** Sampling with no confirmed step, the hold and recovery rules, the confirmed data and write barrier,
-  audio handoff, and the frame loop must work together before enabling prediction. Run the mixed-client scenarios, including
-  joins, saves, transitions and loss, on that implementation. The scope of the figures below is the clock model alone.
+- **Clock and input.** The session uses `Frontier` for an opted-in sealed member. A solo player, an observer and a
+  client catching up use their existing clocks. Sample the live controls once per pass even if the relay sent no new
+  tick. Preserve a brief press between ticks. Only a due input advances the attack rhythm. During a backlog, consume
+  the sealed inputs in order. When the leader returns to solo play, retain the input already shown locally.
+- **Confirmed steps.** The engine is confirmed whenever the session reads it. `confirmed_outputs` checks this before
+  handing control to the code that updates gestures, sends messages, consumes port events, saves a character or mixes
+  audio. Keep the network fingerprint in the existing position. Traverse each tick before the next checkpoint,
+  including the last tick of a batch.
+- **Picture.** `RollbackPicture` commits after the host's changes, including changes on a pass with no sealed step.
+  Each step ahead uses the local input already sent and the other players' last sealed inputs. Check for a transition,
+  a group split, a movie, a card request or a load before each step. The only consumers of the guessed engine are the
+  preview effects and the picture. Restore after drawing the scene, before the menus, the next sound pull or the
+  network pump. An exception in a predicted step discards the preview. Never commit a prediction.
+- **Lifetimes.** Drop pointers into the engine after each restore. Keep interpolation matrices by value and refresh
+  the current picture when a correction leaves the displayed tick unchanged. A debug ID pass requires a live draw
+  list. A headless test can reuse the same picture between ticks. Reuse must count a stall at the depth limit too.
+- **Sound.** The ordinary mixer and music position advance on confirmed pulls. `EffectLane` retains its own pinned
+  samples for short effects, matches a subsequent confirmed start to a preview and avoids a second attack sound.
+  A sound the listener has heard cannot be undone. An engine replacement discards the lane.
+- **Diagnostics.** Record execution at the guessed step and presentation at the swap. Count dropped pads when the
+  server seals them. Full heap and shadow comparisons are recorded in elapsed work but excluded from the adaptive
+  budget. They must be able to exercise the restore they check.
+
+### Reproducing the checks
+
+Run CTest with the game data and `DW4_SERVER_DIR` set. The session, wire and frontier tests include simulated
+stalls and corrections at 60 and 144 Hz. `dw4_rollback_frontier_tests <data> 20000` compares four members against
+an ordinary engine using the same tape. It checks every sealed fingerprint and event, exercises the mixer, and
+tries a forbidden commit, movie and stage transition. `rollback_effect` checks the effect lane separately. For
+network tests use the server repository's `tools/online_test/run.py rollback first` and `rollback all` with
+`--capabilities rollback_session` in the local development setup. The game data, cards, database, test credentials
+and logs stay local. Keep the two-hour mixed-client run separate from benchmarks. The original measurements below
+describe the development steps that preceded integration.
 
 ### Windows checks on the 0.5.0 base
 

@@ -52,19 +52,14 @@ giving tick state 50001.
 | 0.3.3 | 0.56.2 | 61 | 51 | Windows zip, Android APK: an optional update that plays with 0.3.2; Play finds a character with Kuzuhamon again, the lobby fast travel no longer gets stuck |
 | 0.4.0 | 0.57.0 | 63 | 53 | Windows zip and Android APK. Four online characters, gestures, results, new combat and menu options and Security Hole services. All players must update. |
 | 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Randomizer characters, Discord booster looks and more monsters for `/spawn`. Everyone playing online or on LAN must update. |
+| 0.5.1 | 0.58.1 | 64 | 54 | Windows zip and Android APK. Optional Windows x64 rollback. Both play with 0.5.0. |
 
-**For 0.5.0** use the published 0.4.0 game manifest for both the dry run
-and packaging. If the two checkouts are siblings, pass
-`-PreviousManifest ..\v40\dist\release\0.4.0\manifest.json` from the
-0.5.0 checkout. Keep the 0.4.0 Windows zip beside the manifest for the
-file comparison. Check the move from online protocol 63 to 64, LAN 53 to
-54 and Android versionCode 570000 to 580000 (build 0).
-
-Test updates from 0.4.0 on Windows and Android. Also test the direct
-upgrade from 0.3.3 on both platforms. Keep each installation's settings
-and saves and load the saved character after the update. Verify server
-support for protocol 64 before publishing the game. After publication,
-check that `releases/latest` names `v0.5.0` and both older versions find it.
+**For 0.5.1** use the published 0.5.0 game manifest and its Windows zip.
+Run the server's game-only checks from the 0.5.0 server checkout. The
+protocol and shared data stay the same. Keep both rollback options off in
+the Android release. The Windows build offers the switch and starts with
+it off. Test the update from 0.5.0 on both platforms with the existing save
+and settings. After publication check that `releases/latest` names `v0.5.1`.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she
@@ -478,7 +473,7 @@ real run):
 **Windows**: the tests in `build/Release-<release>/tests` from nothing
 (`Release`, `BUILD_TESTING=ON`, `DW4_ONLINE_DEV=OFF`,
 `DW4_ONLINE_REQUIRE_PINS=ON`, the pins file, `DW4_PC_COMMIT=<commit>`,
-`DW4_GHOST_PROBE=OFF`, `DW4_ROLLBACK=OFF`, `DW4_ROLLBACK_PROBE=OFF`; the cache
+`DW4_GHOST_PROBE=OFF`, `DW4_ROLLBACK=ON`, `DW4_ROLLBACK_PROBE=OFF`; the cache
 is read back), the configure must report two pins; `ctest`, with the game data
 when it is named; the Python tests (`tests/test_*.py`, `tests/cli_tests.py` with
 `dw4_inspect.exe`, `tests/catalog_cli_tests.py` with `dw4_catalog.exe`). Then the zip:
