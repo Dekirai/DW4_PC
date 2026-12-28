@@ -562,6 +562,7 @@ const char* CharacterSync::why_name(Why why) {
     case Why::stage_change: return "stage change";
     case Why::leave: return "leaving the room";
     case Why::recovered: return "an unsent save";
+    case Why::staff_change: return "staff change";
     }
     return "?";
 }
@@ -783,6 +784,7 @@ void CharacterSync::card_written(int box) {
 void CharacterSync::new_game(std::uint32_t unique) {
     title_choice_ = TitleChoice::made_new;
     named_.clear(); // (a new character holds no staff op)
+    staff_due_ = -1;
     // (Without an online character yet the new one becomes it.)
     if (!entered_ || (revision_ == 0 && unique_ == 0)) return;
     trace("new character (unique " + std::to_string(unique) + ") while the online character (unique " + std::to_string(unique_) +
@@ -803,6 +805,7 @@ void CharacterSync::character_called(int box, std::uint32_t unique) {
     // is not in the game any more).
     if (box >= 0 && box < int(save::kRecordsPerCopy)) {
         named_ = card_named_[std::size_t(box)];
+        staff_due_ = -1; // loading a card is not a new edit
         std::erase_if(named_, [&](std::uint32_t id) { return refused_ops_.contains(id); });
     }
     trace("called box " + std::to_string(box) + " (unique " + std::to_string(unique) + ")");
@@ -861,7 +864,19 @@ void CharacterSync::skipped(Why why) {
                              "Online > Account to start a new one.");
 }
 
+bool CharacterSync::staff_save_due() const {
+    return staff_due_ >= 0 && now_ >= staff_due_ && now_ >= next_staff_save_ && !named_.empty() &&
+           entered_ && !foreign_ && !leaving_ && !blocked() && idle() && !recovering_;
+}
+
 void CharacterSync::auto_save(const CharacterRecord& record, Why why) {
+    if (why == Why::staff_change) {
+        if (!staff_save_due()) return;
+        // The API allows 12 character writes per minute by default. Keep room for stage and manual
+        // saves. A refused save must not cause another attempt every frame. Normal retries own it.
+        next_staff_save_ = now_ + 10;
+        staff_due_ = -1;
+    }
     if (!entered_ || !record_used(record)) return;
     if (foreign_ || (unique_ && record_unique(record) != unique_)) {
         skipped(why);
@@ -872,6 +887,9 @@ void CharacterSync::auto_save(const CharacterRecord& record, Why why) {
 
 void CharacterSync::staff_applied(std::uint32_t id) {
     if (id == 0 || refused_ops_.contains(id) || std::find(named_.begin(), named_.end(), id) != named_.end()) return;
+    // Only applied data ops reach this list. Batch a burst from the first edit, so the next
+    // edit cannot keep pushing the deadline out. Healing alone never starts a character upload.
+    if (staff_due_ < 0 || named_.empty()) staff_due_ = now_ + 2;
     named_.push_back(id);
     if (named_.size() <= kStaffNamed) return;
     // (At most kStaffNamed: the oldest leaves the list.)
@@ -906,7 +924,8 @@ void CharacterSync::request(const Save& given, bool write_cache) {
         trace(std::string("save (") + why_name(save.why) + ") not uploaded: blocked (" + last_problem_ + ")" + where);
         return;
     }
-    if (confirmed_ && *confirmed_ == save.record && in_flight_ == 0 && !waiting_ && !resend_) {
+    // A set to the current value can still have an operation id the server needs to consume.
+    if (confirmed_ && *confirmed_ == save.record && save.staff_ops.empty() && in_flight_ == 0 && !waiting_ && !resend_) {
         trace(std::string("save (") + why_name(save.why) + ") unchanged since revision " + std::to_string(revision_));
         return;
     }
@@ -1129,6 +1148,7 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         // GM4b: the server holds the named ops from this revision on (their consumed revision): no later upload names them.
         const auto named = [&](std::uint32_t id) { return std::find(flying_.staff_ops.begin(), flying_.staff_ops.end(), id) != flying_.staff_ops.end(); };
         std::erase_if(named_, named);
+        if (named_.empty()) staff_due_ = -1;
         for (auto& box : card_named_) std::erase_if(box, named);
         store_state(waiting_.has_value());
         trace(std::string("saved (") + why_name(flying_.why) + ") revision " + std::to_string(revision_) +
@@ -1143,7 +1163,8 @@ bool CharacterSync::on_response(std::uint64_t id, const HttpResponse& response) 
         if (waiting_) {
             const Save next = *waiting_;
             waiting_.reset();
-            if (*confirmed_ == next.record) store_state(false);
+            const bool more = std::any_of(next.staff_ops.begin(), next.staff_ops.end(), [&](std::uint32_t id) { return !named(id); });
+            if (*confirmed_ == next.record && !more) store_state(false);
             else if (!auth_blocked_) send(next);
             else waiting_ = next; // (pending in the cache: the next room entry; replaced() came while this one flew)
         }

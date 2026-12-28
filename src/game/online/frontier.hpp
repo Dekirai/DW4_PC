@@ -8,7 +8,7 @@
 //
 //   confirmed()  the sealed ticks that have run: the state a restore goes back to
 //   clock()      the ticks the playout clock has passed. It runs on when SEALED is late, at most kFreeRunTicks
-//   shown()      the ticks in the picture: clock() + p, at most kMaxDepth behind confirmed(), or less at a hold
+//   shown()      the ticks in the picture: clock() + p, at most kMaxDepth ahead of confirmed(), or less at a hold
 //   an own pad that is read as the clock passes tick t is sent for tick t + the input delay
 //
 // With p equal to the delay a press runs in the pass that read it. With p 0 nothing is guessed: the delayed mode, in which
@@ -40,8 +40,9 @@
 namespace dw4::game::online {
 
 inline constexpr int kMaxInputDelay = 15;   // DELAY and JOIN_REQ: 1..15
-inline constexpr int kMaxDepth = 15;        // guessed ticks on the screen at most (250 ms)
+inline constexpr int kMaxDepth = 20;        // ceiling during a gap in SEALED, including the measured reserve
 inline constexpr int kFreeRunTicks = 30;    // the clock without a sealed tick: half a second, then it waits
+static_assert(kMaxDepth >= kMaxInputDelay && kMaxDepth <= kFreeRunTicks);
 inline constexpr int kSlewTicks = 8;        // p, and the lead of the pads when the delay falls: a tick per this many
 inline constexpr int kKeptFields = 8;       // how long to remember a pass with no pad due while the clock stands
 inline constexpr std::size_t kOwnPads = 64; // more than kFreeRunTicks + kMaxInputDelay, the farthest pad sent ahead
@@ -92,6 +93,9 @@ public:
 
     // The largest p, 0 in the delayed mode.
     int limit() const { return delayed() == DelayedBy::nothing ? affordable_ : 0; }
+    // A gap in SEALED can exhaust the usual 15 even with p unchanged. Only spend the reserve
+    // while the whole normal lead fits and the measured pass times have not tripped the guard.
+    int depth_limit() const { return kMaxInputDelay + (limit() == kMaxInputDelay ? reserve_ : 0); }
     int affordable() const { return affordable_; } // ... as the costs alone allow it
     DelayedBy delayed() const { return stage_ != DelayedBy::nothing ? stage_ : slow_ ? DelayedBy::cost : DelayedBy::nothing; }
     std::uint64_t falls() const { return falls_; }
@@ -114,7 +118,7 @@ private:
     Recent steps_{{}, 0, 300}, commits_{{}, 0, 300}, restores_{{}, 0, 60}, totals_{{}, 0, 300}; // (restores: in commits)
     double last_commit_{};
     double frame_ms_ = 1000.0 / 60.0;
-    int by_cost_{}, guard_{}, affordable_{};
+    int by_cost_{}, guard_{}, affordable_{}, reserve_{};
     double settle_{};
     double since_judged_{}, fits_for_{}, slow_for_{}, fast_for_{}, wait_ = 30.0, time_{};
     bool slow_{};              // the delayed mode because of the costs

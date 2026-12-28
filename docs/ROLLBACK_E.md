@@ -18,7 +18,8 @@ The heap guards, arena tuning and torture run are development tools. A probe alo
 - **Confirmed steps.** The engine is confirmed whenever the session reads it. `confirmed_outputs` checks this before
   handing control to the code that updates gestures, sends messages, consumes port events, saves a character or mixes
   audio. Keep the network fingerprint in the existing position. Traverse each tick before the next checkpoint,
-  including the last tick of a batch.
+  including the last tick of a batch. Keep the local save-state tape out of online play. World sessions
+  use their own character saves and always leave through a fresh title screen.
 - **Picture.** `RollbackPicture` commits after the host's changes, including changes on a pass with no sealed step.
   Each step ahead uses the local input already sent and the other players' last sealed inputs. Check for a transition,
   a group split, a movie, a card request or a load before each step. The only consumers of the guessed engine are the
@@ -85,7 +86,7 @@ The log line, every 600 confirmed ticks. Its text is a contract, `tests/online_f
 | `depth` | guessed ticks on the screen, for each new picture |
 | `ticks`, `re-run` | confirmed ticks, and guessed steps |
 | `corrected`, `own` | confirmed ticks whose guess was wrong, and those where the own pad was: the relay had filled it |
-| `stood` | fields in which the picture was due and could not move: 15 guesses and no sealed tick. A hold does not count |
+| `stood` | fields in which the picture was due and could not move at the prediction limit while waiting for a sealed tick. A hold does not count |
 | `cost` | restore, steps and commit of a pass with a restore: median, 95th percentile, largest |
 | `falls` | ways into the delayed mode (costs, three failed guesses, a second resync) |
 
@@ -95,7 +96,7 @@ Every number is the next tick, as `Session::tick()` counts.
 
     clock      passes a tick a field, at the relay's rate (0.1 % faster or slower), and runs on when SEALED is late
     own pads   for tick clock + d, decided once as the clock passes and kept for the guesses (d: the input delay)
-    picture    clock + p, at most 15 past the confirmed tick, never past a hold, never back
+    picture    clock + p, at most 20 past the confirmed tick, never past a hold, never back
 
 - With `p = d` an own press runs in the pass that read it. With `p = 0` nothing is guessed: the delayed mode. There the
   picture stays behind the clock, so that one and a half ticks wait for it as in `PaceController`. A tick that comes late all
@@ -105,6 +106,10 @@ Every number is the next tick, as `Session::tick()` counts.
   0.7 s to a delay of 5, 0.9 s to 7, 1.2 s to 9, 1.9 s to 14.
 - `p` is the smallest of the delay, what the machine can afford and 15. It is 0 for an observer and while the confirmed
   state itself is at a hold.
+- When sealed packets stop arriving the clock can run ahead of confirmation. The picture normally stops
+  15 ticks past confirmation. Up to five more ticks can cover a gap if the measured budget fits them and the
+  frame-time guard has not lowered the limit. The reserve never changes the input delay, pad deadlines or
+  target for p. If the budget drops, keep the last displayed tick until confirmation catches up.
 - A sealed tick is confirmed in the pass it comes in, up to where the picture is.
 - The clock's place is the median arrival of the last second. Three quarters of a tick wait on the average as a pass begins,
   half as much as in `PaceController`. A stall does not move it, and neither does the burst after it.

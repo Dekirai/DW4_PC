@@ -4896,8 +4896,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     run_log.changes.clear();
                     load_step_drawn = false;
                     out.loaded = true;
-                } else {
-                    if (snapshot && !online && !net.active())
+                } else if (!online) {
+                    // Local save states are disabled throughout a world session. Leaving it
+                    // starts a fresh title, so a replay tape of its inputs is never consumed.
+                    if (snapshot && !net.active())
                         run_log.observe(input_log.size(), snapshot->cheats.randomizer, step_run);
                     input_log.push_back({out.pads, false, false, travel});
                 }

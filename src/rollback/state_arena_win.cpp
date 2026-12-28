@@ -40,6 +40,8 @@ public:
         }
         base_ = static_cast<std::byte*>(live);
         written_.resize(page_count());
+        first_reads_.resize(page_count());
+        zeros_.resize(page_);
         dirty_bits_.assign((page_count() + 63) / 64, 0);
         dirty_.reserve(page_count());
         last_.reserve(page_count());
@@ -59,22 +61,36 @@ public:
         if (GetWriteWatch(WRITE_WATCH_FLAG_RESET, base_, size_, written_.data(), &count, &granularity) != 0)
             throw std::runtime_error("rollback arena: GetWriteWatch failed");
         last_.clear();
+        // The first read of a demand-zero page can show up in the write watch.
+        // A sweep of unused memory would put the entire reservation into the
+        // shadow and every subsequent guard comparison. Keep every page ever
+        // used by the heap (even a peak since rolled back), every marked page
+        // and the 256-page margin of differing_pages() under the usual rules.
+        const std::size_t peak = (std::size_t(heap_->peak_bytes()) + page_ - 1) / page_;
+        peak_pages_ = std::max(peak_pages_, peak);
+        const std::size_t protected_pages = std::max(peak_pages_, highest_ + 1) + 256;
         for (ULONG_PTR i = 0; i < count; ++i) {
             const std::size_t page = std::size_t(static_cast<std::byte*>(written_[i]) - base_) / page_;
+            // Beyond that, only the first report of a still entirely zero
+            // page is ambiguous. Compare against a separate zero page: reading
+            // the shadow here would itself bring its unused pages into memory.
+            if (page >= protected_pages && !first_reads_[page] && std::memcmp(written_[i], zeros_.data(), page_) == 0) {
+                first_reads_[page] = 1;
+                read_end_ = std::max(read_end_, page + 1);
+                continue;
+            }
             last_.push_back(std::uint32_t(page));
             mark(page);
         }
-        return std::size_t(count);
+        return last_.size();
     }
 
     void reset() override {
         check_no_scope();
         const HostHeapScope host;
-        // (Every page written so far, also one written past the heap's peak,
-        // counts into highest_ then.)
+        // Give back the pages first read beyond the heap as well.
         collect();
-        const std::size_t peak = (std::size_t(heap_->peak_bytes()) + page_ - 1) / page_;
-        const std::size_t used = std::min(page_count(), std::max(highest_ + 1, peak));
+        const std::size_t used = std::min(page_count(), std::max({highest_ + 1, peak_pages_, read_end_}));
         // The first page holds the heap's own fields and is never taken away:
         // another thread's operator delete reads them (find_heap) at any time.
         // A throw leaves highest_ as it is, so that the next reset covers the
@@ -86,6 +102,8 @@ public:
         // (Writes to the first page from here on: the first commit copies it.)
         heap_->restart(size_);
         std::memset(base_ + sizeof(ArenaHeap), 0, page_ - sizeof(ArenaHeap));
+        std::fill(first_reads_.begin(), first_reads_.end(), std::uint8_t(0));
+        peak_pages_ = read_end_ = 0;
         start_over();
     }
 
@@ -132,6 +150,9 @@ private:
     }
 
     std::vector<void*> written_; // (GetWriteWatch's page addresses)
+    std::vector<std::uint8_t> first_reads_;
+    std::vector<std::byte> zeros_;
+    std::size_t peak_pages_ = 0, read_end_ = 0;
 };
 
 } // namespace

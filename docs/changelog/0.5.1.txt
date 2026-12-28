@@ -1,6 +1,6 @@
 Changelog (29.12.2026) - DW4_PC 0.5.1
 
-This update is optional. 0.5.0 and 0.5.1 play together online and on LAN. The server needs no update.
+This update is optional. 0.5.0 and 0.5.1 play together online and on LAN.
 The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as in 0.5.0.
 
 ## New
@@ -8,6 +8,12 @@ The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as 
   or dodge sooner while playing with friends. Everyone can choose for themselves, even in the same group.
 * To try it, open F1 > Settings > Players > Online, turn on Rollback (experimental) and restart the game.
   It starts off. On a controller you can also find it under Online.
+
+## Online saves
+* After staff change your items, Bits or other character data, the game saves those changes automatically
+  as soon as it is safe to do so. Several changes can share one save.
+* The 0.5.1 server lets staff use /heal more often between saves. It still protects changes that have yet
+  to be saved. If the connection drops, some commands may have to wait.
 
 ## What to expect
 * The game predicts the next few frames from your friends' last inputs. A teammate can jump a little when

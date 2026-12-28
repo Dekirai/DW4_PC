@@ -2037,6 +2037,53 @@ void unknown_op_above_a_merged_save() {
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
+        const OnlineCard card(fresh_folder("staff_quick"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        const auto base = make_record(42, 10, "Kim");
+        check(sync.enter(answer(200, character_json(5, base, 120)), error), "early staff save enters");
+        sync.tick(10);
+        check(!sync.staff_save_due(), "no periodic upload without data changes");
+        sync.staff_applied(70);
+        sync.tick(11.9);
+        sync.staff_applied(71);
+        check(!sync.staff_save_due(), "staff changes coalesce");
+        sync.tick(12);
+        check(sync.staff_save_due(), "deadline follows the first change");
+        sync.auto_save(base, Why::staff_change);
+        auto [id1, put1] = http.take();
+        check(body_staff_ops(put1) == Ids{70, 71} && card.state().pending && !sync.staff_save_due(),
+              "even an unchanged record names new ids and survives an interrupted upload");
+        sync.staff_applied(72);
+        sync.auto_save(base, Why::stage_change);
+        check(http.sent.empty(), "the stage change waits for the early upload");
+        sync.on_response(id1, answer(200, R"({"revision":6})"));
+        auto [id2, put2] = http.take();
+        check(header(put2, "If-Match") == "\"6\"" && body_staff_ops(put2) == Ids{70, 71, 72},
+              "same record but another new id goes on the next revision");
+        sync.on_response(id2, answer(200, R"({"revision":7})"));
+        check(!card.state().pending && sync.staff_named().empty(), "both uploads settled");
+        sync.staff_applied(73);
+        sync.tick(21.9);
+        check(!sync.staff_save_due(), "leave upload capacity for manual saves");
+        sync.tick(22);
+        check(sync.staff_save_due(), "cooled down");
+        const auto changed = make_record(42, 11, "Kim");
+        sync.auto_save(changed, Why::staff_change);
+        auto [id3, put3] = http.take();
+        check(body_staff_ops(put3) == Ids{73}, "only the remaining id");
+        sync.auto_save(changed, Why::stage_change);
+        sync.on_response(id3, answer(200, R"({"revision":8})"));
+        sync.tick(45);
+        check(http.sent.empty() && sync.idle() && !sync.staff_save_due(), "no duplicate after the early save");
+        sync.staff_applied(74);
+        sync.tick(48);
+        sync.replaced();
+        check(!sync.staff_save_due(), "a superseded login cannot send early saves");
+        std::filesystem::remove_all(card.folder());
+    }
+    {
         // Named until an accepted upload named them; the 422 staff_op_unknown retry.
         const OnlineCard card(fresh_folder("staff"));
         FakeHttp http;

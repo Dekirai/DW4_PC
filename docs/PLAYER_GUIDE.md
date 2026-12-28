@@ -1630,6 +1630,8 @@ The home screen then has:
   You start in **your own lobby, on your own story**. NPCs, shops, quest
   boards and the Digi-Lab work as in single player. The server saves your
   character in the save room, at every stage change and when you go offline.
+  After staff change your items or other character data, the game also saves
+  automatically during play. Close your menu to let a pending change finish.
 - **Your characters**: see [below](#your-characters).
 - **Kuzuhamon Maid Mode**, a form of the online game beside the 16 of the
   original: once your account has finished the story on Normal online, you find

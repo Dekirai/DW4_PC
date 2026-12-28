@@ -696,6 +696,57 @@ void reused_stalls() {
     }
 }
 
+// An interruption at the largest delay. The machines send the very same pads. Only one
+// can afford the five extra steps and it can keep showing them instead of standing still.
+void gap_reserve() {
+    for (const double hz : kRates) {
+        Setup setup;
+        setup.hz = hz;
+        setup.delay = kMaxInputDelay;
+        setup.round_trip = 0.2;
+        setup.frame_ms = 1000.0 / hz;
+        const double scale = std::min(8.0, 0.6 * setup.frame_ms) / 8.0;
+        setup.step_ms = 0.30 * scale;
+        World spare(setup);
+        setup.step_ms = 0.44 * scale; // 8 / .44 - 2.6 = 15.58 guesses
+        World tight(setup);
+        for (auto* w : {&spare, &tight}) {
+            w->run(6);
+            check(w->frontier.p() == kMaxInputDelay, "full lead before the gap");
+            (void)w->frontier.take_window();
+            // The first 100 ms of seals are already in flight.
+            const double gap = w->now + 0.2;
+            w->down.stalls.push_back({gap, gap + 0.26});
+            w->pad = [at = gap](World& world) {
+                WirePad press;
+                if (world.now >= at + 0.04 && world.now < at + 0.08) press.buttons = 0x0100;
+                return press;
+            };
+            w->run(2);
+        }
+        const auto a = spare.frontier.take_window(), b = tight.frontier.take_window();
+        check(a.depth_max == kMaxDepth && b.depth_max == kMaxInputDelay, "only use reserve that fits");
+        check(a.stood + 4 <= b.stood, "reserve covers at least four more fields");
+        check(std::count(spare.ran_buttons.begin(), spare.ran_buttons.end(), 0x0100) >= 1, "press during the gap confirmed");
+        check(spare.sampled == tight.sampled && spare.log == tight.log && spare.ran_buttons == tight.ran_buttons,
+              "reserve does not change pad deadlines, relay input or confirmed presses");
+        check(spare.frontier.confirmed() == tight.frontier.confirmed(), "both catch up after the gap");
+
+        // A shorter budget while all 20 are on screen must not send the picture back to 15.
+        spare.down.stalls.push_back({spare.now + 0.2, spare.now + 0.46});
+        spare.run(0.35);
+        const auto shown = spare.frontier.shown();
+        check(spare.frontier.depth() == kMaxDepth, "at the extended limit");
+        auto& cap = spare.frontier.cost();
+        for (int k = 0; k < 300; ++k) cap.step(0.7 * scale);
+        cap.pass(0.25, setup.frame_ms, 0);
+        spare.run(0.05);
+        check(cap.depth_limit() == kMaxInputDelay && spare.frontier.shown() == shown, "losing reserve holds the picture");
+        spare.run(2);
+        check(spare.frontier.confirmed() > shown, "subsequent seals release the picture");
+    }
+}
+
 void stalls() {
     for (const double hz : kRates) {
         // Nothing comes down for 170 ms: the clock runs on, so the pads still go out in time.
@@ -721,7 +772,7 @@ void stalls() {
         today.run(2);
         check(today.late > 0, "(without rollback it does)");
 
-        // A second: the clock waits after half of one, the picture after 15 guesses.
+        // A second: the clock waits after half of one, the picture at the measured limit.
         auto longer = run(1.0, true);
         check(longer.frontier.depth() == kMaxDepth, "a second: the picture stands at the limit");
         check(longer.farthest <= std::uint32_t(kFreeRunTicks + kMaxInputDelay), "... the pads are at most 45 ticks past the last sealed one (" + std::to_string(longer.farthest) + ")");
@@ -1019,6 +1070,11 @@ void costs() {
         check(c.cap.limit() == int(std::floor((0.6 * 1000 / 144.0 - 2.6 * base_step) / base_step)), "... or 60 % of the frame time (" + std::to_string(c.cap.limit()) + ")");
         c.run(10, 0.2, 60);
         check(c.cap.limit() == kMaxInputDelay, "... and never above the largest delay");
+        check(c.cap.depth_limit() == kMaxDepth, "spare work covers a gap in SEALED");
+        c.run(10, 0.4, 60);
+        check(c.cap.limit() == 15 && c.cap.depth_limit() == 17, "only two more steps fit");
+        c.run(10, 0.5, 60);
+        check(c.cap.limit() < kMaxInputDelay && c.cap.depth_limit() == kMaxInputDelay, "no reserve on a slower machine");
     }
     {
         // Slower and slower, then fast again: one way into the delayed mode and one back, after 30 s.
@@ -1095,6 +1151,7 @@ void costs() {
         check(cap.delayed() == DelayedBy::exceptions && cap.limit() == 0 && cap.falls() == 1, "three within one");
         cap.pass(600, 16.6, 0);
         check(cap.limit() == 0, "... count until the next stage");
+        check(cap.depth_limit() == kMaxInputDelay, "no reserve during fallback");
         cap.new_stage();
         check(cap.limit() == kMaxInputDelay, "... which starts anew");
         cap.resynced();
@@ -1338,6 +1395,7 @@ int main(int argc, char** argv) {
         guessed_edges();
         stalls();
         reused_stalls();
+        gap_reserve();
         presses_in_a_standstill();
         moved_schedule();
         link_numbers();

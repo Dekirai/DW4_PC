@@ -256,6 +256,70 @@ void host_writes() {
     if (rig.counts().host_writes != 3) rig.show("host writes");
 }
 
+// Windows can report the first read of a demand-zero page as a write.
+// Touch the same zero with a volatile store too, so the watch reports the
+// page even on a system where the read alone does not set the bit.
+void unused_pages() {
+    {
+        Rig rig("writes,shadow");
+        auto& arena = *rig.arena;
+        const auto page = arena.page_size(), before = arena.shadow_pages();
+        auto* const tail = arena.base() + arena.size() - 64 * page;
+        auto* const probe = static_cast<volatile std::byte*>(tail);
+        for (std::size_t i = 0; i < 64; ++i) {
+            const auto value = probe[i * page];
+            if (i % 2 == 0) probe[i * page] = value;
+        }
+        rig.commit();
+        check(rig.counts().findings() == 0 && arena.shadow_pages() == before, "first reads of unused zero pages leave the shadow small");
+        probe[0] = std::byte{0};
+        rig.commit();
+        check(rig.counts().host_writes == 1 && rig.said({"host write", "no byte changed"}), "a second touch counts even at the same value");
+    }
+    {
+        Rig rig("writes");
+        auto& arena = *rig.arena;
+        const auto page = arena.page_size();
+        auto* const end = arena.base() + arena.size();
+        // One changed byte, at the end of a new page in the same batch
+        // as a distant unchanged page. Then a write back to all zeros.
+        *static_cast<volatile std::byte*>(end - 2 * page) = std::byte{0};
+        end[-1] = std::byte{0x52};
+        rig.commit();
+        check(rig.counts().host_writes == 1 && rig.said({"host write", "was 00, is 52"}), "the first real change beyond the heap counts");
+        end[-1] = std::byte{0};
+        rig.restore();
+        check(rig.counts().host_writes == 2 && end[-1] == std::byte{0x52}, "a page cleared back to zero restores the committed byte");
+    }
+    {
+        auto arena = StateArena::create(std::size_t(16) << 20);
+        for (int round = 0; round < 2; ++round) {
+            arena->commit();
+            auto* const probe = static_cast<volatile std::byte*>(arena->base());
+            const auto page = arena->page_size();
+            probe[arena->size() - 1] = std::byte{0};
+            check(arena->collect() == 0 && arena->last_collected().empty() && arena->dirty_pages() == 0, "reset renews the unused tail");
+            probe[8 * page] = std::byte{0};
+            check(arena->collect() == 1, "an unchanged write in the comparison margin counts");
+            arena->commit();
+            // The allocator touches only the header. Its entire block must
+            // be protected even if no page near its end was written before.
+            void* block = arena->heap()->allocate(4 * 1024 * 1024, 16);
+            arena->commit();
+            probe[3 * 1024 * 1024] = std::byte{0};
+            check(arena->collect() == 1, "an unchanged first write to an allocated page counts");
+            arena->heap()->deallocate(block);
+            arena->commit();
+            // Restore takes the larger block and the heap's peak back.
+            (void)arena->heap()->allocate(8 * 1024 * 1024, 16);
+            arena->restore();
+            probe[7 * 1024 * 1024] = std::byte{0};
+            check(arena->collect() == 1, "a page in a rolled-back allocation is still protected");
+            arena->reset();
+        }
+    }
+}
+
 void few_lines() {
     Rig rig("writes");
     for (int i = 0; i < 25; ++i) {
@@ -698,6 +762,7 @@ int main(int argc, char** argv) {
         torture_options();
         nothing_planted();
         host_writes();
+        unused_pages();
         few_lines();
         foreign_frees();
         statics();

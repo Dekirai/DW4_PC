@@ -201,7 +201,7 @@ struct Evidence {
     bool refused{};
 };
 
-// The simulated relay delivers one seal per field. No local input loss:
+// The simulated relay seals once per field. No local input loss:
 // only the remote pads can be wrong. The horizon is fixed for this test
 // (no machine-specific cost fallback), but we time the real arena work.
 Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
@@ -229,7 +229,10 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
     for (std::uint32_t pass = 0; f.confirmed() < count; ++pass) {
         require(pass < count + 500, "clock stopped", f.confirmed());
         home.before_events();
-        if (sealed < count) {
+        // In the first route hold back one burst every 600 fields, then deliver
+        // all of it together. Exercise a restore from the deepest live picture.
+        const bool gap = stride == 2 && pass % 600 >= 200 && pass % 600 < 220;
+        while (!gap && sealed < count && sealed <= pass) {
             require(sealed < sent, "a seal arrived before our pad was sent", sealed);
             f.sealed_pad(sealed, rows[sealed].sealed.pads[0]);
             ++sealed;
@@ -338,6 +341,7 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
                       << " ready " << e.join_spawn_ready(s) << " action " << (p ? p->seq_name : "absent") << '\n';
         }
     }
+    if (stride == 2) require(window.depth_max == kMaxDepth, "did not use the full prediction reserve", count);
     require(home.confirmed() && proof.refused && proof.ticks == count && window.ticks == count, "missing confirmed output", count);
     require(window.corrected == proof.corrections && window.own == 0 && window.restores == proof.restores &&
                 window.rerun == proof.guesses, "frontier metrics differ from observed work", count);

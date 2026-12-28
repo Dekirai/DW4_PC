@@ -105,8 +105,11 @@ void CostCap::judge(double elapsed) {
     const double restore = restores_.values.empty() ? kFirstRestore : restores_.quantile(0.5);
     const double base = commit * (1.0 + restore) + step;
     const double budget = std::min(kBudgetMs, kBudgetShare * frame_ms_);
-    // (A pass with a restore guesses at most p ticks: the clock passes a tick about as it comes in.)
-    const double guesses = std::clamp((budget - base) / step, 0.0, double(kMaxInputDelay) + kRaise);
+    // Keep the normal lead and its hysteresis independent of the reserve. Fluctuations in the
+    // spare time must not keep resetting the guard's window of actual pass times.
+    const double room = std::clamp((budget - base) / step, 0.0, double(kMaxDepth) + kRaise);
+    reserve_ = std::max(0, int(room - kRaise) - kMaxInputDelay);
+    const double guesses = std::min(room, double(kMaxInputDelay) + kRaise);
     if (const int fits = int(guesses) <= by_cost_ ? int(guesses) : std::max(by_cost_, int(std::max(guesses - kRaise, 0.0))); fits != by_cost_) {
         by_cost_ = fits;
         remeasure();
@@ -359,7 +362,7 @@ void Frontier::pass_rollback(const Pass& in, Plan& plan) {
         p_ = late >= -kLongestBehind ? std::min(p_, late) : -behind();
         late_at_ = time_;
     }
-    target_ = std::max(settled_, std::min(raw_, p_ > 0 ? after + std::uint32_t(kMaxDepth) : after));
+    target_ = std::max(settled_, std::min(raw_, p_ > 0 ? after + std::uint32_t(cost_.depth_limit()) : after));
     plan.backlog = target_ - settled_ > kBacklogTicks;
 }
 

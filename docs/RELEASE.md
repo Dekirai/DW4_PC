@@ -55,8 +55,8 @@ giving tick state 50001.
 | 0.5.1 | 0.58.1 | 64 | 54 | Windows zip and Android APK. Optional Windows x64 rollback. Both play with 0.5.0. |
 
 **For 0.5.1** use the published 0.5.0 game manifest and its Windows zip.
-Run the server's game-only checks from the 0.5.0 server checkout. The
-protocol and shared data stay the same. Keep both rollback options off in
+Build the matching server package for the updated staff command checks.
+Keep the online protocol at 64 and continue to admit clients from 0.58.0. Keep both rollback options off in
 the Android release. The Windows build offers the switch and starts with
 it off. Test the update from 0.5.0 on both platforms with the existing save
 and settings. After publication check that `releases/latest` names `v0.5.1`.

@@ -93,7 +93,7 @@
 // session's take_staff_applied, live and replayed steps) that no accepted
 // upload named yet, oldest first, at most kStaffNamed; each save takes the
 // list as it is at its record's step, and an accepted upload removes the ids
-// it named. Every stage change, save room and leave uploads. Each card box
+// it named. Stage changes, save room and leave also upload. Each card box
 // remembers the list of the record written into it: a character called from a
 // box (the title's Game Start, a call in the save room) plays that record, so
 // the list becomes that box's (an op applied after the box was written is not
@@ -347,7 +347,7 @@ UnsentPlan plan_unsent(const CardCacheState& state, const CharacterRecord& unsen
 // ---------------------------------------------------------------------------
 class CharacterSync {
 public:
-    enum class Why : std::uint8_t { save_room, stage_change, leave, recovered };
+    enum class Why : std::uint8_t { save_room, stage_change, leave, recovered, staff_change };
     struct Config {
         OnlineCard card;
         character_api::Which which; // the character that is played; without a number the old address
@@ -392,7 +392,7 @@ public:
     // The save room wrote the card (card_written for the own slot, card A):
     // the record of `box` in the cache file goes up.
     void card_written(int box);
-    // An automatic save (stage change, leaving the room): the record goes
+    // An automatic save (stage change, leaving the room, staff edit): the record goes
     // into the cache's character box, then up.
     void auto_save(const CharacterRecord& record, Why why);
     // The title's character select made a new character (port event
@@ -422,6 +422,8 @@ public:
     // the own slot (the session's take_staff_applied), once per id.
     static constexpr std::size_t kStaffNamed = 32;
     void staff_applied(std::uint32_t id);
+    // Only on a confirmed, safe step of this character. A normal save may already have taken the batch.
+    bool staff_save_due() const;
     const std::vector<std::uint32_t>& staff_named() const { return named_; }
     std::uint64_t staff_overflow() const { return staff_overflow_; } // ids that left the list unnamed
     // Round G-core (docs/SEAMLESS.md 8.8): the account's own story bytes
@@ -553,6 +555,7 @@ private:
     // GM4b: the named list, each card box's list (of the record written into it), the ids a 422 refused (this room
     // session), the ids that left the list unnamed, the development hook's id gone out.
     std::vector<std::uint32_t> named_;
+    double staff_due_ = -1, next_staff_save_ = 0;
     std::string pending_digest_;
     std::array<std::vector<std::uint32_t>, save::kRecordsPerCopy> card_named_{};
     std::set<std::uint32_t> refused_ops_;

@@ -707,6 +707,12 @@ void OnlineRun::after_live_step(double now) {
     // loses at most the stage it happens in.
     save_at_barrier();
     character_->tick(now);
+    // This callback follows the live, confirmed step. Never snapshot speculation, a replay,
+    // a guest being replaced, a paused inventory transaction or a character in transition.
+    if (character_->staff_save_due() && !pending_before_ && session_->connected() &&
+        (session_->mode() == online::Mode::solo || session_->mode() == online::Mode::sealed) &&
+        link_.game_started() && engine.presenting() && !engine.loading() && engine.staff_safe(session_->own_slot(), true))
+        save_character(online::CharacterSync::Why::staff_change);
 }
 
 void OnlineRun::save_at_barrier() {
