@@ -3,7 +3,12 @@ Changelog (28.12.2026) - DW4_PC 0.5.0
 Update before playing online or on LAN. This release uses game 0.58.0, online protocol 64 and LAN version 54.
 Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing the normal game.
 
+You can update directly from 0.3.3. The four character boxes, combat changes and new menus are included here.
+
 ## New
+* Up to four online characters per account. Open Online > Your characters in F1 or the controller menu.
+  Each Digimon has its own level, equipment, bank, Bits and story. Friends, parties, achievements and quests
+  stay with the account. You can bring back an erased character for 30 days. The server sets the number of open boxes.
 * Randomizer Digimon. Choose an empty box under Online > Your characters and pick Normal, Randomizer Light or
   Randomizer Full. Light gives each place its own loot, changes the enemies in each wave and gives you three
   starting weapons of different styles. Full also shuffles the dungeon entrances within each area.
@@ -19,6 +24,45 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
 * For admins, /spawn can bring in enemies from other areas, including eight guest bosses and Imperialdramon.
   One guest boss can fight at a time. A guest fight leaves the stage's own story and boss encounter in place.
 
+## Gestures, forms and results
+* Hold D-pad Up or B on the keyboard, point with the right stick or mouse, then let go. Pick eight gestures
+  for your wheel in F1 > Gestures. All twelve standard gestures work online, on LAN and in local play.
+  Four are for the lobby. You can also use chat commands such as /wave or the second screen's buttons.
+* Kuzuhamon Maid Mode joins offline and LAN games. Finish Normal and visit the Digi-Lab. Older saves with
+  Normal already cleared count too. Online, every character shares the unlock and keeps its own progress.
+* After a boss, see how much you beat your best time by. F1 > Achievements > Results keeps records on this
+  device by dungeon, difficulty and group size. Online, everyone sees the same results, even across floors.
+* The website adds rankings for total levels, total MP skills and current Bits per character, plus bosses
+  defeated per account. One account can play one character at a time. Go offline to switch.
+
+## Combat and equipment
+* Charged attacks deal 25% more damage. Turn a little while attacking or blocking and move slowly while charging.
+  Recover sooner after casting a buff. Small amounts of restored HP and MP now add up, including hits with Dread Ram.
+* Press Right in the technique quick menu or bind Cast buffs. This casts missing buffs and renews those with
+  less than half their time left, one by one at the usual MP cost. Hold Rapid attack to repeat attacks.
+  Move the quick menu cursor during recovery. The next technique or item still has to wait.
+* Aim help works with guns, cutters and bombs. Easy special attacks adds a shield dash with guard, a direction
+  and attack. Spin attacks keep their original input. Choose whether emergency healing tries a disk or a technique first.
+* Each weapon keeps its own first PWR medal. The other four slots are shared. A medal saved for a different weapon
+  is protected from sale. Equipped items still count towards the 36 items in your bag.
+* Offline and on LAN, Gear per Digimon can restore equipment from your bag and bank when you change form.
+  Found equipment can go to the bank when the bag is full. You can also deposit Bits when leaving the lobby
+  and collect them on your return.
+
+## Controls and menus
+* Press START and choose Options. Use Left and Right for the seven pages in the original folder and A and X
+  to adjust a setting. F1 > Settings shows one page at a time. Choose Play or open General > Play on a controller.
+* Press D-pad Down at an open Security Hole to sell or open the bank for items or Bits. Change form in the
+  lobby at the Digi-Lab or through the travel window. You can skip the movie or confirm normal area exits automatically.
+* Fast menus wait half a second before scrolling. Press again to wrap at the end. Use X to mark favourites
+  when selling or banking, and Y to sort the bank or toggle the maximum when moving or donating Bits.
+* MP Techniques shows skill, level limit and the chance to gain a point on normal and critical hits.
+  The second screen shows Blast, Heal and Force under Status. F1 > Settings > HUD controls these details.
+  Item lists and drops show Mod slots, upgrades and prices where known. You can display effect timers separately.
+* Online play uses the new fight rules, fast menus, Security Hole services, lobby digivolution and automatic
+  banking for excess equipment. Your offline choices stay saved. Press START to pause while alone on your map.
+  F1 and switching windows keep a network game running.
+
 ## Changed
 * Light and Full are also available offline. You can choose the settings separately there. On LAN everyone
   plays with the host's settings.
@@ -33,6 +77,6 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
   an unsaved box keeps its roll for 24 hours. Trading on the website needs two Normal characters.
 * Boost rewards stay the same. You get 5,000 Bits per UTC day while boosting and 200 X-Data once when you
   link Discord with an active boost. Use Check now on the website to refresh your boost status.
-* Older offline characters keep their original rules. If you load a new offline Randomizer character in 0.4.0,
+* Older offline characters keep their original rules. If you load a new offline Randomizer character in an older game,
   enemies and entrances keep your chosen settings, but loot goes back to the original tables.
 * Keep 0.5.0 to load new save states. Regular memory card saves are separate.

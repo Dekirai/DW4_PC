@@ -170,8 +170,8 @@ sidebar's). The PC's items and the page's rows:
 | *Your characters* shows *R Light* or *R Full* for Randomizer characters and the contents of each box ("Agumon Lv 34", name, play time, last played), *Play* / *History (website)* / *Erase*; not started yet: *Start* / *Give back*; empty: *New character*; below *Erased*: what can come back, until when, *Bring back* | one row per box, `online.box.<n>`; the page opens on the box *Play* starts. A opens the box's choices as a dialog (*Play*, *History*, *Erase*, *Cancel*; the red one never has the focus; a closed box has no *Play* or *Start*, says so and starts on *Cancel*); a row per erased character, locked with the reason ("Box 2 is taken: ...") |
 | *New character* in an empty box, including the first one, opens *Normal*, *Randomizer: Light*, *Randomizer: Full* and *Back* | The same choices with a description below each. *Normal* has focus first. |
 | Confirm the box and mode with *Back* or *Create*. The mode stays with that character. | *Back* has focus first. *Create* reserves the box. A reserved box offers *Start* and *Give back* on the character list. |
-| 0.4.0 Erase: what goes and what stays, the password, the character's name typed, *Keep it*, *Erase* | the same rows (`online.erase.*`); **the focus is on *Keep it***, B leads back, OK on a keyboard goes to the next row and never erases |
-| 0.4.0 Bring back: the character, until when, the password, *Bring back* | the same rows (`online.bring_back.*`) |
+| Erase: what goes and what stays, the password, the character's name typed, *Keep it*, *Erase* | the same rows (`online.erase.*`); **the focus is on *Keep it***, B leads back, OK on a keyboard goes to the next row and never erases |
+| Bring back: the character, until when, the password, *Bring back* | the same rows (`online.bring_back.*`) |
 | Change password, Reset online character (password, *Reset*) | the same rows (*Reset* red) |
 | Home: "Logged in as", *Play: <form> Lv n (Box n)*, *Settings*, *Account*, *Log out*, *Open my profile*, *Leaderboards* (0.2.6: the website's `/u/{name}` and `/leaderboards` in the system browser, `online/website.hpp`; the line under them names the address, also when no browser opened), "Online now", the text | the same rows (Play locked with the lobby's reason); *Open my profile* and *Leaderboards* also on the Playing screen under "You" (F1) |
 | Online settings for a new instance cover visibility, camera and light. A note explains the host's Randomizer rules. | The same choices, note and *Save* button |
@@ -374,7 +374,7 @@ Nothing typed is logged.
 | `DW4_MENU_DIALOG=picker:<row>\|confirm:<row>\|text:<row>\|capture:<row>\|keys:<row>` | a modal for a picture (`keys`: the chat's on-screen keyboard of Online > Chat's Write, CH4) |
 | `DW4_MENU_INPUT=pad\|touch` | the input mode |
 | `DW4_MENU_PAD=thor\|xbox_one\|xbox360\|ps5\|ps4\|switch_pro\|generic` | the virtual pad (also without a script) |
-| `DW4_MENU_LOWER=1` | the PC window stands for the lower screen's Menu panel; with `DW4_SCREEN2_TAB=status\|online\|...` it shows the lower screen's panels while the menu is closed, and their buttons open it (0.4.0) |
+| `DW4_MENU_LOWER=1` | the PC window stands for the lower screen's Menu panel; with `DW4_SCREEN2_TAB=status\|online\|...` it shows the lower screen's panels while the menu is closed, and their buttons open it (0.5.0) |
 | `DW4_MENU_DEVELOPER=1` | the Developer category |
 | `DW4_MENU_TRACE=1` | `menu: focus ...`, `menu: scroll <page> <u>` (where the list settled), `menu: touch down` / `up ...`, `menu: game pad after close: ...` |
 | `DW4_MENU_LAYOUT_LOG=1` | `menu-layout:` rows, `menu-hit:` touch targets, `menu-hint:` the hint bar, `menu-overflow:` a text higher than its row (none may come) |

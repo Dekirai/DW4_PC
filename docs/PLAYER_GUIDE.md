@@ -1176,7 +1176,7 @@ the save lives.
 More about the files: [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md).
 
 <a id="kuzuhamon-maid-mode-in-your-own-saves"></a>
-**Kuzuhamon Maid Mode in your own saves** (from 0.4.0). A character whose story
+**Kuzuhamon Maid Mode in your own saves** (from 0.5.0). A character whose story
 has finished Normal finds her at the Digi-Lab: *Digivolve*, last page. That also
 holds for a save that finished Normal in an older release, and in its Hard and
 Very Hard stories. The game says so once. She starts at level 1 with EXP, weapon
@@ -1184,12 +1184,12 @@ skills and boosts of her own.
 
 - She belongs to the save, not to the machine. In local co-op and on LAN only the
   players whose own character has finished Normal have her, whoever hosts.
-- A GameCube, Dolphin and releases before 0.4.0 do not know her. The save works
+- A GameCube, Dolphin and releases through 0.3.3 do not know her. The save works
   there: the character goes on as the strongest of its original forms. Her
   progress stays in the file, and back in this version you find her at the
   Digi-Lab as you left her.
 - Save, copy into another box, import, cloud backup and save states all keep her.
-  A save state in which somebody has her needs 0.4.0 or later: after a finished
+  A save state in which somebody has her needs 0.5.0 or later: after a finished
   Normal story that is every new state, whoever is played. Saves work in both.
 - A build without her figure shows her as Agumon and says so.
 
@@ -1336,7 +1336,7 @@ there do not count. In Barbarian Cave it is the original's own clock.
   it, and an attack does not close it. The START menu, a talk, the next stage
   or a new boss closes it at once, and so does a click or tap on it, or B while
   nobody can move yet. A server notice or an offer to go along comes first.
-- **Online every game tells its own numbers** (from 0.4.0): the others' rows
+- **Online every game tells its own numbers** (from 0.5.0): the others' rows
   come from their own games, so everybody sees the same table, also when you
   were on different floors. The longest time counts: if you follow the others to
   the next floor, the time you were on your way counts, too. Behind the name of
@@ -2493,7 +2493,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
 - Release 0.5.0 uses LAN version 54. Update every device before you start.
-  If the host still has 0.4.0, your game says "The host's game is older than
+  If the host still has 0.3.3, your game says "The host's game is older than
   yours: the host needs an update to play together (LAN version 54, the
   host's 53)."
 
