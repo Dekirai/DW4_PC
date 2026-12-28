@@ -2,6 +2,7 @@
 // reconstructed engine in dw4::engine. Original data is read from --data.
 #include "button_prompts.hpp"
 #include "dev_present.hpp"
+#include "confirmed_outputs.hpp"
 #include "engine_home.hpp"
 #include "gc_adapter.hpp"
 #include "pad_usb.hpp"
@@ -3115,8 +3116,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::F1Actions f1;
         bool previous_lan = false, previous_world = false;
         // After every step: the step's events into the tracker.
-        auto observe_step = [&] {
-            auto events = engine.take_port_events();
+        auto observe_step = [&](const dw4::game::StepOutputs& out) {
+            const auto& events = out.events;
             for (const auto& event : events) {
                 using Kind = dw4::engine::PortEvent::Kind;
                 if (event.kind == Kind::option_changed) {
@@ -3234,7 +3235,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 online_achievements->set_cheats(cheats.god || cheats.infinite_mp || cheats.one_hit,
                                                 cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100);
                 if (online->session().own_step())
-                    for (const auto& unlock : online_achievements->observe(step, events, last_gate, randomized(), unix_now(), steady_seconds()))
+                    for (const auto& unlock : online_achievements->observe(step, events, last_gate, randomized(), unix_now(), out.now))
                         if (unlock.def && options.smoke_frames)
                             std::printf("[%d] online achievement %s (%s)\n", frame, unlock.def->id,
                                         dw4::game::achievement_online_kind_name(dw4::game::find_achievement_online(unlock.def->id)->kind));
@@ -4787,6 +4788,232 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto* title_menu = engine.get<dw4::engine::Title2Manager>();
             engine.set_title_online_entry(title_entry.enabled(title_menu ? title_menu->state() : -1, lobby && !title_driver.active(),
                                                               online != nullptr, net.active() || net.in_lobby(), title_online_test));
+            // Only confirmed steps can send messages or publish results. Preserve
+            // the ordering of the gestures, session, event log, sound and traces.
+            const auto finish_step = [&](const dw4::game::StepOutputs& out) {
+                // The gestures look at every step (a pass runs up to four), before
+                // the session's after_step: its presence is this step's. The tick
+                // is the one this step executed, the same on every machine of an
+                // instance (after_step counts it on). The other machines' messages
+                // come before it, this machine's go right after it.
+                ++gesture_steps;
+                if (online) dw4::game::gesture_news_in(gestures, online->session());
+                else if (net.active()) dw4::game::gesture_news_in(gestures, net);
+                gestures.after_step(engine,
+                                    online         ? std::uint64_t(*out.tick)
+                                    : net.active() ? frame_base + engine.frame()
+                                                   : engine.frame(),
+                                    out.now);
+                gesture_test.step(engine, gestures, int(out.frame), std::clamp(own_slot(), 0, 3), out.now, out.tick);
+                if (online) dw4::game::gesture_news_out(gestures, online->session());
+                else if (net.active()) dw4::game::gesture_news_out(gestures, net);
+                else (void)gestures.take_outgoing(); // (alone: nobody to tell)
+                if (online) {
+                    online->session().after_step(out.now);
+                    online->after_live_step(out.now);
+                }
+            };
+            const auto publish_step = [&](dw4::game::StepOutputs& out, bool travel, const auto& step_run) {
+                // DW4_TRACE_ONLINE (test runs of the seamless co-op exits):
+                // forks, headings and the exit prompt's state as they happen.
+                if (static const bool trace_online = std::getenv("DW4_TRACE_ONLINE") != nullptr; trace_online && !online) {
+                    if (const auto split = engine.take_split())
+                        std::printf("[%d] online split leavers %x%s, this copy %s; present %x\n", frame + 1, unsigned(split->leavers),
+                                    split->in_stage ? " in stage" : "", split->local_leaves ? "leaves" : "stays", unsigned(engine.online().present));
+                    if (const auto heading = engine.take_heading())
+                        std::printf("[%d] online heading %s point %d leavers %x\n", frame + 1, heading->stage.c_str(), heading->point,
+                                    unsigned(heading->leavers));
+                    static std::string traced_prompt;
+                    const auto& prompt = engine.exit_prompt();
+                    char line[160];
+                    std::snprintf(line, sizeof line, "active %d owner %d asking %d yes %x stays %x fade %x to %s%s", prompt.active ? 1 : 0, prompt.owner,
+                                  prompt.asking, unsigned(prompt.yes), unsigned(prompt.stays), unsigned(prompt.sees_fade), prompt.stage.c_str(),
+                                  prompt.boss_destination ? " (boss)" : "");
+                    if (line != traced_prompt) {
+                        std::printf("[%d] online exit prompt %s\n", frame + 1, line);
+                        traced_prompt = line;
+                    }
+                }
+                if (engine.port_events_enabled()) observe_step(out);
+                if (refresh_options || previous_lan != net.active() || previous_world != bool(online)) {
+                    if (auto* text = engine.get<dw4::engine::TextCtlManager>()) {
+                        using Key = dw4::engine::game_options::Key;
+                        std::vector<std::string> values;
+                        values.reserve(std::size_t(Key::count));
+                        for (int i = 0; i < int(Key::count); ++i) {
+                            if (online && Key(i) == Key::form_sets) values.emplace_back();
+                            else values.push_back(dw4::game::game_options_host::value(view, f1, Key(i)));
+                        }
+                        text->set_option_values(engine, std::move(values));
+                        previous_lan = net.active();
+                        previous_world = bool(online);
+                        refresh_options = false;
+                    }
+                }
+                if (!net.active() && !online) bind_randomizer();
+                if (net.active() && (frame_base + engine.frame()) % 60 == 0) net.report_fingerprint(frame_base + engine.frame(), engine.fingerprint());
+                // The input since the running stage's load, for save states.
+                if (const auto* snapshot = engine.stage_snapshot(); snapshot && dw4::game::stage_mark(engine) != log_serial) {
+                    log_serial = dw4::game::stage_mark(engine);
+                    if (snapshot_dump) {
+                        char name[64];
+                        std::snprintf(name, sizeof name, "%03llu_%s", static_cast<unsigned long long>(snapshot->serial), snapshot->stage.c_str());
+                        for (const auto form : {dw4::engine::SnapshotForm::raw, dw4::engine::SnapshotForm::canonical}) {
+                            const auto bytes = engine.snapshot_bytes(form);
+                            const auto file = std::filesystem::path(snapshot_dump) /
+                                              (std::string(name) + (form == dw4::engine::SnapshotForm::raw ? ".raw" : ".canon"));
+                            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+                            out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
+                        }
+                    }
+                    input_log.clear();
+                    run_log.changes.clear();
+                    load_step_drawn = false;
+                    out.loaded = true;
+                } else {
+                    if (snapshot && !online && !net.active())
+                        run_log.observe(input_log.size(), snapshot->cheats.randomizer, step_run);
+                    input_log.push_back({out.pads, false, false, travel});
+                }
+                last_step_loaded = out.loaded;
+                mix_audio(step_samples(frame_base + engine.frame()));
+                // Test tool: DW4_AUDIO_TOPUP=FRAME:SAMPLES[,FRAME:SAMPLES...]
+                // renders SAMPLES more after the step of FRAME, as the queue
+                // top-up of interactive play does (smoke tests with a dump).
+                static const auto topups = [] {
+                    std::vector<std::pair<std::uint64_t, int>> list;
+                    if (const char* spec = std::getenv("DW4_AUDIO_TOPUP"))
+                        for (std::istringstream items(spec); items.good();) {
+                            std::string item;
+                            std::getline(items, item, ',');
+                            unsigned long long at = 0;
+                            int samples = 0;
+                            if (std::sscanf(item.c_str(), "%llu:%d", &at, &samples) == 2 && samples > 0) list.emplace_back(at, samples);
+                        }
+                    return list;
+                }();
+                for (const auto& [at, samples] : topups)
+                    if (options.smoke_frames && at == frame_base + engine.frame()) mix_audio(samples);
+                ++frame;
+                // DW4_TEST_CRASH=FRAME[:abort|:call] (test runs): the crash report's check.
+                if (options.smoke_frames) dw4::game::test_crash_at(int(frame));
+                if (state_test) {
+                    if (state_pass == 1) {
+                        if (frame == state_test) state_test_save = true;
+                        if (frame > state_test) state_fingerprints.push_back(engine.fingerprint());
+                    } else if (state_mismatch < 0) {
+                        const auto at = std::size_t(frame - state_test - 1);
+                        if (at < state_fingerprints.size() && state_fingerprints[at] != engine.fingerprint()) state_mismatch = frame;
+                    }
+                }
+                if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
+                    // Show the rules the running engine actually latched, alongside
+                    // the private choices used to build this machine's input.
+                    std::printf("[%d] active rules=%u aim=%d area=%d form_sets=%d easy=%d heal=%d\n", frame,
+                                unsigned(engine.play_rules()), int(engine.aim_help(0)),
+                                int(own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION")),
+                                int(gear_enabled()), int(own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS")),
+                                int(own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE")));
+                    // With the system generator's state (not in the netplay
+                    // fingerprint): a draw more or less shows up here first.
+                    // The generator's text through FNV-1a 64 (the value MSVC's
+                    // std::hash<std::string> gives on x64; libc++'s std::hash
+                    // differs, and the line must be the same on every platform).
+                    std::ostringstream random;
+                    random << dw4::engine::fight::generator();
+                    std::uint64_t random_hash = 0xcbf29ce484222325ull;
+                    for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
+                    std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
+                                static_cast<unsigned long long>(random_hash));
+                    // DW4_TRACE_FINGERPRINT_PARTS=FROM-TO: the fingerprint's
+                    // parts in those frames (each generated model's hp,
+                    // sequence, position and rotation bits, the players'
+                    // values), to
+                    // find what two platforms or builds compute differently.
+                    static const auto parts = [] {
+                        std::pair<int, int> range{1, 0};
+                        if (const char* text = std::getenv("DW4_TRACE_FINGERPRINT_PARTS"))
+                            if (std::sscanf(text, "%d-%d", &range.first, &range.second) != 2) range = {1, 0};
+                        return range;
+                    }();
+                    if (frame >= parts.first && frame <= parts.second) {
+                        if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                            for (std::size_t p = 0; p < sys->players.size(); ++p) {
+                                const auto& player = sys->players[p];
+                                std::printf("[%d] part player%zu joined %d hp %d mp %d bits %d level %d exp %d\n", frame, p, int(player.joined),
+                                            int(player.hp), int(player.mp), int(player.bits), int(player.stats.level), int(player.stats.exp));
+                            }
+                        if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                            for (const auto& ram : models->rams()) {
+                                if (!ram->generated) continue;
+                                std::printf("[%d] part %s#%d hp %d seq %s", frame, ram->info_name.c_str(), int(ram->index), int(ram->hp),
+                                            ram->seq_name.c_str());
+                                if (ram->node)
+                                    for (int r = 3; r >= 0; --r) // (the position first, then the rotation rows the net fingerprint takes)
+                                        for (int i = 0; i < 3; ++i) std::printf(" %08x", std::bit_cast<std::uint32_t>(ram->node->matrix(r, i)));
+                                std::printf("\n");
+                            }
+                    }
+                    // DW4_TRACE_NET=1: the net fingerprint (the generator, the models'
+                    // turns, the sound's random value, ...) and the running stage's
+                    // canonical snapshot as well.
+                    if (static const bool trace_net = std::getenv("DW4_TRACE_NET") != nullptr; trace_net)
+                        std::printf("[%d] net %016llx canon %016llx\n", frame, static_cast<unsigned long long>(engine.net_fingerprint()),
+                                    static_cast<unsigned long long>(
+                                        dw4::engine::online_hash(engine.snapshot_bytes(dw4::engine::SnapshotForm::canonical))));
+                }
+                // DW4_TRACE_CAMERAS=N (test runs, seamless co-op): every N
+                // frames the per-slot camera state (the box hash the net
+                // fingerprint takes), the online rules and the pictures' slot.
+                if (static const int every = std::getenv("DW4_TRACE_CAMERAS") ? std::atoi(std::getenv("DW4_TRACE_CAMERAS")) : 0;
+                    every > 0 && frame % every == 0)
+                    if (auto* cameras = engine.get<dw4::engine::CameraManager>()) {
+                        // (and the picture camera's view and projection, bit for bit)
+                        dw4::engine::FrameCamera picture;
+                        cameras->frame_camera(engine, picture, engine.picture_slot());
+                        std::uint64_t view_hash = 0xcbf29ce484222325ull;
+                        for (float v : picture.view.m) view_hash = (view_hash ^ std::bit_cast<std::uint32_t>(v)) * 0x100000001b3ull;
+                        for (float v : picture.projection.m) view_hash = (view_hash ^ std::bit_cast<std::uint32_t>(v)) * 0x100000001b3ull;
+                        std::printf("[%d] cameras %016llx mask %x present %x leash %s picture %d view %016llx\n", frame,
+                                    static_cast<unsigned long long>(cameras->player_box_hash()), unsigned(engine.player_cameras()),
+                                    unsigned(engine.online().present), engine.online().leash_off ? "off" : "on", engine.picture_slot(),
+                                    static_cast<unsigned long long>(view_hash));
+                    }
+                // DW4_TRACE_PLAYERS=N (development) prints every player's position every N frames.
+                if (static const int every = std::getenv("DW4_TRACE_PLAYERS") ? std::atoi(std::getenv("DW4_TRACE_PLAYERS")) : 0;
+                    every > 0 && frame % every == 0)
+                    if (auto* models = engine.get<dw4::engine::ModelCtrlManager>()) {
+                        std::printf("[%d] players", frame);
+                        for (int slot = 0; slot < 4; ++slot)
+                            if (const auto* p = models->player(slot); p && p->node)
+                                std::printf(" %d:(%.0f,%.0f,%.0f)%s", slot + 1, p->node->matrix(3, 0), p->node->matrix(3, 1),
+                                            p->node->matrix(3, 2), p->control_enabled ? "" : "*");
+                        // The players' limit circle: L on, l off, - none in this stage.
+                        if (auto* hitland = engine.get<dw4::engine::HitLandManager>()) {
+                            const auto circle = hitland->child_hit("limit_Circle");
+                            std::printf(" %s", !circle ? "-" : *circle ? "L" : "l");
+                        }
+                        // Cumulative traversal ns / passes (render, traverse, union, picture).
+                        std::printf(" | t");
+                        for (int i = 0; i < 4; ++i)
+                            std::printf(" %llu/%llu", (unsigned long long)engine.picture_cache().traversal_ns[std::size_t(i)],
+                                        (unsigned long long)engine.picture_cache().traversal_count[std::size_t(i)]);
+                        std::printf("\n");
+                    }
+                // DW4_TRACE_PLAYER=N prints player 1's sequence and position every N frames.
+                if (trace_player > 0 && frame % trace_player == 0)
+                    if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
+                        if (const auto* p = models->player(0); p && p->node) {
+                            std::printf("[%d] player0 %s hp=%d (%.2f, %.2f, %.2f)\n", frame, p->seq_name.c_str(), p->hp,
+                                        p->node->matrix(3, 0), p->node->matrix(3, 1), p->node->matrix(3, 2));
+                            for (const auto& e : models->rams())
+                                if (e->generated && (e->category == "ENEMY" || e->category == "ITEM") && e->node)
+                                    std::printf("      %s#%d %s hp=%d (%.1f, %.1f, %.1f)\n", e->info_name.c_str(), e->index,
+                                                e->seq_name.c_str(), e->hp, e->node->matrix(3, 0), e->node->matrix(3, 1),
+                                                e->node->matrix(3, 2));
+                        }
+                if (engine.reboot_due()) reboot_console();
+            };
             // Online: a step runs once every player's input for it is here.
             std::uint64_t net_frame = 0;
             for (int i = 0; i < steps; ++i) {
@@ -5436,227 +5663,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const auto step_run = engine.cheats().randomizer;
                 engine.step(pads, false, travel);
                 dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
-                // The gestures look at every step (a pass runs up to four), before
-                // the session's after_step: its presence is this step's. The tick
-                // is the one this step executed, the same on every machine of an
-                // instance (after_step counts it on). The other machines' messages
-                // come before it, this machine's go right after it.
-                ++gesture_steps;
-                if (online) dw4::game::gesture_news_in(gestures, online->session());
-                else if (net.active()) dw4::game::gesture_news_in(gestures, net);
-                gestures.after_step(engine,
-                                    online         ? std::uint64_t(online->session().tick())
-                                    : net.active() ? frame_base + engine.frame()
-                                                   : engine.frame(),
-                                    steady_seconds());
-                gesture_test.step(engine, gestures, frame + 1, std::clamp(own_slot(), 0, 3), steady_seconds(),
-                                  online ? std::optional(online->session().tick()) : std::nullopt);
-                if (online) dw4::game::gesture_news_out(gestures, online->session());
-                else if (net.active()) dw4::game::gesture_news_out(gestures, net);
-                else (void)gestures.take_outgoing(); // (alone: nobody to tell)
-                if (online) {
-                    online->session().after_step(steady_seconds());
-                    online->after_live_step(steady_seconds());
-                }
-                // DW4_TRACE_ONLINE (test runs of the seamless co-op exits):
-                // forks, headings and the exit prompt's state as they happen.
-                if (static const bool trace_online = std::getenv("DW4_TRACE_ONLINE") != nullptr; trace_online && !online) {
-                    if (const auto split = engine.take_split())
-                        std::printf("[%d] online split leavers %x%s, this copy %s; present %x\n", frame + 1, unsigned(split->leavers),
-                                    split->in_stage ? " in stage" : "", split->local_leaves ? "leaves" : "stays", unsigned(engine.online().present));
-                    if (const auto heading = engine.take_heading())
-                        std::printf("[%d] online heading %s point %d leavers %x\n", frame + 1, heading->stage.c_str(), heading->point,
-                                    unsigned(heading->leavers));
-                    static std::string traced_prompt;
-                    const auto& prompt = engine.exit_prompt();
-                    char line[160];
-                    std::snprintf(line, sizeof line, "active %d owner %d asking %d yes %x stays %x fade %x to %s%s", prompt.active ? 1 : 0, prompt.owner,
-                                  prompt.asking, unsigned(prompt.yes), unsigned(prompt.stays), unsigned(prompt.sees_fade), prompt.stage.c_str(),
-                                  prompt.boss_destination ? " (boss)" : "");
-                    if (line != traced_prompt) {
-                        std::printf("[%d] online exit prompt %s\n", frame + 1, line);
-                        traced_prompt = line;
-                    }
-                }
-                if (engine.port_events_enabled()) observe_step();
-                if (refresh_options || previous_lan != net.active() || previous_world != bool(online)) {
-                    if (auto* text = engine.get<dw4::engine::TextCtlManager>()) {
-                        using Key = dw4::engine::game_options::Key;
-                        std::vector<std::string> values;
-                        values.reserve(std::size_t(Key::count));
-                        for (int i = 0; i < int(Key::count); ++i) {
-                            if (online && Key(i) == Key::form_sets) values.emplace_back();
-                            else values.push_back(dw4::game::game_options_host::value(view, f1, Key(i)));
-                        }
-                        text->set_option_values(engine, std::move(values));
-                        previous_lan = net.active();
-                        previous_world = bool(online);
-                        refresh_options = false;
-                    }
-                }
-                if (!net.active() && !online) bind_randomizer();
-                if (net.active() && (frame_base + engine.frame()) % 60 == 0) net.report_fingerprint(frame_base + engine.frame(), engine.fingerprint());
-                // The input since the running stage's load, for save states.
-                if (const auto* snapshot = engine.stage_snapshot(); snapshot && dw4::game::stage_mark(engine) != log_serial) {
-                    log_serial = dw4::game::stage_mark(engine);
-                    if (snapshot_dump) {
-                        char name[64];
-                        std::snprintf(name, sizeof name, "%03llu_%s", static_cast<unsigned long long>(snapshot->serial), snapshot->stage.c_str());
-                        for (const auto form : {dw4::engine::SnapshotForm::raw, dw4::engine::SnapshotForm::canonical}) {
-                            const auto bytes = engine.snapshot_bytes(form);
-                            const auto file = std::filesystem::path(snapshot_dump) /
-                                              (std::string(name) + (form == dw4::engine::SnapshotForm::raw ? ".raw" : ".canon"));
-                            std::ofstream out(file, std::ios::binary | std::ios::trunc);
-                            out.write(reinterpret_cast<const char*>(bytes.data()), std::streamsize(bytes.size()));
-                        }
-                    }
-                    input_log.clear();
-                    run_log.changes.clear();
-                    load_step_drawn = false;
-                    last_step_loaded = true;
-                } else {
-                    if (snapshot && !online && !net.active())
-                        run_log.observe(input_log.size(), snapshot->cheats.randomizer, step_run);
-                    input_log.push_back({pads, false, false, travel});
-                    last_step_loaded = false;
-                }
-                mix_audio(step_samples(frame_base + engine.frame()));
-                // Test tool: DW4_AUDIO_TOPUP=FRAME:SAMPLES[,FRAME:SAMPLES...]
-                // renders SAMPLES more after the step of FRAME, as the queue
-                // top-up of interactive play does (smoke tests with a dump).
-                static const auto topups = [] {
-                    std::vector<std::pair<std::uint64_t, int>> list;
-                    if (const char* spec = std::getenv("DW4_AUDIO_TOPUP"))
-                        for (std::istringstream items(spec); items.good();) {
-                            std::string item;
-                            std::getline(items, item, ',');
-                            unsigned long long at = 0;
-                            int samples = 0;
-                            if (std::sscanf(item.c_str(), "%llu:%d", &at, &samples) == 2 && samples > 0) list.emplace_back(at, samples);
-                        }
-                    return list;
-                }();
-                for (const auto& [at, samples] : topups)
-                    if (options.smoke_frames && at == frame_base + engine.frame()) mix_audio(samples);
-                ++frame;
-                // DW4_TEST_CRASH=FRAME[:abort|:call] (test runs): the crash report's check.
-                if (options.smoke_frames) dw4::game::test_crash_at(int(frame));
-                if (state_test) {
-                    if (state_pass == 1) {
-                        if (frame == state_test) state_test_save = true;
-                        if (frame > state_test) state_fingerprints.push_back(engine.fingerprint());
-                    } else if (state_mismatch < 0) {
-                        const auto at = std::size_t(frame - state_test - 1);
-                        if (at < state_fingerprints.size() && state_fingerprints[at] != engine.fingerprint()) state_mismatch = frame;
-                    }
-                }
-                if (trace_fingerprint > 0 && frame % trace_fingerprint == 0) {
-                    // Show the rules the running engine actually latched, alongside
-                    // the private choices used to build this machine's input.
-                    std::printf("[%d] active rules=%u aim=%d area=%d form_sets=%d easy=%d heal=%d\n", frame,
-                                unsigned(engine.play_rules()), int(engine.aim_help(0)),
-                                int(own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION")),
-                                int(gear_enabled()), int(own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS")),
-                                int(own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE")));
-                    // With the system generator's state (not in the netplay
-                    // fingerprint): a draw more or less shows up here first.
-                    // The generator's text through FNV-1a 64 (the value MSVC's
-                    // std::hash<std::string> gives on x64; libc++'s std::hash
-                    // differs, and the line must be the same on every platform).
-                    std::ostringstream random;
-                    random << dw4::engine::fight::generator();
-                    std::uint64_t random_hash = 0xcbf29ce484222325ull;
-                    for (const unsigned char c : random.str()) random_hash = (random_hash ^ c) * 0x100000001b3ull;
-                    std::printf("[%d] fingerprint %016llx random %016llx\n", frame, static_cast<unsigned long long>(engine.fingerprint()),
-                                static_cast<unsigned long long>(random_hash));
-                    // DW4_TRACE_FINGERPRINT_PARTS=FROM-TO: the fingerprint's
-                    // parts in those frames (each generated model's hp,
-                    // sequence, position and rotation bits, the players'
-                    // values), to
-                    // find what two platforms or builds compute differently.
-                    static const auto parts = [] {
-                        std::pair<int, int> range{1, 0};
-                        if (const char* text = std::getenv("DW4_TRACE_FINGERPRINT_PARTS"))
-                            if (std::sscanf(text, "%d-%d", &range.first, &range.second) != 2) range = {1, 0};
-                        return range;
-                    }();
-                    if (frame >= parts.first && frame <= parts.second) {
-                        if (const auto* sys = engine.get<dw4::engine::GameSystem>())
-                            for (std::size_t p = 0; p < sys->players.size(); ++p) {
-                                const auto& player = sys->players[p];
-                                std::printf("[%d] part player%zu joined %d hp %d mp %d bits %d level %d exp %d\n", frame, p, int(player.joined),
-                                            int(player.hp), int(player.mp), int(player.bits), int(player.stats.level), int(player.stats.exp));
-                            }
-                        if (const auto* models = engine.get<dw4::engine::ModelCtrlManager>())
-                            for (const auto& ram : models->rams()) {
-                                if (!ram->generated) continue;
-                                std::printf("[%d] part %s#%d hp %d seq %s", frame, ram->info_name.c_str(), int(ram->index), int(ram->hp),
-                                            ram->seq_name.c_str());
-                                if (ram->node)
-                                    for (int r = 3; r >= 0; --r) // (the position first, then the rotation rows the net fingerprint takes)
-                                        for (int i = 0; i < 3; ++i) std::printf(" %08x", std::bit_cast<std::uint32_t>(ram->node->matrix(r, i)));
-                                std::printf("\n");
-                            }
-                    }
-                    // DW4_TRACE_NET=1: the net fingerprint (the generator, the models'
-                    // turns, the sound's random value, ...) and the running stage's
-                    // canonical snapshot as well.
-                    if (static const bool trace_net = std::getenv("DW4_TRACE_NET") != nullptr; trace_net)
-                        std::printf("[%d] net %016llx canon %016llx\n", frame, static_cast<unsigned long long>(engine.net_fingerprint()),
-                                    static_cast<unsigned long long>(
-                                        dw4::engine::online_hash(engine.snapshot_bytes(dw4::engine::SnapshotForm::canonical))));
-                }
-                // DW4_TRACE_CAMERAS=N (test runs, seamless co-op): every N
-                // frames the per-slot camera state (the box hash the net
-                // fingerprint takes), the online rules and the pictures' slot.
-                if (static const int every = std::getenv("DW4_TRACE_CAMERAS") ? std::atoi(std::getenv("DW4_TRACE_CAMERAS")) : 0;
-                    every > 0 && frame % every == 0)
-                    if (auto* cameras = engine.get<dw4::engine::CameraManager>()) {
-                        // (and the picture camera's view and projection, bit for bit)
-                        dw4::engine::FrameCamera picture;
-                        cameras->frame_camera(engine, picture, engine.picture_slot());
-                        std::uint64_t view_hash = 0xcbf29ce484222325ull;
-                        for (float v : picture.view.m) view_hash = (view_hash ^ std::bit_cast<std::uint32_t>(v)) * 0x100000001b3ull;
-                        for (float v : picture.projection.m) view_hash = (view_hash ^ std::bit_cast<std::uint32_t>(v)) * 0x100000001b3ull;
-                        std::printf("[%d] cameras %016llx mask %x present %x leash %s picture %d view %016llx\n", frame,
-                                    static_cast<unsigned long long>(cameras->player_box_hash()), unsigned(engine.player_cameras()),
-                                    unsigned(engine.online().present), engine.online().leash_off ? "off" : "on", engine.picture_slot(),
-                                    static_cast<unsigned long long>(view_hash));
-                    }
-                // DW4_TRACE_PLAYERS=N (development) prints every player's position every N frames.
-                if (static const int every = std::getenv("DW4_TRACE_PLAYERS") ? std::atoi(std::getenv("DW4_TRACE_PLAYERS")) : 0;
-                    every > 0 && frame % every == 0)
-                    if (auto* models = engine.get<dw4::engine::ModelCtrlManager>()) {
-                        std::printf("[%d] players", frame);
-                        for (int slot = 0; slot < 4; ++slot)
-                            if (const auto* p = models->player(slot); p && p->node)
-                                std::printf(" %d:(%.0f,%.0f,%.0f)%s", slot + 1, p->node->matrix(3, 0), p->node->matrix(3, 1),
-                                            p->node->matrix(3, 2), p->control_enabled ? "" : "*");
-                        // The players' limit circle: L on, l off, - none in this stage.
-                        if (auto* hitland = engine.get<dw4::engine::HitLandManager>()) {
-                            const auto circle = hitland->child_hit("limit_Circle");
-                            std::printf(" %s", !circle ? "-" : *circle ? "L" : "l");
-                        }
-                        // Cumulative traversal ns / passes (render, traverse, union, picture).
-                        std::printf(" | t");
-                        for (int i = 0; i < 4; ++i)
-                            std::printf(" %llu/%llu", (unsigned long long)engine.picture_cache().traversal_ns[std::size_t(i)],
-                                        (unsigned long long)engine.picture_cache().traversal_count[std::size_t(i)]);
-                        std::printf("\n");
-                    }
-                // DW4_TRACE_PLAYER=N prints player 1's sequence and position every N frames.
-                if (trace_player > 0 && frame % trace_player == 0)
-                    if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
-                        if (const auto* p = models->player(0); p && p->node) {
-                            std::printf("[%d] player0 %s hp=%d (%.2f, %.2f, %.2f)\n", frame, p->seq_name.c_str(), p->hp,
-                                        p->node->matrix(3, 0), p->node->matrix(3, 1), p->node->matrix(3, 2));
-                            for (const auto& e : models->rams())
-                                if (e->generated && (e->category == "ENEMY" || e->category == "ITEM") && e->node)
-                                    std::printf("      %s#%d %s hp=%d (%.1f, %.1f, %.1f)\n", e->info_name.c_str(), e->index,
-                                                e->seq_name.c_str(), e->hp, e->node->matrix(3, 0), e->node->matrix(3, 1),
-                                                e->node->matrix(3, 2));
-                        }
-                if (engine.reboot_due()) reboot_console();
+                dw4::game::confirmed_outputs(
+                    engine_home, std::uint64_t(frame) + 1, online ? std::optional(online->session().tick()) : std::nullopt,
+                    steady_seconds(), pads, finish_step, [&](dw4::game::StepOutputs& out) { publish_step(out, travel, step_run); });
                 if (online) {
                     // The tick is confirmed and everything the host does with it is done, the sound mixed too: what
                     // comes later (the picture, the next pass) belongs to the next commit (docs/ROLLBACK_D1.md).

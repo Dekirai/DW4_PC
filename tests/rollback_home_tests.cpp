@@ -5,6 +5,7 @@
 // Without game data: engines on empty resources, as tests/messenger_tests.cpp
 // makes them. With it (argument 1 or DW4_TEST_DATA; read only): an online
 // session's engine in stag0101 is committed, stepped on and restored.
+#include "confirmed_outputs.hpp"
 #include "engine_home.hpp"
 #include "rollback_counts.hpp"
 
@@ -269,6 +270,42 @@ void alternate() {
     }
 }
 
+// A wrong guess may find an item, earn bits or write a card. It must not
+// finish a session tick, drain events or touch the player's account.
+void outputs() {
+    EngineHome home(arena_on());
+    auto& engine = home.replace(MountedResources{}, EnginePlace::session);
+    engine.set_port_events(true);
+    std::array<PadSample, 4> pads{};
+    pads[1].buttons = 17;
+    int finishes{}, deliveries{};
+    const auto publish = [&] {
+        dw4::game::confirmed_outputs(
+            home, 23, 18, 8.5, pads,
+            [&](const dw4::game::StepOutputs& step) {
+                ++finishes;
+                check(step.frame == 23 && step.tick == 18 && step.now == 8.5 && step.pads[1].buttons == 17, "outputs: tick and input");
+                DW4_ENGINE_WRITE(engine);
+                engine.record_bits_earned(1, 21);
+            },
+            [&](const dw4::game::StepOutputs& step) {
+                ++deliveries;
+                check(finishes == deliveries && step.events.size() == 1 && step.events.front().value == 21,
+                      "outputs: the confirmed event and no predicted one");
+            });
+    };
+    home.commit();
+    home.predict();
+    {
+        DW4_ENGINE_WRITE(engine);
+        engine.record_bits_earned(1, 900);
+    }
+    check(throws<std::logic_error>(publish) && !finishes && !deliveries, "outputs: no side effects on a predicted tick");
+    home.restore();
+    publish();
+    check(finishes == 1 && deliveries == 1 && engine.take_port_events().empty(), "outputs: consumed once");
+}
+
 void commit_and_restore() {
     EngineHome home(arena_on());
     need(home.enabled(), "commit: the arena is made");
@@ -478,6 +515,7 @@ int main(int argc, char** argv) {
     part("session engine", session_engine);
     part("sessions and offline engines in turn", alternate);
     part("commit and restore", commit_and_restore);
+    part("confirmed outputs", outputs);
     part("a constructor that throws", failing_constructor);
     if (argc > 1) g_data = argv[1];
     if (g_data.empty())
