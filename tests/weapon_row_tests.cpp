@@ -1137,6 +1137,27 @@ void sockets(Rig& rig, const Picks& k) {
     }
     rig.went({"n"}, "boards and accessories");
     rig.close_all();
+
+    // Two identical rank-zero weapons and a ranked reserve with a PWR
+    // Medal. Read the visible text geometry, including the switch state.
+    set_folder(rig, {{0, 150}, {0, 150}, {0, 2, false, 1}, {3, 60}}, {0, 1, 2}, k.skill);
+    p.power_pocket[0] = 3;
+    p.devices[3].flag = true;
+    p.devices[3].rank = 2;
+    rig.station("Mods of the highlighted weapon");
+    rig.press(b::start, 120);
+    rig.press(b::a, 60);
+    rig.press(b::a, 90);
+    const auto medal = [&] { return plain(rig.lines->shown(kSockets, "font100")); };
+    check(medal().empty(), "a closed pocket does not print the PWR Medal across the frame");
+    rig.to_socket(1);
+    check(medal().empty(), "the second Rapier also has no Mod slot");
+    rig.to_socket(2);
+    check(!medal().empty(), "the Battle Hawk shows its reserved Mod");
+    rig.to_socket(0);
+    check(medal().empty() && p.devices[3].flag && p.power_pocket[0] == 3 && p.devices[3].rank == 2,
+          "returning the cursor hides the medal without dropping it or changing its owner");
+    rig.close_all();
 }
 
 // Point 9, couch co-op: player 2's START. Mistake caught: view_slot() or slot 0

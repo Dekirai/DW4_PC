@@ -107,6 +107,8 @@ struct PortEvent {
         // A on a local option. slot: player (-1 at the title), value:
         // game_options::Key, extra: step. The host alone owns the values.
         option_changed,
+        // A at the Save Keeper in the online lobby. No card write requested.
+        save_keeper,
     };
     Kind kind{};
     std::int32_t slot = -1;

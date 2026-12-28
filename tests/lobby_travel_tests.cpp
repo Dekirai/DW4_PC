@@ -9,6 +9,7 @@
 //    the part's entrance in the same state;
 //  - arrive: each place entered as an arrival point: the player stands
 //    there with control, and A talks to whoever stands ahead;
+//  - keeper: A at the Save Keeper after arrival, online and locally;
 //  - buttons: what opens the window and what does not, and that a
 //    step with the permission is any other step while D-pad Down moves a
 //    cursor;
@@ -529,6 +530,49 @@ bool go(Rig& rig, const std::string& what, const travel::Place* place) {
     return check(travel::part_of(rig.engine->stage_name()) == place->part, what + ": in its part");
 }
 
+// Only the online Save Keeper turns a talk into a local notice. The
+// X-Data Keeper beside it uses the same model with a different index.
+void keeper(const std::filesystem::path& data) {
+    const auto visit = [&](const char* name, bool online, int players, bool blocked) {
+        const auto* place = place_named(Part::central, name);
+        const auto what = std::string(online ? "online " : "local ") + name + " (" + std::to_string(players) + ")";
+        Rig rig(data, "travel_keeper", players);
+        if (!check(place != nullptr, what + ": the fast travel destination")) return;
+        tell(rig, open_state(*place));
+        if (!check(rig.enter("stagml12", travel::kFirstPoint + place->id), what + ": control after arrival")) return;
+        if (online) {
+            OnlineRules rules;
+            rules.enabled = true;
+            rules.present = 1;
+            rig.engine->set_online(rules);
+        }
+        int notices = 0;
+        bool talk = false, write = false;
+        for (int i = 0; i < 120; ++i) {
+            rig.step(i % 60 < 40 ? b::a : 0u); // hold A, release, then press again
+            for (const auto& event : rig.events) {
+                if (event.kind == PortEvent::Kind::save_keeper && event.slot == 0) ++notices;
+                if (event.kind == PortEvent::Kind::card_written) write = true;
+            }
+            talk = rig.engine->demo().running() || rig.window() || !rig.model() || !rig.model()->control_enabled;
+            if (talk || rig.engine->pending_stage()) break;
+        }
+        if (blocked) {
+            check(notices == 2, what + ": one autosave notice per press");
+            check(!talk && !write && rig.settled() && rig.engine->stage_name() == "stagml12",
+                  what + ": no dialog, card write or trip to the save room");
+            rig.press(b::start, 90);
+            check(rig.window(), what + ": START can still open the status window");
+        } else {
+            check(talk && !notices, what + ": A starts the original talk");
+        }
+    };
+    visit("Save Keeper", true, 1, true);
+    visit("X-Data Keeper", true, 1, false);
+    visit("Save Keeper", false, 1, false);
+    visit("Save Keeper", false, 2, false);
+}
+
 // START in every second step while the window closes, once on the even and once
 // on the odd ones of the same trip, so also in the very step in which it starts:
 // the windows run before the players there. No status window may open over it.
@@ -979,7 +1023,7 @@ int main(int argc, char** argv) {
     }
     if (!travel::offered()) check(false, "the table of places is empty: this build offers no travel");
     const std::pair<const char*, void (*)(const std::filesystem::path&)> sections[] = {
-        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"buttons", buttons}, {"window", window}, {"signs", signs}, {"ways", ways}, {"quick", quick_presses}, {"states", states}, {"couch", couch}};
+        {"rules", rules}, {"places", places}, {"arrive", arrive}, {"keeper", keeper}, {"buttons", buttons}, {"window", window}, {"signs", signs}, {"ways", ways}, {"quick", quick_presses}, {"states", states}, {"couch", couch}};
     try {
         for (const auto& [name, run] : sections) {
             if (!only.empty() && only != name) continue;

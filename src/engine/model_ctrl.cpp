@@ -3065,7 +3065,13 @@ bool ModelCtrlManager::hit_check(Engine& engine, ModelRam& ram, Packet& packet) 
         // another member's talk runs.
         const bool own = engine.scenes_scoped() && ram.info_name.starts_with("n_") && trigger >= 0 &&
                          (engine.online().present & (1u << trigger)) != 0;
-        if (own) engine.run_own_talk(trigger, "hit_" + ram.info_name + ".lua");
+        // The Save Keeper offers manual saving through bML01002.lua and
+        // saveshop.lua. In the private online lobby answer A before the talk
+        // starts. Other Digi-Elves use this same model in other places.
+        if (packet.integer(0) == 60000 && trigger >= 0 && ram.index == 0 && ram.info_name == "n_digilfm" &&
+            engine.stage_name() == "stagml12" && engine.online().enabled && !engine.online_shared())
+            engine.port_event({PortEvent::Kind::save_keeper, trigger, 0, 0, {}});
+        else if (own) engine.run_own_talk(trigger, "hit_" + ram.info_name + ".lua");
         else engine.run_script("hit_" + ram.info_name + ".lua");
     }
     const auto done = engine.pop_model_context();

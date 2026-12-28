@@ -3136,6 +3136,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto& events = out.events;
             for (const auto& event : events) {
                 using Kind = dw4::engine::PortEvent::Kind;
+                if (event.kind == Kind::save_keeper && online && !engine.replay() && event.slot == own_slot()) {
+                    const auto now = std::chrono::steady_clock::now();
+                    if (std::any_of(toasts.begin(), toasts.end(), [now](const Toast& t) { return t.title == "Save Keeper" && t.until > now; }))
+                        continue;
+                    const char* text = languages.selected() == "de"
+                        ? "Online wird dein Fortschritt automatisch gespeichert. Das Spiel prüft jede Minute auf Änderungen. Schließe dafür das Menü."
+                        : "Online progress saves automatically. The game checks for changes every minute. Close your menu to let it save.";
+                    if (options.smoke_frames) std::printf("[%d] toast Save Keeper: %s\n", frame, text);
+                    toasts.push_back({"Save Keeper", text, now + std::chrono::seconds(6)});
+                    continue;
+                }
                 if (event.kind == Kind::option_changed) {
                     using Key = dw4::engine::game_options::Key;
                     const int slot = event.slot == -1 ? 0 : event.slot;

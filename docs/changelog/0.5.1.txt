@@ -9,7 +9,16 @@ The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as 
 * To try it, open F1 > Settings > Players > Online, turn on Rollback (experimental) and restart the game.
   It starts off. On a controller you can also find it under Online.
 
+## Equipment
+* The Mods panel now follows the selected weapon. A weapon with no Mod slots no longer shows a PWR Medal.
+* If none of your three equipped weapons can hold a Mod, it becomes available in your Device Folder again,
+  even when the folder is full. This also fixes stuck Mods in older saves. In online co-op, return to the lobby
+  to release them. D-pad switching still keeps Mods that fit one of your other weapons.
+
 ## Online saves
+* Your character now saves automatically during play, including long stays in one area. The game checks for
+  changes every minute and waits for menus to close. Changing areas and going offline still trigger a save.
+* The Save Keeper now explains autosave online. Manual saving stays available offline and on LAN.
 * After staff change your items, Bits or other character data, the game saves those changes automatically
   as soon as it is safe to do so. Several changes can share one save.
 * The 0.5.1 server lets staff use /heal more often between saves. It still protects changes that have yet

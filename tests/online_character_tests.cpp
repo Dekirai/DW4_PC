@@ -2034,6 +2034,100 @@ void unknown_op_above_a_merged_save() {
     play("unknown_op_old_state", {5, 150, true, 0, 62, {}, next, {80}}, on_merge, true);
 }
 
+// A stage save behind an early PUT can hold one more staff edit without changing the record.
+// The server might have taken the PUT or missed it entirely. Only the local cache survives.
+void unchanged_staff_save_after_a_lost_answer() {
+    using Why = CharacterSync::Why;
+    const auto run = [](const char* name, bool accepted, bool another) {
+        const OnlineCard card(fresh_folder(name));
+        const auto record = make_record(42, 10, "Kim");
+        const auto digest = record_digest(record);
+        const auto start = answer(200, character_json(5, record, 120));
+        std::string error;
+        {
+            FakeHttp http;
+            auto sync = make_sync(card, http);
+            check(sync.enter(start, error), "enter before the lost answer");
+            sync.tick(10);
+            sync.staff_applied(70);
+            sync.tick(12);
+            sync.auto_save(record, Why::staff_change);
+            check(body_staff_ops(http.take().second) == Ids{70}, "the first PUT");
+            if (another) sync.staff_applied(71);
+            sync.auto_save(record, Why::stage_change);
+            check(http.sent.empty() && card.state().later_staff_ops == (another ? Ids{71} : Ids{}), "only new ids marked locally");
+        }
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        const auto held = answer(200, character_json(6, record, 120, 0, {}, 6, digest));
+        check(sync.enter(accepted ? held : start, error), "recover equal records");
+        if (accepted && !another) {
+            check(http.sent.empty() && !card.state().pending && sync.revision() == 6, "no extra id: no repeat upload");
+        } else {
+            const auto [id, put] = http.take();
+            check(header(put, "If-Match") == (accepted ? "\"6\"" : "\"5\"") && body_staff_ops(put) == (accepted ? Ids{71} : Ids{70, 71}),
+                  "only the ids missing from the recovered revision");
+            check(card.state().later_staff_ops.empty(), "the recovery PUT names all remaining ids");
+            const int revision = accepted ? 7 : 6;
+            sync.on_response(id, answer(200, "{\"revision\":" + std::to_string(revision) + "}"));
+            const auto [get, read] = http.take();
+            check(read.method == "GET", "reload the server's merged character");
+            sync.on_response(get, answer(200, character_json(revision, record, 120)));
+            check(http.sent.empty() && !card.state().pending && sync.revision() == revision, "recovery settles once");
+        }
+        std::filesystem::remove_all(card.folder());
+    };
+    run("staff_same_held", true, false);
+    run("staff_same_more", true, true);
+    run("staff_same_missing", false, true);
+}
+
+void periodic_saves() {
+    using Why = CharacterSync::Why;
+    const OnlineCard card(fresh_folder("periodic"));
+    FakeHttp http;
+    auto sync = make_sync(card, http);
+    std::string error;
+    const auto base = make_record(42, 10, "Kim"), next = make_record(42, 11, "Kim"), last = make_record(42, 12, "Kim");
+    check(sync.enter(answer(200, character_json(5, base, 120)), error), "periodic save enters");
+    sync.game_started();
+    sync.tick(600);
+    sync.add_play_time(59.5);
+    sync.auto_save(next, Why::periodic);
+    check(http.sent.empty() && !sync.periodic_save_due(), "loading time does not count towards the minute");
+    sync.add_play_time(0.5);
+    check(sync.periodic_save_due(), "one minute of live play");
+    sync.auto_save(base, Why::periodic);
+    check(http.sent.empty() && !sync.periodic_save_due() && !card.state().pending, "unchanged check resets the timer without a PUT");
+    sync.add_play_time(60);
+    sync.auto_save(next, Why::periodic);
+    auto [id, put] = http.take();
+    check(header(put, "If-Match") == "\"5\"" && body_record(put) == next &&
+          card.state().pending && record_of_box(*card.read(), 0) == next, "periodic save caches before sending");
+    sync.add_play_time(60);
+    check(!sync.periodic_save_due(), "no periodic write during an outstanding request");
+    sync.auto_save(last, Why::stage_change);
+    sync.on_response(id, answer(200, R"({"revision":6})"));
+    auto [id2, put2] = http.take();
+    check(header(put2, "If-Match") == "\"6\"" && body_record(put2) == last, "the newer stage save follows");
+    sync.on_response(id2, answer(200, R"({"revision":7})"));
+    check(!sync.periodic_save_due() && !card.state().pending, "stage save restarts the interval");
+    sync.add_play_time(60);
+    sync.staff_applied(33);
+    sync.auto_save(last, Why::periodic);
+    check(!sync.periodic_save_due() && http.sent.empty(), "the minute cannot bypass a staff batch");
+    sync.tick(602);
+    sync.auto_save(last, Why::staff_change);
+    auto [id3, put3] = http.take();
+    sync.on_response(id3, answer(200, R"({"revision":8})"));
+    check(body_staff_ops(put3) == Ids{33} && !sync.periodic_save_due(), "staff save restarts the interval");
+    sync.add_play_time(60);
+    sync.replaced();
+    sync.auto_save(next, Why::periodic);
+    check(!sync.periodic_save_due() && http.sent.empty() && !card.state().pending, "no periodic cache write after replacement");
+    std::filesystem::remove_all(card.folder());
+}
+
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
@@ -2066,7 +2160,7 @@ void staff_ops_named() {
         check(!card.state().pending && sync.staff_named().empty(), "both uploads settled");
         sync.staff_applied(73);
         sync.tick(21.9);
-        check(!sync.staff_save_due(), "leave upload capacity for manual saves");
+        check(!sync.staff_save_due(), "leave upload capacity for stage changes");
         sync.tick(22);
         check(sync.staff_save_due(), "cooled down");
         const auto changed = make_record(42, 11, "Kim");
@@ -2226,6 +2320,8 @@ int main() {
         stage_c::recovered_save_conflict_and_new_character();
         sha256_vectors();
         cloud_backup();
+        unchanged_staff_save_after_a_lost_answer();
+        periodic_saves();
         staff_ops_named();
         reward_recovery();
         own_lost_write_below_a_reward();

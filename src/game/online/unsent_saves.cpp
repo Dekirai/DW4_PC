@@ -55,7 +55,7 @@ UnsentSave send_unsent_save(const OnlineCard& card, const character_api::Which& 
         record = plan.record;
         state.base_digest = plan.base_digest;
         state.base_extra = plan.base_extra;
-        if (!plan.staff_ops) state.staff_ops.clear();
+        state.staff_ops = plan.upload_ops;
         // (The account's own story, as every upload carries it.)
         std::copy_n(server->record.begin() + std::ptrdiff_t(save::kStoryOffset), save::kStoryBytes, record->begin() + std::ptrdiff_t(save::kStoryOffset));
     } else if (refusal != Refusal::not_started || state.revision != 0 || record->extra) {
@@ -66,6 +66,7 @@ UnsentSave send_unsent_save(const OnlineCard& card, const character_api::Which& 
     state.character = of.character;
     state.revision = revision;
     state.play_seconds = play_seconds;
+    state.later_staff_ops.clear(); // this PUT includes every remaining id
     state.sent = record_digest(*record);
     state.sent_extra = extra_digest(*record);
     state.pending_digest = pending_digest(*record);

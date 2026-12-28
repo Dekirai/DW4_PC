@@ -1744,7 +1744,7 @@ void lobby_confirm(Builder& b, online::OnlineLobby& lobby) {
     const std::string wait = busy_lock(lobby);
     b.section("Start online?");
     b.info("The game you are playing now ends: progress since your last save is lost.", InfoTone::warn);
-    b.info("Online you play your online character, saved on the server in the save room, at every stage change and when you go offline. "
+    b.info("Online progress saves automatically during play, when you change areas and when you go offline. "
            "Your local save stays as it is.");
     b.action("online.confirm.start", "Start online", [&lobby] { lobby.confirm_start(); }).locked = wait;
     b.action("online.confirm.cancel", "Cancel", [&lobby] { lobby.cancel_start(); }).locked = wait;

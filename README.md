@@ -65,7 +65,7 @@ confirm with Enter, go back with Backspace and jump with J.
 **F1** (View, Back, Share or − on a controller) opens the menu with every
 setting. **F11** switches fullscreen.
 
-**Saving** works as on the GameCube, in the save room. Your save is
+**Saving** is automatic online. Offline and on LAN, use the save room. Your local save is
 `saves\savedata.dat` in the game's folder. To bring a GameCube save over, open
 F1 > *Saves*.
 

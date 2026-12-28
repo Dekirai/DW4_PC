@@ -594,6 +594,7 @@ public:
     randomizer::Run creation_run() const { return online_.enabled ? creation_run_ : cheats_.randomizer; }
     // Load failures must terminate a shared game rather than shrink the
     // randomizer pool on one peer. No effect on a successful load.
+    bool lan_session() const { return lan_session_; }
     void set_lan_session(bool on) {
         DW4_ENGINE_ENTRY(write);
         lan_session_ = on;

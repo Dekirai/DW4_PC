@@ -349,13 +349,16 @@ CardCacheState OnlineCard::state() const {
             else if (key == "sent_extra") s.sent_extra = value;
             else if (key == "base_extra") s.base_extra = digest();
             else if (key == "pending_digest") s.pending_digest = value;
-            else if (key == "staff_op") {
+            else if (key == "staff_op" || key == "later_staff_op") {
+                const bool later = key == "later_staff_op";
+                auto& ids = later ? s.later_staff_ops : s.staff_ops;
                 std::uint32_t id{};
                 const auto end = value.data() + value.size();
                 const auto parsed = std::from_chars(value.data(), end, id);
-                if (parsed.ec != std::errc{} || parsed.ptr != end || id == 0 || s.staff_ops.size() >= CharacterSync::kStaffNamed ||
-                    std::find(s.staff_ops.begin(), s.staff_ops.end(), id) != s.staff_ops.end()) return CardCacheState{};
-                s.staff_ops.push_back(id);
+                if (parsed.ec != std::errc{} || parsed.ptr != end || id == 0 || ids.size() >= CharacterSync::kStaffNamed ||
+                    std::find(ids.begin(), ids.end(), id) != ids.end()) return CardCacheState{};
+                if (later && std::find(s.staff_ops.begin(), s.staff_ops.end(), id) == s.staff_ops.end()) return CardCacheState{};
+                ids.push_back(id);
             }
         } catch (const std::exception&) {
             return CardCacheState{};
@@ -377,6 +380,7 @@ bool OnlineCard::set_state(const CardCacheState& s) const {
     if (s.pending) {
         if (!s.pending_digest.empty()) out << "pending_digest=" << s.pending_digest << "\n";
         for (auto id : s.staff_ops) out << "staff_op=" << id << "\n";
+        for (auto id : s.later_staff_ops) out << "later_staff_op=" << id << "\n";
     }
     const auto text = out.str();
     return save::write_file_atomic(state_file(), std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()), false);
@@ -501,22 +505,26 @@ UnsentPlan plan_unsent(const CardCacheState& state, const CharacterRecord& unsen
     // (after an own write whose answer was lost: that write's revision).
     // A crash between the card and state writes can leave ids for a different record.
     // (As the file holds the record, or as an earlier room entry sent it.)
-    plan.staff_ops = state.pending_digest.empty() ? state.staff_ops.empty()
-                                                  : state.pending_digest == pending_digest(unsent) || state.pending_digest == pending_digest(plan.record);
+    const bool match = state.pending_digest.empty() ? state.staff_ops.empty()
+                                                    : state.pending_digest == pending_digest(unsent) || state.pending_digest == pending_digest(plan.record);
     // (Only a record the state names for sure goes up with what the game holds for the revision below: the cache may hold
     // the server's record with an older state.)
     const bool this_character = !state.unique || state.unique == unique;
-    const bool exact = plan.staff_ops && !state.pending_digest.empty() && this_character;
-    const bool rewards = plan.staff_ops && this_character && server.reward_base > 0 &&
+    const bool exact = match && !state.pending_digest.empty() && this_character;
+    const bool rewards = match && this_character && server.reward_base > 0 &&
                          (own_base || (state.revision >= server.reward_base && state.revision < server.revision));
     const bool sent_all = record_digest(plan.record) == state.sent &&
                           (!granted || state.sent_extra == extra_digest(unsent) || state.sent_extra == extra_digest(plan.record));
-    if (plan.own_write && sent_all) {
+    // A grant can leave the record unchanged. When the server holds the first write, send only
+    // the ids added since that PUT. If the PUT never arrived we still need the complete list.
+    const bool more = plan.own_write && exact && !state.later_staff_ops.empty();
+    if (plan.own_write && sent_all && !more) {
         plan.what = UnsentPlan::What::held; // (the save is that write: nothing newer to upload)
         return plan;
     }
     if (state.revision != server.revision && !own_record && !(own_save && exact) && !rewards) return plan;
     plan.what = UnsentPlan::What::upload;
+    if (match) plan.upload_ops = more ? state.later_staff_ops : state.staff_ops;
     if (own_save && exact) plan.revision = server.game_save;
     else if (rewards) plan.revision = own_base ? server.reward_base : state.revision;
     if (exact) {
@@ -563,6 +571,7 @@ const char* CharacterSync::why_name(Why why) {
     case Why::leave: return "leaving the room";
     case Why::recovered: return "an unsent save";
     case Why::staff_change: return "staff change";
+    case Why::periodic: return "periodic";
     }
     return "?";
 }
@@ -680,7 +689,7 @@ bool CharacterSync::enter(const HttpResponse& response, std::string& error) {
             revision_ = plan.revision;
             base_digest_ = plan.base_digest;
             base_extra_ = plan.base_extra;
-            if (plan.staff_ops) card_named_[std::size_t(box_)] = state.staff_ops;
+            card_named_[std::size_t(box_)] = plan.upload_ops;
             base_play_ = double(std::max(server->play_seconds, state.play_seconds));
             entered_ = true;
             // (The card holds the server's record until the server took the save; the cache file keeps the save.)
@@ -812,6 +821,7 @@ void CharacterSync::character_called(int box, std::uint32_t unique) {
 }
 
 void CharacterSync::game_started() {
+    since_snapshot_ = 0;
     const bool has_online = entered_ && !(revision_ == 0 && unique_ == 0);
     const bool made_new = title_choice_ == TitleChoice::made_new;
     const bool foreign_box = title_choice_ == TitleChoice::called && foreign_boxes_.contains(called_box_);
@@ -869,10 +879,19 @@ bool CharacterSync::staff_save_due() const {
            entered_ && !foreign_ && !leaving_ && !blocked() && idle() && !recovering_;
 }
 
+bool CharacterSync::periodic_save_due() const {
+    // Let a staff batch run on its own schedule, including its rate limit.
+    return since_snapshot_ >= 60 && named_.empty() && entered_ && !foreign_ && !leaving_ &&
+           !blocked() && idle() && !recovering_;
+}
+
 void CharacterSync::auto_save(const CharacterRecord& record, Why why) {
-    if (why == Why::staff_change) {
+    if (why == Why::periodic) {
+        if (!periodic_save_due()) return;
+        since_snapshot_ = 0;
+    } else if (why == Why::staff_change) {
         if (!staff_save_due()) return;
-        // The API allows 12 character writes per minute by default. Keep room for stage and manual
+        // The API allows 12 character writes per minute by default. Keep room for stage and leave
         // saves. A refused save must not cause another attempt every frame. Normal retries own it.
         next_staff_save_ = now_ + 10;
         staff_due_ = -1;
@@ -900,6 +919,8 @@ void CharacterSync::staff_applied(std::uint32_t id) {
 }
 
 void CharacterSync::request(const Save& given, bool write_cache) {
+    // Reset even on an unchanged character. An idle player costs one comparison a minute.
+    since_snapshot_ = 0;
     if (given.record.extra.has_value() != kuzuhamon_unlocked_) {
         notice("The saved forms no longer match your account. Reconnect to load your online character again.");
         return;
@@ -965,6 +986,10 @@ void CharacterSync::store_state(bool pending, std::uint32_t unique) const {
     if (pending) {
         s.pending_digest = pending_digest_;
         s.staff_ops = card_named_[std::size_t(box_)];
+        if (unsettled_) {
+            for (const auto id : s.staff_ops)
+                if (std::find(flying_.staff_ops.begin(), flying_.staff_ops.end(), id) == flying_.staff_ops.end()) s.later_staff_ops.push_back(id);
+        }
     }
     s.character = config_.which.character;
     if (revision_ > 0) {

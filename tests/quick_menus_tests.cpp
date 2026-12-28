@@ -1,6 +1,7 @@
 // Usage: dw4_quick_menus_tests [DATA_ROOT]
 #include "comfort_rig.hpp"
 #include "dw4/engine/gear.hpp"
+#include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/quick_menus.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 #include "dw4/save_data.hpp"
@@ -16,6 +17,44 @@ std::vector<std::uint32_t> words(const std::vector<ItemDevice>& items, bool sort
     for (const auto& d : items) out.push_back(d.pack());
     if (sorted) std::sort(out.begin(), out.end());
     return out;
+}
+
+void shared_medal() {
+    Engine engine{dw4::MountedResources{}};
+    auto& sys = *engine.get<GameSystem>();
+    const auto stranded = [](Slot& p) {
+        p.joined = true;
+        p.devices = {{0, 150, true}, {0, 150, true}, {0, 270, true}, {3, 60, true}};
+        p.power_socket = {0, 1, 2};
+        p.power_pocket = {3, -1, -1, -1, -1};
+    };
+    auto& guest = sys.players[2];
+    stranded(guest);
+    engine.set_lan_session(true);
+    weapon_medals::changed(engine, guest, {0, 1, -1});
+    check(guest.power_pocket[0] == 3 && guest.devices[3].flag, "LAN keeps the 0.5.0 simulation");
+    engine.set_lan_session(false);
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 5;
+    engine.set_online(rules);
+    weapon_medals::changed(engine, guest, {0, 1, -1});
+    check(guest.power_pocket[0] == 3 && guest.devices[3].flag, "a group retains the protocol 64 equipment state");
+    BarrierResult home;
+    home.decision = Decision::dissolve;
+    home.own_slot = 2;
+    home.rules.enabled = true;
+    engine.request_stage("stagml11");
+    engine.set_barrier(home);
+    for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step({});
+    auto& own = sys.players[0];
+    const auto released = [&] {
+        return own.devices.size() == 4 && own.power_pocket[0] == -1 && own.devices[3].record == 60 && !own.devices[3].flag;
+    };
+    check(!engine.barrier_set() && released(), "the guest gets the exact medal back at home in slot zero");
+    stranded(own);
+    weapon_medals::changed(engine, own, {0, 1, -1});
+    check(released(), "a private hub frees an unusable medal immediately");
 }
 
 void lists() {
@@ -302,6 +341,68 @@ void restored_lab(const std::filesystem::path& data, bool fast) {
           fast ? "complete gear returns straight to the fast lab menu" : "complete gear returns straight to the long lab menu");
 }
 
+// A rankless hand may hide an installed chip, but removing the last weapon
+// with room for it must release that exact copy, even with no free bag space.
+void orphaned_pockets(Rig& rig, const std::vector<int>& chips, bool medals_on) {
+    auto& e = *rig.engine;
+    auto& p = rig.player();
+    p.main_slot = p.sub_slot = {-1};
+    p.main_pocket.assign(5, -1);
+    p.devices = {{0, 266, true, 3}, {0, 267, true}, {0, 268, false, 1},
+                 {3, chips[0], true, 0, 0, true}, {3, chips[3], true}, {3, chips[1]}};
+    p.devices.resize(GameSystem::kFolderDevices, ItemDevice{3, chips[0]}); // copies of the favorite, unmarked
+    p.power_socket = {0, 1, -1};
+    p.power_pocket = {3, -1, 4, -1, -1};
+    rig.sys().recalc_player(e, 0);
+    const auto full = p.devices;
+    const auto bank = words(p.bank_devices);
+    auto& menus = *e.get<SubWindowManager>();
+    const auto hidden = [&] {
+        return menus.cycle_weapon(e, 0, true) && p.power_socket == std::vector<int>{1, 0, -1} &&
+               p.power_pocket == std::vector<int>{3, -1, 4, -1, -1} && p.devices[3].flag && p.devices[4].flag &&
+               p.devices[3].rank == (medals_on ? 1 : 0);
+    };
+    if (!check(hidden(), "rank zero in hand, the ranked reserve still opens both pockets")) return;
+    rig.sys().apply_record(e, 1, rig.sys().make_record(e, 0), false);
+    check(words(rig.player(1).devices) == words(p.devices) && rig.player(1).power_pocket == p.power_pocket,
+          "loading a lower hand rank preserves the reserve's valid chips and ownership");
+    check(menus.cycle_weapon(e, 0, false) && p.power_socket[0] == 0 && words(p.devices) == words(full) &&
+          p.power_pocket == std::vector<int>{3, -1, 4, -1, -1}, "switching back restores the original favorite and shared chip");
+    if (!check(hidden(), "switch back to the rankless hand")) return;
+    const std::array<int, 3> before{p.power_socket[0], p.power_socket[1], p.power_socket[2]};
+    p.devices[0].flag = false;
+    p.power_socket[1] = -1;
+    const auto old_save = rig.sys().make_record(e, 0); // before the repair, as left by an older client
+    weapon_medals::changed(e, p, before);
+    auto released = full;
+    released[0].flag = released[3].flag = released[4].flag = false;
+    const auto intact = [&](const Slot& s) {
+        return s.power_socket == std::vector<int>{1, -1, -1} && s.power_pocket == std::vector<int>(5, -1) &&
+               words(s.devices) == words(released) && words(s.bank_devices) == bank;
+    };
+    check(intact(p), "last ranked weapon removed: free the two chips in place in the full folder, keep the favorite");
+    check(rig.sys().device_may_leave(e, 0, 4) && rig.sys().device_may_leave(e, 0, 3, true) &&
+          !rig.sys().device_may_leave(e, 0, 3) && !quick::sell(e, 0, 3), "released chips can be banked, the favorite remains protected");
+    rig.sys().apply_record(e, 1, old_save, false);
+    check(intact(rig.player(1)), "loading a stranded pocket from an old save repairs it without losing or duplicating a chip");
+
+    // A surviving rank-one weapon still opens pocket one, even when it is
+    // in reserve. Its own waiting medal must also survive the cleanup.
+    p.devices = full;
+    p.devices[2].flag = true;
+    p.devices[5].rank = medals_on ? 2 : 0;
+    p.power_socket = {1, 0, 2};
+    p.power_pocket = {3, -1, 4, -1, -1};
+    p.devices[0].flag = false;
+    p.power_socket[1] = -1;
+    weapon_medals::changed(e, p, {1, 0, 2});
+    check(p.power_pocket == std::vector<int>{3, -1, -1, -1, -1} && p.devices[3].flag && p.devices[3].favorite &&
+          !p.devices[4].flag && p.devices[5].rank == (medals_on ? 2 : 0) && !p.devices[5].flag,
+          "only pockets beyond the remaining rank are released, other reservations stay intact");
+    check(menus.cycle_weapon(e, 0, true) && p.power_socket[0] == 2 && p.power_pocket[0] == (medals_on ? 5 : 3),
+          "the remaining weapon still gets its own medal under new rules or the shared chip under original rules");
+}
+
 // Three real socket rotations, including an empty first pocket on a new
 // weapon. A borrowed medal must not lose its owner when another is equipped.
 void medals(const std::filesystem::path& data, bool fast) {
@@ -354,6 +455,7 @@ void medals(const std::filesystem::path& data, bool fast) {
         p.devices[4].rank = 2;
         rotate(false, 0, 3);
         check(p.devices[4].rank == 2, "original rules leave the waiting marker unread");
+        orphaned_pockets(rig, chips, false);
         return;
     }
     const auto replace = [&](int chip) {
@@ -397,6 +499,7 @@ void medals(const std::filesystem::path& data, bool fast) {
     p.power_socket[2] = -1;
     weapon_medals::changed(e, p, before);
     check(std::none_of(p.devices.begin(), p.devices.end(), weapon_medals::marked), "removing a weapon releases its medal");
+    orphaned_pockets(rig, chips, true);
 }
 
 Timing walk(const std::filesystem::path& data, bool fast) {
@@ -415,6 +518,7 @@ Timing walk(const std::filesystem::path& data, bool fast) {
 
 int main(int argc, char** argv) {
     try {
+        shared_medal();
         lists();
         clocks();
         const auto data = test_data(argc, argv);

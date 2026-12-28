@@ -244,6 +244,8 @@ struct CardCacheState {
     std::string sent_extra; // the corresponding DW4F digest, outside the server's base-record digest
     std::string base_extra; // the DW4F digest of what the game holds for `revision` ("": no extra form, or not known)
     std::int64_t character = 0;    // its number (0: written by 0.3.2, or the old address)
+    // Subset of staff_ops not in the unsettled PUT. The two records can have identical bytes.
+    std::vector<std::uint32_t> later_staff_ops;
     bool operator==(const CardCacheState&) const = default;
 };
 
@@ -336,7 +338,7 @@ struct UnsentPlan {
     int revision = 0;
     std::string base_digest, base_extra; // what the game holds for `revision` ("": not known for sure)
     bool own_write = false; // the server holds this PC's earlier save, whose answer was lost
-    bool staff_ops = false; // the state's staff ops belong to the save
+    std::vector<std::uint32_t> upload_ops; // ids still needed on this base revision
     bool another = false;   // aside: of another character
     bool forms = false;     // aside: it plays a form the server does not name for this character now
 };
@@ -347,7 +349,7 @@ UnsentPlan plan_unsent(const CardCacheState& state, const CharacterRecord& unsen
 // ---------------------------------------------------------------------------
 class CharacterSync {
 public:
-    enum class Why : std::uint8_t { save_room, stage_change, leave, recovered, staff_change };
+    enum class Why : std::uint8_t { save_room, stage_change, leave, recovered, staff_change, periodic };
     struct Config {
         OnlineCard card;
         character_api::Which which; // the character that is played; without a number the old address
@@ -392,7 +394,7 @@ public:
     // The save room wrote the card (card_written for the own slot, card A):
     // the record of `box` in the cache file goes up.
     void card_written(int box);
-    // An automatic save (stage change, leaving the room, staff edit): the record goes
+    // An automatic save (stage change, leaving the room, staff edit, periodic): the record goes
     // into the cache's character box, then up.
     void auto_save(const CharacterRecord& record, Why why);
     // The title's character select made a new character (port event
@@ -415,7 +417,11 @@ public:
     void wrong_box();
     bool foreign() const { return foreign_; }
     // Play time without loads (live steps in a started game).
-    void add_play_time(double seconds) { session_play_ += seconds; }
+    void add_play_time(double seconds) {
+        session_play_ += seconds;
+        since_snapshot_ += seconds;
+    }
+    bool periodic_save_due() const;
     // The room's context changes (members, ...).
     void set_context(const character_api::Context& context) { config_.context = context; }
     // GM4b (above, "The staff ops an upload names"): an applied data op of
@@ -514,6 +520,7 @@ private:
     std::uint32_t unique_ = 0;        // the online character's UNIQUE (0: none yet)
     double base_play_ = 0;            // play seconds at revision_
     double session_play_ = 0;         // play seconds of this session since entering
+    double since_snapshot_ = 0;       // live play since the last save check, independent of HTTP replies
     double sent_play_ = 0;            // session_play_ when the upload in flight left
     int box_ = 0;                     // the character's place in the card cache
     std::uint64_t in_flight_ = 0;     // the PUT in flight (0: none)

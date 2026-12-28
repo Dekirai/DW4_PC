@@ -928,16 +928,20 @@ then a socket, opens the Digi-Lab's menu:
   before.
 - *Remove Equipment* (*Ausrüstung ablegen*): sockets 2 and 3 only; the
   weapon goes back to the Device Folder.
-- When socket 1 changes, its chips come off (they stay in the Device
-  Folder), as in the Digi-Lab, and the new weapon is in your Digimon's hand
-  at once, with its look and its moves.
+- Equipping a weapon from outside the three sockets in socket 1 releases
+  the shared chips into the Device Folder. The Mods panel shows the pockets
+  of the highlighted weapon. Put it in socket 1 to edit its Mods.
 
 **Switching between sockets.** Online and offline, equip up to three
 weapons here, then tap D-pad Left or Right during play. This rotates the
 usable weapons through socket 1, skipping empty sockets and weapons your
-Digimon cannot use. As with a change in the menu, the old weapon's Mod
-Chips come off. They stay in your Device Folder even when it is full.
-Use **Edit Slot** to fit them to the new weapon.
+Digimon cannot use. Shared Mods stay in place, even when the weapon in
+your hand cannot use them. With the new fight rules, a weapon can also
+remember its own first Mod. If none of the equipped weapons has room
+for a Mod anymore, the game releases it in your Device Folder, even
+when full. Offline this happens immediately. Online, return to the
+lobby. A character with stuck Mods from an older version recovers them
+on the next offline or online load. LAN keeps the previous rules.
 
 Armor Slot and Sub Slot work as before (boards, accessories and their
 chips were always in the START menu).
@@ -1160,7 +1164,7 @@ older release keeps the old prices for a while ([Saves](#saves)).
 
 ## Saves
 
-The game saves like on the GameCube: in the save room, onto the memory card
+Offline and on LAN the game saves in the save room, onto the memory card
 in slot A or B, four boxes per card. The PC version keeps each card's Digimon
 World 4 file in one file next to the program: `saves/savedata.dat` (slot A)
 and `saves/savedata_b.dat` (slot B; the slot holds a card once that file
@@ -1628,10 +1632,12 @@ The home screen then has:
   played last. With an empty box, first [choose a mode](#online-randomizer-characters)
   and create a Digimon. The online game leaves your local save alone.
   You start in **your own lobby, on your own story**. NPCs, shops, quest
-  boards and the Digi-Lab work as in single player. The server saves your
-  character in the save room, at every stage change and when you go offline.
-  After staff change your items or other character data, the game also saves
-  automatically during play. Close your menu to let a pending change finish.
+  boards and the Digi-Lab work as in single player. Online, the Save Keeper
+  explains automatic saving. The game saves when you change areas or go
+  offline. After a minute of play in the same area it also checks for
+  changes and saves them. An item or other character change by staff
+  triggers an earlier check. Both checks wait for a safe moment with
+  menus closed. In a group this includes your teammates' menus.
 - **Your characters**: see [below](#your-characters).
 - **Kuzuhamon Maid Mode**, a form of the online game beside the 16 of the
   original: once your account has finished the story on Normal online, you find
@@ -2423,8 +2429,8 @@ profile lists them all. They count for the achievement points like any other.
   server is in maintenance." come with a *Try again* button.
 - "Server restart in 60 s." in the game (then 30 s and 10 s; from 600 s on for
   a longer planned stop, which every page of the server's website announces
-  too): the server stops for an update at that time. Reach a stage exit or a
-  save point before: that is when your online character is saved. *Play*
+  too): the server stops for an update at that time. Change areas or go
+  offline before then to save your latest progress. *Play*
   waits during the last minute ("The server restarts in a moment. Try again
   in a few minutes."), and when the server is back the game reconnects by
   itself. If the server came back with a newer online version, your session

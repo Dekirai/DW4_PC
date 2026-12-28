@@ -702,8 +702,8 @@ void confirm(online::OnlineLobby& lobby) {
     ImGui::SeparatorText("Start online?");
     wrapped("The game you are playing now ends: progress since your last save is lost.");
     ImGui::Spacing();
-    wrapped_disabled("Online you play your online character, saved on the server in the save room, at every stage change and when "
-                     "you go offline. Your local save stays as it is.");
+    wrapped_disabled("Online progress saves automatically during play, when you change areas and when you go offline. "
+                     "Your local save stays as it is.");
     ImGui::Spacing();
     if (button("Start online", !lobby.busy(), true)) lobby.confirm_start();
     ImGui::SameLine();

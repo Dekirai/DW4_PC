@@ -1,6 +1,7 @@
 // A character on the memory card (docs/SAVES.md): GameSystem players to and
 // from the NDMWSaveData records of dw4::save.
 #include "dw4/engine/level_sync.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/save_data.hpp"
 #include "playable_forms.hpp"
@@ -204,6 +205,8 @@ void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, b
     p.main_slot = {r.main_slot};
     p.main_pocket = indices(r.main_pocket);
     p.sub_slot = {r.sub_slot};
+    // The title reads this character before anyone can join its world.
+    if (!engine.lan_session() && !engine.online_shared()) weapon_medals::release_orphans(p);
     for (std::size_t s = 0; s < r.base_isuse.size(); ++s)
         if (r.base_isuse[s]) p.base_isuse[int(s)] = r.base_isuse[s];
     std::copy(r.base_level.begin(), r.base_level.end(), p.base_level.begin());

@@ -104,6 +104,24 @@ void rewards_and_lost_answers() {
         check(send(card, server) == UnsentSave::none && !card.state().pending, "found at the next look");
         std::filesystem::remove_all(card.folder());
     }
+    {   // The same record again, but a second id only the waiting save held. Lose the second answer too.
+        const auto record = make_record(5, 9);
+        const auto card = unsent("held_more_staff", 7, record_digest(record));
+        auto state = card.state();
+        state.pending_digest = pending_digest(record);
+        state.staff_ops = {70, 71};
+        state.later_staff_ops = {71};
+        check(card.set_state(state), "the waiting save of box 2");
+        Server server;
+        server.answers = {look(8, record), std::nullopt};
+        check(send(card, server) == UnsentSave::waits && server.asked.size() == 2, "one more PUT");
+        const auto body = json::parse(server.asked[1].body);
+        check(header(server.asked[1], "If-Match") == "\"8\"" && body && (*body)["staffOps"].items.size() == 1 &&
+                  (*body)["staffOps"].items[0].i64() == 71 && card.state().later_staff_ops.empty(), "only the later id");
+        server.answers = {look(9, record)};
+        check(send(card, server) == UnsentSave::none && server.asked.size() == 3 && !card.state().pending, "no third PUT");
+        std::filesystem::remove_all(card.folder());
+    }
     {   // The first save of a box that was taken.
         const auto card = unsent("first", 0);
         Server server;

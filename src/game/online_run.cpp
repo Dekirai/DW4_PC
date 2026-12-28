@@ -703,16 +703,20 @@ void OnlineRun::after_live_step(double now) {
     // Play time without loads, as the server compares it with real time.
     if (link_.game_started() && engine.presenting() && !engine.loading()) character_->add_play_time(engine::kFieldSeconds);
     // The barrier tick (the step that executed NEXTSTAGE, SEAMLESS.md 6.7):
-    // the state the member carries into the next stage is saved, so a crash
-    // loses at most the stage it happens in.
+    // always save the state the member carries into the next stage.
     save_at_barrier();
     character_->tick(now);
     // This callback follows the live, confirmed step. Never snapshot speculation, a replay,
     // a guest being replaced, a paused inventory transaction or a character in transition.
-    if (character_->staff_save_due() && !pending_before_ && session_->connected() &&
+    const bool staff = character_->staff_save_due();
+    if (!staff && !character_->periodic_save_due()) return;
+    // A native gift can change two inventories during the sender's menu.
+    // Wait for the other members' private menus and scenes too.
+    if (!pending_before_ && story_hold_since_ < 0 && session_->connected() &&
         (session_->mode() == online::Mode::solo || session_->mode() == online::Mode::sealed) &&
-        link_.game_started() && engine.presenting() && !engine.loading() && engine.staff_safe(session_->own_slot(), true))
-        save_character(online::CharacterSync::Why::staff_change);
+        link_.game_started() && engine.presenting() && !engine.loading() && engine.staff_safe(session_->own_slot(), true) &&
+        !engine.busy_slots())
+        save_character(staff ? online::CharacterSync::Why::staff_change : online::CharacterSync::Why::periodic);
 }
 
 void OnlineRun::save_at_barrier() {

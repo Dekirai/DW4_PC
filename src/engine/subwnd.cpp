@@ -53,7 +53,31 @@ int first(const Engine& engine, const Slot& p, int socket) {
     return p.power_pocket[0];
 }
 
+void release_orphans(Slot& p) {
+    int capacity = 0;
+    for (const int index : p.power_socket)
+        if (const auto* d = p.device(index); d && d->type == 0 && d->rank <= 5)
+            capacity = std::max(capacity, int(d->rank));
+    for (std::size_t i = std::size_t(capacity); i < p.power_pocket.size(); ++i) {
+        int& index = p.power_pocket[i];
+        const auto* d = p.device(index);
+        if (!d || d->type != 3) continue;
+        const int chip = index;
+        index = -1;
+        if (std::find(p.power_pocket.begin(), p.power_pocket.end(), chip) != p.power_pocket.end() ||
+            std::find(p.main_pocket.begin(), p.main_pocket.end(), chip) != p.main_pocket.end()) continue;
+        auto& item = p.devices[std::size_t(chip)];
+        item.flag = false;
+        if (marked(item)) item.rank = 0;
+    }
+}
+
 void changed(const Engine& engine, Slot& p, const std::array<int, 3>& before) {
+    // Even a single player in the field can become a replay source for a
+    // 0.5.0 peer. Repair there only once DISSOLVE returns the player home.
+    if (!engine.lan_session() && (!engine.online().enabled ||
+        (!engine.online_shared() && Engine::hub_stage(engine.stage_name()))))
+        release_orphans(p);
     if (!enabled(engine) || p.power_socket.size() != before.size() || p.power_pocket.empty()) return;
     const int held = p.power_pocket[0];
     int incoming = -1;
@@ -254,13 +278,15 @@ struct SlotWindow : Window {
         auto* db = engine.get<DatabaseManager>();
         return db ? db->text(device_table(d), d.record, name) : std::string();
     }
-    // The chip pockets open by the rank of the first slot's device.
-    std::string pocket_sequence(GameSystem::PlayerSlot& p) const {
-        const auto* first = p.device(at(*slots(p), 0));
-        const int rank = first ? first->rank : -1;
+    // The page previews the selected weapon. Only the hand can edit Mods.
+    int pocket_count(GameSystem::PlayerSlot& p, int socket) const {
+        const auto* d = p.device(at(*slots(p), kind == kPower ? socket : 0));
+        return d && d->rank >= 1 && d->rank <= 5 ? int(d->rank) : 0;
+    }
+    static const char* pocket_sequence(int count) {
         static const char* sequences[6] = {"SQ_0LINEOPEN", "SQ_1LINEOPEN", "SQ_2LINEOPEN",
                                            "SQ_3LINEOPEN", "SQ_4LINEOPEN", "SQ_5LINEOPEN"};
-        return sequences[rank >= 1 && rank <= 5 ? rank : 0];
+        return sequences[count];
     }
 
     // 80381D20: put folder device into list[index]; the same device again
@@ -411,7 +437,7 @@ struct SlotWindow : Window {
     }
 
     // +96 (80383700 / 80385588 / 80387084): the pocket lines.
-    void show_pockets(Engine& engine) {
+    void show_pockets(Engine& engine, int socket) {
         auto* p = player_slot(engine);
         if (!p) return;
         if (kind == kSub) {
@@ -422,10 +448,12 @@ struct SlotWindow : Window {
             }
             return;
         }
-        model(engine, "i_stpocket", 0, pocket_sequence(*p));
+        const int open = pocket_count(*p, socket);
+        model(engine, "i_stpocket", 0, pocket_sequence(open));
         const auto& list = *pockets(*p);
-        for (std::size_t i = 0; i < list.size() && i < 5; ++i) {
-            const auto* d = p->device(list[i]);
+        for (int i = 0; i < 5; ++i) {
+            const int chip = i == 0 && open && kind == kPower ? weapon_medals::first(engine, *p, socket) : at(list, i);
+            const auto* d = i < open ? p->device(chip) : nullptr;
             if (d) textset(engine, "STWINFONT11", pocket_lines[i], column(engine, *d, "NAME"));
             switch_line(engine, "STWINFONT11", pocket_lines[i], d != nullptr);
         }
@@ -442,7 +470,7 @@ struct SlotWindow : Window {
         open_model(engine, "i_stsoubi", 0, kind == kPower ? "SQ_POWEROPEN" : kind == kMain ? "SQ_MAINOPEN" : "SQ_SUBOPEN",
                    "SQ_CLOSE");
         if (kind != kSub)
-            if (auto* p = player_slot(engine)) open_model(engine, "i_stpocket", 0, pocket_sequence(*p), "SQ_CLOSE");
+            if (auto* p = player_slot(engine)) open_model(engine, "i_stpocket", 0, pocket_sequence(pocket_count(*p, slot)), "SQ_CLOSE");
     }
     // +104 (803832D4 / 803851BC / 80386D7C): headers and slot names.
     void refresh(Engine& engine) {
@@ -460,7 +488,7 @@ struct SlotWindow : Window {
             }
             switch_line(engine, "STWINFONT11", socket_lines[i], d != nullptr);
         }
-        show_pockets(engine);
+        show_pockets(engine, slot);
         if (sub == 3) describe(engine);
     }
     // +108: to the action menu; socket slots 1 and 2 have no pockets.
@@ -756,6 +784,7 @@ struct SlotWindow : Window {
             }
             if (step == 1) {
                 describe(engine);
+                if (kind == kPower && selection >= 0 && selection != last) show_pockets(engine, selection);
                 set_step(2);
                 last = selection;
             }

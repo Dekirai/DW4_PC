@@ -5,6 +5,7 @@
 // the process-wide guards. Nothing here runs while Engine::online().enabled
 // is off (the MXCSR guard is a no-op with the default MXCSR).
 #include "dw4/engine/trip_bank.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "online_detail.hpp"
 #include "menu_text.hpp"
 #include "playable_forms.hpp"
@@ -1134,6 +1135,7 @@ void Engine::apply_barrier() {
             sys->bit_chips[std::size_t(own)] = {};
         }
         sys->players[0].joined = true;
+        if (hub_stage(pending_stage_)) weapon_medals::release_orphans(sys->players[0]);
         take_personal(personal); // the member's own come back (3.7)
         // (A board quest comes home with the member, and its dungeon with it.)
         if (b.own_dungeon && !on_quest_dungeon()) take_own_dungeon(*b.own_dungeon);
