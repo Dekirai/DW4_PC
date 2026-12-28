@@ -34,6 +34,7 @@
 #include "pad_family.hpp"
 #include "pad_host.hpp"
 #include "pad_usb.hpp"
+#include "rollback_counts.hpp"
 #include "settings.hpp"
 #include "stat_icons.hpp"
 #include "team_arrows.hpp"
@@ -95,11 +96,12 @@ struct PictureState {
     engine::ShadowFrame shadow;
     engine::FrameCamera camera;
     engine::Vec4f clear{};
+    engine::PictureView view;   // what the last picture asked for (make_picture); debug_camera: --debug-camera, F2
     bool items_current = false; // `items` is the draw list of the last update
     std::string rendered_stage;
-    std::uint64_t rendered_serial{};
+    SerialMark rendered_serial; // the stage load the caches belong to (stage_mark)
     std::unique_ptr<MovieDecoder> movie_decoder;
-    std::uint32_t movie_serial = 0;
+    SerialMark movie_serial;    // the decoder's movie (movie_mark)
     std::string movie_stage;    // stage the decoder's movie played in
     std::uint64_t movie_drawn = 0; // the decoder's last picture drawn (MovieDecoder::picture_id; DW4_FRAME_STATS counts each once)
     int last_picture_slot = -1; // Engine::picture_slot of the last picture (smooth motion restarts on a change)
@@ -114,7 +116,7 @@ struct PictureState {
     std::vector<engine::DrawItem> hud_items;
     std::vector<HudInsert> hud_inserts;
     // The engine's documents as last handed to the renderer for texture
-    // streaming (a digest of their addresses; note_stage).
+    // streaming (a digest of their serials; note_stage).
     std::uint64_t documents_digest{};
     std::size_t documents_count{};
     void reset();
@@ -365,6 +367,11 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts);
 // DW4_TRACE_TEXTURES=1: the texture line of `stage` (note_stage prints it
 // at every stage change, the story loop once more at its end).
 void trace_textures(HostView& view, const std::string& stage);
+// The host lets go of every pointer into the engine that it keeps from one
+// pass to the next (EngineHome::on_drop, docs/ROLLBACK_D1.md): the draw lists,
+// the shadows and their copies. The next pass draws anew. Never touches the
+// engine.
+void drop_engine_pointers(HostView& view);
 enum class PictureMade { kept, drawn, traversed };
 // The draw list of this pass (drawn: view.picture.items, which the caller
 // may still add 2D items to), or without pictures the traversal of it; a

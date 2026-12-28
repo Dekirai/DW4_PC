@@ -776,6 +776,7 @@ void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) 
 // and MP. level_cap says which scale HP, MP and their maxima are in, so it is
 // never stored for a living player without converting them.
 void GameSystem::set_level_cap(Engine& engine, int slot, int cap, int grade) {
+    DW4_OBJECT_ENTRY(write);
     slot = std::clamp(slot, 0, 3);
     auto& player = players[std::size_t(slot)];
     auto& stats = player.stats;
@@ -1095,6 +1096,7 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
 } // namespace
 
 void GameSystem::recalc_player(Engine& engine, int slot) {
+    DW4_OBJECT_ENTRY(write);
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     auto& stats = player.stats;
     auto* db = engine.get<DatabaseManager>();
@@ -1319,6 +1321,7 @@ bool GameSystem::apply_level_ups(Engine& engine, int slot) {
 }
 
 void GameSystem::cheat_levels(Engine& engine, int slot, int levels) {
+    DW4_OBJECT_ENTRY(write);
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     if (!player.joined || player.hp == 0) return;
     if (!player.stats.ready) prepare_player(engine, slot);
@@ -1331,11 +1334,13 @@ void GameSystem::cheat_levels(Engine& engine, int slot, int levels) {
 }
 
 void GameSystem::cheat_bits(int slot, int amount) {
+    DW4_OBJECT_ENTRY(write);
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     player.bits = std::clamp(player.bits + amount, 0, 9999999);
 }
 
 void GameSystem::cheat_refill(Engine& engine, int slot) {
+    DW4_OBJECT_ENTRY(write);
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     if (!player.joined || player.hp == 0) return;
     change_hp(engine, slot, player.max_hp);

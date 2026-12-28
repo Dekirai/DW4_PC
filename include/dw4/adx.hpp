@@ -3,6 +3,8 @@
 // CRI ADX streams (the game's BGM and ambience in ndmw.afs, played by ADXT):
 // 4-bit ADPCM blocks with a fixed-coefficient predictor from the header's
 // high-pass cutoff, optional loop points (header versions 3 and 4).
+#include "dw4/host_store.hpp"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -26,11 +28,21 @@ struct Header {
 // Validates and reads a header; throws std::runtime_error on bad data.
 Header read_header(std::span<const std::uint8_t> data);
 
+// A whole stream file in the host's store (docs/ROLLBACK_D2.md): several
+// decoders may read it, each at its own place.
+struct File {
+    std::vector<std::uint8_t> bytes;
+    std::size_t store_bytes() const { return bytes.size(); }
+};
+using FileRef = StoreRef<File>;
+
 // Streaming decoder over a whole file in memory. Output is interleaved
 // signed 16-bit PCM at the stream's own rate and channel count.
 class Decoder {
 public:
-    explicit Decoder(std::vector<std::uint8_t> data);
+    explicit Decoder(std::vector<std::uint8_t> data); // the bytes are its own
+    explicit Decoder(FileRef file);                   // the store's file, which outlives the decoder
+    FileRef file() const { return file_; } // null: the bytes are its own
     const Header& header() const { return header_; }
     // Decodes up to frames sample frames; fewer at the end of a non-looping
     // stream (0 once finished).
@@ -40,7 +52,9 @@ public:
 
 private:
     void decode_block();
-    std::vector<std::uint8_t> data_;
+    const std::vector<std::uint8_t>& data() const { return file_ ? file_->bytes : own_; }
+    std::vector<std::uint8_t> own_;
+    FileRef file_;
     Header header_;
     bool looping_{};
     bool finished_{};

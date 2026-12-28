@@ -95,16 +95,16 @@ bool TextureStreamer::active() const {
 
 void TextureStreamer::set_documents(const std::vector<std::shared_ptr<const IgbDocument>>& documents) {
     std::lock_guard lock(mutex_);
-    std::unordered_set<const IgbDocument*> listed;
+    std::unordered_set<std::uint64_t> listed;
     for (const auto& d : documents)
-        if (d) listed.insert(d.get());
+        if (d) listed.insert(d->serial());
     for (auto it = documents_.begin(); it != documents_.end();)
         it = listed.count(it->first) ? std::next(it) : documents_.erase(it);
-    std::erase_if(scans_, [&](const auto& d) { return !listed.count(d.get()); });
+    std::erase_if(scans_, [&](const auto& d) { return !listed.count(d->serial()); });
     const bool on = config_.pack && !config_.pack->textures.empty() && config_.target_scale > 0;
     for (const auto& d : documents) {
-        if (!d || documents_.count(d.get())) continue;
-        documents_[d.get()].document = d;
+        if (!d || documents_.count(d->serial())) continue;
+        documents_[d->serial()].document = d;
         if (on) scans_.push_back(d);
     }
     if (on && !scans_.empty()) {
@@ -113,7 +113,7 @@ void TextureStreamer::set_documents(const std::vector<std::shared_ptr<const IgbD
     }
 }
 
-std::optional<TextureStreamer::ImageKey> TextureStreamer::lookup(const IgbDocument* document, std::uint32_t reference) const {
+std::optional<TextureStreamer::ImageKey> TextureStreamer::lookup(std::uint64_t document, std::uint32_t reference) const {
     std::lock_guard lock(mutex_);
     const auto doc = documents_.find(document);
     if (doc == documents_.end() || !doc->second.scanned) return std::nullopt;
@@ -122,14 +122,14 @@ std::optional<TextureStreamer::ImageKey> TextureStreamer::lookup(const IgbDocume
     return image->second;
 }
 
-bool TextureStreamer::pending(const IgbDocument* document) const {
+bool TextureStreamer::pending(std::uint64_t document) const {
     std::lock_guard lock(mutex_);
     const bool on = config_.pack && !config_.pack->textures.empty() && config_.target_scale > 0;
     const auto doc = documents_.find(document);
     return on && doc != documents_.end() && !doc->second.scanned;
 }
 
-bool TextureStreamer::scanned(const IgbDocument* document) const {
+bool TextureStreamer::scanned(std::uint64_t document) const {
     std::lock_guard lock(mutex_);
     if (!config_.pack || config_.pack->textures.empty() || config_.target_scale <= 0) return true;
     const auto doc = documents_.find(document);
@@ -273,7 +273,7 @@ void TextureStreamer::scan(const std::shared_ptr<const IgbDocument>& document) {
     const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
     std::lock_guard lock(mutex_);
     stats_.scan_ms += ms;
-    const auto doc = documents_.find(document.get());
+    const auto doc = documents_.find(document->serial());
     if (doc == documents_.end() || doc->second.document != document) return; // dropped meanwhile
     const bool on = config_.pack && !config_.pack->textures.empty() && config_.target_scale > 0;
     for (auto& [ref, key] : keys) {

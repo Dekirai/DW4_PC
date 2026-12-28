@@ -168,7 +168,7 @@ void EnemyWatch::log_maps(Engine& engine, const ModelCtrlManager::ModelRam& ram)
     std::printf("aimap %s %s:%s\n", engine.stage_name().c_str(), ram.info_name.c_str(), line.c_str());
 }
 
-void EnemyWatch::frame(Engine& engine) {
+void EnemyWatch::frame(Engine& engine, const PictureView& view) {
     auto* models = engine.get<ModelCtrlManager>();
     if (!models || !engine.stage_active()) return;
     if (stage_ != engine.stage_name()) {
@@ -179,16 +179,16 @@ void EnemyWatch::frame(Engine& engine) {
     for (auto& [key, life] : lives_) life.alive = false;
     // Every generated model whose node hangs in no scene (the enemies' own
     // techniques and their effects included).
-    in_scene_.clear();
+    std::set<const Node*> in_scene;
     std::vector<const Node*> open{engine.global_root()};
     while (!open.empty()) {
         const auto* n = open.back();
         open.pop_back();
-        if (!n || !in_scene_.insert(n).second) continue;
+        if (!n || !in_scene.insert(n).second) continue;
         for (const auto* child : n->children) open.push_back(child);
     }
     for (const auto& ram : models->rams())
-        if (ram->generated && ram->node && !ram->info_name.starts_with("e_") && !in_scene_.contains(ram->node))
+        if (ram->generated && ram->node && !ram->info_name.starts_with("e_") && !in_scene.contains(ram->node))
             ++strays_[ram->info_name + (ram->owner_name.empty() ? "" : " of " + ram->owner_name)];
     std::vector<ModelCtrlManager::ModelRam*> out;
     for (const auto& ram : models->rams())
@@ -196,9 +196,9 @@ void EnemyWatch::frame(Engine& engine) {
     if (!out.empty()) {
         std::vector<DrawItem> all, picture;
         FrameCamera camera, unused;
-        engine.watch_items(all, camera, false);
-        engine.watch_items(picture, unused, true);
-        const float widen = engine.picture_widen;
+        engine.watch_items(all, camera, false, view);
+        engine.watch_items(picture, unused, true, view);
+        const float widen = engine.picture_widen();
         std::map<const Node*, Body> bodies;
         std::set<const Node*> drawn;
         std::set<const Node*> nodes;

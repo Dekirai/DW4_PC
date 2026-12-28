@@ -60,7 +60,9 @@ struct RandomizerConfig {
     bool operator==(const RandomizerConfig&) const = default;
 };
 
-// The config into the active rule set and back.
+// The config into the active rule set and back. The cheats of a running
+// engine are part of its state: the caller opens DW4_ENGINE_WRITE
+// (dw4/state_scope.hpp) around the call.
 void apply_randomizer(const RandomizerConfig& config, engine::Cheats& cheats);
 RandomizerConfig randomizer_from_cheats(const engine::Cheats& cheats);
 // "seed[,enemies[,zones[,drops]]]" (test runs: DW4_RANDOMIZER; zones is the

@@ -8,6 +8,8 @@
 // one index list instead, which the renderer uploads once per picture into
 // buffers it keeps (GlRenderer::stream_geometry), each part drawn from its
 // own place in the index list.
+#include "address_key.hpp"
+
 #include "dw4/engine/scene_graph.hpp"
 
 #include <cstdint>
@@ -52,8 +54,9 @@ public:
 private:
     std::vector<std::uint8_t> vertices_;
     std::vector<std::uint32_t> indices_;
-    std::unordered_map<const engine::GeometryData*, Part> parts_;
-    std::vector<std::pair<const engine::GeometryData*, std::uint64_t>> held_, wanted_; // (with the serials)
+    // (By address, never followed: held_ tells a part by its serial too.)
+    std::unordered_map<AddressKey, Part> parts_;
+    std::vector<std::pair<AddressKey, std::uint64_t>> held_, wanted_; // (with the serials)
 };
 
 } // namespace dw4::game

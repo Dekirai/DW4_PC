@@ -1680,6 +1680,63 @@ void world_paths_without_data() {
     }
 }
 
+// The link's restore (docs/ROLLBACK_D1.md): the snapshot crosses as bytes, which
+// the new engine reads itself. Damaged ones are refused while the running engine
+// still stands and stays as it was; good ones give a new engine with the same
+// load. The host commits once for whatever moved the engine (take_engine_moved).
+std::vector<std::pair<std::string, std::vector<std::uint8_t>>> damaged_snapshots(const std::vector<std::uint8_t>& bytes) {
+    auto head = bytes, longer = bytes;
+    head[0] ^= 0xFF;
+    longer.push_back(0);
+    return {{"no bytes", {}},
+            {"half of the bytes", {bytes.begin(), bytes.begin() + std::ptrdiff_t(bytes.size() / 2)}},
+            {"another head", std::move(head)},
+            {"a byte too many", std::move(longer)}};
+}
+
+void restore_through_the_link() {
+    namespace o = dw4::game::online;
+    std::optional<Engine> holder;
+    int made = 0;
+    o::EngineHooks hooks;
+    hooks.engine = [&]() -> Engine& { return *holder; };
+    hooks.fresh_engine = [&] {
+        holder.reset();
+        holder.emplace(dw4::MountedResources{});
+        ++made;
+    };
+    hooks.fresh_engine();
+    holder->get<GameSystem>()->players[0] = sample_player("p_agumon", 7);
+    o::GameEngineLink link(hooks, {});
+    link.start_online(0, 0b0001);
+    holder->flags()[24] = 1;
+    holder->request_stage("stagxx01");
+    std::array<PadSample, 4> pads{};
+    check(!link.take_engine_moved(), "link restore: nothing moved the engine yet");
+    for (int i = 0; i < 40 && !holder->stage_snapshot(); ++i) link.replay_step(pads);
+    check(link.take_engine_moved() && !link.take_engine_moved(), "link restore: replayed steps ask for one commit");
+    const auto bytes = link.snapshot_bytes(false);
+    const auto canonical = link.snapshot_bytes(true);
+    check(!bytes.empty(), "link restore: the running stage has a snapshot");
+    check(holder->flags().count(24) != 0, "link restore: the flag set before the load");
+    // (Something no snapshot holds: a new engine would not have it.)
+    holder->flags()[25] = 1;
+    const auto frame = holder->frame();
+    const auto fingerprint = link.net_fingerprint();
+    for (const auto& [what, damaged] : damaged_snapshots(bytes)) {
+        check(!link.restore(damaged), "link restore: refused with " + what);
+        check(made == 1 && !link.take_engine_moved(), "link restore: the running engine still stands (" + what + ")");
+        check(holder->frame() == frame && holder->flags().count(25) && link.net_fingerprint() == fingerprint && link.snapshot_bytes(false) == bytes,
+              "link restore: the running engine is untouched (" + what + ")");
+    }
+    check(link.restore(bytes) && made == 2, "link restore: a new engine takes the snapshot");
+    check(link.take_engine_moved(), "link restore: a restore asks for a commit");
+    check(!holder->flags().count(25) && holder->flags().count(24) && holder->get<GameSystem>()->players[0].digimon == "p_agumon",
+          "link restore: the snapshot's state, nothing of the old engine");
+    check(link.snapshot_bytes(true) == canonical, "link restore: the new engine's own load equals the old one's");
+    holder->set_online(OnlineRules{});
+}
+
 // A failed join (6.6): the client's own load ran with the JOIN's answer, and
 // the BARRIER_OK that ends the join names the rules of its own stage group.
 // GameEngineLink::restore puts them into the snapshot, so the running engine,
@@ -2769,7 +2826,7 @@ void far_sounds(const std::filesystem::path& data) {
                     for (int turn = 0; turn < 16 && !placed; ++turn) {
                         const float angle = float(turn) * 0.3926991f;
                         const Vec3f spot{at.x + away * std::sin(angle), at.y, at.z + away * std::cos(angle)};
-                        if (SoundManager::in_picture(camera, engine.picture_widen, spot, 12.0f, 0.3f)) continue;
+                        if (SoundManager::in_picture(camera, engine.picture_widen(), spot, 12.0f, 0.3f)) continue;
                         place_member(engine, 1, ("V<" + std::to_string(int(spot.x)) + "," + std::to_string(int(at.y - 6.0f)) + "," +
                                                  std::to_string(int(spot.z)) + ">/V<0,180,0>").c_str());
                         placed = true;
@@ -2780,7 +2837,7 @@ void far_sounds(const std::filesystem::path& data) {
                 engine.get<CameraManager>()->frame_camera(engine, camera, 0);
                 const Vec3f a = digimon(engine, 0), b = digimon(engine, 1);
                 run.beside = std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z));
-                run.beside_out = !SoundManager::in_picture(camera, engine.picture_widen, b, 12.0f, 0.15f);
+                run.beside_out = !SoundManager::in_picture(camera, engine.picture_widen(), b, 12.0f, 0.15f);
                 play("PC_JUMP", Engine::member_origin(1));
             }
         }, true);
@@ -2908,7 +2965,7 @@ void far_sounds(const std::filesystem::path& data) {
             engine.get<CameraManager>()->frame_camera(engine, camera, 0);
             if (const auto* lift = engine.get<ModelCtrlManager>()->find("g_lift01z01", 0); lift && lift->node) {
                 const auto& m = lift->node->matrix;
-                lift_out = !SoundManager::in_picture(camera, engine.picture_widen, {m(3, 0), m(3, 1), m(3, 2)}, 30.0f, 0.15f);
+                lift_out = !SoundManager::in_picture(camera, engine.picture_widen(), {m(3, 0), m(3, 1), m(3, 2)}, 30.0f, 0.15f);
             }
             const Engine::OriginScope from(engine, nobodys("g_lift01z01"));
             const Messenger::PortOnly port(engine.messenger());
@@ -3817,6 +3874,50 @@ void cross_stage_restore(const std::filesystem::path& data) {
     check(h.joined >= h.at && f.joined >= f.at, "the JOINs apply after the snapshots");
     check(fresh_b2.all_equal() && fresh_b1.all_equal(), "a fresh engine that restores the host's stage equals the host through the JOIN");
     check(in_place(over_b1) && in_place(over_field), "a restore over another stage: net fingerprints equal, the tick state differs in beSound only (every hash, every section)");
+}
+
+// The link's restore with the game's data: the engine a session goes on with
+// after a join or a resync, brought to the tick with the link's own replay,
+// has the net fingerprint the running one had there.
+void link_restore_with_data(const std::filesystem::path& data) {
+    namespace o = dw4::game::online;
+    std::optional<Engine> holder;
+    o::EngineHooks hooks;
+    hooks.engine = [&]() -> Engine& { return *holder; };
+    hooks.fresh_engine = [&] {
+        holder.reset();
+        holder.emplace(data);
+        holder->set_card_root(std::filesystem::temp_directory_path() / "dw4_online_tests_cards");
+    };
+    hooks.fresh_engine();
+    cross_online(*holder, nullptr);
+    o::GameEngineLink link(hooks, {});
+    link.start_online(0, 0b0001);
+    holder->request_stage("dng101b1");
+    std::uint64_t serial = 0;
+    std::vector<std::array<PadSample, 4>> log;
+    for (int i = 0; i < 1400; ++i) {
+        const auto pads = pads_at(holder->frame());
+        link.replay_step(pads);
+        if (const auto* snapshot = holder->stage_snapshot(); snapshot && snapshot->serial != serial) {
+            serial = snapshot->serial;
+            log.clear();
+        } else {
+            log.push_back(pads);
+        }
+    }
+    check(holder->stage_name() == "dng101b1" && holder->stage_active() && !holder->loading() && !log.empty(), "link restore: the dungeon runs");
+    const auto bytes = link.snapshot_bytes(false);
+    const auto frame = holder->frame();
+    const auto fingerprint = link.net_fingerprint();
+    for (const auto& [what, damaged] : damaged_snapshots(bytes))
+        check(!link.restore(damaged) && holder->frame() == frame && link.net_fingerprint() == fingerprint,
+              "link restore: the running dungeon is untouched (" + what + ")");
+    check(link.restore(bytes), "link restore: the dungeon's snapshot restores");
+    for (const auto& pads : log) link.replay_step(pads);
+    check(holder->frame() == frame && link.net_fingerprint() == fingerprint,
+          "link restore: the same net fingerprint after " + std::to_string(log.size()) + " replayed steps");
+    holder->set_online(OnlineRules{});
 }
 
 // ---- JT1-3 / JT1-4 (0.2.6 travel, join design 1.6 and 1.9): a JOIN with a
@@ -4842,6 +4943,7 @@ void data_scenarios(const std::filesystem::path& data) {
     // Development shortcuts for the travel gate, travel JOINs, defeat in START
     // and the weapon rows of two members.
     if (const char* only = std::getenv("DW4_ONLINE_TESTS_ONLY"); only && std::string_view(only) == "cross") {
+        link_restore_with_data(data);
         cross_stage_restore(data);
         return;
     } else if (only && std::string_view(only) == "travel") {
@@ -4873,6 +4975,7 @@ void data_scenarios(const std::filesystem::path& data) {
     undead_yard(data);
     home_with_data(data);
     own_cave_after_a_visit(data);
+    link_restore_with_data(data);
     cross_stage_restore(data);
     travel_joins(data);
     // 0. The floor map and its cursors (fix-dungeon-minimap), offline and in a
@@ -5451,6 +5554,7 @@ int main(int argc, char** argv) {
         dungeon_of_the_own_world();
         story_at_the_barrier();
         world_paths_without_data();
+        restore_through_the_link();
         restore_with_rules();
         title_application_at_every_game_start();
         leaving_redirect();

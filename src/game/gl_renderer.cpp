@@ -1181,7 +1181,7 @@ bool GlRenderer::draw_kept_picture(int window_width, int window_height) {
 }
 
 unsigned GlRenderer::form_texture(const engine::FormImage& image) {
-    auto& id = form_textures_[&image];
+    auto& id = form_textures_[AddressKey(&image)];
     if (id) return id;
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
@@ -1211,7 +1211,7 @@ void GlRenderer::clear_cache() {
     title_variants_.clear();
 }
 
-void GlRenderer::forget_document(const void* document) {
+void GlRenderer::forget_document(AddressKey document) {
     for (auto it = textures_.begin(); it != textures_.end();) {
         if (it->first.first != document) {
             ++it;
@@ -1225,7 +1225,7 @@ void GlRenderer::forget_document(const void* document) {
 
 // ------------------------------------------------------------ texture packs
 
-bool GlRenderer::waits_for_scan(const IgbDocument* document) const { return streaming() && !streamer_->scanned(document); }
+bool GlRenderer::waits_for_scan(const IgbDocument* document) const { return document && streaming() && !streamer_->scanned(document->serial()); }
 
 bool GlRenderer::streaming() const {
     if (figure_ && !figure_->pack) return false; // (draw_figure: the disc's own pictures)
@@ -1657,15 +1657,27 @@ unsigned GlRenderer::sampler(const Texture& texture, const GpuTexture& gpu) {
     return id;
 }
 
+namespace {
+// A texture image's key: its document's serial and its reference in it.
+std::pair<std::uint64_t, std::uint32_t> image_key(const engine::ObjectView& image) { return {image.document()->serial(), image.reference()}; }
+
+// Adds the time of a decode or an upload to the pass's texture work.
+struct TextureTime {
+    double& total;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    ~TextureTime() { total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); }
+};
+} // namespace
+
 GlRenderer::Texture* GlRenderer::texture(const engine::Attribute* binding) {
     if (!binding || !binding->image) return nullptr;
-    const auto key = std::make_pair(figure_ ? figure_->owner : static_cast<const void*>(binding->image.document()), binding->image.reference());
-    if (auto found = textures_.find(key); found != textures_.end()) {
-        found->second.binding = binding;
-        return found->second.failed ? nullptr : &found->second;
-    }
+    const auto image = image_key(binding->image);
+    // Keep a lexicon figure separate from the stage, even for the same document.
+    const auto owner = figure_ ? figure_->owner : AddressKey(binding->image.document());
+    const auto key = std::make_pair(owner, image);
+    if (auto found = textures_.find(key); found != textures_.end()) return found->second.failed ? nullptr : &found->second;
     Texture t;
-    t.binding = binding;
+    t.key = image;
     const auto& s = binding->sampler;
     t.wrap_s = s.wrap_s;
     t.wrap_t = s.wrap_t;
@@ -1674,12 +1686,12 @@ GlRenderer::Texture* GlRenderer::texture(const engine::Attribute* binding) {
     if (const auto mips = binding->texture.ref(16)) t.authored_mips = !mips.elements().empty();
     // With a pack streaming, the loading thread scanned the stage's
     // documents: the hashes come from it, without a decode here.
-    if (streaming()) key_from_scan(t);
+    if (streaming()) key_from_scan(t, *binding);
     return &textures_.emplace(key, std::move(t)).first->second;
 }
 
-bool GlRenderer::key_from_scan(Texture& t) {
-    const auto scanned = streamer_->lookup(t.binding->image.document(), t.binding->image.reference());
+bool GlRenderer::key_from_scan(Texture& t, const engine::Attribute& binding) {
+    const auto scanned = streamer_->lookup(binding.image.document()->serial(), binding.image.reference());
     if (!scanned) return false;
     t.keyed = true;
     t.scanned = true;
@@ -1689,8 +1701,40 @@ bool GlRenderer::key_from_scan(Texture& t) {
     t.usa_height = scanned->height;
     apply_language(t);
     t.title_press = t.title_press || (t.usa_width == 256 && t.usa_height == 128 && t.usa_pixel_hash == kTitlePressStartHash &&
-                                      t.binding->image.str(22) == "mojigc.png");
+                                      binding.image.str(22) == "mojigc.png");
     return true;
+}
+
+void GlRenderer::key_from_image(Texture& t, const RgbaImage& image) {
+    // Texture packs: dumps and replacements by pixel hash. CMPR
+    // textures keep the hash of the earlier decode with black
+    // transparent texels, so existing packs still match them
+    // (TexturePack::image_hash, shared with tools/dw4_texpack).
+    t.usa_pack_hash = TexturePack::image_hash(image);
+    t.usa_pixel_hash = image.block_compressed
+                           ? TexturePack::hash(image.rgba.data(), image.rgba.size(), int(image.width), int(image.height))
+                           : t.usa_pack_hash;
+    t.usa_width = image.width;
+    t.usa_height = image.height;
+    t.keyed = true;
+    apply_language(t);
+}
+
+bool GlRenderer::hashes_records() const { return streaming() || (pack_ && pack_->dumping()) || language_hashing_; }
+
+void GlRenderer::note_title_press(Texture& t, const engine::Attribute& binding, const RgbaImage& image) {
+    // The title's PRESS START (the USA mojigc.png, or a texture pack's
+    // replacement of it): the prompts draw its START with player 1's
+    // picture (button_art.hpp title_press_start; a replacement whose
+    // START does not stand where the original's does is left alone).
+    if (image.width != 256 || image.height != 128 || binding.image.str(22) != "mojigc.png" ||
+        (t.keyed ? t.usa_pixel_hash : TexturePack::hash(image.rgba.data(), image.rgba.size(), 256, 128)) != kTitlePressStartHash)
+        return;
+    t.title_press = true;
+    t.width_px = int(image.width);
+    t.height_px = int(image.height);
+    t.original = image.rgba;
+    t.nearest = t.mag_nearest;
 }
 
 void GlRenderer::apply_language(Texture& t) {
@@ -1710,9 +1754,9 @@ void GlRenderer::apply_language(Texture& t) {
 }
 
 bool GlRenderer::font_atlas(const Texture& t) const {
-    if (!atlas_font_ || !t.binding) return false;
+    if (!atlas_font_) return false;
     if (t.keyed && atlas_pixel_hash_ && t.usa_pixel_hash == atlas_pixel_hash_) return true;
-    return std::make_pair(static_cast<const void*>(t.binding->image.document()), t.binding->image.reference()) == atlas_key_;
+    return t.key == atlas_key_;
 }
 
 void GlRenderer::paint_font_payload(TexturePayload& payload) const {
@@ -1743,7 +1787,7 @@ void GlRenderer::paint_font_payload(TexturePayload& payload) const {
     }
 }
 
-const GlRenderer::GpuTexture* GlRenderer::resolve(Texture& t, bool& replaced) {
+const GlRenderer::GpuTexture* GlRenderer::resolve(Texture& t, const engine::Attribute& binding, bool& replaced) {
     replaced = false;
     if (t.failed) return nullptr;
     if (t.rekey) {
@@ -1751,9 +1795,9 @@ const GlRenderer::GpuTexture* GlRenderer::resolve(Texture& t, bool& replaced) {
         // keyed from its document's scan, which the loading thread makes
         // now (the game's own picture is drawn until then). A document the
         // thread does not scan is decoded and hashed here once.
-        if (!streaming() || t.keyed || key_from_scan(t)) {
+        if (!streaming() || t.keyed || key_from_scan(t, binding)) {
             t.rekey = false;
-        } else if (!streamer_->pending(t.binding->image.document())) {
+        } else if (!streamer_->pending(binding.image.document()->serial())) {
             t.rekey = false;
             if (t.owned.id) {
                 owned_bytes_ -= std::min(owned_bytes_, t.owned.bytes);
@@ -1772,7 +1816,7 @@ const GlRenderer::GpuTexture* GlRenderer::resolve(Texture& t, bool& replaced) {
             ++stats_.missing_draws;
             if (trace_ >= 2 && t.asked_frame == 0)
                 std::printf("textures: frame %llu draws %s (%016llx, %ux%u) before its pack texture (%s)\n", (unsigned long long)frame_,
-                            std::string(t.binding->image.str(22)).c_str(), (unsigned long long)t.pack_hash, t.width, t.height,
+                            std::string(binding.image.str(22)).c_str(), (unsigned long long)t.pack_hash, t.width, t.height,
                             t.scanned ? "read ahead, not uploaded yet" : "its document was not scanned yet");
             // (Asked again now and then: an evicted replacement is read again.)
             if (t.asked_frame == 0 || frame_ - t.asked_frame >= 30) {
@@ -1793,19 +1837,13 @@ const GlRenderer::GpuTexture* GlRenderer::resolve(Texture& t, bool& replaced) {
         t.owned.last_frame = frame_;
         return &t.owned;
     }
-    return upload_original(t);
+    return upload_original(t, binding);
 }
 
-const GlRenderer::GpuTexture* GlRenderer::upload_original(Texture& t) {
-    const auto* binding = t.binding;
-    const auto work_started = std::chrono::steady_clock::now();
-    struct Timed {
-        double& total;
-        std::chrono::steady_clock::time_point started;
-        ~Timed() { total += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); }
-    } timed{pass_texture_ms_, work_started};
+const GlRenderer::GpuTexture* GlRenderer::upload_original(Texture& t, const engine::Attribute& binding) {
+    const TextureTime timed{pass_texture_ms_};
     try {
-        auto image = decode_igb_texture(*binding->image.document(), binding->image.reference());
+        auto image = decode_igb_texture(*binding.image.document(), binding.image.reference());
         int width = int(image.width), height = int(image.height);
         t.usa_width = image.width;
         t.usa_height = image.height;
@@ -1816,36 +1854,18 @@ const GlRenderer::GpuTexture* GlRenderer::upload_original(Texture& t) {
         const bool dumping = pack_ && pack_->dumping();
         // (Hashed also while the display language swaps pictures: they are
         // found by the USA texture's hash.)
-        if (!t.keyed && (streaming() || dumping || language_hashing_)) {
-            // Texture packs: dumps and replacements by pixel hash. CMPR
-            // textures keep the hash of the earlier decode with black
-            // transparent texels, so existing packs still match them
-            // (TexturePack::image_hash, shared with tools/dw4_texpack).
-            t.usa_pack_hash = TexturePack::image_hash(image);
-            t.usa_pixel_hash = image.block_compressed ? TexturePack::hash(image.rgba.data(), image.rgba.size(), width, height) : t.usa_pack_hash;
-            t.keyed = true;
-            apply_language(t);
+        if (!t.keyed && hashes_records()) {
+            key_from_image(t, image);
             if (t.in_pack) {
                 if (trace_ >= 2)
                     std::printf("textures: frame %llu hashes %s (%016llx) itself: its document was not scanned yet\n", (unsigned long long)frame_,
-                                std::string(binding->image.str(22)).c_str(), (unsigned long long)t.pack_hash);
+                                std::string(binding.image.str(22)).c_str(), (unsigned long long)t.pack_hash);
                 streamer_->request(t.pack_hash, t.width, t.height);
                 t.asked_frame = frame_ ? frame_ : 1;
             }
         }
-        if (dumping) pack_->dump(std::string(binding->image.str(22)), image.rgba.data(), width, height, t.usa_pack_hash);
-        // The title's PRESS START (the USA mojigc.png, or a texture pack's
-        // replacement of it): the prompts draw its START with player 1's
-        // picture (button_art.hpp title_press_start; a replacement whose
-        // START does not stand where the original's does is left alone).
-        if (image.width == 256 && image.height == 128 && binding->image.str(22) == "mojigc.png" &&
-            (t.keyed ? t.usa_pixel_hash : TexturePack::hash(image.rgba.data(), image.rgba.size(), 256, 128)) == kTitlePressStartHash) {
-            t.title_press = true;
-            t.width_px = width;
-            t.height_px = height;
-            t.original = image.rgba;
-            t.nearest = t.mag_nearest;
-        }
+        if (dumping) pack_->dump(std::string(binding.image.str(22)), image.rgba.data(), width, height, t.usa_pack_hash);
+        note_title_press(t, binding, image);
         // The display language's picture for this texture (docs/L10N.md 3),
         // uploaded by its own hash instead of the USA texture's.
         const bool swapped = t.keyed && t.language;
@@ -1882,7 +1902,7 @@ const GlRenderer::GpuTexture* GlRenderer::upload_original(Texture& t) {
         // binary alpha).
         int levels = 0;
         if (t.authored_mips && !swapped) {
-            if (const auto mips = binding->texture.ref(16)) {
+            if (const auto mips = binding.texture.ref(16)) {
                 int w = width, h = height;
                 for (const auto& mip : mips.elements()) {
                     if (!mip || (w <= 1 && h <= 1)) break;
@@ -1988,14 +2008,19 @@ void GlRenderer::release(PromptSplit& split) {
 }
 
 void GlRenderer::set_prompt_glyphs(const PromptGlyphs& glyphs) {
+    glyph_key_ = {glyphs.document, glyphs.reference};
     glyphs_ = glyphs;
     for (auto& [_, split] : splits_) release(split);
     splits_.clear();
 }
 
+bool GlRenderer::prompt_glyphs_from(const engine::FontImage& font) const {
+    return glyphs_.valid && font.binding && font.binding->image && glyph_key_ == image_key(font.binding->image);
+}
+
 void GlRenderer::set_font_atlas(const engine::FontImage& font) {
     if (!font.binding || !font.binding->image) return;
-    const auto key = std::make_pair(static_cast<const void*>(font.binding->image.document()), font.binding->image.reference());
+    const auto key = image_key(font.binding->image);
     if (atlas_font_ && key == atlas_key_) return;
     atlas_key_ = key;
     atlas_font_ = std::make_unique<engine::FontImage>();
@@ -2131,7 +2156,7 @@ const GlRenderer::PromptSplit* GlRenderer::prompt_split(const engine::GeometryDa
     if (!g || (!prompts && !stat_icons)) return nullptr;
     PromptSource::Line line;
     bool line_known = false;
-    if (auto found = splits_.find(g); found != splits_.end()) {
+    if (auto found = splits_.find(AddressKey(g)); found != splits_.end()) {
         auto& split = found->second;
         if (split.serial == g->serial.value) {
             const bool same_prompts = split.prompts == prompts;
@@ -2179,7 +2204,7 @@ const GlRenderer::PromptSplit* GlRenderer::prompt_split(const engine::GeometryDa
             std::printf("  icon %d x %.3f..%.3f y %.3f..%.3f\n", int(p.icon), p.x0, p.x1, p.y0, p.y1);
         std::fflush(stdout);
     }
-    auto& stored = splits_[g];
+    auto& stored = splits_[AddressKey(g)];
     if (layout.pictures.empty() && !split.own_art) {
         split.none = true;
         stored = split;
@@ -2297,12 +2322,12 @@ void GlRenderer::release(Mesh& m) {
 
 const GlRenderer::Mesh* GlRenderer::mesh(const engine::GeometryData* g) {
     if (g->streamed)
-        if (const auto part = streamed_.find(g); part != streamed_.end()) return &part->second;
+        if (const auto part = streamed_.find(AddressKey(g)); part != streamed_.end()) return &part->second;
     // The cache is keyed by address; a different serial means a new geometry
     // (e.g. replaced text digits) now lives at a freed address, or the same
     // one changed (the water's surface, in every step): its buffers are kept
     // and filled again.
-    const auto [found, fresh] = meshes_.try_emplace(g);
+    const auto [found, fresh] = meshes_.try_emplace(AddressKey(g));
     Mesh& m = found->second;
     m.last_frame = frame_;
     if (!fresh && m.serial == g->serial.value) return &m;
@@ -2335,17 +2360,17 @@ const GlRenderer::Mesh* GlRenderer::mesh(const engine::GeometryData* g) {
 }
 
 void GlRenderer::stream_geometry(const std::vector<engine::DrawItem>& items) {
-    stream_list_.clear();
-    const auto collect = [&](const std::vector<engine::DrawItem>& list) {
-        for (const auto& item : list)
-            if (item.geometry && item.geometry->streamed) stream_list_.push_back(item.geometry);
+    std::vector<const engine::GeometryData*> list; // (of this picture: nothing keeps a pointer into the engine)
+    const auto collect = [&](const std::vector<engine::DrawItem>& drawn) {
+        for (const auto& item : drawn)
+            if (item.geometry && item.geometry->streamed) list.push_back(item.geometry);
     };
     collect(items);
     if (shadow_ && !id_pass_) {
         collect(shadow_->casters);
         collect(shadow_->receivers);
     }
-    if (!stream_.build(stream_list_)) return;
+    if (!stream_.build(list)) return;
     streamed_.clear();
     if (stream_.indices().empty()) return;
     auto& gl = *gl_;
@@ -2366,7 +2391,7 @@ void GlRenderer::stream_geometry(const std::vector<engine::DrawItem>& items) {
     gl.BufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(stream_.vertices().size()), stream_.vertices().data(), GL_STREAM_DRAW);
     gl.BufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(stream_.indices().size() * 4), stream_.indices().data(), GL_STREAM_DRAW);
     gl.BindVertexArray(0);
-    for (const auto* g : stream_list_) {
+    for (const auto* g : list) {
         const auto* part = stream_.find(g);
         if (!part) continue;
         Mesh m;
@@ -2376,7 +2401,7 @@ void GlRenderer::stream_geometry(const std::vector<engine::DrawItem>& items) {
         m.has_colors = part->has_colors;
         m.has_uvs = part->has_uvs;
         m.has_normals = part->has_normals;
-        streamed_.emplace(g, m);
+        streamed_.emplace(AddressKey(g), m);
     }
 }
 
@@ -2767,7 +2792,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         Texture* tex = (!own_art && s.texture_enabled && (m->has_uvs || texgen)) ? texture(s.texture) : nullptr;
         // The pack's replacement once it is on the GPU, else the game's own.
         bool replaced = false;
-        const GpuTexture* gpu = tex ? resolve(*tex, replaced) : nullptr;
+        const GpuTexture* gpu = tex ? resolve(*tex, *s.texture, replaced) : nullptr;
         if (!gpu) tex = nullptr;
         // The controller prompts: the font's button glyphs in each line's
         // player's pictures, the title's PRESS START in player 1's; and the
@@ -2779,7 +2804,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         unsigned split_atlas = 0;
         const bool prompts_active = prompts_ && prompts_->active();
         if (tex && !id_pass_ && (prompts_active || (stat_icons_ && stat_icons_->active()))) {
-            if (glyphs_.document && s.texture->image.document() == glyphs_.document && s.texture->image.reference() == glyphs_.reference) {
+            if (glyphs_.valid && tex->key == glyph_key_) {
                 split = prompt_split(item.geometry);
                 // (A player on the game's own pictures: the line as it is.)
                 if (split && (split_atlas = split->own_art ? stat_art_texture() : prompts_->atlas_texture(split->player)) == 0) split = nullptr;

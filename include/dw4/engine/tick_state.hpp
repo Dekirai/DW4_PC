@@ -18,6 +18,7 @@
 // (XXH64) and comparisons, never decoded into an engine.
 #include "dw4/engine/math.hpp"
 #include "dw4/engine/state_archive.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <cstdint>
 #include <span>
@@ -52,8 +53,9 @@ std::uint64_t xxh64(std::span<const std::uint8_t> bytes, std::uint64_t seed = 0)
 // "topology", a manager's type name, ...).
 class TickStateError : public std::runtime_error {
 public:
+    // (Its text is the host's: the exception leaves the engine's entry.)
     TickStateError(std::string section, const std::string& what)
-        : std::runtime_error(section + ": " + what), section_(std::move(section)) {}
+        : std::runtime_error(section + ": " + what), section_(cross_out(section)) {}
     const std::string& section() const { return section_; }
 
 private:
@@ -133,7 +135,7 @@ public:
     void node(const Node*& node) {
         Node* n = const_cast<Node*>(node);
         this->node(n);
-        node = n;
+        if (reading()) node = n; // (writing a state only reads the engine)
     }
     void nodes(std::vector<Node*>& nodes);
     void attribute(const Attribute*& attribute);
@@ -141,7 +143,7 @@ public:
     template <class R> void ram(R*& ram) {
         Ram* r = ram;
         ram_base(r);
-        ram = static_cast<R*>(r);
+        if (reading()) ram = static_cast<R*>(r);
     }
     // A presentation-only value: the canonical form writes its default.
     template <class T> void shown(T& value) {

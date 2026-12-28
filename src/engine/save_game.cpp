@@ -170,6 +170,7 @@ save::OriginalForm GameSystem::original_form(Engine& engine, int slot) const {
 // current form comes from its BASE_* entry (BASE2CURRENT); the common flags,
 // flag folder and counters come from the host's record.
 void GameSystem::apply_record(Engine& engine, int slot, const save::Record& r, bool common) {
+    DW4_OBJECT_ENTRY(write);
     const bool online = engine.online().enabled;
     if (online && r.extra && !engine.extra_forms_enabled(slot)) {
         engine.log("This character requires access to the extra Digimon form.");

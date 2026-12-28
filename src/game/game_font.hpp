@@ -7,6 +7,7 @@
 // Nothing here reads or changes the simulation:
 // the font is the TEXTCTL manager's, loaded once from the disc.
 
+#include "address_key.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <array>
@@ -78,8 +79,8 @@ public:
     void clear() { geometry_.reset(); }
 
 private:
-    const engine::FontImage* font_ = nullptr;
-    const engine::Attribute* binding_ = nullptr;
+    bool from(const engine::FontImage& font) const { return font_ == AddressKey(&font) && binding_ == AddressKey(font.binding.get()); }
+    AddressKey font_, binding_; // the font the quads are from (compared only)
     std::u16string text_;
     float x_scale_ = 0;
     std::uint32_t top_ = 0, bottom_ = 0;

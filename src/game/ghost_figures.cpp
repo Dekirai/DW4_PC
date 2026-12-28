@@ -7,6 +7,7 @@
 #include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/igb_document.hpp"
 
 #include <algorithm>
@@ -262,6 +263,7 @@ GhostFigures::~GhostFigures() {
 void GhostFigures::set_resources(const MountedResources& resources) {
     std::lock_guard lock(mutex_);
     if (resources_) return;
+    DW4_HOST_HEAP_SCOPE(); // (the loader's thread reads it: never the state's memory, whoever calls)
     resources_ = std::make_unique<MountedResources>(resources);
 }
 

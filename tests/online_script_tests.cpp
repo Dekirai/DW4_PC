@@ -7,9 +7,11 @@
 
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 using dw4::game::OnlineScript;
@@ -192,6 +194,30 @@ void detour_and_exits() {
     check(!walk_meets_exit({}, 0, 0, 1, 1), "a stage without exits");
 }
 
+// setflag (depart and shop alike) changes the engine only through what it hands to the host: update() itself leaves the
+// engine as it was, a write the host holds back for a while is not lost, and none is handed over twice.
+void writes_are_the_hosts() {
+    dw4::engine::Engine engine{dw4::MountedResources{}};
+    OnlineScript script;
+    std::string error;
+    check(script.load(write_script("writes", "setflag 77 3\nsetflag 78\nidle until frames>=3\nlog done\n"), error), "the script loads: " + error);
+    dw4::game::OnlineScriptFacts facts;
+    std::vector<std::function<void(dw4::engine::Engine&)>> held;
+    const auto flag = [&](int n) {
+        const auto found = engine.flags().find(n);
+        return found == engine.flags().end() ? -1 : int(found->second);
+    };
+    for (; !script.finished() && facts.frame < 20; ++facts.frame)
+        if (auto out = script.update(engine, facts); out.write) held.push_back(std::move(out.write));
+    check(script.finished(), "the script ends");
+    check(held.size() == 2, "one write for each setflag: " + std::to_string(held.size()));
+    check(flag(77) == -1 && flag(78) == -1, "update() changes nothing in the engine");
+    held[0](engine);
+    check(flag(77) == 3 && flag(78) == -1, "setflag N V");
+    held[1](engine);
+    check(flag(77) == 3 && flag(78) == 1, "setflag N: 1");
+}
+
 // The scripts of a folder: right in it, or one folder for each scenario with
 // its scenario.json and expected.txt.
 void folder_scripts(const std::filesystem::path& root) {
@@ -223,6 +249,7 @@ int main(int argc, char** argv) {
         type_keys();
         walk_detour();
         detour_and_exits();
+        writes_are_the_hosts();
         for (int i = 1; i < argc; ++i) folder_scripts(argv[i]);
     } catch (const std::exception& e) {
         std::cerr << "FAIL after " << checks << " checks: " << e.what() << '\n';

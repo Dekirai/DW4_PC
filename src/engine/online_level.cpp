@@ -12,6 +12,7 @@
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -69,6 +70,7 @@ int guest_hit_limit(const Engine& engine, const ModelCtrlManager::ModelRam& enem
 }
 
 void Engine::set_guest_level(const GuestLevel& level) {
+    DW4_ENGINE_ENTRY(write);
     online_.guest_level = online_.enabled && level.valid() ? level : GuestLevel{};
 }
 

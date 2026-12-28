@@ -254,7 +254,7 @@ void Driver::tick(std::int64_t frame, std::int64_t time, const Banks& banks, std
         const RingEntry entry = std::move(ring_.front());
         ring_.pop_front();
         if (!entry.note) dispatch(entry.message, banks);
-        else if (entry.bank) note_on(entry.channel, *entry.bank, entry.bank, entry.key, entry.velocity, entry.seq, frame, random);
+        else if (entry.bank) note_on(entry.channel, entry.bank, entry.key, entry.velocity, entry.seq, frame, random);
     }
     // The tick's own pass (803C3820): its events wait in the ring for the
     // next tick (a note after a delta sounds one AX frame after the tick
@@ -430,8 +430,8 @@ void Driver::run_tracks() {
 // (SNDF +0xAA6 / +0xAA7, sequence +8 / +9: commands 5 / 6 / 8 are never
 // sent), the pitch bend (803C03E4) and the priority 10 -> 11 special case
 // (803B9DEC: every split's +0x1D is 9).
-void Driver::note_on(int channel, const BankData& bank, const std::shared_ptr<const BankData>& owner, int key,
-                     int velocity, int seq, std::int64_t frame, std::uint32_t& random) {
+void Driver::note_on(int channel, BankRef named, int key, int velocity, int seq, std::int64_t frame, std::uint32_t& random) {
+    const BankData& bank = *named;
     const auto* split = bank.bank->program_type() == 2 ? bank.bank->split_at(key) : bank.bank->split(key);
     if (!split || !split->sample_word || split->sample >= bank.pcm.size()) return;
     const int priority = (split->priority + 11) & 0xFF;
@@ -455,7 +455,7 @@ void Driver::note_on(int channel, const BankData& bank, const std::shared_ptr<co
     v.priority = std::uint8_t(priority);
     v.seq = std::uint8_t(seq);
     if (seq) ++seqs_[std::size_t(seq)].voices;
-    v.bank = owner;
+    v.bank = named;
     v.sample = split->sample;
     v.loop = bank.bank->sample(split->sample).loop;
     v.ratio = src_ratio(cents_ratio(pitch));
@@ -605,6 +605,7 @@ void Mirror::record(Call call) {
     calls_.push_back(std::move(call));
     if (calls_.size() > 65536) {
         calls_.clear();
+        driver_ = Driver{}; // (a dead copy names no bank)
         live_ = false;
     }
 }
@@ -627,7 +628,7 @@ void Mirror::replay(std::int64_t game) {
             for (int v = 0; v < Driver::kVoices; ++v) {
                 const auto& voice = driver_.voices()[std::size_t(v)];
                 if (voice.used && voice.loop &&
-                    std::any_of(call.banks.begin(), call.banks.end(), [&](const auto& b) { return b.get() == voice.bank.get(); }))
+                    std::any_of(call.banks.begin(), call.banks.end(), [&](const auto& b) { return b == voice.bank; }))
                     driver_.free_voice(v);
             }
             break;

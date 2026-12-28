@@ -3,6 +3,7 @@
 // The requests run as the beSv*Api state machines on the simulated card
 // (card_timing.hpp) and end with the beSv*Api codes.
 #include "dw4/engine/managers.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/save_data.hpp"
 
 #include <algorithm>
@@ -57,6 +58,11 @@ bool write_gci(Engine& engine, int slot, std::span<const std::uint8_t> file) {
     const auto head = save::encode_gci_entry(entry);
     std::vector<std::uint8_t> gci(head.begin(), head.end());
     gci.insert(gci.end(), file.begin(), file.end());
+    // A memory card is the host's object and outlives this engine (Engine::
+    // set_card_store): the bytes the store keeps, and the old ones it lets go
+    // of, are host memory. (To the end of the function, so that `problem` goes
+    // where it came from; log() opens the state for its line by itself.)
+    DW4_HOST_HEAP_SCOPE();
     std::string problem;
     if (engine.card_store().write(slot, gci, &problem)) return true;
     engine.log("memory card " + std::string(slot == 0 ? "A" : "B") + ": " + problem);

@@ -2,6 +2,7 @@
 
 #include "dw4/igb.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -10,6 +11,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace dw4::engine {
+class StoredDocument;
+}
 
 namespace dw4 {
 
@@ -49,6 +54,36 @@ struct IgbReference {
     std::size_t value_index{}; // Index into objects or memories, according to kind.
 };
 
+// A document's number: no two documents of a run have the same one, gone ones included, so a host cache may keep it
+// where an address could stand for another document later (docs/ROLLBACK_D2.md). A copy is a document of its own, a
+// move takes the number along (and leaves 0, which no document has).
+class DocumentSerial {
+public:
+    DocumentSerial() noexcept : value_(next()) {}
+    DocumentSerial(const DocumentSerial&) noexcept : DocumentSerial() {}
+    DocumentSerial(DocumentSerial&& other) noexcept : value_(other.value_) { other.value_ = 0; }
+    DocumentSerial& operator=(const DocumentSerial& other) noexcept {
+        if (this != &other) value_ = next();
+        return *this;
+    }
+    DocumentSerial& operator=(DocumentSerial&& other) noexcept {
+        if (this != &other) {
+            value_ = other.value_;
+            other.value_ = 0;
+        }
+        return *this;
+    }
+    ~DocumentSerial() = default;
+    std::uint64_t value() const noexcept { return value_; }
+
+private:
+    static std::uint64_t next() noexcept {
+        static std::atomic<std::uint64_t> last{0}; // (documents are read by several threads)
+        return last.fetch_add(1, std::memory_order_relaxed) + 1;
+    }
+    std::uint64_t value_;
+};
+
 // A serialized graph with its own backing storage; no guest pointers are used.
 // Objects are dense; serialized references use the separate references table.
 class IgbDocument {
@@ -82,8 +117,22 @@ public:
     // non-null element is checked as an object reference. Null elements remain.
     std::vector<std::optional<std::uint32_t>> object_list(std::uint32_t reference) const;
     std::span<const std::uint8_t> bytes() const noexcept { return bytes_; }
+    std::uint64_t serial() const noexcept { return serial_.value(); }
+    // The store's entry this document is part of (dw4/engine/document_store.hpp); null for somebody's own document.
+    const engine::StoredDocument* stored() const noexcept { return stored_.entry; }
 
 private:
+    // (No copy and no move takes it along: the entry is this very object.)
+    struct StoredIn {
+        const engine::StoredDocument* entry = nullptr;
+        StoredIn() = default;
+        StoredIn(const StoredIn&) noexcept {}
+        StoredIn& operator=(const StoredIn&) noexcept { return *this; }
+        ~StoredIn() = default;
+    };
+    DocumentSerial serial_;
+    StoredIn stored_;
+    friend class engine::StoredDocument;
     std::vector<std::uint8_t> bytes_;
     friend IgbDocument read_igb_document(std::vector<std::uint8_t> bytes);
 };

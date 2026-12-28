@@ -103,6 +103,9 @@ public:
     Entries& mutable_entries() noexcept { return entries_; }
     std::shared_ptr<MotionState> entry_owner(std::size_t index) { return entries_.at(index); }
     std::shared_ptr<const MotionState> entry_owner(std::size_t index) const { return entries_.at(index); }
+    // For a look at an entry without a share in it (a share is a count beside
+    // the entry: whoever only reads must not write it).
+    const MotionState* entry(std::size_t index) const { return entries_.at(index).get(); }
 private:
     Entries entries_;
 };
@@ -153,6 +156,9 @@ public:
     bool allocated() const; // True means four entries, not merely a list owner.
     std::shared_ptr<MotionChannelList> list_owner();
     std::shared_ptr<const MotionChannelList> list_owner() const;
+    // The current list without a share in it; it lives as long as the slot holds it.
+    MotionChannelList* list();
+    const MotionChannelList* list() const;
 private:
     std::shared_ptr<std::shared_ptr<MotionChannelList>> slot_;
     void require_slot() const;

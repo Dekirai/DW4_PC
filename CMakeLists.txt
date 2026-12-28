@@ -49,7 +49,7 @@ endif()
 # Native engine runtime: reconstructed original managers, scene graph and
 # stage flow on top of dw4_core. No SDL/ImGui dependency.
 add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/igb_view.cpp src/engine/scene_graph.cpp
-  src/engine/engine.cpp src/engine/lua_host.cpp src/engine/managers_core.cpp src/engine/model_ctrl.cpp
+  src/engine/engine.cpp src/engine/engine_picture.cpp src/engine/picture_cache.cpp src/engine/lua_host.cpp src/engine/managers_core.cpp src/engine/model_ctrl.cpp
   src/engine/actor.cpp src/engine/collision.cpp src/engine/ui.cpp src/engine/text_l10n.cpp src/engine/title.cpp src/engine/load_intf.cpp
   src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/enemy_watch.cpp src/engine/randomizer.cpp src/engine/randomizer_loot.cpp src/engine/combat.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
   src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp src/engine/weapon_fusion.cpp src/engine/loot_box.cpp
@@ -77,6 +77,10 @@ target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_
 # windows at double speed and the services at a Security Hole.
 target_sources(dw4_engine PRIVATE src/engine/gear.cpp src/engine/fight_rules.cpp src/engine/quick_menus.cpp src/engine/security_hole.cpp
   src/engine/subwnd_hole.cpp src/engine/form_change.cpp)
+# The host stores (docs/ROLLBACK_D2.md): what the disc alone decides, outside the state. In the engine library, not
+# in the core: the heap scopes of dw4/host_alloc.hpp do nothing there.
+target_sources(dw4_engine PRIVATE src/host_store.cpp src/engine/document_store.cpp src/engine/scene_cache.cpp)
+target_sources(dw4_engine PRIVATE src/engine/sound_store.cpp)
 target_link_libraries(dw4_engine PUBLIC dw4_core)
 # The Gekko arithmetic rounds only where the original rounds (no contraction).
 if(MSVC)
@@ -84,6 +88,48 @@ if(MSVC)
   set_source_files_properties(src/engine/gekko_math.cpp PROPERTIES COMPILE_OPTIONS /fp:strict)
 else()
   set_source_files_properties(src/engine/gekko_math.cpp PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off")
+endif()
+
+# Rollback for the own player (docs/ROLLBACK_D1.md, docs/SEAMLESS.md 6.13.6).
+# Both options make the arena library (src/rollback), give the engine's
+# process-wide statics host memory (include/dw4/host_alloc.hpp) and open the
+# engine's heap at its entries (include/dw4/state_scope.hpp):
+# - DW4_ROLLBACK: the contract in the game itself (src/game/engine_home.hpp);
+#   dw4_game replaces operator new, and the run-time switch DW4_ROLLBACK=1 puts
+#   an online session's engine into the arena. Not in a release yet.
+# - DW4_ROLLBACK_PROBE: the prototype's measurement probe
+#   (tests/rollback_probe.cpp). Test builds only.
+# Without either no source compiles differently.
+option(DW4_ROLLBACK "The rollback arena in the game (development builds until it ships)" OFF)
+option(DW4_ROLLBACK_PROBE "Rollback arena prototype and probe (test builds only)" OFF)
+if(DW4_ROLLBACK OR DW4_ROLLBACK_PROBE)
+  target_compile_definitions(dw4_engine PUBLIC DW4_ROLLBACK_ARENA=1)
+  if(DW4_ROLLBACK)
+    target_compile_definitions(dw4_engine PUBLIC DW4_ROLLBACK=1)
+  endif()
+  if(DW4_ROLLBACK_PROBE)
+    target_compile_definitions(dw4_engine PUBLIC DW4_ROLLBACK_PROBE=1)
+  endif()
+  target_sources(dw4_engine PRIVATE src/rollback/host_alloc.cpp)
+  if(WIN32)
+    add_library(dw4_rollback STATIC src/rollback/arena_heap.cpp src/rollback/state_arena.cpp src/rollback/state_arena_win.cpp src/rollback/escape_scan.cpp src/rollback/arena_guard.cpp)
+    target_include_directories(dw4_rollback PUBLIC src/rollback)
+    target_link_libraries(dw4_rollback PUBLIC dw4_engine PRIVATE dbghelp)
+    if(MSVC)
+      # (Names for the escape detectors' reports; no effect on the code.)
+      target_compile_options(dw4_core PRIVATE /Z7)
+      target_compile_options(dw4_engine PRIVATE /Z7)
+      target_compile_options(dw4_rollback PRIVATE /Z7)
+    endif()
+  elseif(ANDROID)
+    # The memfd backend; cmake/android.cmake puts the probe into the debug
+    # APK's libmain.so (its --rollback-probe mode).
+    add_library(dw4_rollback STATIC src/rollback/arena_heap.cpp src/rollback/state_arena.cpp src/rollback/state_arena_android.cpp src/rollback/escape_scan.cpp src/rollback/arena_guard.cpp)
+    target_include_directories(dw4_rollback PUBLIC src/rollback)
+    target_link_libraries(dw4_rollback PUBLIC dw4_engine)
+  else()
+    message(FATAL_ERROR "DW4_ROLLBACK and DW4_ROLLBACK_PROBE need a StateArena backend: Windows or Android only")
+  endif()
 endif()
 
 # Seamless online co-op client (docs/SEAMLESS.md): the DW4R2 relay protocol,
@@ -94,7 +140,7 @@ endif()
 option(DW4_ONLINE_DEV "Online client development build (loopback test server allowed)" OFF)
 add_library(dw4_online STATIC
   src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/pad_stream.cpp src/game/online/wire.cpp
-  src/game/online/pacing.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
+  src/game/online/pacing.cpp src/game/online/frontier.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/characters_api.cpp src/game/online/character_texts.cpp src/game/online/transport.cpp
   src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
   src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
@@ -440,6 +486,55 @@ if(BUILD_TESTING)
   add_executable(dw4_tick_state_tests tests/tick_state_tests.cpp)
   target_link_libraries(dw4_tick_state_tests PRIVATE dw4_engine)
   add_test(NAME tick_state COMMAND dw4_tick_state_tests "${DW4_TEST_DATA}")
+  # The rollback arena probe (DW4_ROLLBACK_PROBE): the ctest runs only its allocator and arena checks; the
+  # measurement with the game data is run by hand (tests/rollback_probe.cpp).
+  if(DW4_ROLLBACK_PROBE AND WIN32)
+    add_executable(dw4_rollback_probe tests/rollback_probe.cpp src/rollback/arena_new.cpp)
+    target_link_libraries(dw4_rollback_probe PRIVATE dw4_rollback)
+    if(MSVC)
+      target_compile_options(dw4_rollback_probe PRIVATE /Z7)
+      target_link_options(dw4_rollback_probe PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    endif()
+    add_test(NAME rollback_probe COMMAND dw4_rollback_probe --unit)
+  endif()
+  # The host stores (docs/ROLLBACK_D2.md): the store itself, without game data.
+  add_executable(dw4_host_store_tests tests/host_store_tests.cpp)
+  target_link_libraries(dw4_host_store_tests PRIVATE dw4_engine)
+  add_test(NAME host_store COMMAND dw4_host_store_tests)
+  # The documents in it: the engine's loads, a mod's file, a stage again and again, a reading thread (game data).
+  add_executable(dw4_document_store_tests tests/document_store_tests.cpp)
+  target_link_libraries(dw4_document_store_tests PRIVATE dw4_engine)
+  add_test(NAME document_store COMMAND dw4_document_store_tests "${DW4_TEST_DATA}")
+  # The sound banks and stream files in it (game data: DW4_TEST_DATA).
+  add_executable(dw4_sound_store_tests tests/sound_store_tests.cpp)
+  target_link_libraries(dw4_sound_store_tests PRIVATE dw4_engine)
+  add_test(NAME sound_store COMMAND dw4_sound_store_tests "${DW4_TEST_DATA}")
+  # The rollback contract (docs/ROLLBACK_D1.md). In every build: its rules as far as the sources show them (no
+  # static of the engine that takes arena memory, no plain host write into the engine, no engine pointer a host cache
+  # follows).
+  add_executable(dw4_rollback_contract_tests tests/rollback_contract_tests.cpp)
+  target_compile_definitions(dw4_rollback_contract_tests PRIVATE DW4_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(dw4_rollback_contract_tests PRIVATE dw4_core)
+  add_test(NAME rollback_contract COMMAND dw4_rollback_contract_tests)
+  # The host's keys and marks (address_key.hpp, rollback_counts.hpp) and the caches that use them, without a window.
+  add_executable(dw4_rollback_host_tests tests/rollback_host_tests.cpp src/game/interpolation.cpp src/game/map_markers.cpp src/game/presence_data.cpp)
+  target_include_directories(dw4_rollback_host_tests PRIVATE src/game)
+  target_link_libraries(dw4_rollback_host_tests PRIVATE dw4_engine)
+  add_test(NAME rollback_host COMMAND dw4_rollback_host_tests "${DW4_TEST_DATA}")
+  if(DW4_ROLLBACK AND WIN32)
+    # With the replaced operator new: the engine's home and the arena's reset, the engine's entries and what crosses
+    # them, the detectors and the torture mode (game data: DW4_TEST_DATA).
+    foreach(part home entry guard store picture sound)
+      add_executable(dw4_rollback_${part}_tests tests/rollback_${part}_tests.cpp src/game/engine_home.cpp src/game/rollback_torture.cpp src/rollback/arena_new.cpp)
+      target_include_directories(dw4_rollback_${part}_tests PRIVATE src/game)
+      target_link_libraries(dw4_rollback_${part}_tests PRIVATE dw4_rollback)
+      if(MSVC)
+        target_compile_options(dw4_rollback_${part}_tests PRIVATE /Z7)
+        target_link_options(dw4_rollback_${part}_tests PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+      endif()
+      add_test(NAME rollback_${part} COMMAND dw4_rollback_${part}_tests "${DW4_TEST_DATA}")
+    endforeach()
+  endif()
   # The pause menu's loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md): the Weapon Slot page of the START menu
   # with scripted pads (game data), and the Digi-Lab's page unchanged; the Device Folder's quick equip also
   # reads the committed fan translation (data/lang/de/game.tsv).
@@ -498,6 +593,7 @@ if(BUILD_TESTING)
   add_executable(dw4_online_script_tests tests/online_script_tests.cpp src/game/online_script.cpp src/game/test_path.cpp src/game/campaign.cpp)
   target_include_directories(dw4_online_script_tests PRIVATE src/game)
   target_link_libraries(dw4_online_script_tests PRIVATE dw4_engine)
+  target_compile_definitions(dw4_online_script_tests PRIVATE DW4_ONLINE_DEV=1) # (the driver's own copy, with the steps only a development build takes)
   add_test(NAME online_script COMMAND dw4_online_script_tests "${CMAKE_CURRENT_SOURCE_DIR}/tests/online_scripts" ${DW4_ONLINE_SCENARIOS})
   add_executable(dw4_achievements_tests tests/achievements_tests.cpp src/game/achievements.cpp)
   target_include_directories(dw4_achievements_tests PRIVATE src/game)
@@ -603,7 +699,8 @@ if(BUILD_TESTING)
   # The online client (asset free; the env test reads the sources).
   # (online_story: the story sets and golden vectors of data/online, SEAMLESS.md 8.)
   # (online_transport: what a platform backend gets and the token file formats, docs/ANDROID.md "The online transport".)
-  foreach(suite online_cpu_gate online_env online_wire online_session online_session_box online_input online_api online_story online_lobby online_lobby_boxes online_transport)
+  # (online_frontier: the clock of a session with rollback, docs/ROLLBACK_E.md.)
+  foreach(suite online_cpu_gate online_env online_wire online_session online_session_box online_input online_api online_story online_lobby online_lobby_boxes online_transport online_frontier)
     add_executable(dw4_${suite}_tests tests/${suite}_tests.cpp)
     target_link_libraries(dw4_${suite}_tests PRIVATE dw4_online)
     add_test(NAME ${suite} COMMAND dw4_${suite}_tests)
@@ -761,6 +858,19 @@ if(DW4_BUILD_APP)
     target_compile_definitions(dw4_game PRIVATE DW4_PC_COMMIT="${DW4_PC_COMMIT}")
   endif()
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
+  # Where the engine lives and the torture mode (docs/ROLLBACK_D1.md); without DW4_ROLLBACK both are empty and the
+  # program keeps the CRT's operator new. (Android: cmake/android.cmake adds the arena.)
+  target_sources(dw4_game PRIVATE src/game/engine_home.cpp src/game/rollback_torture.cpp)
+  if(DW4_ROLLBACK AND WIN32)
+    target_sources(dw4_game PRIVATE src/rollback/arena_new.cpp)
+    target_link_libraries(dw4_game PRIVATE dw4_rollback)
+    if(MSVC)
+      # (Names for the detectors' reports, in a PDB beside the program; no effect on the code.)
+      target_compile_options(dw4_game PRIVATE /Z7)
+      target_compile_options(dw4_online PRIVATE /Z7)
+      target_link_options(dw4_game PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+    endif()
+  endif()
   # The language packs next to the program (docs/L10N.md): data/lang (with
   # the shipped fan translation's game.tsv) and a translator's local/lang
   # game.tsv over it (the full form: never installed, never committed).

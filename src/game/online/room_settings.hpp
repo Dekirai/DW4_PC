@@ -60,6 +60,8 @@ std::uint64_t settings_hash(const RoomSettings& settings, std::uint32_t protocol
 // The engine's cheats for the room: no cheats, no rebalancing and the room's
 // randomizer without shuffled item drops. Set after every online engine construction;
 // fast loading is the engine's own online rule (engine::online_cheats).
+// A running engine's cheats: the caller opens the engine's entry
+// (DW4_ENGINE_WRITE, dw4/state_scope.hpp).
 void apply_room_cheats(const RoomSettings& settings, engine::Cheats& cheats);
 // Round I1a (docs/SEAMLESS.md 19.8.7): the settings block of protocol 49 and
 // back (out-of-range values clamped), and the modes (difficulty, camera,

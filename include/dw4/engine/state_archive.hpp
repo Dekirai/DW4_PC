@@ -47,7 +47,7 @@ public:
         if constexpr (std::is_same_v<T, bool>) {
             std::uint8_t b = value ? 1 : 0;
             bytes(&b, 1);
-            value = b != 0;
+            if (reading()) value = b != 0; // (writing only reads the state: docs/ROLLBACK_D1.md, "Entries")
         } else if constexpr (std::is_floating_point_v<T>) {
             if (canonical_floats_ && !reading() && value != value) {
                 T nan = dw4::sim::canonical(value);
@@ -82,7 +82,7 @@ public:
         bool present = value.has_value();
         io(present);
         if (!present) {
-            value.reset();
+            if (reading()) value.reset();
             return;
         }
         if (reading() && !value) value.emplace();

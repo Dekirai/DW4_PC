@@ -16,7 +16,6 @@
 
 #include <cstdint>
 #include <map>
-#include <set>
 #include <string>
 #include <vector>
 
@@ -24,11 +23,13 @@ namespace dw4::engine {
 
 class Engine;
 struct Node;
+struct PictureView;
 
 class EnemyWatch {
 public:
     static bool wanted();
-    void frame(Engine& engine);
+    // `view`: what the host asks of its pictures (Engine::render).
+    void frame(Engine& engine, const PictureView& view);
     void finish(Engine& engine);
 
     enum class Why : std::uint8_t {
@@ -62,7 +63,6 @@ private:
     std::vector<Life> kept_;                 // ended before the family's size was known
     std::map<std::string, std::string> maps_; // the ranges of each family's AI maps, logged when they change
     std::map<std::string, int> strays_; // other generated models (effects, objects) outside the scene: how many frames
-    std::set<const Node*> in_scene_;
     std::string stage_, layers_;
 };
 

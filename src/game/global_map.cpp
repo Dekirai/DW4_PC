@@ -124,7 +124,7 @@ const std::vector<engine::DrawItem>& GlobalMap::replace_floor(engine::Engine& en
     // classes and de-duplicate their subtrees as in the floor_map test.
     nodes_.clear();
     const auto add = [&](auto& visit, const engine::Node* n, int depth) -> void {
-        if (!n || depth > 96 || !nodes_.insert(n).second) return;
+        if (!n || depth > 96 || !nodes_.insert(AddressKey(n)).second) return;
         for (auto* child : n->children) visit(visit, child, depth + 1);
     };
     for (const auto& model : models->rams()) {
@@ -135,7 +135,7 @@ const std::vector<engine::DrawItem>& GlobalMap::replace_floor(engine::Engine& en
     if (nodes_.empty()) return items;
     filtered_.clear();
     for (const auto& item : items)
-        if (!nodes_.contains(item.node)) filtered_.push_back(item);
+        if (!nodes_.contains(AddressKey(item.node))) filtered_.push_back(item);
     return filtered_;
 }
 
@@ -146,6 +146,12 @@ void GlobalMap::upload(engine::Engine& engine) {
         return;
     }
     const auto& world = manager->world();
+    // Another load has another floor. The host says so too (new_stage), but a
+    // restore that undoes a load may lead to the same stage name and serial.
+    if (const auto mark = stage_mark(engine); mark_ != mark) {
+        mark_ = mark;
+        built_ = false;
+    }
     if (built_) {
         for (std::size_t i = 0; i < groups_.size(); ++i)
             if (world.group_enabled(groups_[i]) != states_[i]) built_ = false;

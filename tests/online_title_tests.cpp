@@ -425,11 +425,11 @@ void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
     engine.set_port_events(true);
     engine.request_stage("stagis12");
     bool wrote = false;
-    for (int i = 0; i < 4500 && !engine.title_online_request; ++i) {
+    for (int i = 0; i < 4500 && !engine.title_online_request(); ++i) {
         std::array<dw4::PadSample, 4> pads{};
         pads[0].connected = true;
         const auto v = read_title(engine);
-        engine.title_online_entry = entry.enabled(v.title_state, !driver.active(), engine.online().enabled, false);
+        engine.set_title_online_entry(entry.enabled(v.title_state, !driver.active(), engine.online().enabled, false));
         if (v.ready && v.stage == "stagis12") {
             // Confirm through Done saving. After the box closes, move to
             // No in the Continue prompt before the next confirmation.
@@ -451,7 +451,7 @@ void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
     const auto v = read_title(engine);
     check(wrote, "the manual save wrote the online character to box 0");
     check(v.stage == "stagis10" && engine.online().enabled, "Continue: No returns to the title in the same room");
-    check(v.title_cursor == 2 && engine.title_online_request && !engine.title_game_start,
+    check(v.title_cursor == 2 && engine.title_online_request() && !engine.title_game_start,
           "after saving, Start, Down, Down, A opens Online without starting another game");
 }
 

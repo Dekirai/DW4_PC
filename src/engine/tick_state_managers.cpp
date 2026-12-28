@@ -105,7 +105,7 @@ template <class T> void element(TickArchive& a, const std::vector<T>* list, cons
 }
 
 void motion_channels(TickArchive& a, dw4::MotionChannels& channels) {
-    auto list = channels.list_owner();
+    auto* list = channels.list();
     bool has = list != nullptr;
     a.io(has);
     if (!has) return;
@@ -367,7 +367,7 @@ void SoundManager::tick_state(TickArchive& a) {
     // The SNDF as the game sees it, its banks by their place in the list.
     // (A bank by its file name and kind: the session's common banks may
     // stand elsewhere in another engine's list.)
-    auto bank_io = [&](std::shared_ptr<const sndf::BankData>& bank) {
+    auto bank_io = [&](sndf::BankRef& bank) {
         std::string name;
         std::uint8_t kind = 0; // 0 none, 1 stage, 2 common
         if (!a.reading() && bank) {
@@ -381,13 +381,13 @@ void SoundManager::tick_state(TickArchive& a) {
         a.io(kind);
         if (kind) a.io(name);
         if (a.reading()) {
-            bank = nullptr;
+            bank = {};
             for (const auto& b : banks_)
                 if (b && b->name == name && (b->common ? 2 : 1) == kind) bank = b->data;
             if (kind && !bank) throw TickStateError("topology", "the sound bank " + name + " is not loaded");
         }
     };
-    auto bank_bytes = [](const std::shared_ptr<const sndf::BankData>& bank) {
+    auto bank_bytes = [](sndf::BankRef bank) {
         return bank && bank->bank ? bank->bank->bytes() : std::span<const std::uint8_t>{};
     };
     auto slot_io = [&](std::uint8_t& slot) {

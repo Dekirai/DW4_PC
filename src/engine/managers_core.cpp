@@ -1,10 +1,12 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/animation_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/save_menu.hpp"
+#include "dw4/engine/sound_store.hpp"
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/sfd.hpp"
@@ -1251,7 +1253,7 @@ void SoundManager::add_info(Engine& engine, const ObjectView& info) {
     if (t == "beStaticInfo") {
         // The stage's sfp banks (beCriSfpData), next to the common allse.sfp.
         for (const auto& data : info.list(5))
-            if (data && data.type() == "beCriSfpData") add_bank(engine, data, false);
+            if (data && data.type() == "beCriSfpData") add_bank(engine, document_file(data.document()), data, false);
         return;
     }
     if (t == "beCriFxInfo") {
@@ -1313,7 +1315,7 @@ void SoundManager::clear_stage(Engine& engine) {
         const auto& voice = driver_.voices()[std::size_t(i)];
         if (!voice.used || !voice.loop) continue;
         const bool common = std::any_of(banks_.begin(), banks_.end(),
-                                        [&](const auto& bank) { return bank->common && bank->data.get() == voice.bank.get(); });
+                                        [&](const auto& bank) { return bank->common && bank->data == voice.bank; });
         if (!common) driver_.free_voice(i);
     }
     sndf::Mirror::Call call{sndf::Mirror::Call::Kind::free_loops};
@@ -1321,6 +1323,7 @@ void SoundManager::clear_stage(Engine& engine) {
         if (!bank->common) call.banks.push_back(bank->data);
     record(std::move(call));
     std::erase_if(banks_, [](const auto& bank) { return !bank->common; });
+    stores_moved_ = true;
     se_sets_.clear();
     donor_sets_.clear();
 }
@@ -1417,7 +1420,7 @@ std::vector<std::string> SoundManager::add_donor_sounds(Engine& engine, const Ig
             std::string name(data.str(2));
             for (auto& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
             if (!banks.contains(name)) continue;
-            add_bank(engine, data, false);
+            add_bank(engine, document_file(data.document()), data, false);
             added.push_back(name);
         }
     }
@@ -1446,29 +1449,46 @@ void SoundManager::fade_id(std::uint64_t id, float from, float to, float frames)
         if (entry.serial == id) entry.fade.start(from, to, frames);
 }
 
-void SoundManager::add_bank(Engine& engine, const ObjectView& data, bool common) {
+void SoundManager::add_bank(Engine& engine, const SourceKey& file, const ObjectView& data, bool common) {
     std::string name(data.str(2));
     for (auto& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
     for (const auto& bank : banks_)
         if (bank->name == name) return;
-    const auto bytes = data.memory(4);
+    StoreError error;
+    const auto stored = acquire_bank(engine.store_client(), file, data, common, *this, error);
+    if (!stored) {
+        engine.note("audio sfp bank " + name + ": " + error.text);
+        return;
+    }
     auto bank = std::make_shared<SeBank>();
     bank->name = name;
     bank->common = common;
-    auto data_ = std::make_shared<sndf::BankData>();
-    try {
-        data_->bank = std::make_unique<sfp::Bank>(std::vector<std::uint8_t>(bytes.begin(), bytes.end()));
-    } catch (const std::exception& error) {
-        engine.note("audio sfp bank " + name + ": " + error.what());
-        return;
-    }
-    for (std::size_t i = 0; i < data_->bank->sample_count(); ++i) {
-        std::uint32_t loop = 0;
-        data_->pcm.push_back(data_->bank->decode(i, &loop));
-        data_->loop_start.push_back(loop);
-    }
-    bank->data = std::move(data_);
+    bank->data = stored;
     banks_.push_back(std::move(bank));
+}
+
+void SoundManager::store_roots(StoreRoots& roots) const {
+    for (const auto& bank : banks_)
+        if (bank->data) roots.banks.push_back(bank->data.get());
+    const std::size_t listed = roots.banks.size();
+    const auto name = [&](sndf::BankRef bank) {
+        const auto end = roots.banks.begin() + std::ptrdiff_t(listed);
+        if (std::find(roots.banks.begin(), end, bank.get()) != end) return;
+        // (A one-shot of the stage before, a loop the audio still has to
+        // free: the bank stays until the last of them is gone.)
+        roots.banks.push_back(bank.get());
+        roots.sound_settled = false;
+    };
+    driver_.name_banks(name);
+    mirror_.name_banks(name);
+    // (A movie's sound is its decoder's own.)
+    for (const auto& stream : streams_)
+        if (stream.decoder && stream.decoder->file()) roots.files.push_back(stream.decoder->file().get());
+}
+
+void SoundManager::drop_decoder(Stream& stream) {
+    if (stream.decoder && stream.decoder->file()) stores_moved_ = true;
+    stream.decoder.reset();
 }
 
 namespace {
@@ -1819,16 +1839,16 @@ bool SoundManager::open_stream(Engine& engine, Stream& stream, const std::string
         engine.note("audio stream file " + file + " for " + name);
         return false;
     }
-    try {
-        const auto& archives = engine.resources().archives();
-        if (archive >= archives.size()) throw std::runtime_error("no archive " + std::to_string(archive));
-        stream.decoder = std::make_unique<adx::Decoder>(archives[archive].read(entry, 64u * 1024u * 1024u));
-        stream.file = file;
-        stream.frames_read = 0;
-    } catch (const std::exception& error) {
-        engine.note("audio stream " + file + ": " + error.what());
+    StoreError error;
+    const auto stored = acquire_adx(engine.store_client(), engine.resources(), archive, entry, error);
+    if (!stored) {
+        engine.note("audio stream " + file + ": " + error.text);
         return false;
     }
+    drop_decoder(stream);
+    stream.decoder = std::make_unique<adx::Decoder>(stored);
+    stream.file = file;
+    stream.frames_read = 0;
     // ADXT_StartAfs on the channel's handle: the stream is ready once its
     // first block came off the (simulated) disc and was decoded. The CRI
     // servers run in their own threads at every retrace, ahead of the frame
@@ -1907,14 +1927,29 @@ CriStreams::File SoundManager::stream_file(Engine& engine, unsigned archive, uns
 void SoundManager::load_common_banks(Engine& engine) {
     if (common_loaded_) return;
     common_loaded_ = true;
-    try {
-        const auto document = read_igb_document(engine.resources().read("_common/sbiallse.igb"));
-        for (const auto& object : document.objects)
-            if (document.metadata.object_types[object.type_index].name == "beCriSfpData")
-                add_bank(engine, ObjectView(&document, object.reference_index), true);
-    } catch (const std::exception& error) {
-        engine.note(std::string("audio _common/sbiallse.igb: ") + error.what());
+    constexpr std::string_view path = "_common/sbiallse.igb";
+    // (Read, parsed and dropped on the host's heap: the state keeps the names
+    // of its banks alone.)
+    StoreError error;
+    std::unique_ptr<const IgbDocument> document;
+    {
+        DW4_HOST_HEAP_SCOPE();
+        try {
+            document = std::make_unique<const IgbDocument>(read_igb_document(engine.resources().read(path)));
+        } catch (const std::exception& e) {
+            std::snprintf(error.text, sizeof(error.text), "%s", e.what());
+        }
     }
+    if (!document) {
+        engine.note("audio " + std::string(path) + ": " + error.text);
+        return;
+    }
+    const SourceKey file = resource_file(engine.resources(), path);
+    for (const auto& object : document->objects)
+        if (document->metadata.object_types[object.type_index].name == "beCriSfpData")
+            add_bank(engine, file, ObjectView(document.get(), object.reference_index), true);
+    DW4_HOST_HEAP_SCOPE();
+    document.reset();
 }
 
 std::uint64_t SoundManager::start_sfp(Engine& engine, const std::string& name, const SoundData& data) {
@@ -1993,7 +2028,7 @@ void SoundManager::stop(int channel) {
     stream.fade = Fade{};
     stream.volume = 0;
     stream.out_volume = -999;
-    stream.decoder.reset();
+    drop_decoder(stream);
     cri_.handles[std::size_t(channel)].paused = true;
     cri_.stop(channel);
 }
@@ -2045,6 +2080,13 @@ const bool kStreamPart = std::getenv("DW4_AUDIO_DUMP_STREAMS") != nullptr;
 double SoundManager::audio_frame_sample(std::int64_t frame) const { return output_.frame_sample(frame + audio_delta_); }
 
 void SoundManager::render(std::int16_t* out, std::size_t frames) {
+    // The resampler's table is a static of the core library, made at its first
+    // use: made here, outside the entry, so that it is the host's.
+    // (`out` is the host's buffer and only filled.)
+#if defined(DW4_ROLLBACK_ARENA)
+    DW4_ON_HOST_HEAP(static_cast<void>(axmix::Output::resampler()))
+#endif
+    DW4_OBJECT_ENTRY(sound);
     if (!output_.started()) {
         // The first render: output sample 0 at one field of the render
         // timeline, and the game's AX frame of the first output sample (whole
@@ -2060,7 +2102,11 @@ void SoundManager::render(std::int16_t* out, std::size_t frames) {
 }
 
 void SoundManager::set_mix_gains(float music, float effects, float movie) {
-    mix_wanted_ = {std::clamp(music, 0.0f, 1.0f), std::clamp(effects, 0.0f, 1.0f), std::clamp(movie, 0.0f, 1.0f)};
+    // (Called with every block of sound: only a change is written.)
+    const MixGains wanted{std::clamp(music, 0.0f, 1.0f), std::clamp(effects, 0.0f, 1.0f), std::clamp(movie, 0.0f, 1.0f)};
+    if (wanted == mix_wanted_) return;
+    DW4_OBJECT_ENTRY(sound);
+    mix_wanted_ = wanted;
 }
 
 void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmix::Output::Part* part) {
@@ -2208,7 +2254,7 @@ void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmi
         }
         if (!movie) note_stream(channel, stream, far_from > 0.0f || far_to > 0.0f);
         // (A one-shot that ran out falls silent; the game never reads the decoder.)
-        if (ended) stream.decoder.reset();
+        if (ended) drop_decoder(stream);
     }
     // The effect voices of the audio's SNDF: the sample through the linear
     // SRC from the voice's first frame on, the level ramping across the frame
@@ -2730,6 +2776,7 @@ bool SoundManager::command(Engine& engine, Ram& ram, std::string_view command, P
             static std::string last;
             const std::string line = std::string(command) + " " + std::string(name) + " -> " + (result ? "1" : "0");
             if (line != last) engine.log(line + " frame " + std::to_string(engine.frame()));
+            DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
             last = line;
         }
         packet.bools.push_back(result ? 1 : 0);
@@ -2809,6 +2856,7 @@ void SoundManager::restore(Engine& engine, const std::shared_ptr<const void>& op
     for (std::size_t i = 0; i < streams_.size() && i < state.streams.size(); ++i) {
         const auto& s = state.streams[i];
         auto& stream = streams_[i];
+        drop_decoder(stream);
         stream = Stream{};
         stream.file = s.file;
         open_decoder(engine, stream, s.frames_read);
@@ -2831,16 +2879,18 @@ void SoundManager::restore(Engine& engine, const std::shared_ptr<const void>& op
 }
 
 void SoundManager::open_decoder(Engine& engine, Stream& stream, std::uint64_t frames) {
-    stream.decoder.reset();
+    drop_decoder(stream);
     stream.frames_read = 0;
     stream.src = {};
     if (stream.file.empty()) return;
     unsigned archive = 0, entry = 0;
     char close = 0;
     try {
-        const auto& archives = engine.resources().archives();
-        if (std::sscanf(stream.file.c_str(), "[%u.%u%c", &archive, &entry, &close) != 3 || archive >= archives.size()) return;
-        stream.decoder = std::make_unique<adx::Decoder>(archives[archive].read(entry, 64u * 1024u * 1024u));
+        if (std::sscanf(stream.file.c_str(), "[%u.%u%c", &archive, &entry, &close) != 3) return;
+        StoreError error;
+        const auto stored = acquire_adx(engine.store_client(), engine.resources(), archive, entry, error);
+        if (!stored) return;
+        stream.decoder = std::make_unique<adx::Decoder>(stored);
         std::int16_t scratch[16 * 512];
         const std::uint32_t channels = std::max<std::uint32_t>(1, stream.decoder->header().channels);
         std::uint64_t left = frames;
@@ -2870,6 +2920,7 @@ void SoundManager::open_decoder(Engine& engine, Stream& stream, std::uint64_t fr
 // as before), nothing is cut. Offline never comes here.
 void SoundManager::fresh_game_driver() {
     driver_ = sndf::Driver{};
+    stores_moved_ = true;
     sfp_ = {};
     followed_.clear();
 }

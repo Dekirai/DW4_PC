@@ -141,7 +141,7 @@ std::optional<StatIcon> WeaponNames::find(std::u16string_view text) const {
 }
 
 void StatIcons::update(const engine::Engine* engine, bool on) {
-    const void* catalog = engine ? static_cast<const void*>(engine->display_text()) : nullptr;
+    const AddressKey catalog(engine ? engine->display_text() : nullptr);
     if (engine != engine_) weapons_.clear();
     if (engine != engine_ || on != on_ || catalog != catalog_) ++generation_;
     engine_ = engine;

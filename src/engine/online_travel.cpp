@@ -62,9 +62,10 @@ bool Engine::join_spawn_ready(int slot) const {
     if (!sys || !ram || !ram->node || sys->players[std::size_t(slot)].hp <= 0) return false;
     // On the ground: not off a ledge (SQ_FALL), not rising or falling in a
     // jump (the vertical motion, channel 1: ModelCtrlManager::collide).
+    // (Asked between two steps: no share is taken, which would write the state.)
     if (!ram->on_ground) return false;
-    if (const auto list = ram->channels.list_owner(); list && list->size() > 1)
-        if (const auto vertical = list->entry_owner(1);
+    if (const auto* list = ram->channels.list(); list && list->size() > 1)
+        if (const auto* vertical = list->entry(1);
             vertical && vertical->active &&
             (vertical->mode == dw4::MotionMode::impulse_positive || vertical->mode == dw4::MotionMode::accelerate_negative))
             return false;

@@ -7,6 +7,7 @@
 //
 // Trigger: the engine's observe-only port event weapon_switched. Only this
 // machine's players get a window. Presentation only (hud_insert.hpp).
+#include "address_key.hpp"
 #include "game_font.hpp"
 #include "hud_insert.hpp"
 #include "hud_panel_items.hpp"
@@ -111,6 +112,7 @@ public:
     bool refused(int slot) const { return open(slot) && windows_[std::size_t(slot)].refused; }
     const WeaponWindowLook& look() const { return look_; }
     void reset();
+    void drop_picture() { release_list(items_); }
 
 private:
     // The line on top: the name of the weapon in hand or kNoOtherWeapon, in
@@ -118,8 +120,7 @@ private:
     struct Title {
         std::u16string text;
         float x_scale = 1, width = 0; // width: panel units, squeezed
-        const engine::FontImage* font = nullptr;
-        const engine::Attribute* binding = nullptr;
+        AddressKey font, binding;
         GameTextLine line;
     };
     struct Window {

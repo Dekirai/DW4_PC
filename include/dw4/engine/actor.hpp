@@ -32,15 +32,36 @@ struct Clip {
     bool valid{};
 };
 
-// One igAnimationDatabase: skeleton + lazily decoded clips.
+// What an igAnimationDatabase's document alone decides: the skeleton and the clips, each decoded at its first use. A
+// stored document keeps its own (StoredDocument::clips, docs/ROLLBACK_D2.md).
+class ClipLibrary {
+public:
+    explicit ClipLibrary(const ObjectView& database);
+    ClipLibrary(const ClipLibrary&) = delete;
+    ClipLibrary& operator=(const ClipLibrary&) = delete;
+    const Skeleton& skeleton() const { return skeleton_; }
+    const Clip* clip(std::string_view name) const;
+    bool has_clip(std::string_view name) const;
+    std::string_view first_clip_name() const;
+    const ObjectView& object() const { return object_; }
+
+private:
+    std::unique_ptr<Clip> decode(std::string_view name) const;
+    ObjectView object_;
+    Skeleton skeleton_;
+    std::vector<ObjectView> animations_;
+    mutable std::map<std::string, std::unique_ptr<Clip>, std::less<>> clips_;
+};
+
+// One igAnimationDatabase as an actor plays it: its clips, and the loop modes the game has set.
 class AnimationDatabase {
 public:
     explicit AnimationDatabase(const ObjectView& database);
-    const Skeleton& skeleton() const { return skeleton_; }
-    const Clip* clip(std::string_view name);
-    bool has_clip(std::string_view name) const;
-    std::string first_clip_name() const;
-    const ObjectView& object() const { return object_; }
+    const Skeleton& skeleton() const { return library_->skeleton(); }
+    const Clip* clip(std::string_view name) const { return library_->clip(name); }
+    bool has_clip(std::string_view name) const { return library_->has_clip(name); }
+    std::string first_clip_name() const { return std::string(library_->first_clip_name()); }
+    const ObjectView& object() const { return library_->object(); }
     // The play mode belongs to the clip's animation source, which every state
     // of that clip shares: a MOTIONSET sets it for all of them (802F1160 at
     // 0x802F1440-0x802F14CC, enbaya source +0xC: 0 loops, 4 plays once). A
@@ -51,10 +72,8 @@ public:
     std::map<std::string, bool, std::less<>>& loops() { return looping_; }
 
 private:
-    ObjectView object_;
-    Skeleton skeleton_;
-    std::vector<ObjectView> animations_;
-    std::map<std::string, std::unique_ptr<Clip>, std::less<>> clips_;
+    std::unique_ptr<const ClipLibrary> own_; // of a document that is not stored
+    const ClipLibrary* library_;
     std::map<std::string, bool, std::less<>> looping_;
 };
 

@@ -103,7 +103,7 @@ std::optional<HudPart> boss_bar(const engine::Engine& engine) {
 // currently lets the player through it. Never run a script to query a door.
 void MapMarkers::read_stage(const engine::Engine& engine) {
     stage_ = engine.stage_name();
-    serial_ = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+    mark_ = stage_mark(engine);
     scripted_.clear();
     exits_.clear();
     std::set<std::string, std::less<>> doors;
@@ -159,8 +159,7 @@ std::optional<MapPlace> MapMarkers::collect(const engine::Engine& engine, int ow
         for (int slot = 0; slot < 4 && !followed; ++slot) followed = player(slot);
         if (!followed) return {};
     }
-    const auto* snapshot = engine.stage_snapshot();
-    if (stage_ != stage || serial_ != (snapshot ? snapshot->serial : 0)) read_stage(engine);
+    if (stage_ != stage || mark_ != stage_mark(engine)) read_stage(engine);
 
     if (const auto* generators = engine.get<engine::GeneraterManager>())
         for (const auto& radar : generators->radar_waiting())

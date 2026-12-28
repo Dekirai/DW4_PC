@@ -1,5 +1,6 @@
 #pragma once
 
+#include "address_key.hpp"
 #include "graphics_facts.hpp"
 #include "graphics_options.hpp"
 #include "prompt_layout.hpp"
@@ -158,8 +159,9 @@ public:
     void set_stat_icons(StatIconSource* source) { stat_icons_ = source; }
     // The game font's glyph cells (once the engine loaded its font).
     void set_prompt_glyphs(const PromptGlyphs& glyphs);
-    bool has_prompt_glyphs() const { return glyphs_.valid; }
-    const PromptGlyphs& prompt_glyphs() const { return glyphs_; }
+    // Whether the cells set last are this font's. (Compared by a key: no
+    // address of a rollback session's engine is kept.)
+    bool prompt_glyphs_from(const engine::FontImage& font) const;
     // Translations (docs/L10N.md 2): the game font whose atlas gets the
     // composed glyph cells (engine::paint_composed_glyphs) when it uploads,
     // also into every level of a texture pack's larger font00 as it streams
@@ -224,14 +226,14 @@ public:
     // A document outside the stage's goes (the weapon preview's cache): its
     // textures are known by its address, which a later one may get. The same
     // for the owner of a figure's picture (draw_figure).
-    void forget_document(const void* document);
+    void forget_document(AddressKey document);
     // A picture of its own beside the window's: the Digimon Lexicon's figures
     // (lexicon_pictures.hpp). `items` bring their cameras and viewports
     // (640 x 480 units over the whole picture). Their textures are kept under
     // `owner`, never under the stage's records, until forget_document(owner).
     struct Figure {
         const std::vector<engine::DrawItem>* items{};
-        const void* owner{};
+        AddressKey owner;
         int width{}, height{}; // pixels
         engine::Vec4f clear{0, 0, 0, 1};
         bool pack{}; // a texture pack's pictures where they are there (else the disc's own only)
@@ -330,7 +332,7 @@ private:
     // A texture binding's record (by document and reference, until the
     // stage changes): its sampler, its hashes and its texture.
     struct Texture {
-        const engine::Attribute* binding{};
+        std::pair<std::uint64_t, std::uint32_t> key; // the image's document (its serial) and reference (as in textures_)
         int wrap_s{}, wrap_t{}, min_filter{};
         bool mag_nearest{};
         bool keyed{};                         // the hashes are known
@@ -362,12 +364,21 @@ private:
     };
     // The texture a draw shows: the pack's replacement once it is uploaded,
     // else the game's own (decoded now if no record holds it); `replaced`
-    // says which. Null when the texture cannot be decoded.
-    const GpuTexture* resolve(Texture& texture, bool& replaced);
-    const GpuTexture* upload_original(Texture& texture);
+    // says which. Null when the texture cannot be decoded. `binding`: the
+    // draw's own (the records keep no pointer into the engine).
+    const GpuTexture* resolve(Texture& texture, const engine::Attribute& binding, bool& replaced);
+    const GpuTexture* upload_original(Texture& texture, const engine::Attribute& binding);
     // The record's hashes from the loading thread's scan of its document
     // (false before the scan).
-    bool key_from_scan(Texture& texture);
+    bool key_from_scan(Texture& texture, const engine::Attribute& binding);
+    // ... from the decoded image itself.
+    void key_from_image(Texture& texture, const RgbaImage& image);
+    // The title's PRESS START among the originals: its pixels are kept for the
+    // prompts' variants.
+    static void note_title_press(Texture& texture, const engine::Attribute& binding, const RgbaImage& image);
+    // Records are hashed when they are decoded (a pack streams or dumps, or the
+    // display language swaps pictures).
+    bool hashes_records() const;
     // The keyed record's shown picture (usa_* or the display language's
     // picture for it) and whether the pack has it (docs/L10N.md 3).
     void apply_language(Texture& texture);
@@ -442,12 +453,14 @@ private:
 
     std::unique_ptr<Impl> gl_;
     unsigned program_{};
-    std::unordered_map<const engine::GeometryData*, Mesh> meshes_;
-    std::unordered_map<const engine::GeometryData*, Mesh> streamed_; // the last picture's parts of the common buffers
-    std::vector<const engine::GeometryData*> stream_list_;
+    // (By address, never followed: a mesh is told by its geometry's serial, a
+    // texture's record lives until the stage changes.)
+    std::unordered_map<AddressKey, Mesh> meshes_;
+    std::unordered_map<AddressKey, Mesh> streamed_; // the last picture's parts of the common buffers
     StreamPack stream_;
     unsigned stream_vao_{}, stream_vbo_{}, stream_ibo_{};
-    std::map<std::pair<const void*, std::uint32_t>, Texture> textures_;
+    using ImageKey = std::pair<std::uint64_t, std::uint32_t>;
+    std::map<std::pair<AddressKey, ImageKey>, Texture> textures_; // owner, document serial, image reference
     std::unordered_map<std::uint64_t, GpuTexture> originals_;    // the game's textures by pixel hash
     std::unordered_map<std::uint64_t, GpuTexture> replacements_; // the pack's by pack hash
     std::unordered_map<std::uint64_t, bool> failed_uploads_;     // pack hashes the GPU refused
@@ -470,7 +483,7 @@ private:
     unsigned sharpen_program_{}, sharpen_texture_{};
     int sharpen_width_{}, sharpen_height_{};
     unsigned white_texture_{};
-    std::unordered_map<const engine::FormImage*, unsigned> form_textures_;
+    std::unordered_map<AddressKey, unsigned> form_textures_; // by the image's address (the host's own images)
     unsigned form_texture(const engine::FormImage& image);
     const engine::ShadowFrame* shadow_{};
     unsigned movie_program_{}, movie_vao_{};
@@ -494,16 +507,17 @@ private:
     StatIconSource* stat_icons_{};
     unsigned stat_art_texture_{};
     PromptGlyphs glyphs_;
+    std::pair<std::uint64_t, std::uint32_t> glyph_key_{}; // the image the cells are of
     // Translations: the font atlas's image (document, reference), its
     // hashes (any texture of these pixels, and the pack's replacement, get
     // the cells) and the font's glyphs the composed cells are painted from;
     // the language's pictures by USA pack hash.
-    std::pair<const void*, std::uint32_t> atlas_key_{};
+    std::pair<std::uint64_t, std::uint32_t> atlas_key_{}; // (empty: none yet)
     std::uint64_t atlas_pack_hash_{}, atlas_pixel_hash_{};
     std::unique_ptr<engine::FontImage> atlas_font_;
     LanguageTextures language_;
     bool language_hashing_ = false; // (uploads hash while a set with pictures is active)
-    std::unordered_map<const engine::GeometryData*, PromptSplit> splits_;
+    std::unordered_map<AddressKey, PromptSplit> splits_; // (by the geometry's address, told by its serial)
     // The title's PRESS START variants by PromptSource::art_key, the latest
     // first (a few kept: switching families back and forth draws none again).
     std::vector<std::pair<std::uint64_t, unsigned>> title_variants_;

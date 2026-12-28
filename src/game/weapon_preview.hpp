@@ -20,6 +20,7 @@
 // The frame is the picture's own: the window's title box stretched to the
 // panel (its corners keep their size). The name is laid out here in the lists'
 // font and size.
+#include "address_key.hpp"
 #include "turning_figure.hpp"
 #include "weapon_preview_look.hpp"
 
@@ -95,6 +96,8 @@ public:
 
     WeaponPreview();
     ~WeaponPreview();
+    // The preview owns its weapons, but its presentation list also holds the game's draw items.
+    void drop_picture() { release_list(list_); }
     WeaponPreview(const WeaponPreview&) = delete;
     WeaponPreview& operator=(const WeaponPreview&) = delete;
 
@@ -107,7 +110,7 @@ public:
                                              float half_width, WeaponLook look);
     // Documents let go since the last call: the renderer forgets their
     // textures (it knows them by address) before it draws again.
-    std::vector<const void*> take_released();
+    std::vector<AddressKey> take_released();
     // The documents whose textures a texture pack may replace (the host hands
     // them to the renderer with the stage's).
     std::vector<std::shared_ptr<const IgbDocument>> documents() const;
@@ -188,7 +191,7 @@ private:
     std::size_t failures_{}, built_{};
     bool broken_{};       // something else failed: no panel until the window closes
     bool in_use_{};       // the panel has stood since the window opened: its packages may be there
-    std::vector<const void*> released_;
+    std::vector<AddressKey> released_;
     std::vector<engine::DrawItem> list_;
     std::array<engine::Attribute, 3> lights_;
 
@@ -204,9 +207,8 @@ private:
     std::array<float, 5> window_key_{}, mask_key_{};
     struct Name {
         int record = -1;
-        const engine::FontImage* font{};
-        const engine::Attribute* binding{};
-        const void* catalog{}; // the display language's
+        AddressKey font, binding;
+        AddressKey catalog; // the display language's
         PanelRect area;
         bool operator==(const Name&) const = default;
     };

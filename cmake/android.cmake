@@ -105,5 +105,26 @@ function(dw4_android_game)
       target_link_options(${library} PRIVATE -Wl,--build-id=0x${id})
     endforeach()
   endif()
+  if(DW4_ROLLBACK)
+    # The rollback arena in the game (docs/ROLLBACK_D1.md), as the root
+    # CMakeLists.txt links it on Windows: also into dw4_det, whose det runs
+    # show that the option alone changes nothing.
+    target_sources(dw4_game PRIVATE ${PROJECT_SOURCE_DIR}/src/rollback/arena_new.cpp)
+    target_link_libraries(dw4_game PRIVATE dw4_rollback)
+  endif()
+  if(DW4_ROLLBACK_PROBE AND NOT DW4_ANDROID_DET)
+    # The rollback arena probe in the debug APK (android/app/build.gradle
+    # -Pdw4.rollbackProbe=true, never a release): libmain.so's SDL_main is
+    # src/rollback/android_probe_entry.cpp's, which runs the probe for
+    # --rollback-probe and the game (its main compiled as dw4_game_main)
+    # otherwise. The replaced operator new comes along (allocations outside
+    # an arena scope stay on malloc).
+    set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/game/game_main.cpp APPEND PROPERTY COMPILE_DEFINITIONS SDL_main=dw4_game_main)
+    target_sources(dw4_game PRIVATE ${PROJECT_SOURCE_DIR}/src/rollback/android_probe_entry.cpp ${PROJECT_SOURCE_DIR}/tests/rollback_probe.cpp)
+    if(NOT DW4_ROLLBACK) # (above)
+      target_sources(dw4_game PRIVATE ${PROJECT_SOURCE_DIR}/src/rollback/arena_new.cpp)
+      target_link_libraries(dw4_game PRIVATE dw4_rollback)
+    endif()
+  endif()
 endfunction()
 cmake_language(DEFER CALL dw4_android_game)

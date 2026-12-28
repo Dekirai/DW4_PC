@@ -461,7 +461,10 @@ void leave(Engine& engine, int slot, int choice) {
         const auto& row = link->rows[std::size_t(choice - kFigure)];
         free = row.reachable && row.same_part && !shut(engine, *part, row.at.position) && seat_beside(row.at, seats);
         // (The window that would say so is gone.)
-        if (!free) link->missed = row.name;
+        if (!free) {
+            DW4_HOST_HEAP_SCOPE();
+            link->missed = row.name;
+        }
     }
     if (!free) {
         refuse(engine, slot);

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dw4/engine/document_store.hpp"
 #include "dw4/engine/igb_view.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_departure.hpp"
@@ -7,14 +8,17 @@
 #include "dw4/engine/randomizer_options.hpp"
 #include "dw4/engine/port_events.hpp"
 #include "dw4/engine/scene_graph.hpp"
+#include "dw4/engine/store_roots.hpp"
 #include "dw4/engine/tick_state.hpp"
 #include "dw4/card_store.hpp"
 #include "dw4/console_reset.hpp"
+#include "dw4/host_store.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/lua4.hpp"
 #include "dw4/packages.hpp"
 #include "dw4/pad.hpp"
 #include "dw4/resources.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <array>
 #include <span>
@@ -40,6 +44,12 @@ namespace dw4::engine {
 
 class Engine;
 class Manager;
+// What the pictures keep between them (picture_cache.hpp); its end opens the
+// host heap.
+class PictureCache;
+struct PictureCacheEnd {
+    void operator()(PictureCache* cache) const noexcept;
+};
 // online_membership.hpp
 struct PlayerCarry;
 struct BarrierResult;
@@ -297,8 +307,14 @@ private:
     // messages that found no row, each logged once per stage (diagnostics
     // only, not part of the simulated state).
     std::set<std::string> traced_no_recipient_;
+#if defined(DW4_ROLLBACK_ARENA)
+    // The arena the messenger was made in (as Engine::home_heap()).
+    rollback::ArenaHeap* home_ = rollback::current_heap();
+#endif
     // Calls `visit(row)` for the rows of `category` that a selection by
     // `name` (any when empty) can take, in row order, until it returns false.
+    // (A caller outside the engine's entries, the host between two steps,
+    // never rebuilds the index: docs/ROLLBACK_D1.md.)
     template <class Visit>
     void candidates(std::string_view category, std::optional<std::string_view> name, Visit&& visit) const;
 };
@@ -380,7 +396,7 @@ using PadState = dw4::PadState;
 
 struct LoadedFile {
     std::string logical_path;
-    std::shared_ptr<const IgbDocument> document;
+    DocumentRef document; // the host store's (docs/ROLLBACK_D2.md)
     bool stage_member{};
 };
 
@@ -459,7 +475,7 @@ struct Cheats {
 // else is rebuilt by the load). With the controller input of every step since
 // then it reproduces the session exactly: save states restore it into a new
 // engine and replay the steps.
-struct StageSnapshot {
+struct SnapshotValues {
     bool extra_forms_enabled{};
     std::string stage;
     std::int64_t time{};
@@ -475,8 +491,6 @@ struct StageSnapshot {
     std::int32_t loader_teardown{};      // milli-fields the module reload before this load took (Engine::step, loader_teardown_cost)
     bool loader_common{};                // this load still reads BecText.igb and _common/sbiallse.igb (the first of a session)
     bool stage_active{};                 // beSystem +0x2C at the change (cleared by the loader's state 0)
-    std::shared_ptr<const void> system;  // GameSystem copy
-    std::shared_ptr<const void> sound;        // SoundManager streams
     std::uint64_t serial{};                   // counts the snapshots of an engine
     // ActionManager's minimum of the random WAITCHECKs (80535A60): a global
     // of the original that a stage load keeps (WAITCHECK 'R' with 'S' sets
@@ -498,6 +512,12 @@ struct StageSnapshot {
     // only by a restored state of version 47 or older, whose recorded presses
     // bought there; a stage load clears it. Snapshot 48, behind classic_keeper.
     bool classic_xdata{};
+};
+// (Its own values, and the two objects every copy of it shares: apart, so that
+// encode_snapshot can copy the one without a share in the other.)
+struct StageSnapshot : SnapshotValues {
+    std::shared_ptr<const void> system;  // GameSystem copy
+    std::shared_ptr<const void> sound;   // SoundManager streams
 };
 
 // Save state files: a snapshot as bytes and back (throws on damaged or
@@ -524,7 +544,26 @@ struct PictureOverrides {
     bool any() const { return poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty(); }
 };
 
+// What the host asks of one picture (Engine::render). Presentation only.
+struct PictureView {
+    // Optional host inspection camera replacing the game camera (debug only).
+    // It moves only the picture: the frustum cull and the view-dependent
+    // choices of the traversal stay with the game camera.
+    std::optional<FrameCamera> debug_camera;
+    // Smooth motion: the previous step's picture camera view while the host
+    // blends the picture between two steps (TraversalContext::
+    // picture_previous_view).
+    std::optional<Mat4> previous_view;
+};
+
+// The host changes an engine only through functions that open its heap first
+// (DW4_ENGINE_ENTRY, dw4/state_scope.hpp) or, for a rare plain write, under
+// DW4_ENGINE_WRITE (docs/ROLLBACK_D1.md).
 class Engine {
+    // (The first member: made before and gone after everything that names an
+    // object of the host stores.)
+    StoreMembership stores_;
+
 public:
     explicit Engine(const std::filesystem::path& data_root);
     // An engine on resources already mounted (the tests: empty ones).
@@ -534,6 +573,11 @@ public:
     // On a new engine: the state of the snapshot, then the rest of the step
     // that started that stage load.
     void restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzuhamon = 0);
+    // The same from the snapshot's bytes (encode_snapshot), decoded inside the
+    // engine's own heap: the session's way (docs/ROLLBACK_D1.md; no part of a
+    // decoded snapshot is shared with the host). Throws as decode_snapshot
+    // does; the engine is then unchanged.
+    void restore_bytes(std::span<const std::uint8_t> snapshot, std::uint8_t authorized_kuzuhamon = 0);
     // A hash of the simulated state (frame, stage, flags, players, models)
     // to check that a replay arrived where the session was.
     std::uint64_t fingerprint();
@@ -542,6 +586,7 @@ public:
     // Online character creation is private. A guest never brings these
     // options into the host's world, nor into a checkpoint or a replay.
     bool set_creation_run(randomizer::Run run) {
+        DW4_ENGINE_ENTRY(write);
         if (run != randomizer::Run{} && randomizer::check_run(run.rules, run.seed, run.options) != randomizer::OptionFault::none) return false;
         creation_run_ = run;
         return true;
@@ -549,7 +594,10 @@ public:
     randomizer::Run creation_run() const { return online_.enabled ? creation_run_ : cheats_.randomizer; }
     // Load failures must terminate a shared game rather than shrink the
     // randomizer pool on one peer. No effect on a successful load.
-    void set_lan_session(bool on) { lan_session_ = on; }
+    void set_lan_session(bool on) {
+        DW4_ENGINE_ENTRY(write);
+        lan_session_ = on;
+    }
     ~Engine();
     Engine(const Engine&) = delete;
     Engine& operator=(const Engine&) = delete;
@@ -607,10 +655,16 @@ public:
     int view_slot() const { return view_slot_; }
     int picture_slot() const;
     // Replays (catch-up, resync, resume): the side to take at each fork.
-    void set_fork_sides(std::span<const ForkSide> sides) { fork_sides_.assign(sides.begin(), sides.end()); }
+    void set_fork_sides(std::span<const ForkSide> sides) {
+        DW4_ENGINE_ENTRY(write);
+        fork_sides_.assign(sides.begin(), sides.end());
+    }
     // Live play: this machine's slot, which decides its side at a fork
     // (NETsplit); -1 = none (the side that keeps the instance id).
-    void set_split_identity(int slot) { split_identity_ = slot; }
+    void set_split_identity(int slot) {
+        DW4_ENGINE_ENTRY(write);
+        split_identity_ = slot;
+    }
     int split_identity() const { return split_identity_; }
     // A NEXTSTAGE waits for its load step (read-only).
     std::optional<std::string_view> pending_stage() const {
@@ -859,7 +913,10 @@ public:
     // boss_lock (6.5): no caller in release 0.2.6 (the owner's decision: a
     // boss fight stays joinable, docs/SEAMLESS.md 5.1 / 19.9.3); unit tests
     // set it. Cleared at every barrier.
-    void set_boss_lock(bool on) { online_.boss_lock = on; }
+    void set_boss_lock(bool on) {
+        DW4_ENGINE_ENTRY(write);
+        online_.boss_lock = on;
+    }
     // The lowest present slot (0 offline).
     int leader() const;
     // SYSsetGateStage ran: the present slots' personal GATESTAGE follows the
@@ -1095,13 +1152,24 @@ public:
     // The travel window's page "Players": the host's own list (online, in the
     // private lobby only), null for no such page. The host keeps it alive
     // while it is set. Never in a snapshot, a tick state or a fingerprint.
-    void set_travel_players(travel::PlayersLink* link) { travel_players_ = link; }
-    travel::PlayersLink* travel_players() const { return travel_players_; }
-    // Collect the draw list for the current state.
+    void set_travel_players(travel::PlayersLink* link);
+    travel::PlayersLink* travel_players() const;
+    // Collect the draw list for the current state. The original's picture is
+    // the step's scene traversal itself; in the rollback arena and with a
+    // camera per member it is a pass of its own behind traverse_scene(), which
+    // render() runs first where this step has none yet. That pass writes
+    // nothing into the engine (docs/ROLLBACK_D2.md).
     // `shadow` (optional) receives the projected-shadow light and casters.
-    // `overrides` (optional): PictureOverrides, for this picture alone.
+    // The lists the caller gives are host memory and stay it: whatever the
+    // engine puts into them (light lists, skin palettes) is made on the host
+    // heap, and they are cleared there. Their pointers (nodes, geometry,
+    // textures) are the engine's: good until its next step or restore.
     void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow = nullptr,
-                const PictureOverrides* overrides = nullptr);
+                const PictureView& view = {}, const PictureOverrides* overrides = nullptr);
+    // Gestures affect only the host's picture, never the step's traversal.
+    void render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow, const PictureOverrides* overrides) {
+        render(out, camera, clear_color, shadow, {}, overrides);
+    }
     // The scene traversal of render(..., shadow) without the draw lists, for
     // pictures that are not shown (test runs, catch-up steps, save state
     // replays). The traversal advances animation clocks, motion combiners,
@@ -1109,35 +1177,47 @@ public:
     // picture the original draws must be traversed either way.
     void traverse_scene();
     // Test tool (EnemyWatch): the draw list of the current state on a pass
-    // that changes nothing, as the picture culls it or without any cull.
-    void watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool culled);
-    // Optional host inspection camera replacing the game camera (debug only).
-    // It moves only the picture: the frustum cull and the view-dependent
-    // choices of the traversal stay with the game camera.
-    std::optional<FrameCamera> debug_camera;
+    // that changes nothing, as the picture `view` culls it or without any cull.
+    void watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool culled, const PictureView& view = {});
     // The renderer's widescreen widening of perspective projections (the x
     // scale it applies, 1 for 4:3): render() draws the subtrees the
     // original's cull skips that lie inside the wider picture, without
-    // their updates. Presentation only; simulation never reads it.
-    float picture_widen = 1.0f;
-    // Smooth motion: the previous step's picture camera view while the host
-    // blends the picture between two steps (TraversalContext::
-    // picture_previous_view). Presentation only, like picture_widen.
-    std::optional<Mat4> picture_previous_view;
+    // their updates. Presentation only; simulation never reads it. (Not a
+    // parameter of render(): the far sounds of a step ask for it too,
+    // SoundManager::follow_sounds.) The host sets it every picture.
+    // (Kept beside the state, in the PictureCache.)
+    float picture_widen() const;
+    void set_picture_widen(float widen);
     // The PC's third title menu entry "Online" below Game Start and Option
     // (TITLE2, title.cpp): while the host sets it, the cursor goes down from
-    // Option to it, and A there sets title_online_request for the host (which
+    // Option to it, and A there sets the request for the host (which
     // opens its online screens over the menu; the menu stays). Off in every
     // new engine. The host can also show it after a return to the title
     // with an online session still running. Neither field is in a snapshot
-    // or the fingerprint.
-    bool title_online_entry = false;
-    bool title_online_request = false;
+    // or the fingerprint. (The host sets the entry every pass; only a change
+    // writes.)
+    bool title_online_entry() const { return title_online_entry_; }
+    void set_title_online_entry(bool shown) {
+        if (title_online_entry_ == shown) return;
+        DW4_ENGINE_ENTRY(write);
+        title_online_entry_ = shown;
+    }
+    bool title_online_request() const { return title_online_request_; }
+    void request_title_online() { title_online_request_ = true; } // (TITLE2, inside a step)
+    // Whether the request stood; it is then gone.
+    bool take_title_online_request() {
+        if (!title_online_request_) return false;
+        DW4_ENGINE_ENTRY(write);
+        title_online_request_ = false;
+        return true;
+    }
     // TITLE2 GAMESTART sets it (the title's Game Start, every time: Game
     // System::game_started stays set once a game ran, and the option menu's
     // reload sets that too); an online host applies the room's story and
-    // modes on that step and clears it. Like the two above: not in a snapshot
-    // or the fingerprint, read by nothing in the simulation.
+    // modes on that step and clears it (clear_game_start). Like the two above:
+    // not in a snapshot or the fingerprint, read by nothing in the simulation.
+    // This and the two fields below: only the engine sets them, inside a step;
+    // the host reads them.
     bool title_game_start = false;
     // Round G-core (docs/SEAMLESS.md 8.8): player 1 made or called a character
     // while LOADCTRL2 is not in title mode and the online rules are on
@@ -1149,16 +1229,20 @@ public:
     // net. Never raised offline. Like title_game_start: not in a snapshot or
     // the fingerprint, read by nothing in the simulation.
     bool common_rebuilt = false;
+    // The host has taken note of title_game_start and common_rebuilt.
+    void clear_game_start() {
+        if (!title_game_start && !common_rebuilt) return;
+        DW4_ENGINE_ENTRY(write);
+        title_game_start = false;
+        common_rebuilt = false;
+    }
     // Round G-core: the call shop (stagML11's callshop.lua) was refused under
     // the online rules (its own NINZU = 4 branch ran instead of the call); the
-    // online host shows the hint and clears it. Host field like the above.
+    // online host shows the hint when the count rose. Host field like the above.
     int callshop_refused = 0;
-    // Development measurement (DW4_TRACE_TRAVERSAL_TIME): the traversals'
-    // accumulated CPU time in ns and their count: [0] the combined pass
-    // (render, the original), [1] traverse_scene (the original), [2] the
-    // union simulation pass, [3] the picture-only pass. Never read by the
-    // simulation; counted only while that variable is set.
-    std::array<std::uint64_t, 4> traversal_ns{}, traversal_count{};
+    // What the pictures keep between them, outside the state
+    // (dw4/engine/picture_cache.hpp).
+    PictureCache& picture_cache() const { return *picture_; }
     // Per-scene draw statistics for diagnostics.
     std::vector<std::string> scene_report();
 
@@ -1186,7 +1270,10 @@ public:
     // take the other 181. The new engine then boots as at power-on.
     static constexpr int kRebootFields = 258 - 77;
     // beSystem +0x5F (ConsoleReset::set_enabled).
-    void set_reset_enabled(bool enabled) { console_reset_.set_enabled(enabled); }
+    void set_reset_enabled(bool enabled) {
+        DW4_ENGINE_ENTRY(write);
+        console_reset_.set_enabled(enabled);
+    }
     const ConsoleReset& console_reset() const { return console_reset_; }
     const std::string& stage_name() const { return stage_name_; }
     // The world clock as the last update sampled it (8028AF84 at the start of
@@ -1234,16 +1321,29 @@ public:
     void set_display_text(std::shared_ptr<const i18n::GameTextCatalog> catalog);
     const i18n::GameTextCatalog* display_text() const { return display_text_.get(); }
     // Mods (folders replacing logical paths, first wins); before the first stage.
-    void set_resource_overrides(std::vector<std::filesystem::path> roots) { resources_.set_overrides(std::move(roots)); }
+    void set_resource_overrides(std::vector<std::filesystem::path> roots) {
+        DW4_ENGINE_ENTRY(write);
+        resources_.set_overrides(cross_in(roots));
+    }
     // Where the memory cards keep their files: GCI folders (Dolphin's layout:
     // <root>/Card A, <root>/Card B) or one save file per slot.
-    void set_card_store(save::CardStore store) { card_store_ = std::move(store); }
+    // (A memory card stays the host's object, shared by every copy of its store.)
+    void set_card_store(save::CardStore store) {
+        DW4_ENGINE_ENTRY(write);
+        card_store_ = cross_in(store);
+    }
     const save::CardStore& card_store() const { return card_store_; }
     // GCI folders at `root` (the folder store).
-    void set_card_root(std::filesystem::path root) { card_store_ = save::CardStore::folder(std::move(root)); }
+    void set_card_root(std::filesystem::path root) {
+        DW4_ENGINE_ENTRY(write);
+        card_store_ = save::CardStore::folder(cross_in(root));
+    }
     const std::filesystem::path& card_root() const { return card_store_.root(); }
     // What the slots hold (0 = A, 1 = B).
-    void set_card_setting(int slot, const CardSetting& setting) { card_settings_[std::size_t(slot & 1)] = setting; }
+    void set_card_setting(int slot, const CardSetting& setting) {
+        DW4_ENGINE_ENTRY(write);
+        card_settings_[std::size_t(slot & 1)] = setting;
+    }
     const CardSetting& card_setting(int slot) const { return card_settings_[std::size_t(slot & 1)]; }
     // The pads as the game's readers get them (bePadManager's getter
     // 80312138): while STAGECTL PADINPUT DISABLE has set the manager's
@@ -1259,9 +1359,7 @@ public:
         if (!pad_input_enabled_) return kFifthPads;
         if (!scoped_pads_off_) return pads_.states();
         // Online: a member's own scene turned its pad input off (SEAMLESS.md 5.3).
-        scoped_pads_ = pads_.states();
-        for (std::size_t s = 0; s < 4; ++s)
-            if (scoped_pads_off_ & (1u << s)) scoped_pads_[s] = kFifthPads[s];
+        refresh_scoped_pads();
         return scoped_pads_;
     }
 
@@ -1283,7 +1381,10 @@ public:
     // Scene graph root management.
     Node* global_root() { return &global_root_; }
     bool soft_reset_allowed() const { return soft_reset_allowed_; }
-    void set_soft_reset_allowed(bool allowed) { soft_reset_allowed_ = allowed; }
+    void set_soft_reset_allowed(bool allowed) {
+        DW4_ENGINE_ENTRY(write);
+        soft_reset_allowed_ = allowed;
+    }
     void attach_scene_root(Node* root);
     Node* find_named_node(Node* from, std::string_view name);
 
@@ -1297,10 +1398,18 @@ public:
         T* found = nullptr;
         for (const auto& m : managers_)
             if ((found = dynamic_cast<T*>(m.get()))) break;
+#if defined(DW4_ROLLBACK_ARENA)
+        // A lookup from outside the engine's arena scope (the host between
+        // steps) must not write the arena: the answer is not kept (the
+        // contract's C2, docs/SEAMLESS.md 6.13.6).
+        if (dw4::rollback::current_heap() != home_heap_) return found;
+#endif
         if (id >= found_managers_.size()) found_managers_.resize(id + 1);
         found_managers_[id] = {found, true};
         return found;
     }
+    // (The manager becomes a part of the state as it is: outside a step make
+    // it under DW4_ENGINE_WRITE.)
     void add_manager(std::unique_ptr<Manager> manager);
 
     // Diagnostics for unimplemented original behavior (shown in the overlay).
@@ -1313,9 +1422,13 @@ public:
     // simulation, not in fingerprint() and not in a snapshot. At most
     // kMaxPortEvents wait for the host; more are dropped.
     static constexpr std::size_t kMaxPortEvents = 4096;
+    // (The host sets it before every step; only a change writes.)
     void set_port_events(bool enabled) {
         // (Never while replaying: Engine::set_replay.)
-        port_events_enabled_ = enabled && !replay_;
+        const bool on = enabled && !replay_;
+        if (on == port_events_enabled_ && (on || port_events_.empty())) return;
+        DW4_ENGINE_ENTRY(write);
+        port_events_enabled_ = on;
         if (!port_events_enabled_) port_events_.clear();
     }
     bool port_events_enabled() const { return port_events_enabled_; }
@@ -1327,9 +1440,9 @@ public:
             port_event({PortEvent::Kind::bits_earned, player, credited, 0, {}});
     }
     std::vector<PortEvent> take_port_events() {
-        std::vector<PortEvent> taken;
-        taken.swap(port_events_);
-        return taken;
+        if (port_events_.empty()) return {};
+        DW4_ENGINE_ENTRY(write);
+        return cross_out(port_events_);
     }
     // (port_events.cpp) The boss death scripts running now, innermost last;
     // an entry is cleared once its boss was reported.
@@ -1349,7 +1462,10 @@ public:
         return found == counters_.end() ? 0 : found->second;
     }
     bool pad_input_enabled() const { return pad_input_enabled_; }
-    void set_pad_input_enabled(bool value) { pad_input_enabled_ = value; }
+    void set_pad_input_enabled(bool value) {
+        DW4_ENGINE_ENTRY(write);
+        pad_input_enabled_ = value;
+    }
     std::int32_t area() const { return 1; }     // USA disc: AUS assets (SYSgetArea)
     std::int32_t country() const { return 1; }  // USA text (SYSgetCountry)
 
@@ -1396,8 +1512,14 @@ public:
     // lobby (set_own_skip_film, the host's; kept out of every state, because
     // the members' states must stay equal).
     bool skip_film() const;
-    void set_own_skip_film(bool skip) { own_skip_film_ = skip; }
-    void set_lobby_options(std::uint8_t rules) { own_lobby_rules_ = rules; }
+    void set_own_skip_film(bool skip) {
+        DW4_ENGINE_ENTRY(write);
+        own_skip_film_ = skip;
+    }
+    void set_lobby_options(std::uint8_t rules) {
+        DW4_ENGINE_ENTRY(write);
+        own_lobby_rules_ = rules;
+    }
     bool lobby_rule(std::uint8_t bit) const {
         // The online lobby always offers Digivolve. Only banking on
         // departure is personal, and neither choice opens a field menu.
@@ -1410,6 +1532,30 @@ public:
     // start's weapon packages); false if it cannot be read.
     bool load_common_now(const std::string& logical_path);
     std::string folder_name() const { return stage_folder_; }
+
+    // ---- The host stores (docs/ROLLBACK_D2.md, dw4/host_store.hpp): the
+    // documents belong to them, the state names them. A load of the engine: the
+    // file by its logical path (a mod's file first) or a package's member; what
+    // is wrong with it is thrown as std::runtime_error.
+    DocumentRef acquire_document(std::string_view path);
+    DocumentRef acquire_member(const PackageMember& member);
+    StoreClient store_client() const { return stores_.client(); }
+    // What the state names now. Outside every entry.
+    void store_roots(StoreRoots& roots) const;
+    // Lets go of what the state names no more: for an engine in the state
+    // arena only at its home's commit, where the state is the confirmed one
+    // (EngineHome::commit); any other engine does it itself (settle_stores).
+    // `before_release` runs before something goes.
+    void sweep_stores(SweepRule rule, const std::function<void()>& before_release);
+
+    // The heap the engine's state lives in: the arena's while it was made
+    // inside an arena scope (EngineHome, src/game/engine_home.hpp), nullptr on
+    // the CRT heap (always so outside a rollback build).
+#if defined(DW4_ROLLBACK_ARENA)
+    rollback::ArenaHeap* home_heap() const { return home_heap_; }
+#else
+    rollback::ArenaHeap* home_heap() const { return nullptr; }
+#endif
 
 private:
     void process_stage_loader();
@@ -1459,19 +1605,44 @@ private:
     void update_managers();
     // The frame's camera, clear colour and traversal context (render,
     // traverse_scene); `out` null: no draw items.
-    // `overrides`: a picture pass's only, never given to a simulating one.
-    TraversalContext frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color,
+    TraversalContext frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color, const PictureView& view = {},
                                    const PictureOverrides* overrides = nullptr);
-    // A picture pass's hidden subtrees: picture_hidden_roots and the host's.
-    void hide_in_picture(TraversalContext& context, const PictureOverrides* overrides);
     // Per-slot cameras (OnlineRules::player_cameras): the simulation pass
     // culled against the union of the member cameras (no draw items), once
     // per step, and the frame and world time it last ran on.
     void traverse_union();
     std::uint64_t union_frame_ = ~0ull;
     std::int64_t union_time_ = -1;
+    // The same note for the shared camera's pass (traverse_scene), so that a
+    // picture of its own runs it only when the step has not. Not in the tick
+    // state: an applied one forgets it, and the pass runs once more at the same
+    // world time, which changes nothing.
+    std::uint64_t scene_frame_ = ~0ull;
+    std::int64_t scene_time_ = -1;
+    bool scene_traversed() const {
+        return online_.player_cameras ? union_frame_ == frame_ && union_time_ == time_ : scene_frame_ == frame_ && scene_time_ == time_;
+    }
+    // Whether a picture is a pass of its own, which changes nothing, after the
+    // step's traversal: in the rollback arena always, elsewhere where it shows
+    // something else than that traversal sees.
+    bool picture_apart() const { return online_.player_cameras || home_heap() || (online_.enabled && scoped_picture_filter()); }
     void install_lua();
     std::vector<Lua4Value> lua_call(const Lua4HostCall& call);
+
+    // Whether a file of the state has this source (the `instance` of a load).
+    bool document_named(const SourceKey& key) const;
+    DocumentRef acquire_entry(const ResourceLocation& location);
+    // An engine outside the arena never goes back: it lets go at a stage
+    // change, and at the end of a step while the stores have something of it
+    // left (a document a thread of the host still read at the stage change, a
+    // sound of the stage before, a stream that stopped).
+    void settle_stores();
+
+    // Host memory: nothing a step reads.
+    std::unique_ptr<PictureCache, PictureCacheEnd> picture_;
+    // (The host's: title_online_entry() and its request.)
+    bool title_online_entry_ = false;
+    bool title_online_request_ = false;
 
     MountedResources resources_;
     save::CardStore card_store_ = save::CardStore::folder("saves/GC/USA");
@@ -1486,6 +1657,10 @@ private:
         bool known{};
     };
     mutable std::vector<FoundManager> found_managers_;
+#if defined(DW4_ROLLBACK_ARENA)
+    // The arena the engine was made in (nullptr: the CRT heap).
+    dw4::rollback::ArenaHeap* home_heap_ = dw4::rollback::current_heap();
+#endif
     static std::size_t next_manager_type_id() {
         static std::size_t next = 0;
         return next++;
@@ -1507,7 +1682,6 @@ private:
     std::vector<Scheduled> schedule_;
     std::vector<Scheduled> schedule_run_; // the copy one run walks (8028B7B0 -> +0x0C)
     std::vector<LoadedFile> files_;
-    std::vector<std::shared_ptr<const IgbDocument>> retired_;
     std::vector<ObjectView> deferred_infos_;
     std::vector<ObjectView> lua_infos_;
     std::vector<std::string> common_queue_;
@@ -1521,8 +1695,13 @@ private:
     std::vector<std::pair<ObjectView, std::set<std::string, std::less<>>>> donor_starters_;
     std::vector<ObjectView> donor_scripts_;
     void load_enemy_donors();
-    struct SpawnCache;
-    std::shared_ptr<SpawnCache> spawn_cache_;
+    // External services keep one address for this engine's entire lifetime.
+    // Neither a pending host read nor the private lobby's list is rewound.
+    struct HostServices;
+    struct EndServices { void operator()(HostServices* services) const; };
+    static std::unique_ptr<HostServices, EndServices> make_services();
+    std::unique_ptr<HostServices, EndServices> services_;
+    void clear_spawn_cache();
     std::set<std::string, std::less<>> spawn_donors_;
     std::set<std::string, std::less<>> spawn_scripts_loaded_;
     std::vector<ObjectView> spawn_scripts_;
@@ -1532,7 +1711,7 @@ private:
     bool needs_spawn_donor(int monster) const;
     bool load_spawn_donor(int monster);
     // The targets (families and the effects they start) it registered.
-    std::set<std::string, std::less<>> route_donor(const std::shared_ptr<const IgbDocument>& document, const std::vector<std::string>& families);
+    std::set<std::string, std::less<>> route_donor(const IgbDocument& document, const std::vector<std::string>& families);
     std::unique_ptr<Lua4Vm> lua_;
     std::map<std::pair<const void*, std::uint32_t>, Lua4Program> lua_programs_;
     // The label of every chunk compiled in this visit (the cache's key: two
@@ -1576,7 +1755,7 @@ private:
         std::int64_t issue_frame{-1};   // the frame whose server pass issues the next chunk's read
         std::int64_t ready_frame{-1};   // the frame whose update sees the file done (80070130)
         std::int64_t route_cost{}; // milli-fields of the update that routes the file
-        std::shared_ptr<const IgbDocument> document; // parsed at the request, routed when ready
+        DocumentRef document; // parsed at the request, routed when ready
         std::optional<std::uint64_t> raw_offset;      // a read of `sectors` at a disc offset (the boot reads)
     } loader_file_;
     int loader_boot_step_{};                 // the boot reads (kLoaderBoot) done so far
@@ -1655,7 +1834,6 @@ private:
     bool travel_allowed_{};  // the same
     bool repairs_ = true;    // the same
     std::array<bool, 4> aim_help_{}; // the same (aim_help)
-    travel::PlayersLink* travel_players_{}; // the host's
     int view_slot_ = 0;
     int trigger_slot_ = -1;
     bool counted_online_{};
@@ -1734,8 +1912,6 @@ private:
         int operator()(Engine& engine) const;
     };
     void tick_exit(TickArchive& a);
-    std::vector<const Node*> picture_hidden_; // render(): hide_in_picture, filled anew for each picture
-    std::vector<std::pair<const Node*, Vec3f>> picture_shifts_; // render(): picture_map_shifts
     std::vector<Lua4Value> stage_change_port(std::span<const Lua4Value> args);
     bool gatedisc_fork();
     // 6.5: the exit prompt of a leaving member closes as No (before each online step).
@@ -1752,6 +1928,11 @@ private:
     std::uint8_t scoped_pads_off_{};                  // STAGECTL PADINPUT DISABLE inside a slot's scope
     std::uint8_t own_window_hold_{}, own_scene_hold_{}; // hold_own_input
     mutable std::array<PadState, 4> scoped_pads_{};   // pads() with those slots neutral
+    // scoped_pads_ from the pads and the switches of now. A step, a restore
+    // and whatever turns a switch between two steps leave it up to date, and
+    // an equal slot is not written again, so a host that reads pads() or
+    // player_pad() between two steps never writes the state.
+    void refresh_scoped_pads() const;
     // LAYERCTL inside a slot's scope: the layer groups that slot's picture
     // leaves out (its own screen only; the simulation's layers stay).
     std::array<std::vector<std::string>, 4> scoped_layers_off_;

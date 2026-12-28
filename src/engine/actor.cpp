@@ -1,4 +1,6 @@
 #include "dw4/engine/actor.hpp"
+
+#include "dw4/engine/document_store.hpp"
 #include "dw4/sim_math.hpp"
 
 #include "dw4/animation_math.hpp"
@@ -41,7 +43,7 @@ BoneTrack matrix_bone_track(const Mat4& local) {
     return r;
 }
 
-AnimationDatabase::AnimationDatabase(const ObjectView& database) : object_(database) {
+ClipLibrary::ClipLibrary(const ObjectView& database) : object_(database) {
     const auto skeletons = database.list(5);
     if (!skeletons.empty() && skeletons[0]) {
         const auto& s = skeletons[0];
@@ -75,28 +77,31 @@ AnimationDatabase::AnimationDatabase(const ObjectView& database) : object_(datab
     animations_ = database.list(6);
 }
 
-bool AnimationDatabase::has_clip(std::string_view name) const {
+bool ClipLibrary::has_clip(std::string_view name) const {
     for (const auto& a : animations_) if (a && a.str(2) == name) return true;
     return false;
 }
 
-std::string AnimationDatabase::first_clip_name() const {
-    for (const auto& a : animations_) if (a) return std::string(a.str(2));
+std::string_view ClipLibrary::first_clip_name() const {
+    for (const auto& a : animations_) if (a) return a.str(2);
     return {};
 }
 
-bool AnimationDatabase::looping(std::string_view name) const {
-    const auto found = looping_.find(name);
-    return found == looping_.end() || found->second;
+const Clip* ClipLibrary::clip(std::string_view name) const {
+    const auto keep = [&] { return clips_.emplace(std::string(name), decode(name)).first; };
+    auto found = clips_.find(name);
+    if (found == clips_.end()) {
+        if (StoredDocument::of(object_.document())) {
+            DW4_HOST_HEAP_SCOPE(); // (the whole library is the store's)
+            found = keep();
+        } else {
+            found = keep();
+        }
+    }
+    return found->second->valid ? found->second.get() : nullptr;
 }
 
-void AnimationDatabase::set_looping(std::string_view name, bool loop) {
-    if (auto found = looping_.find(name); found != looping_.end()) found->second = loop;
-    else looping_.emplace(std::string(name), loop);
-}
-
-const Clip* AnimationDatabase::clip(std::string_view name) {
-    if (auto found = clips_.find(name); found != clips_.end()) return found->second->valid ? found->second.get() : nullptr;
+std::unique_ptr<Clip> ClipLibrary::decode(std::string_view name) const {
     auto clip = std::make_unique<Clip>();
     clip->name = std::string(name);
     try {
@@ -139,9 +144,22 @@ const Clip* AnimationDatabase::clip(std::string_view name) {
     } catch (const std::exception&) {
         clip->valid = false;
     }
-    auto* raw = clip.get();
-    clips_.emplace(std::string(name), std::move(clip));
-    return raw->valid ? raw : nullptr;
+    return clip;
+}
+
+AnimationDatabase::AnimationDatabase(const ObjectView& database) : library_(nullptr) {
+    if (const auto* const stored = StoredDocument::of(database.document())) library_ = stored->clips(database.reference());
+    else library_ = (own_ = std::make_unique<const ClipLibrary>(database)).get();
+}
+
+bool AnimationDatabase::looping(std::string_view name) const {
+    const auto found = looping_.find(name);
+    return found == looping_.end() || found->second;
+}
+
+void AnimationDatabase::set_looping(std::string_view name, bool loop) {
+    if (auto found = looping_.find(name); found != looping_.end()) found->second = loop;
+    else looping_.emplace(std::string(name), loop);
 }
 
 float motion_source_time(const Clip& clip, std::int64_t local, bool loop) {

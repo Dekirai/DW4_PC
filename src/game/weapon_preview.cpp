@@ -446,7 +446,7 @@ WeaponPreview::WeaponPreview() : loader_(std::make_unique<Loader>()), lights_(pr
 
 WeaponPreview::~WeaponPreview() = default;
 
-std::vector<const void*> WeaponPreview::take_released() { return std::exchange(released_, {}); }
+std::vector<AddressKey> WeaponPreview::take_released() { return std::exchange(released_, {}); }
 
 std::vector<std::shared_ptr<const IgbDocument>> WeaponPreview::documents() const {
     std::vector<std::shared_ptr<const IgbDocument>> out;
@@ -464,7 +464,7 @@ std::size_t WeaponPreview::loads() const {
 void WeaponPreview::drop(const std::string& name) {
     const auto found = packages_.find(name);
     if (found == packages_.end()) return;
-    if (found->second->loaded.document) released_.push_back(found->second->loaded.document.get());
+    if (found->second->loaded.document) released_.emplace_back(found->second->loaded.document.get());
     packages_.erase(found);
 }
 
@@ -911,7 +911,7 @@ bool WeaponPreview::caption(const engine::Engine& engine, const DrawItem& style,
     const auto* text = engine.get<engine::TextCtlManager>();
     const auto* font = text ? text->font("MINIMUM") : nullptr; // (the lists' own)
     if (!font || !font->binding || record < 0 || std::size_t(record) >= table_.names.size()) return false;
-    const Name key{record, font, font->binding.get(), engine.display_text(), areas.name};
+    const Name key{record, AddressKey(font), AddressKey(font->binding.get()), AddressKey(engine.display_text()), areas.name};
     if (!name_ || !(key == name_key_)) {
         const auto shown = shown_weapon_name(engine, *font, table_.names[std::size_t(record)]);
         auto line = engine::layout_text(*font, shown.text, 0, 0.0f, shown.x_scale);

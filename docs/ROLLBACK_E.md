@@ -1,0 +1,150 @@
+# Rollback, stage E: guesses in an online session
+
+The follow-up of [ROLLBACK_D1.md](ROLLBACK_D1.md) (the engine in an arena) and [ROLLBACK_D2.md](ROLLBACK_D2.md) (what a
+restore must leave alone). Stage E runs the picture ahead of the sealed ticks on guessed pads and takes it back when the
+sealed ones come. It needs a `DW4_ROLLBACK` build and no change of the protocol or the relay. Nothing of it is in effect
+in a normal build.
+
+This file describes the parts that exist: the headers the lanes share, and the clock (E1). The clock is in no session yet.
+
+## The shared headers
+
+| Header | What | Written by | Read by |
+| --- | --- | --- | --- |
+| `src/game/online/frontier.hpp` | the clock: what to confirm, how far to guess, which pads to send, the cost cap | E1 | session, host loop |
+| `src/game/online/rollback_line.hpp` | the ten-second log line | E1 | the scenarios |
+| `src/game/online/confirmed_facts.hpp` | what the session reads from the engine between the ticks, copied at the sealed state | session | session |
+| `src/game/confirmed_outputs.hpp` | what one confirmed step brought for the host (events, achievements, pads) | host loop | host loop |
+| `include/dw4/engine/sound_step.hpp` | what one step asked of the sound | engine host | mixer |
+
+The log line, every 600 confirmed ticks. Its text is a contract, `tests/online_frontier_tests.cpp` holds it:
+
+    rollback: on p 4 of 5, depth avg 3.4 p95 4 max 9, ticks 600 re-run 2040 corrected 212 own 0, stood 0, cost 2.1 / 3.0 / 5.2 ms, restores 598, falls 0
+
+| Word | Meaning |
+| --- | --- |
+| `p 4 of 5` | the picture is 4 ticks ahead of the clock, the input delay is 5 |
+| `depth` | guessed ticks on the screen, for each new picture |
+| `ticks`, `re-run` | confirmed ticks, and guessed steps |
+| `corrected`, `own` | confirmed ticks whose guess was wrong, and those where the own pad was: the relay had filled it |
+| `stood` | fields in which the picture was due and could not move: 15 guesses and no sealed tick. A hold does not count |
+| `cost` | restore, steps and commit of a pass with a restore: median, 95th percentile, largest |
+| `falls` | ways into the delayed mode (costs, three failed guesses, a second resync) |
+
+## The clock
+
+Every number is the next tick, as `Session::tick()` counts.
+
+    clock      passes a tick a field, at the relay's rate (0.1 % faster or slower), and runs on when SEALED is late
+    own pads   for tick clock + d, decided once as the clock passes and kept for the guesses (d: the input delay)
+    picture    clock + p, at most 15 past the confirmed tick, never past a hold, never back
+
+- With `p = d` an own press runs in the pass that read it. With `p = 0` nothing is guessed: the delayed mode. There the
+  picture stays behind the clock, so that one and a half ticks wait for it as in `PaceController`. A tick that comes late all
+  the same puts it back by just that much, at most 3 ticks, and it comes nearer again slowly. So the picture is as smooth as
+  without rollback. A press waits `d` ticks and this distance; its pad has left earlier by about as much.
+- `p` moves by a tick in eight, so the world runs at 9/8 or 7/8 for a moment and neither jumps nor stands. From 0 it takes
+  0.7 s to a delay of 5, 0.9 s to 7, 1.2 s to 9, 1.9 s to 14.
+- `p` is the smallest of the delay, what the machine can afford and 15. It is 0 for an observer and while the confirmed
+  state itself is at a hold.
+- A sealed tick is confirmed in the pass it comes in, up to where the picture is.
+- The clock's place is the median arrival of the last second. Three quarters of a tick wait on the average as a pass begins,
+  half as much as in `PaceController`. A stall does not move it, and neither does the burst after it.
+- Without SEALED the clock runs 30 ticks on and waits then. The pads are at most 45 ticks past the newest sealed one.
+- When it is wrong by a tick for half a second it takes one more or waits one. Far off, it takes or waits all at once.
+- DELAY counts as the clock passes its tick, or at once if it has. The lead of the pads grows at once and falls by a tick
+  in eight, so no pad is left out and none is sent twice. A button that was down in a pass without a pad goes with the next,
+  if that comes within 8 ticks. While the clock stands (before the first sealed ticks, in a long stall, waiting for a relay
+  that stood) older presses are dropped: together they would be a chord nobody pressed.
+- `starved()`, `drained()`, `level()` are for the link's log lines and mean what they mean without rollback: ticks that were
+  not there when the clock passed them, ticks it was moved forward by, and the sealed ones waiting as a pass begins.
+
+### Holds
+
+The caller asks `next_guess(hold)` before every guessed step, with the hold of the state the last step left. At a hold the
+picture stands, the clock comes nearer, and `p` is what is left of the distance: after it the picture goes on from there.
+
+Two moments do take the picture back, and both are meant: a re-run that finds a hold earlier than the guess before it, and
+a guessed step that threw.
+
+### What the machine can afford
+
+    budget  the smaller of 8 ms and 60 % of the display's frame time
+    p       at most (budget - restore - commit - step) / step, medians of the last 300 steps
+
+A step and a commit are measured in the delayed mode as well. The restore is kept as a share of the commit beside it: its
+milliseconds from the slow moment that ended the guesses would bar the way back. The limit rises only with a fifth of a
+guess to spare. When 95 of 100 passes do not stay below 90 % of the frame time it falls by one, and rises again by one per
+30 s in which one more would fit. Below 3 for 5 s is the delayed mode. At least 4 for 30 s is the way back, then for 60 s,
+120 s and so on up to ten minutes.
+
+Three failed guesses in a minute, or a second resync in a stage, end the guesses until the next stage.
+
+### Without rollback
+
+`Frontier(false)` is today's clock and today's pads: `PaceController`, the pads of a tick as it runs, a longer delay repeats
+the last sample, a shorter one skips. The test compares it with the rules of `Session` step for step over 200 random runs
+with stalls, joins and DELAY events. So the session can use one path for both.
+
+`Frontier(true)` with `p = 0` is not the same: its clock runs on in a stall, and its pads leave earlier.
+
+## Measured
+
+`online_frontier_tests --table`, on a made-up link: a relay that seals a tick a field and fills a late pad, 2 ms of jitter
+each way, a lost message costs a round trip and three fields and holds back what follows it. Two minutes a row, the same
+delay for both. Late: own pads that came after their tick was sealed.
+
+| Round trip, delay | loss | own press, without rollback | with: median, 95 % | guesses | picture stood | late, without | late, with |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 20 ms, 3 | 0 | 50 ms | 0, 0 | 3 | 0 | 0 % | 0 % |
+| 40 ms, 5 | 0 | 83 ms | 0, 0 | 5 | 0 | 0 % | 0 % |
+| 80 ms, 7 | 0 | 117 ms | 0, 0 | 7 | 0 | 0 % | 0 % |
+| 120 ms, 9 | 0 | 150 ms | 0, 0 | 9 | 0 | 0 % | 0 % |
+| 200 ms, 14 | 0 | 233 ms | 0, 0 | 14 | 0 | 0 to 35 % | 0 % |
+| 40 ms, 5 | 1 % | 83 ms | 0, 0 | 5, at most 11 | 0 | 8 to 34 % | 4 % |
+| 80 ms, 7 | 1 % | 117 ms | 0, 0 | 7, at most 15 | 0 | 13 to 51 % | 7 % |
+| 120 ms, 9 | 1 % | 150 ms | 0, 0 | 9, at most 15 | 2 to 4 % | 17 to 68 % | 9 to 10 % |
+| 200 ms, 14 | 1 % | 233 ms | 0, 118 to 134 ms | 14, at most 15 | 9 to 10 % | 31 to 100 % | 14 % |
+
+The range is over displays of 59.94, 60.000 and 144 Hz. Without rollback the clock falls behind in every stall and comes
+back slowly, which is most of its late pads. A model is no network: a real link and the relay's choice of the delay are
+for the scenarios.
+
+The place of the clock, 64 rows (four links, four displays, 2 and 8 ms of jitter, with and without loss, uneven passes):
+
+| Ticks waiting on the average | rows with more late pads than without rollback |
+| --- | --- |
+| 1.5, as `PaceController` | 22 |
+| 1.0 | 0 |
+| 0.75 | 0 |
+| 0.5 | 0 |
+
+An earlier clock costs up to one guess more per tick.
+
+Where nothing is guessed, a delay of 7, no loss, two minutes, the mean of three runs. Ticks without a picture of their own,
+without rollback -> with it at `p = 0`:
+
+| Jitter each way | 59.94 passes a second | 60.000 | 144 |
+| --- | --- | --- | --- |
+| 2 ms | 8.8 -> 0 % | 0 -> 0 % | 0 -> 0 % |
+| 8 ms | 9.7 -> 0 % | 0 -> 0 % | 0 -> 0 % |
+| 20 ms | 0.7 -> 0.1 % | 0 -> 0 % | 0 -> 0 % |
+| 30 ms | 11.4 -> 0 % | 0 -> 0 % | 0 -> 0 % |
+| 40 ms | 7.4 -> 0 % | 0.1 -> 0 % | 0 -> 0 % |
+| 2 ms, `SEALED` in pairs | 0 -> 0 % | 0 -> 0 % | 0 -> 0 % |
+| 2 ms, in threes | 28.3 -> 0 % | 0 -> 0 % | 0 -> 0 % |
+
+(59.94: passes exactly in step with the ticks, which no display has for long.) No picture came more than a pass late in any
+row. An own press takes at most a tick longer than without rollback, and two where the sealed ticks come in pairs or threes.
+
+## Rules for the caller
+
+- The order of a pass is in the head of `frontier.hpp`. The own pads go out before the sealed ticks run.
+- `restored()` before `confirm()` whenever `guessing()`: a sealed tick on a guess throws.
+- `delay_event` as soon as the SEALED came, not when its tick runs. It may come before the own JOIN has run.
+- The own JOIN: `join()` while its tick is `confirmed()`, before `confirm()`.
+- LEAD_FROM: restore, then `shown_own(confirmed())` are the pads for the ticks the picture has shown. They end where the last
+  pass left it, so at a hold it stands at.
+- A resync, a load: `begin()` anew, with `goes_on` when the same ticks go on: a DELAY told for one of the ticks still in hand
+  counts then. In another instance it must not. The measured costs and the counts of the log line stay.
+- `cost().resynced()` only for a resync that came while `p` was above 0; `cost().new_stage()` at every stage.

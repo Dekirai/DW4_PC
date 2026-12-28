@@ -3,6 +3,7 @@
 #include "dw4/igb_document.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -166,7 +167,9 @@ ResourceCatalog read_resource_catalog(const IgbDocument& document) {
 }
 
 MountedResources MountedResources::open(const std::filesystem::path& root) {
+    static std::atomic<std::uint32_t> mounts{0}; // (the figures' thread opens one of its own)
     MountedResources result;
+    result.mount_ = ++mounts;
     if (std::filesystem::is_regular_file(root)) {
         // A disc image: the catalog and the AFS archives are files of its FST.
         const auto disc = DiscImage::open(root);

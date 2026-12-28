@@ -1,6 +1,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/game_options.hpp"
 #include "dw4/engine/quick_menus.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/text_fixes.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
@@ -107,7 +108,8 @@ std::string game_text_utf8(std::string_view text) {
 void TextCtlManager::load_fonts(Engine& engine) {
     if (!fonts_.empty()) return;
     try {
-        font_document_ = std::make_shared<const IgbDocument>(read_igb_document(engine.resources().read("bectext.igb")));
+        // (The store's; the pointer owns nothing: Engine::store_roots names it.)
+        font_document_ = std::shared_ptr<const IgbDocument>(std::shared_ptr<const void>(), engine.acquire_document("bectext.igb").get());
     } catch (const std::exception& error) {
         engine.note(std::string("font bectext.igb: ") + error.what());
         return;
@@ -401,10 +403,10 @@ std::u16string TextCtlManager::display_text(Engine& engine, const Line& line, co
             return path && *path ? std::fopen(path, "ab") : nullptr;
         }();
         if (!log) return;
-        static std::set<std::u16string> seen;
+        static std::set<std::u16string, std::less<std::u16string>, HostAlloc<std::u16string>> seen;
         if (!std::any_of(english.begin(), english.end(), [](char16_t c) { return (c >= u'A' && c <= u'Z') || (c >= u'a' && c <= u'z'); }))
             return; // numbers, markers, names of digits: nothing to translate
-        if (!seen.insert(english).second) return;
+        DW4_ON_HOST_HEAP(if (!seen.insert(english).second) return) // (process-wide: host memory in a rollback build)
         const std::string line_text = (id.empty() ? std::string("-") : id) + "\t" + line.layer + "/" + line.name + "\t" + reason + "\t" +
                                       i18n::encode_tokens(english) + "\n";
         std::fwrite(line_text.data(), 1, line_text.size(), log);
@@ -449,7 +451,10 @@ bool TextCtlManager::fix_shown(Engine& engine, Line& line, const std::u16string&
 
 void TextCtlManager::set_option_values(Engine& engine, std::vector<std::string> values) {
     if (option_values_ == values) return;
-    option_values_ = std::move(values);
+    DW4_ENGINE_WRITE(engine);
+    // The host creates the rows. The vector and any long labels in it must
+    // both survive the same restores as the lines that display them.
+    option_values_ = cross_in(values);
     for (auto& line : lines_) {
         if (!line.text || (line.layer != "STWINFONT14" && line.layer != "TITLEFONT01")) continue;
         bool value_only;

@@ -323,7 +323,7 @@ void HudResults::drop() {
     open_ = false;
     shapes_.reset();
     texts_.reset();
-    font_ = nullptr;
+    font_ = {};
 }
 
 void HudResults::offer(const RunResult& result, double now) {
@@ -590,9 +590,9 @@ ResultsLayout results_layout(const RunResult& result, bool clock, const ResultsP
 // ---- Its two meshes
 
 void HudResults::build(const engine::Engine& engine, const engine::FontImage& font) {
-    if (shapes_ && font_ == &font && binding_ == font.binding.get()) return;
-    font_ = &font;
-    binding_ = font.binding.get();
+    if (shapes_ && font_ == AddressKey(&font) && binding_ == AddressKey(font.binding.get())) return;
+    font_ = AddressKey(&font);
+    binding_ = AddressKey(font.binding.get());
     const float unit = capital_height(font);
     const auto layout = results_layout(*result_, clock_, look_, [&](std::string_view text, bool translate) {
         std::u16string wide;

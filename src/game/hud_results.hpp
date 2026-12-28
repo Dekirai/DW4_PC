@@ -11,6 +11,7 @@
 //
 // Three parts, so that each is tested alone: when it stands (ResultsScene and
 // HudResults::step), what stands where (results_layout), and its two meshes.
+#include "address_key.hpp"
 #include "game_font.hpp"
 #include "hud_insert.hpp"
 #include "hud_zones.hpp"
@@ -194,8 +195,7 @@ private:
     // The two meshes (the renderer keys them by address and serial, so each
     // uploads once), and the HUD's own placement they take.
     std::unique_ptr<engine::GeometryData> shapes_, texts_;
-    const engine::FontImage* font_ = nullptr;
-    const engine::Attribute* binding_ = nullptr;
+    AddressKey font_, binding_;
     std::optional<engine::DrawItem> anchor_;
     bool previewed_ = false; // DW4_RESULTS_PREVIEW: offered since the control came
 };

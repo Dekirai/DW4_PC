@@ -11,6 +11,7 @@
 #include "dw4/engine/gear_set.hpp"
 #include "dw4/engine/random.hpp"
 #include "dw4/engine/text_fixes.hpp"
+#include "dw4/engine/store_roots.hpp"
 #include "dw4/motion.hpp"
 #include "dw4/sfp.hpp"
 #include "dw4/sndf.hpp"
@@ -398,7 +399,10 @@ public:
     // machine plays; the sound effects a member's own window or scene started
     // (inside its scope) are heard only on that member's machine. -1 (offline):
     // every sound plays.
-    void set_listener_slot(int slot) { listener_slot_ = slot; }
+    void set_listener_slot(int slot) {
+        DW4_OBJECT_ENTRY(sound);
+        listener_slot_ = slot;
+    }
     // Whether this machine's output plays a sound of `owner` (the member
     // whose own window or scene started it, -1 the instance's): every sound
     // offline, online the instance's and the listener's own (render's filter).
@@ -423,8 +427,14 @@ public:
         int owner = -1;
         bool heard{};
     };
-    void keep_output_sounds(bool keep) { keep_output_ = keep; }
-    std::vector<OutputSound> take_output_sounds() { return std::exchange(output_sounds_, {}); }
+    void keep_output_sounds(bool keep) {
+        DW4_OBJECT_ENTRY(sound);
+        keep_output_ = keep;
+    }
+    std::vector<OutputSound> take_output_sounds() {
+        DW4_OBJECT_ENTRY(sound);
+        return cross_out(output_sounds_);
+    }
     // Far sounds (sound_origins.cpp, SEAMLESS.md 5.3): online outside the hub
     // stages a sound effect or voice with a source in the stage plays on this
     // machine only while its source is in this machine's picture (a margin at
@@ -606,6 +616,15 @@ public:
     void read_disc(std::uint64_t offset, std::uint32_t sectors) { cri_.load(offset, sectors); }
     std::uint64_t archive_offset(Engine& engine, unsigned archive) const { return disc_extent(engine, archive, ~0u).first; }
 
+    // ---- The host stores (dw4/engine/sound_store.hpp, docs/ROLLBACK_D2.md).
+    // The banks and stream files the sound names now, the game's driver's and
+    // the audio copy's too. With the host heap open: the lists are the host's.
+    void store_roots(StoreRoots& roots) const;
+    // Whether something may have lost its last name here since the last sweep:
+    // an engine outside the arena looks at the end of its step.
+    bool stores_moved() const { return stores_moved_; }
+    void set_stores_moved(bool moved) { stores_moved_ = moved; }
+
 private:
     // The SNDF's AX-frame sequencer (802A8F7C, an AX callback) up to the
     // frame's world time and, with `frame`, the entries' fades of the Cri
@@ -645,7 +664,7 @@ private:
     // A loaded sfp bank with its samples decoded once.
     struct SeBank {
         std::string name; // lower-case file name
-        std::shared_ptr<sndf::BankData> data;
+        sndf::BankRef data;
         bool common{};
     };
     // One of the Cri SE list's 48 sfp entries (802F66C8: 8031C99C(sound, -1)
@@ -781,7 +800,8 @@ private:
     std::pair<std::uint64_t, std::uint32_t> disc_extent(Engine& engine, unsigned archive, unsigned entry) const;
     void trace_cri(Engine& engine, int inflight_before, std::int64_t done_before, const std::array<bool, CriStreams::kSlots>& playing_before);
     void play_movie(Engine& engine, const Ram& ram, const std::string& name);
-    void add_bank(Engine& engine, const ObjectView& data, bool common);
+    // `file`: where the bank's document came from (the store's key).
+    void add_bank(Engine& engine, const SourceKey& file, const ObjectView& data, bool common);
     // _common/sbiallse.igb's banks (allse.sfp is the SNDF's bank 0), loaded
     // once at boot by the original (802F902C).
     void load_common_banks(Engine& engine);
@@ -797,6 +817,9 @@ private:
     // opened and decoded up to `frames` source frames (a save state's and a
     // tick state's streams; none for an empty or unreadable file).
     void open_decoder(Engine& engine, Stream& stream, std::uint64_t frames);
+    // The stream has no decoder any more; its file may go.
+    void drop_decoder(Stream& stream);
+    bool stores_moved_{};
     std::vector<std::unique_ptr<Ram>> rams_;
     std::map<std::string, SoundData, std::less<>> sounds_;
     std::vector<std::string> files_;
@@ -1097,10 +1120,11 @@ private:
     // alone: the position + 200 up), for the union pass and the picture.
     std::array<std::optional<Vec3f>, 4> player_lights_{};
     std::uint8_t player_cameras_{};
-    bool active() const { return shader_ && light_.has_value() && !casters_.empty() && !receivers_.empty(); }
-    Mat4 light_view() const; // only while active()
+    // With `light`: light_, or for a picture with per-slot cameras its camera's.
+    bool active(const std::optional<Vec3f>& light) const { return shader_ && light.has_value() && !casters_.empty() && !receivers_.empty(); }
+    Mat4 light_view(const Vec3f& light) const;
     Mat4 light_projection() const;
-    void traverse(const TraversalContext& context, std::vector<DrawItem>* casters, std::vector<DrawItem>* receivers);
+    void traverse(const TraversalContext& context, const Vec3f& light, std::vector<DrawItem>* casters, std::vector<DrawItem>* receivers);
 };
 
 // bePoint01 (80312A70): PLAYERPOINT generation groups and point matrices.
@@ -1114,7 +1138,10 @@ public:
     bool command(Engine& engine, Ram& ram, std::string_view command, Packet& packet) override;
     std::optional<Mat4> point_matrix(int group, int player) const;
     std::int32_t point_no() const { return point_no_; }
-    void set_point_no(std::int32_t value) { point_no_ = value; }
+    void set_point_no(std::int32_t value) {
+        DW4_OBJECT_ENTRY(write);
+        point_no_ = value;
+    }
 
 private:
     std::vector<std::unique_ptr<Ram>> rams_;
@@ -1151,6 +1178,7 @@ public:
         return std::nullopt;
     }
     void set_child_hit(std::string_view name, bool on) {
+        DW4_OBJECT_ENTRY(write);
         for (const auto& child : children_)
             if (child->info_name == name) world_.set_group_enabled(child->group, on);
     }
@@ -1266,7 +1294,7 @@ struct ComposedGlyph {
     int rows;             // shift_down: rows moved down; rotate_up: rows moved back up (in 512ths of the atlas)
     float u, v;           // the new cell's corner (normalized; unused for aliases)
 };
-const std::vector<ComposedGlyph>& composed_glyphs();
+const std::vector<ComposedGlyph, HostAlloc<ComposedGlyph>>& composed_glyphs(); // (a process-wide table)
 void add_composed_glyphs(FontImage& font);
 // The font a translation is laid out with (presentation only): the game
 // font's metrics plus the composed glyphs, and Ä Ö Ü ä ö ü ß raised by one
@@ -1307,7 +1335,8 @@ public:
     // The document of the fonts (bectext.igb), null before it is read: the
     // host's texture pack streaming scans it with the stage's documents
     // (presentation only).
-    std::shared_ptr<const IgbDocument> font_document() const { return font_document_; }
+    // (By reference: a copy counts in the engine's memory, a host write in an arena session.)
+    const std::shared_ptr<const IgbDocument>& font_document() const { return font_document_; }
     // The text line whose node holds a laid-out geometry (its layer, line
     // name and alignment, 0 left, 1 right, 2 center), nullopt for none: the
     // host's controller prompts pick a player's pictures by it and keep the
@@ -2585,8 +2614,6 @@ public:
         // first traversal (801D13DC allocates identities).
         ActorPose traversed;
         std::int64_t traversed_time = -1; // the world time of that traversal (traces)
-        ActorPose peek;                   // peek_pose's picture (no game state)
-        std::vector<Mat4> peek_locals;
     };
     // The actor's pose at `world_time` for the scene traversal: it evaluates
     // the combiner as 801D0C14 does (its update retires finished fades, its
@@ -2598,11 +2625,13 @@ public:
     // touching the combiner, the pose or the combiner caches; a state not
     // evaluated yet shows as the combiner update would restart it now (on a
     // copy), so the margin holds its first picture until the first traversal.
-    const ActorPose* peek_pose(const Node& actor, std::int64_t world_time);
+    // Such a pose lies in the pictures' memory, good until the next call for
+    // the same model.
+    const ActorPose* peek_pose(const Node& actor, std::int64_t world_time, PictureCache& pictures);
     // The bone locals peek_pose's pose of `actor` has at `world_time`, in its
     // database's skeleton (read only for the game as peek_pose is; valid until
     // the next evaluation); nullptr without an action or a clip.
-    const std::vector<Mat4>* peek_locals(const Node& actor, std::int64_t world_time);
+    const std::vector<Mat4>* peek_locals(const Node& actor, std::int64_t world_time, PictureCache& pictures);
     // GETAPPEARANCELIST (802F1870): the action of a model (its igActor nodes
     // and animation database with the skeleton).
     const ActionRam* find(std::string_view name, int index) const;

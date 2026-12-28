@@ -150,14 +150,14 @@ private:
     int key_skip_until_ = -1;    // a key item out of reach is left to the ExploreBot until
     int lab_target_ = -1;        // the form the open Digi-Lab is asked for (evolve:<n>)
     bool lab_leaving_ = false;   // Exit was chosen in the lab menu
-    const void* foe_ = nullptr;  // the enemy fought outside the ExploreBot
+    AddressMark foe_;            // the enemy fought outside the ExploreBot
     int foe_since_{}, foe_hp_{}; // since when without losing HP, its HP then
     int foe_seen_ = -1000;       // the last frame a foe was fought
-    std::map<const void*, int> foe_left_; // enemies left alone until
-    std::map<const void*, std::pair<std::uint32_t, int>> omen_seen_; // a boss fight's omen markers: sequence serial, first frame
-    const void* target_ = nullptr; // the model a talk/strike step walks to
+    std::map<AddressMark, int> foe_left_; // enemies left alone until
+    std::map<AddressMark, std::pair<std::uint32_t, int>> omen_seen_; // a boss fight's omen markers: sequence serial, first frame
+    AddressMark target_;           // the model a talk/strike step walks to
     int target_since_{};          // since when (not reached)
-    std::map<const void*, int> target_skip_; // "#*" targets not reached, left alone until
+    std::map<AddressMark, int> target_skip_; // "#*" targets not reached, left alone until
     std::map<std::pair<std::string, int>, int> place_visits_; // arrivals per (stage, player point)
     std::string maze_goal_;      // the exit a swept maze floor is left by
     std::map<std::pair<std::string, int>, std::size_t> swept_; // maze places swept, with the flags then
@@ -191,7 +191,7 @@ private:
         int frame = -1, prev_frame = -1;
         engine::Vec3f at{}, prev{};
     };
-    std::map<std::pair<const void*, int>, BoxSeen> boxes_seen_; // attack boxes' world centres (their motion)
+    std::map<std::pair<AddressMark, int>, BoxSeen> boxes_seen_; // attack boxes' world centres (their motion)
     bool blow_shot_ = false;     // the blow blow_due found last is a shot in flight
     bool blow_effect_ = false;   // ... or a box of an effect (no enemy's own body: a turret's shell or beam)
     std::set<std::string> hurting_effects_; // effect models seen with an enemy attack box (blow_due: shots still queued)
@@ -218,7 +218,7 @@ private:
     int panel_ready_at_ = -100000; // the panel's FIRE wait after the last pick runs out (survive)
     int last_hp_ = -1;           // player 1's HP in the last frame (survive)
     int big_hit_ = 0, big_hit_at_ = -100000; // the biggest blow taken lately, when
-    const void* focus_seen_ = nullptr; // a boss fight's focus in the last frame (BossFight::lead) ...
+    AddressMark focus_seen_;           // a boss fight's focus in the last frame (BossFight::lead) ...
     engine::Vec3f focus_at_{};   // ... where it stood ...
     int focus_frame_ = -1;       // ... and when
     engine::Vec3f lane_at_{};    // a flying boss's middle in the last frame (lane_step: its flight's direction)

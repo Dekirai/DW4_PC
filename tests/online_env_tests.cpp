@@ -64,6 +64,10 @@ void every_name_classified() {
         check(forbidden.contains(name), std::string(name) + " locks the online start");
     check(env_listed("DW4_TRACE_FINGERPRINT", online_allowed_env()) && allowed.contains("DW4_NO_ERROR_BOX") && allowed.contains("DW4_RENDER"),
           "the hidden test runs' switches stay allowed");
+    // The pad recorder (SEAMLESS.md 6.13.9) only writes a file: a normal online
+    // game may record; the pad replay changes what is stepped and stays locked.
+    check(env_listed("DW4_PAD_LOG", online_allowed_env()) && !forbidden.contains("DW4_PAD_LOG"), "the pad recorder is allowed online");
+    check(forbidden.contains("DW4_PAD_REPLAY"), "DW4_PAD_REPLAY locks the online start");
 }
 
 std::map<std::string, std::string> fake_env;

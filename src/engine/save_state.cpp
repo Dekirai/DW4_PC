@@ -477,12 +477,33 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
 std::uint32_t snapshot_version() { return kSnapshotVersion; }
 std::uint32_t online_layout_version() { return kSnapshotVersion; }
 
+namespace {
+// The snapshot for a writing archive (serialize_snapshot serves both
+// directions): a copy.
+StageSnapshot for_writing(const StageSnapshot& snapshot) {
+#if defined(DW4_ROLLBACK_ARENA)
+    // Without a share in the system and sound objects. A share is a count that
+    // lies in the engine's state, and the host asks for the bytes between two
+    // steps, where it must not write that state (docs/ROLLBACK_D1.md). The
+    // caller's snapshot outlives the copy and keeps both.
+    StageSnapshot copy;
+    static_cast<SnapshotValues&>(copy) = snapshot;
+    const std::shared_ptr<const void> nobody;
+    copy.system = std::shared_ptr<const void>(nobody, snapshot.system.get());
+    copy.sound = std::shared_ptr<const void>(nobody, snapshot.sound.get());
+    return copy;
+#else
+    return snapshot;
+#endif
+}
+} // namespace
+
 std::vector<std::uint8_t> encode_snapshot_as(const StageSnapshot& snapshot, std::uint32_t version) {
     if (version > kSnapshotVersion || version < kOldestLoadableSnapshot) throw std::runtime_error("no such snapshot version");
     std::vector<std::uint8_t> out;
     StateArchive archive(out);
     archive.set_version(version);
-    auto copy = snapshot;
+    auto copy = for_writing(snapshot);
     serialize_snapshot(archive, copy);
     return out;
 }
@@ -491,7 +512,7 @@ std::vector<std::uint8_t> encode_snapshot(const StageSnapshot& snapshot, Snapsho
     std::vector<std::uint8_t> out;
     StateArchive archive(out);
     archive.canonical_floats(form == SnapshotForm::canonical);
-    auto copy = snapshot;
+    auto copy = for_writing(snapshot);
     serialize_snapshot(archive, copy, form);
     return out;
 }

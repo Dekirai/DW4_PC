@@ -1,5 +1,6 @@
 #include "test_path.hpp"
 #include "dw4/sim_math.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -756,6 +757,20 @@ void ExploreBot::note_explosions(engine::Engine& engine, const engine::ModelCtrl
 // enemies to fight.)
 constexpr float kSandFightMargin = 90.0f;
 
+void switch_wall(engine::HitLandManager& hitland, std::string_view name, bool on) {
+#if defined(DW4_ROLLBACK_ARENA)
+    const rollback::EntryScope write(rollback::home_of(&hitland), "switch_wall", rollback::EntryKind::write);
+#endif
+    hitland.set_child_hit(name, on);
+}
+
+const engine::ModelCtrlManager::ModelRam* marked_model(const engine::ModelCtrlManager& models, const AddressMark& mark) {
+    if (!mark) return nullptr;
+    for (const auto& e : models.rams())
+        if (mark == e.get()) return e.get();
+    return nullptr;
+}
+
 bool perilous_floor(engine::Engine& engine, const engine::Vec3f& p) {
     auto* mats = engine.get<engine::MatCtrlManager>();
     if (!mats) return false;
@@ -1273,7 +1288,7 @@ bool ExploreBot::hop_step(engine::Engine& engine, const engine::ModelCtrlManager
 }
 
 void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, const std::string& goal, int frame) {
-    const void* previous = target_;
+    const AddressMark previous = target_;
     const std::string previous_mat = target_mat_;
     planned_ = frame;
     route_.clear();
@@ -1363,7 +1378,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
         engine::HitLandManager& hitland;
         std::vector<std::pair<std::string, bool>> saved;
         ~MatWalls() {
-            for (auto it = saved.rbegin(); it != saved.rend(); ++it) hitland.set_child_hit(it->first, it->second);
+            for (auto it = saved.rbegin(); it != saved.rend(); ++it) switch_wall(hitland, it->first, it->second);
         }
     } mat_walls{*hitland, {}};
     for (const auto& box : boxes) {
@@ -1388,7 +1403,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                 const auto& triangles = world.triangles();
                 std::vector<char> before(triangles.size());
                 for (std::size_t i = 0; i < triangles.size(); ++i) before[i] = world.group_enabled(triangles[i].group) ? 1 : 0;
-                hitland->set_child_hit(name, false);
+                switch_wall(*hitland, name, false);
                 for (std::size_t i = 0; i < triangles.size(); ++i) {
                     if ((world.group_enabled(triangles[i].group) ? 1 : 0) == before[i]) continue;
                     found.found = true;
@@ -1397,7 +1412,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                         found.hi = {std::max(found.hi.x, v.x), std::max(found.hi.y, v.y), std::max(found.hi.z, v.z)};
                     }
                 }
-                hitland->set_child_hit(name, true);
+                switch_wall(*hitland, name, true);
                 it = child_boxes_.emplace(name, found).first;
             }
             const auto& wall = it->second;
@@ -1405,7 +1420,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
             // A wall within reach of the mat is met while standing in it.
             if (wall.hi.x >= box.min.x - 5.0f && wall.lo.x <= box.max.x + 5.0f && wall.hi.z >= box.min.z - 5.0f && wall.lo.z <= box.max.z + 5.0f)
                 continue;
-            hitland->set_child_hit(name, false);
+            switch_wall(*hitland, name, false);
             mat_walls.saved.push_back({name, true});
         }
     }
@@ -1556,8 +1571,8 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
                     // (A post whose swing reaches other turrets too strikes them at once.)
                     for (const auto& [other, shots] : shots_)
                         if (other != &e && !shots.empty()) {
-                            const auto* o = static_cast<const engine::ModelCtrlManager::ModelRam*>(other);
-                            if (o->generated && o->hp > 0 && o->node && body_gap(*o, *q) <= 8.0f && swing_meets(q->y, *o)) cost -= 20.0f;
+                            const auto* o = marked_model(*models, other);
+                            if (o && o->generated && o->hp > 0 && o->node && body_gap(*o, *q) <= 8.0f && swing_meets(q->y, *o)) cost -= 20.0f;
                         }
                 } else {
                     cost += 2.0f * flat(*q, at);
@@ -1749,7 +1764,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
         const auto& p = platforms_[std::size_t(ride)];
         return land.found && land.info == p.info && land.child == p.child;
     };
-    std::set<const void*> off_ride;
+    std::set<AddressMark> off_ride;
     // The objective's gimmicks (set_wanted), without the test cheats: one not
     // used yet that a route reaches is gone for first; for one that no route
     // reaches the way is opened first. (Three of the seven stag0301 levers
@@ -2229,8 +2244,8 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
             // behind it.
             if (kind == Gimmick::strike && !engine.cheats().one_hit && !engine.cheats().god)
                 if (const auto shield = shields_.find(e.get()); shield != shields_.end()) {
-                    const auto* turret = static_cast<const engine::ModelCtrlManager::ModelRam*>(shield->second);
-                    if (turret->generated && turret->hp > 0) continue;
+                    const auto* turret = marked_model(*models, shield->second);
+                    if (turret && turret->generated && turret->hp > 0) continue;
                 }
             // DW4_TRACE_GIMMICK=<prefix> (research): why such a gimmick is or
             // is not picked, a few plans every five seconds.
@@ -2426,7 +2441,7 @@ void ExploreBot::plan(engine::Engine& engine, const engine::ModelCtrlManager::Mo
         // Nor turrets whose posts were given up for the stage: one may stand
         // in the only way on (its body filling it), so the stage is not done
         // without it (from now on its walk to the post counts a quarter).
-        for (const void* turret : unreached_) {
+        for (const AddressMark& turret : unreached_) {
             unkillable_.erase(turret);
             unreachable_.erase(turret);
             fruitless_runs_.erase(turret);
@@ -2503,7 +2518,7 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
         alive_generation_ = models->rams_generation();
     }
     const auto& alive = alive_;
-    const auto is_alive = [&](const void* p) { return std::binary_search(alive.begin(), alive.end(), p); };
+    const auto is_alive = [&](const AddressMark& p) { return std::binary_search(alive.begin(), alive.end(), p); };
     const auto dead = [&](const auto& entry) { return !is_alive(entry.first); };
     std::erase_if(shots_, dead);
     std::erase_if(standing_, dead);
@@ -2511,7 +2526,7 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
     std::erase_if(turret_band_, dead);
     for (auto& [key, cell] : fire_cells_)
         if (cell.shooter && !is_alive(cell.shooter)) cell.shooter = nullptr;
-    std::map<const void*, std::pair<engine::Vec3f, const void*>> live;
+    std::map<AddressMark, std::pair<engine::Vec3f, AddressMark>> live;
     for (const auto& e : models->rams()) {
         if (!e->generated || !e->node || e->is_player) continue;
         const auto at = position_of(*e);
@@ -2591,7 +2606,7 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
         phase.seq = e->seq_name;
         phase.start = frame;
     }
-    std::map<const void*, std::pair<engine::Vec3f, const void*>> steady;
+    std::map<AddressMark, std::pair<engine::Vec3f, AddressMark>> steady;
     for (const auto& e : models->rams()) {
         if (!e->generated || !e->node || e->is_player) continue;
         const auto at = position_of(*e);
@@ -2633,8 +2648,8 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
         const auto me = position_of(*me_ram);
         // (The flights that ended this frame raise the turrets' ranges only
         // after all of them are judged: the same in any order.)
-        std::vector<std::pair<const void*, int>> flights;
-        const auto ended_at = [&](const engine::Vec3f& end, const void* shooter, int age) {
+        std::vector<std::pair<AddressMark, int>> flights;
+        const auto ended_at = [&](const engine::Vec3f& end, const AddressMark& shooter, int age) {
             // (Only a shot cut short counts: one at the end of its flight
             // may end next to anything, stag0204's corridor rocks among
             // them. A turret's longest flight so far is its shots' range.)
@@ -2648,8 +2663,9 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
                 if (g->category == "ENEMY" || g->category == "ITEM" || g->category == "PLAYER") continue;
                 if (body_gap(*g, end) > 6.0f || end.y < body_bottom(*g) - 6.0f || end.y > body_top(*g) + 6.0f) continue;
                 if (std::getenv("DW4_TRACE_EXPLORE") && !shields_.count(g.get()))
-                    std::printf("[%d] explore: %s#%d stops the shots of %s (%.0f,%.0f,%.0f)\n", frame, g->info_name.c_str(), g->index,
-                                static_cast<const engine::ModelCtrlManager::ModelRam*>(shooter)->info_name.c_str(), end.x, end.y, end.z);
+                    if (const auto* turret = marked_model(*models, shooter))
+                        std::printf("[%d] explore: %s#%d stops the shots of %s (%.0f,%.0f,%.0f)\n", frame, g->info_name.c_str(), g->index,
+                                    turret->info_name.c_str(), end.x, end.y, end.z);
                 shields_[g.get()] = shooter;
             }
         };
@@ -2657,8 +2673,8 @@ void ExploreBot::track_fire(engine::Engine& engine, int frame) {
             if (!is_alive(last.second)) continue;
             const auto now = steady.find(shot);
             if (now != steady.end() && flat(now->second.first, last.first) <= 20.0f) continue;
-            const auto* e = static_cast<const engine::ModelCtrlManager::ModelRam*>(shot);
-            const bool erasing = is_alive(shot) && e->generated && e->node && e->seq_name.rfind("SQ_ERAS", 0) == 0;
+            const auto* e = marked_model(*models, shot);
+            const bool erasing = e && e->generated && e->node && e->seq_name.rfind("SQ_ERAS", 0) == 0;
             const auto born = shot_born_.find(shot);
             // (A RAM a new shot took this frame: that shot's birth, the old one's age unknown.)
             const int age = born != shot_born_.end() && born->second != frame ? frame - born->second : -1;
@@ -2887,7 +2903,7 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
             // run: GENE-25 and GENE-28 never cleared). Not with the one-hit
             // cheat (the recorded runs keep their path).
             if (!engine.cheats().one_hit && e->category == "ENEMY") {
-                const void* key = e.get();
+                const AddressMark key = e.get();
                 if (!e->generated || !e->node || e->hp <= 0) {
                     vanished_.insert(key);
                 } else if (vanished_.erase(key)) {
@@ -3189,13 +3205,13 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
     std::optional<engine::Vec3f> fire_entry;
     if ((flat(aim, me) > close || climbing) && next_ < route_.size() && !airborne && player.control_enabled && frame >= fire_go_until_ &&
         !fire_cells_.empty() && !in_fire(me, frame)) {
-        std::map<const void*, std::pair<float, float>> turrets; // turret -> heights of its fire
+        std::map<AddressMark, std::pair<float, float>> turrets; // turret -> heights of its fire
         auto front = [&](const engine::Vec3f& p) {
             for (const auto& [turret, band] : turrets) {
                 const auto stand = standing_.find(turret);
                 if (stand == standing_.end() || p.y < band.first || p.y > band.second) continue;
-                const auto* model = static_cast<const engine::ModelCtrlManager::ModelRam*>(turret);
-                if (!model->node || flat(p, stand->second.first) >= 25.0f) continue;
+                const auto* model = models ? marked_model(*models, turret) : nullptr;
+                if (!model || !model->node || flat(p, stand->second.first) >= 25.0f) continue;
                 const auto& m = model->node->matrix;
                 if ((p.x - stand->second.first.x) * m(2, 0) + (p.z - stand->second.first.z) * m(2, 2) > 0.0f) return true;
             }
@@ -3288,8 +3304,8 @@ ExploreBot::Decision ExploreBot::update(engine::Engine& engine, const engine::Mo
                 if (const auto ph = phases_.find(turret); ph != phases_.end() && !ph->second.fire_seq.empty() && !ph->second.offsets.empty() &&
                                                           ph->second.length > ph->second.offsets.back()) {
                     phased = true;
-                    const auto* model = static_cast<const engine::ModelCtrlManager::ModelRam*>(turret);
-                    if (model->seq_name == ph->second.fire_seq) {
+                    const auto* model = models ? marked_model(*models, turret) : nullptr;
+                    if (model && model->seq_name == ph->second.fire_seq) {
                         const int elapsed = frame - ph->second.start;
                         remaining = float(ph->second.length + 1 - elapsed + ph->second.offsets.front());
                         for (const int o : ph->second.offsets)

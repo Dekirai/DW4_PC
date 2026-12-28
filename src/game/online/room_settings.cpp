@@ -2,6 +2,7 @@
 
 #include "json.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/state_scope.hpp"
 #include "wire.hpp"
 
 #include <algorithm>
@@ -98,6 +99,7 @@ RoomSettings from_wire(const wire::Settings& w) {
 
 void apply_room_modes(const RoomSettings& s, engine::Engine& engine) {
     if (auto* sys = engine.get<engine::GameSystem>()) {
+        DW4_ENGINE_WRITE(engine);
         sys->difficulty = std::clamp(s.difficulty, 0, 2);
         sys->camera_mode = s.camera_mode;
         sys->light_mode = s.light_mode;

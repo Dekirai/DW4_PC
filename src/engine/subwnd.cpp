@@ -2,6 +2,7 @@
 #include "subwnd_hole.hpp"
 #include "dw4/engine/security_hole.hpp"
 #include "subwnd_windows.hpp"
+#include "dw4/host_alloc.hpp"
 
 #include "dw4/engine/game_options.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
@@ -1527,6 +1528,7 @@ bool SubWindowManager::command(Engine& engine, Ram&, std::string_view command, P
         // modelctrl, generater, messenger, sound left out.
         static const std::string skip = [] {
             const char* value = std::getenv("DW4_TEST_SUBWND_SKIP");
+            DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
             return value ? std::string(value) : std::string();
         }();
         if (skip.find("modelctrl") == std::string::npos) freeze("MODELCTRL");

@@ -35,13 +35,13 @@ std::vector<int> int_list(const ObjectView& list) {
     return out;
 }
 
-// The geometry node drawing a vertex array (the water surface mesh).
+// The geometry node drawing a vertex array (the water surface mesh): its own copy, which the waves change.
 GeometryData* find_geometry(Engine& engine, Node* node, const ObjectView& vertices, int depth) {
     if (!node || depth > 64) return nullptr;
     for (const auto* attr : node->geometries)
         if (const auto array = attr->object.ref(4);
             array && array.document() == vertices.document() && array.reference() == vertices.reference())
-            return const_cast<GeometryData*>(engine.scenes().geometry(attr));
+            return engine.scenes().own_geometry(attr);
     for (auto* child : node->children)
         if (auto* found = find_geometry(engine, child, vertices, depth + 1)) return found;
     return nullptr;

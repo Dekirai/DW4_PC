@@ -3,6 +3,7 @@
 // A few right-aligned columns beside the game's own item or technique name.
 // Work in the name's local units so a translated name, a split screen and
 // the opening and closing animation all keep their placement.
+#include "address_key.hpp"
 #include "game_font.hpp"
 #include "hud_insert.hpp"
 #include "hud_panel_items.hpp"
@@ -30,13 +31,12 @@ inline float ink_width(const engine::GeometryData& geometry) {
 // the font's upright stroke, tilted, and for '%' two little zeroes.
 // Compose in the same mesh so the field stays a single measured column.
 struct Column {
-    const engine::FontImage* face{};
-    const engine::Attribute* binding{};
+    AddressKey face, binding;
     std::u16string key;
     std::unique_ptr<engine::GeometryData> mesh;
 
     const engine::GeometryData* get(const engine::FontImage& font, std::u16string_view text) {
-        if (mesh && face == &font && binding == font.binding.get() && key == text) return mesh.get();
+        if (mesh && face == AddressKey(&font) && binding == AddressKey(font.binding.get()) && key == text) return mesh.get();
         std::u16string plain(text);
         const auto pos = plain.find_first_of(u"/%");
         const bool compose = pos != plain.npos && !font.glyphs.contains(plain[pos]);
@@ -74,8 +74,8 @@ struct Column {
                 out->texcoords[2 * (start + j) + 1] = uv[1];
             }
         }
-        face = &font;
-        binding = font.binding.get();
+        face = AddressKey(&font);
+        binding = AddressKey(font.binding.get());
         key = text;
         mesh = std::move(out);
         return mesh.get();

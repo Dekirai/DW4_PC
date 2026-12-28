@@ -146,7 +146,8 @@ void ShadowManager::update(Engine& engine) {
         }
 }
 
-void ShadowManager::traverse(const TraversalContext& context, std::vector<DrawItem>* casters, std::vector<DrawItem>* receivers) {
+void ShadowManager::traverse(const TraversalContext& context, const Vec3f& light, std::vector<DrawItem>* casters,
+                             std::vector<DrawItem>* receivers) {
     TraversalContext caster = context;
     caster.output = casters;
     caster.actor_hook = nullptr;
@@ -158,7 +159,7 @@ void ShadowManager::traverse(const TraversalContext& context, std::vector<DrawIt
     // table; no node above the shader has a bound, so that is the cull
     // table: a caster's bound outside the light's box is skipped (and its
     // actor's combiner with it). The shadow map is not widened.
-    caster.modelview_base = light_view();
+    caster.modelview_base = light_view(light);
     caster.projection_base = light_projection();
     caster.picture_widen = 1.0f;
     caster.picture_cull = true;
@@ -172,9 +173,9 @@ void ShadowManager::traverse(const TraversalContext& context, std::vector<DrawIt
     for (auto* root : receivers_) dw4::engine::traverse(root, caster);
 }
 
-Mat4 ShadowManager::light_view() const {
+Mat4 ShadowManager::light_view(const Vec3f& light) const {
     // 801FE5E4 (0x801FE640): lookAt(_lightPos, _lightPos + _lightDir, _upVector).
-    return look_at(*light_, *light_ + direction_, up_);
+    return look_at(light, light + direction_, up_);
 }
 
 Mat4 ShadowManager::light_projection() const {
@@ -183,50 +184,41 @@ Mat4 ShadowManager::light_projection() const {
 }
 
 void ShadowManager::traverse(const TraversalContext& context) {
-    if (!active()) return;
+    if (!active(light_)) return;
     if (player_cameras_ && context.union_cull) {
         // Per-slot cameras: the casters under every member's light (the
         // traversal is idempotent at one world time, so a caster two lights
         // see is simulated once). A defeated member has no light.
-        const auto shared = light_;
         bool any = false;
         for (const auto& light : player_lights_) {
             if (!light) continue;
-            light_ = light;
-            traverse(context, nullptr, nullptr);
+            traverse(context, *light, nullptr, nullptr);
             any = true;
         }
-        light_ = shared;
         if (any) return;
     }
-    traverse(context, nullptr, nullptr);
+    traverse(context, *light_, nullptr, nullptr);
 }
 
 void ShadowManager::render(Engine& engine, const TraversalContext& context, ShadowFrame& frame) {
     // Per-slot cameras: the light of the picture's camera.
-    const auto shared = light_;
+    const auto* light = &light_;
     if (player_cameras_)
-        if (const auto& own = player_lights_[std::size_t(engine.picture_slot())]) light_ = own;
-    struct Restore {
-        std::optional<Vec3f>& light;
-        std::optional<Vec3f> value;
-        ~Restore() { light = value; }
-    } restore{light_, shared};
-    frame.casters.clear();
-    frame.receivers.clear();
-    frame.active = active();
+        if (const auto& own = player_lights_[std::size_t(engine.picture_slot())]) light = &own;
+    DW4_ON_HOST_HEAP(frame.casters.clear(); frame.receivers.clear()) // (the host's lists, and so are their items' buffers)
+    frame.active = active(*light);
     if (!frame.active) return;
     frame.factor = factor_;
     frame.width = width_;
     frame.height = height_;
     frame.border = shadow_border();
-    frame.light_view = light_view();
+    frame.light_view = light_view(**light);
     frame.light_projection = light_projection();
-    traverse(context, &frame.casters, &frame.receivers);
+    traverse(context, **light, &frame.casters, &frame.receivers);
     if (static const bool trace = std::getenv("DW4_TRACE_SHADOW") != nullptr; trace && engine.frame() % 120 == 0) {
         const std::size_t receiving = frame.receivers.size();
-        engine.log("shadow light (" + std::to_string(light_->x) + ", " + std::to_string(light_->y) + ", " +
-                   std::to_string(light_->z) + ") dir (" + std::to_string(direction_.x) + ", " +
+        engine.log("shadow light (" + std::to_string((*light)->x) + ", " + std::to_string((*light)->y) + ", " +
+                   std::to_string((*light)->z) + ") dir (" + std::to_string(direction_.x) + ", " +
                    std::to_string(direction_.y) + ", " + std::to_string(direction_.z) + ") up (" +
                    std::to_string(up_.x) + ", " + std::to_string(up_.y) + ", " + std::to_string(up_.z) +
                    ") casters " + std::to_string(casters_.size()) + " items " +

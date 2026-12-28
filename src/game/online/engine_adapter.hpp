@@ -28,14 +28,17 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <utility>
 
 namespace dw4::game::online {
 
 struct EngineHooks {
-    // The engine the game runs now (the same object after a re-emplace).
+    // The engine the game runs now (the same object, at the same address, after
+    // a replacement).
     std::function<engine::Engine&()> engine;
     // Drops the running engine and constructs a fresh one with the session's
     // mods and card store (never two at once: the system generator is static).
+    // Called between the engine's entries only (dw4/state_scope.hpp).
     std::function<void()> fresh_engine;
     // Presentation: whether the name tags hide (loads, scenes, menus).
     std::function<bool()> hidden;
@@ -173,6 +176,10 @@ public:
     // The game started (GameSystem::game_started).
     bool game_started() const;
     bool replaying() const { return replay_; }
+    // Whether a restore or a replayed step changed the engine since the last
+    // call: the host then commits the state once after the pass
+    // (EngineHome::commit), not after every step of a catch-up.
+    bool take_engine_moved() { return std::exchange(engine_moved_, false); }
     // Seconds of output the last replay rendered for the music position.
     std::uint64_t replay_samples() const { return replay_samples_; }
 
@@ -197,6 +204,7 @@ private:
     std::optional<Board> own_board_;
     std::optional<engine::DungeonState> own_dungeon_; // a guest's own last dungeon, until it is home again (SEAMLESS.md 3.7)
     bool replay_ = false;
+    bool engine_moved_ = false; // take_engine_moved
     int own_slot_ = 0;
     std::uint64_t replay_samples_ = 0;
 };

@@ -60,6 +60,10 @@ PackageDescriptor load_package_descriptor(const MountedResources& resources, std
 IgbDocument read_package_member(const MountedResources& resources, const PackageMember& member,
     std::size_t max_bytes = 64u * 1024u * 1024u);
 
+// That check alone, for a reader that keeps the documents (dw4/engine/document_store.hpp): PackageError, or the
+// member's location is there and good.
+void check_package_member(const MountedResources& resources, const PackageMember& member);
+
 // Follows only the explicit igInfoList, preserving its order and reference
 // identity. This never scans objects for a guessed scene or chooses a root.
 std::vector<PackageExport> list_package_exports(const IgbDocument& document);

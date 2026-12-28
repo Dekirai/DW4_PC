@@ -60,7 +60,12 @@ Header read_header(std::span<const std::uint8_t> data) {
     return h;
 }
 
-Decoder::Decoder(std::vector<std::uint8_t> data) : data_(std::move(data)), header_(read_header(data_)) {
+Decoder::Decoder(std::vector<std::uint8_t> data) : own_(std::move(data)), header_(read_header(own_)) {
+    looping_ = header_.loop;
+    block_pcm_.resize(std::size_t((header_.block_size - 2) * 2) * header_.channels);
+}
+
+Decoder::Decoder(FileRef file) : file_(file), header_(read_header(file->bytes)) {
     looping_ = header_.loop;
     block_pcm_.resize(std::size_t((header_.block_size - 2) * 2) * header_.channels);
 }
@@ -69,7 +74,8 @@ void Decoder::decode_block() {
     const std::uint32_t channels = header_.channels;
     const std::uint32_t per_block = (header_.block_size - 2) * 2;
     const std::size_t offset = header_.data_offset + std::size_t(block_) * header_.block_size * channels;
-    if (offset + std::size_t(header_.block_size) * channels > data_.size()) {
+    const auto& bytes = data();
+    if (offset + std::size_t(header_.block_size) * channels > bytes.size()) {
         finished_ = true;
         block_frames_ = block_read_ = 0;
         return;
@@ -80,7 +86,7 @@ void Decoder::decode_block() {
         loop_saved_ = true;
     }
     for (std::uint32_t c = 0; c < channels; ++c) {
-        const std::uint8_t* frame = &data_[offset + std::size_t(c) * header_.block_size];
+        const std::uint8_t* frame = &bytes[offset + std::size_t(c) * header_.block_size];
         const std::int32_t scale = static_cast<std::int16_t>((frame[0] << 8) | frame[1]) + 1;
         std::int32_t h1 = hist1_[c], h2 = hist2_[c];
         for (std::uint32_t i = 0; i < per_block; ++i) {

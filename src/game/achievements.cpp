@@ -719,8 +719,9 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
                                                            AchievementGate gate, bool randomizer, std::int64_t now) {
     std::vector<AchievementUnlock> out;
     // A new stage: its damage record starts over.
-    if (step.stage_serial != stage_serial_) {
+    if (step.stage_serial != stage_serial_ || step.stage_undone != stage_undone_) {
         stage_serial_ = step.stage_serial;
+        stage_undone_ = step.stage_undone;
         stage_damage_ = false;
         have_last_ = false;
         stage_bosses_.clear();

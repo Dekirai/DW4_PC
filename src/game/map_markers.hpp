@@ -1,5 +1,7 @@
 #pragma once
 
+#include "rollback_counts.hpp"
+
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -59,7 +61,7 @@ private:
     void read_stage(const engine::Engine& engine);
 
     std::string stage_;
-    std::uint64_t serial_{};
+    SerialMark mark_; // the stage load read (a load a restore undid is read again)
     std::map<std::string, MapKind, std::less<>> scripted_;
     std::vector<MapMarker> exits_;
 };

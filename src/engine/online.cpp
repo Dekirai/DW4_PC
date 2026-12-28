@@ -11,6 +11,7 @@
 
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/online_membership.hpp"
 
@@ -111,6 +112,7 @@ std::uint64_t Engine::mxcsr_repairs() { return detail::g_mxcsr_repairs.load(std:
 // online tests compare both.
 const SessionValueTables& session_value_tables() {
     static const SessionValueTables tables = [] {
+        DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
         SessionValueTables t;
         t.context_flags = {376, 377, 378, 379, 380, 381, 384, 385, 386, 387, 388, 389};
         t.personal_flags = {24,  25,  26,  27,  28,  29,  30,  31,  32,  33,  34,  63,  64,  85,  328, 336, 352, 364,
@@ -150,6 +152,7 @@ std::int32_t dungeon_number(std::string_view stage) {
 } // namespace
 
 const std::vector<std::string_view>& online_forbidden_env() {
+    DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
     static const std::vector<std::string_view> names = {
         // cheats and rebalancing (the engine constructor, the host's test switches)
         "DW4_GOD", "DW4_ONE_HIT", "DW4_INFINITE_MP", "DW4_CHEATS_FROM_ENV", "DW4_GAMEPLAY",
@@ -181,6 +184,7 @@ const std::vector<std::string_view>& online_forbidden_env() {
 }
 
 const std::vector<std::string_view>& online_presentation_env() {
+    DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
     // An entry ending in '*' is a prefix.
     static const std::vector<std::string_view> names = {
         "DW4_TRACE_*", "DW4_DEV_*", "DW4_AUDIO_*", "DW4_CAMPAIGN_*", "DW4_MENU_TAB", "DW4_MENU_SECTION", "DW4_FARM_*",
@@ -305,11 +309,18 @@ const std::vector<std::string_view>& online_presentation_env() {
         // a gesture of a test run (game_main.cpp, gestures.hpp: the picture's poses alone; the simulation's Digimon
         // stands, and that the fingerprints stay the same is the point of the test): ID[:FRAME[:SLOT]],...
         "DW4_GESTURE",
-        // round S1 test tools (game_main.cpp)
+        // round S1 test tools (game_main.cpp; DW4_PAD_LOG also records a normal online game, SEAMLESS.md 6.13.9)
         "DW4_SNAPSHOT_DUMP", "DW4_PAD_LOG", "DW4_EXTRA_RENDERS", "DW4_EXTRA_WIDEN", "DW4_EXTRA_PREVIOUS",
         "DW4_CAM_CHECK",
         // round I1a's ghost figure measurement (DW4_GHOST_PROBE test builds only, game_main.cpp, ghost_figures.cpp)
         "DW4_PROBE_GHOSTS*",
+        // the rollback arena (DW4_ROLLBACK builds only, docs/ROLLBACK_D1.md: engine_home.cpp, rollback_torture.cpp,
+        // arena_guard.cpp): where an online session's engine has its memory, the detectors, and the torture mode, whose
+        // made-up steps are taken back; made for online sessions, the simulation is the same
+        "DW4_ROLLBACK", "DW4_ROLLBACK_*",
+        // the documents' store reads what it finds again and compares (docs/ROLLBACK_D2.md, document_store.cpp): other
+        // bytes end the program, equal ones change nothing
+        "DW4_STORE_CHECK",
         // the display language of a test run (docs/L10N.md: the game text's presentation; the simulation and the
         // wire keep the English text): the language, the packs' folder, its switches, picture dumps and misses log;
         // the PAL import's image and its packs' folder (docs/L10N_PS2.md 8: language packs, presentation only)
@@ -387,12 +398,14 @@ constexpr const char* kPanelAt[4] = {"V<-260,-160,0>", "V<-110,-160,0>", "V<40,-
 // Rules and predicates
 // ---------------------------------------------------------------------------
 void Engine::set_equip_any(int slot, bool enabled) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
     if (enabled) online_.equip_any |= bit(slot);
     else online_.equip_any &= std::uint8_t(~bit(slot));
 }
 
 void Engine::set_kuzuhamon(int slot, bool enabled) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
     if (enabled) online_.kuzuhamon |= bit(slot);
     else online_.kuzuhamon &= std::uint8_t(~bit(slot));
@@ -500,10 +513,12 @@ void Engine::check_story_forms() {
 }
 
 void Engine::set_bonus_rates(BonusRates rates) {
+    DW4_ENGINE_ENTRY(write);
     online_.bonus = online_.enabled && rates.valid() ? rates : BonusRates{};
 }
 
 void Engine::set_online(const OnlineRules& rules) {
+    DW4_ENGINE_ENTRY(write);
     if (rules.enabled && !counted_online_) {
         if (detail::g_live_engines > 1)
             throw std::logic_error("an online engine must be the only engine of the process");
@@ -616,6 +631,7 @@ PersonalSession Engine::personal_session(int slot) const {
 }
 
 void Engine::online_gate_stage_set() {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled) return;
     const auto* sys = get<GameSystem>();
     if (!sys) return;
@@ -627,6 +643,7 @@ void Engine::online_gate_stage_set() {
 }
 
 void Engine::online_personal_flag_set(std::int32_t flag, std::uint8_t value) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || std::find(kFieldPersonal.begin(), kFieldPersonal.end(), flag) == kFieldPersonal.end()) return;
     for (int s = 0; s < 4; ++s)
         if ((online_.present & bit(s)) && personal_[std::size_t(s)]) personal_[std::size_t(s)]->flags[flag] = value;
@@ -697,6 +714,7 @@ void Engine::settle_personal() {
 }
 
 void Engine::online_forget_gate_stage(int slot) {
+    DW4_ENGINE_ENTRY(write);
     if (auto* sys = get<GameSystem>()) {
         sys->gate_stage_name.reset();
         sys->gate_stage_no = 0;
@@ -761,9 +779,9 @@ void Engine::finish_online_step(const std::array<PadSample, 4>& samples) {
 }
 
 std::optional<SplitResult> Engine::take_split() {
-    auto split = split_;
-    split_.reset();
-    return split;
+    if (!split_) return {};
+    DW4_ENGINE_ENTRY(write);
+    return cross_out(split_);
 }
 
 // ---------------------------------------------------------------------------
@@ -797,6 +815,7 @@ void Engine::membership_changed(const OnlineRules& before) {
 }
 
 void Engine::lan_players_left(std::uint8_t playing) {
+    DW4_ENGINE_ENTRY(write);
     const auto* sys = get<GameSystem>();
     if (online_.enabled || !sys || !lua_ || !membership_safe()) return;
     int count = 0;
@@ -826,6 +845,7 @@ PlayerCarry Engine::carry_player(int slot) const {
 }
 
 bool Engine::online_join_player(int slot, const PlayerCarry& carry, int entrance_point, int spawn, bool kuzuhamon) {
+    DW4_ENGINE_ENTRY(write);
     const detail::MxcsrGuard mxcsr; // (spawns between steps: 6.12)
     if (!online_.enabled || slot < 0 || slot > 3 || (online_.present & bit(slot))) return false;
     if (!playable_forms::admissible(carry.slot, kuzuhamon)) return false;
@@ -938,6 +958,7 @@ void Engine::despawn_player(int slot) {
 }
 
 void Engine::online_remove_player(int slot) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
     const detail::MxcsrGuard mxcsr;
     const OnlineRules before = online_;
@@ -946,6 +967,7 @@ void Engine::online_remove_player(int slot) {
 }
 
 void Engine::online_mark_leaving(int slot) {
+    DW4_ENGINE_ENTRY(write);
     // 6.5: from the LEAVE's tick until it applies, the slot plays the
     // neutral, connected pad, and pad_reader_slot hands its readers (an exit
     // prompt it owns, a window) the leader's pad, so the instance reaches the
@@ -955,6 +977,7 @@ void Engine::online_mark_leaving(int slot) {
 }
 
 void Engine::online_intent(int slot, IntentKind kind, int argument) {
+    DW4_ENGINE_ENTRY(write);
     (void)argument;
     if (!online_.enabled || slot < 0 || slot > 3 || !(online_.present & bit(slot))) return;
     const detail::MxcsrGuard mxcsr;
@@ -969,6 +992,7 @@ void Engine::online_intent(int slot, IntentKind kind, int argument) {
 }
 
 bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled) return true;
     const std::uint8_t present = online_.present;
     std::uint8_t leavers = mask & present;
@@ -1026,9 +1050,13 @@ bool Engine::online_split(std::uint8_t mask, ForkKind kind) {
     return take;
 }
 
-void Engine::set_barrier(const BarrierResult& barrier) { barrier_ = std::make_unique<BarrierResult>(barrier); }
+void Engine::set_barrier(const BarrierResult& barrier) {
+    DW4_ENGINE_ENTRY(write);
+    barrier_ = std::make_unique<BarrierResult>(barrier); // (values throughout: nothing shared with the caller)
+}
 
 bool Engine::redirect_pending_stage(std::string stage, int point, bool join_redirect) {
+    DW4_ENGINE_ENTRY(write);
     // (M2, measured r71: anywhere from BARRIER_OK to the top of apply_barrier
     // this equals a NEXTSTAGE to that stage and point, bit for bit, solo and
     // for a parked guest of a group; the point is part of it. The target is
@@ -1037,7 +1065,7 @@ bool Engine::redirect_pending_stage(std::string stage, int point, bool join_redi
     if (join_redirect) {
         if (barrier_->decision != Decision::new_instance || pending_stage_ != "stagml11" || hub_stage(stage)) return false;
     } else if (barrier_->decision != Decision::dissolve) return false;
-    request_stage(std::move(stage));
+    request_stage(cross_in(stage));
     if (auto* points = get<PlayerPointManager>()) points->set_point_no(point);
     return true;
 }
@@ -1188,6 +1216,7 @@ void Engine::apply_barrier() {
 }
 
 void Engine::apply_room_story(const RoomStory& story) {
+    DW4_ENGINE_ENTRY(write);
     flags_.clear();
     for (std::int32_t i = 0; i < std::int32_t(story.flags.size()); ++i)
         if (story.flags[std::size_t(i)]) flags_[i] = story.flags[std::size_t(i)];
@@ -1210,6 +1239,7 @@ std::vector<std::uint8_t> Engine::snapshot_bytes(SnapshotForm form) const {
 }
 
 void Engine::set_replay(bool on) {
+    DW4_ENGINE_ENTRY(write);
     replay_ = on;
     if (on) set_port_events(false);
 }

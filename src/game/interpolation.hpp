@@ -17,6 +17,7 @@
 // going back: a clock given an earlier origin) are not blended across that
 // step. A texture matrix blends only together with its item's model: an
 // item drawn as it is keeps that step's texture matrix as well.
+#include "address_key.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
 #include <cstdint>
@@ -67,7 +68,7 @@ public:
     void reset();
     // The previous step's camera view, while there is one to blend from: the
     // picture's cull also draws what lies inside that frustum
-    // (Engine::picture_previous_view), so nothing at the trailing edge of a
+    // (PictureView::previous_view), so nothing at the trailing edge of a
     // turning camera leaves the blended picture early.
     std::optional<engine::Mat4> previous_view() const;
 
@@ -81,10 +82,10 @@ public:
     static engine::Mat4 blend_view(const engine::Mat4& a, const engine::Mat4& b, float t);
 
 private:
+    // (Addresses to compare only: a state outlives the draw list it is from.)
     struct Key {
         std::uint64_t instance{};
-        const void* node{};
-        const void* geometry{};
+        AddressKey node, geometry;
         std::uint32_t occurrence{};
         bool operator==(const Key&) const = default;
     };

@@ -8,6 +8,7 @@
 #include "dw4/engine/random.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -434,6 +435,71 @@ void test_lod_selection() {
     check(one.select_lod(5.0f) == nullptr && one.lod_index == -1 && one.lod_upper == 10.0f, "Below range[0] going down: no child");
 }
 
+// A picture-only pass takes the child the selection would give now and leaves
+// the cache as it is; the simulating pass moves it.
+void test_lod_picture() {
+    GeometryData shape;
+    shape.valid = true;
+    Node near_child, far_child;
+    for (Node* child : {&near_child, &far_child}) {
+        child->kind = NodeKind::geometry;
+        child->runtime_geometry = std::make_shared<GeometryData>(shape);
+    }
+    Node lod;
+    lod.kind = NodeKind::lod;
+    lod.children = {&near_child, &far_child};
+    lod.lod_ranges = {0.0f, 100.0f};
+    const auto cache = [&] { return std::array<float, 4>{float(lod.lod_child), float(lod.lod_index), lod.lod_lower, lod.lod_upper}; };
+    SceneCache scenes;
+    std::vector<DrawItem> items;
+    TraversalContext context;
+    context.cache = &scenes;
+    context.output = &items;
+    const auto draw = [&](float distance, bool simulate) -> const Node* {
+        items.clear();
+        context.simulate = simulate;
+        context.camera.view = Mat4{};
+        context.camera.view(3, 2) = -distance;
+        traverse(&lod, context);
+        return items.size() == 1 ? items[0].node : nullptr;
+    };
+    check(draw(5.0f, true) == &near_child && lod.lod_child == 0, "LOD: the simulating pass takes the near child");
+    const auto before = cache();
+    check(draw(50.0f, false) == &far_child && cache() == before, "LOD: a picture shows the far child and leaves the cache");
+    check(draw(5.0f, false) == &near_child && cache() == before, "LOD: and the near one again");
+    check(draw(50.0f, true) == &far_child && lod.lod_child == 1 && cache() != before, "LOD: the simulating pass moves the cache");
+}
+
+// beCopyModelCtrl2's first actor: a picture-only pass finds it for itself and
+// leaves the finding to the simulation, whose state it is.
+void test_copy_actor_picture() {
+    Node source, actor, copy, body;
+    source.kind = NodeKind::model_node;
+    actor.kind = NodeKind::actor;
+    source.children = {&actor};
+    copy.kind = NodeKind::copy_model;
+    copy.copy_source = &source;
+    body.kind = NodeKind::actor;
+    copy.children = {&body};
+    SceneCache scenes;
+    std::vector<DrawItem> items;
+    TraversalContext context;
+    context.cache = &scenes;
+    context.output = &items;
+    const Node* asked = nullptr;
+    context.actor_pose = [&asked](const Node& node, bool) -> const ActorPose* {
+        asked = &node;
+        return nullptr;
+    };
+    context.simulate = false;
+    traverse(&copy, context);
+    check(asked == &actor && !copy.copy_resolved && !copy.copy_actor, "Copy: a picture shows the source actor's pose and keeps nothing");
+    context.simulate = true;
+    asked = nullptr;
+    traverse(&copy, context);
+    check(asked == &actor && copy.copy_resolved && copy.copy_actor == &actor, "Copy: the simulating pass keeps the actor");
+}
+
 // DW4_CARD_A / DW4_CARD_B and settings.ini [data] card_a / card_b.
 void test_card_setting() {
     using Mode = dw4::engine::CardSetting::Mode;
@@ -658,9 +724,9 @@ void test_presentation_trail() {
     place_a.kind = place_b.kind = spin.kind = NodeKind::transform;
     place_a.matrix = translation(-20, 0, -100);
     place_b.matrix = translation(20, 0, -100);
-    auto seq = std::make_shared<TransformSequence>(line_sequence(1'000'000'000));
-    seq->translations = {{0, 0, 0}, {0, 1, 0}}; // REPEAT up by one: the wrap jumps back down
-    spin.sequence = seq;
+    TransformSequence seq = line_sequence(1'000'000'000);
+    seq.translations = {{0, 0, 0}, {0, 1, 0}}; // REPEAT up by one: the wrap jumps back down
+    spin.sequence = &seq;
     shared.kind = NodeKind::geometry;
     auto quad = std::make_shared<GeometryData>();
     quad->valid = true;
@@ -717,6 +783,117 @@ void test_presentation_trail() {
     check(items.size() == 1, "Without smooth motion only this step's frustum draws");
 }
 
+bool same_item(const DrawItem& a, const DrawItem& b) {
+    if (a.geometry != b.geometry || a.node != b.node || a.model.m != b.model.m || a.layer != b.layer || a.order != b.order) return false;
+    if (a.instance != b.instance || a.phase != b.phase || a.sequence_time != b.sequence_time) return false;
+    if (a.state.lights != b.state.lights || a.state.texture != b.state.texture || a.state.texture_enabled != b.state.texture_enabled) return false;
+    if (!a.palette || !b.palette) return !a.palette && !b.palette;
+    if (a.palette->size() != b.palette->size()) return false;
+    for (std::size_t i = 0; i < a.palette->size(); ++i)
+        if ((*a.palette)[i].m != (*b.palette)[i].m) return false;
+    return true;
+}
+
+// The host clears a picture's list and has it filled again (Engine::render):
+// the same items in the same order, and an item kept from the picture before
+// has its own light list and palette (docs/ROLLBACK_D1.md, "The picture").
+void test_draw_lists() {
+    SceneCache cache;
+    Attribute lamp, sun, lamp_on, sun_on, sun_off, font, skin, plate;
+    lamp.kind = sun.kind = AttrKind::light;
+    lamp_on.kind = sun_on.kind = sun_off.kind = AttrKind::light_state;
+    lamp_on.enabled = sun_on.enabled = true;
+    lamp_on.light = &lamp;
+    sun_on.light = sun_off.light = &sun;
+    font.kind = AttrKind::texture_bind;
+    skin.kind = plate.kind = AttrKind::geometry;
+    // (No game data here: the cache's empty geometries are filled in by hand.)
+    auto& skin_data = *cache.own_geometry(&skin);
+    auto& plate_data = *cache.own_geometry(&plate);
+    skin_data.valid = plate_data.valid = true;
+    skin_data.weight_count = 1;
+
+    // root -> text; root -> lamp on, sun off -> actor -> palette (bones 1, 0
+    // and one the skeleton lacks) -> lamp and sun on -> skin, plate; the
+    // actor also has a palette that no item takes.
+    Node root, text, lit, actor, select, unused, both, body;
+    root.kind = NodeKind::group;
+    text.kind = body.kind = NodeKind::geometry;
+    text.runtime_geometry = std::make_shared<GeometryData>();
+    text.runtime_geometry->valid = true;
+    text.runtime_texture = &font;
+    lit.kind = both.kind = NodeKind::light_state_set;
+    lit.attributes = {&lamp_on, &sun_off};
+    both.attributes = {&sun_on};
+    actor.kind = NodeKind::actor;
+    select.kind = unused.kind = NodeKind::blend_matrix_select;
+    select.blend_indices = {1, 0, 7};
+    unused.blend_indices = {0};
+    body.geometries = {&skin, &plate};
+    root.children = {&text, &lit};
+    lit.children = {&actor};
+    actor.appearance_roots = {&unused, &select};
+    select.children = {&both};
+    both.children = {&body};
+    Skeleton skeleton;
+    skeleton.inverse_joint = {translation(-1, 0, 0), translation(0, -2, 0)};
+    skeleton.joint_bone = {0, 1};
+    ActorPose pose;
+    pose.skeleton = &skeleton;
+    pose.bone_world = {translation(10, 0, 0), translation(0, 20, 0)};
+
+    const auto draw = [&](std::vector<DrawItem>& items) {
+        TraversalContext context;
+        context.cache = &cache;
+        context.output = &items;
+        context.actor_pose = [&](const Node&, bool) { return &pose; };
+        traverse(&root, context);
+    };
+    std::vector<DrawItem> items;
+    draw(items);
+    check(items.size() == 3 && items[0].node == &text && items[1].geometry == &skin_data && items[2].geometry == &plate_data,
+          "The items come in the traversal's order");
+    check(items[0].order == 0 && items[1].order == 1 && items[2].order == 2, "... and are numbered in it");
+    check(items[0].state.lights.empty() && items[0].state.texture == &font && items[0].state.texture_enabled && !items[0].palette,
+          "A text line has its own texture, no light and no palette");
+    const std::vector<const Attribute*> lights{&lamp, &sun};
+    check(items[1].state.lights == lights && items[2].state.lights == lights, "The lights switched on above a mesh, in their order");
+    check(!items[2].palette, "A mesh without weights takes no palette");
+    check(items[1].palette && items[1].palette->size() == 3, "A skinned mesh takes the palette above it");
+    const auto& palette = *items[1].palette;
+    check(palette[0].m == (skeleton.inverse_joint[1] * pose.bone_world[1]).m && palette[1].m == (skeleton.inverse_joint[0] * pose.bone_world[0]).m &&
+              palette[2].m == Mat4{}.m,
+          "The palette: inverse joint times bone, the identity for a joint the skeleton lacks");
+
+    const auto same = [](const std::vector<DrawItem>& a, const std::vector<DrawItem>& b) {
+        return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), same_item);
+    };
+    const std::vector<DrawItem> kept = items;
+    const DrawItem* const buffer = items.data();
+    items.clear();
+    draw(items);
+    check(same(items, kept), "A list used again holds the same items");
+    check(items.data() == buffer, "... in the same memory");
+    check(items[1].palette != kept[1].palette, "Every picture makes its own palette");
+
+    // Another pose: the kept picture stays as it was drawn.
+    pose.bone_world[1] = translation(0, 30, 0);
+    lamp_on.enabled = false;
+    items.clear();
+    draw(items);
+    check((*items[1].palette)[0].m != (*kept[1].palette)[0].m && (*items[1].palette)[1].m == (*kept[1].palette)[1].m,
+          "The next picture has the pose of its time");
+    check(items[1].state.lights == std::vector<const Attribute*>{&sun} && kept[1].state.lights == lights, "... and the lights of its time");
+    check((*kept[1].palette)[0].m == (skeleton.inverse_joint[1] * translation(0, 20, 0)).m, "The kept picture's palette is untouched");
+
+    // Without a list (the simulation's traversal) nothing is made.
+    TraversalContext blind;
+    blind.cache = &cache;
+    blind.actor_pose = [&](const Node&, bool) { return &pose; };
+    traverse(&root, blind);
+    check(blind.order == 0, "A traversal without a list numbers no item");
+}
+
 // A beModelCtrlNode2's node clock given an earlier origin (ACTION's
 // JOINTSET, a joint loop: the stagis10 menu background's turning parts
 // every 358 steps) takes back the sequence time of what its sequences
@@ -725,7 +902,8 @@ void test_node_clock_phase() {
     Node model, spin, turned, still;
     model.kind = NodeKind::model_node;
     spin.kind = NodeKind::transform;
-    spin.sequence = std::make_shared<TransformSequence>(line_sequence(4'000'000'000));
+    const TransformSequence seq = line_sequence(4'000'000'000);
+    spin.sequence = &seq;
     turned.kind = still.kind = NodeKind::geometry;
     auto quad = std::make_shared<GeometryData>();
     quad->valid = true;
@@ -758,10 +936,10 @@ void test_meter_phase() {
     Node meter, bar, shape;
     meter.kind = NodeKind::group;
     bar.kind = NodeKind::transform;
-    auto seq = std::make_shared<TransformSequence>(line_sequence(4'000'000'000));
-    seq->translations = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}};
-    seq->times = {1'000'000'000, 2'000'000'000, 3'000'000'000};
-    bar.sequence = seq;
+    TransformSequence seq = line_sequence(4'000'000'000);
+    seq.translations = {{0, 0, 0}, {1, 0, 0}, {2, 0, 0}};
+    seq.times = {1'000'000'000, 2'000'000'000, 3'000'000'000};
+    bar.sequence = &seq;
     shape.kind = NodeKind::geometry;
     auto quad = std::make_shared<GeometryData>();
     quad->valid = true;
@@ -783,7 +961,7 @@ void test_meter_phase() {
     check(items[0].sequence_time >= time, "A falling meter takes no sequence time back");
     check(items[0].phase == phase, "A falling meter keeps the phase");
     check(items[0].model(3, 0) < 1.5f, "(the bar moved with the meter)");
-    seq->methods[0] = TransformSequence::none; // a stepped meter
+    seq.methods[0] = TransformSequence::none; // a stepped meter
     items.clear();
     traverse(&meter, context);
     const auto stepped = items[0].phase;
@@ -940,6 +1118,8 @@ int main() {
     try {
         test_gx_colors();
         test_lod_selection();
+        test_lod_picture();
+        test_copy_actor_picture();
         test_start_and_advance();
         test_long_step();
         test_loop_and_lock();
@@ -958,6 +1138,7 @@ int main() {
         test_particle_timer_state();
         test_frustum_cull_traversal();
         test_presentation_trail();
+        test_draw_lists();
         test_node_clock_phase();
         test_meter_phase();
         test_previous_camera_cull_state();

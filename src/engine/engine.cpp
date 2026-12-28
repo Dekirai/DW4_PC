@@ -7,6 +7,8 @@
 #include "dw4/engine/online_membership.hpp"
 
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/picture_cache.hpp"
+#include "dw4/state_scope.hpp"
 #include "dw4/i18n/game_text.hpp"
 #include "dw4/packages.hpp"
 
@@ -14,7 +16,6 @@
 #include <bit>
 #include <cctype>
 #include <charconv>
-#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -182,6 +183,16 @@ void print_object(const MessageObjects::State& state) {
 
 template <class Visit>
 void Messenger::candidates(std::string_view category, std::optional<std::string_view> name, Visit&& visit) const {
+#if defined(DW4_ROLLBACK_ARENA)
+    // A question from outside the engine's entries (the host between two
+    // steps) must not write the state: with the index out of date the rows
+    // answer themselves, the same ones in the same order.
+    if (by_category_stale_ && rollback::current_heap() != home_) {
+        for (const auto& row : rows_)
+            if (row.category == category && (!name || !row.name || *row.name == *name) && !visit(row)) return;
+        return;
+    }
+#endif
     if (by_category_stale_) {
         by_category_.clear();
         for (std::size_t i = 0; i < rows_.size(); ++i) {
@@ -201,7 +212,8 @@ void Messenger::candidates(std::string_view category, std::optional<std::string_
         return;
     }
     // A named selection takes the rows of that name and the unnamed ones:
-    // both lists merged back into row order.
+    // both lists merged back into row order. (An empty vector has no memory:
+    // nothing for a rollback to take back.)
     static const std::vector<std::uint32_t> none;
     const auto named = rows.named.find(*name);
     const auto& a = named == rows.named.end() ? none : named->second;
@@ -637,7 +649,7 @@ void DemoManager::update(Engine& engine) {
 // ---------------------------------------------------------------------------
 Engine::Engine(const std::filesystem::path& data_root) : Engine(MountedResources::open(data_root)) {}
 
-Engine::Engine(MountedResources resources) : resources_(std::move(resources)) {
+Engine::Engine(MountedResources resources) : picture_(make_picture_cache()), resources_(std::move(resources)), services_(make_services()) {
     detail::engine_constructed();
     global_root_.kind = NodeKind::group;
     global_root_.name = "GlobalRoot";
@@ -656,6 +668,7 @@ Engine::Engine(MountedResources resources) : resources_(std::move(resources)) {
 Engine::~Engine() { detail::engine_destroyed(counted_online_); }
 
 void Engine::add_manager(std::unique_ptr<Manager> manager) {
+    DW4_ENGINE_ENTRY(write);
     managers_.push_back(std::move(manager));
     found_managers_.clear();
 }
@@ -666,33 +679,39 @@ Manager* Engine::manager(std::string_view type_name) const {
 }
 
 void Engine::note(std::string text) {
+    DW4_ENGINE_ENTRY(write);
     for (auto& n : notes_) {
         if (n.text == text) { ++n.count; return; }
     }
     log("unimplemented: " + text);
-    notes_.push_back({std::move(text), 1});
+    notes_.push_back({cross_in(text), 1});
 }
 
 void Engine::log(std::string text) {
-    std::cerr << "[" << frame_ << "] " << text << '\n';
-    log_.push_back(std::move(text));
+    DW4_ENGINE_ENTRY(write);
+    DW4_ON_HOST_HEAP(std::cerr << "[" << frame_ << "] " << text << '\n') // (the stream is the process')
+    log_.push_back(cross_in(text));
     while (log_.size() > 400) log_.pop_front();
 }
 
 void Engine::set_display_text(std::shared_ptr<const i18n::GameTextCatalog> catalog) {
     if (catalog == display_text_) return;
-    display_text_ = std::move(catalog);
+    DW4_ENGINE_ENTRY(write);
+    // (Both catalogs are the host's: the old one leaves with the parameter,
+    // after the entry.)
+    std::swap(display_text_, catalog);
     if (auto* text = get<TextCtlManager>()) text->relayout_all(*this);
 }
 
 void Engine::request_stage(std::string name) {
+    DW4_ENGINE_ENTRY(write);
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
     // Before the barrier takes a copy of the slot, including departures
     // requested by travel or a redirect instead of a stage script.
     if (!name.empty() && lobby_rule(play_rule::kStowBits) && !hub_stage(name))
         if (auto* sys = get<GameSystem>())
             for (int i = 0; i < 4; ++i) trip_bank::depart(*this, sys->players[std::size_t(i)], i);
-    pending_stage_ = std::move(name);
+    pending_stage_ = cross_in(name);
 }
 
 std::string Engine::loader_state() const {
@@ -706,6 +725,7 @@ std::string Engine::loader_state() const {
 }
 
 void Engine::attach_scene_root(Node* root) {
+    DW4_ENGINE_ENTRY(write);
     if (!root) return;
     if (spawn_registering_)
         if (auto* layers = get<LayerManager>(); layers && layers->adopt(root)) return;
@@ -767,6 +787,9 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // pair had split at an exit had another one than its host from then on.)
     union_frame_ = ~0ull;
     union_time_ = -1;
+    scene_frame_ = ~0ull;
+    scene_time_ = -1;
+    picture_->new_stage();
     const std::string next = pending_stage_;
     pending_stage_.clear();
     log("stage change -> " + next);
@@ -789,15 +812,13 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
         clock_lateness_ = 0;
     }
     global_root_.children.clear();
-    for (auto& file : files_) retired_.push_back(file.document);
     for (auto& file : files_) scenes_.release_document(file.document.get());
     files_.clear();
-    retired_.clear();
     deferred_infos_.clear();
     lua_infos_.clear();
     common_queue_.clear();
     randomizer_pool_.clear();
-    spawn_cache_.reset();
+    clear_spawn_cache();
     spawn_donors_.clear();
     spawn_scripts_loaded_.clear();
     spawn_scripts_.clear();
@@ -809,7 +830,8 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     donor_scripts_.clear();
     lua_.reset();
     // Compiled chunks are keyed by their document's address: a new document
-    // may reuse a freed one's.
+    // may have a freed one's, and the same one comes back while the store
+    // still has it.
     lua_programs_.clear();
     lua_program_labels_.clear();
     stage_name_ = next;
@@ -894,6 +916,15 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     // and sfp pool a restored engine has (SoundManager::fresh_game_driver).
     if (online_.enabled)
         if (auto* sound = get<SoundManager>()) sound->fresh_game_driver();
+    // The last stage's documents go now, unless a restore may want them back.
+    if (!home_heap()) sweep_stores(SweepRule::at_once, nullptr);
+}
+
+void Engine::restore_bytes(std::span<const std::uint8_t> snapshot, std::uint8_t authorized_kuzuhamon) {
+    DW4_ENGINE_ENTRY(step);
+    // (Decoded before anything of the engine changes: damaged bytes throw here.)
+    const StageSnapshot decoded = decode_snapshot(snapshot);
+    restore(decoded, authorized_kuzuhamon);
 }
 
 void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzuhamon) {
@@ -908,6 +939,17 @@ void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzu
     } else if (snapshot.extra_forms_enabled && online_.enabled) {
         throw std::runtime_error("An offline state with the extra Digimon form cannot run online.");
     }
+#if defined(DW4_ROLLBACK_ARENA)
+    // From outside into an engine in the state arena: the sound driver would
+    // go on with objects of the host's snapshot, which no rollback takes back.
+    // Its bytes carry the same state (restore_bytes calls this one inside its
+    // entry).
+    if (home_heap_ && rollback::entry_depth() == 0) {
+        restore_bytes(encode_snapshot(snapshot), authorized_kuzuhamon);
+        return;
+    }
+#endif
+    DW4_ENGINE_ENTRY(step);
     // The load step's managers run here too (6.12: every entry into the
     // simulation under the MXCSR the engine expects; a no-op by default).
     const detail::MxcsrGuard mxcsr;
@@ -961,6 +1003,7 @@ void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzu
     demo_.update(*this);
     apply_leash_rule(); // as the live load step (a no-op offline and while the leash is on)
     update_managers();
+    if (scoped_pads_off_) refresh_scoped_pads();
 }
 
 std::uint64_t Engine::fingerprint() {
@@ -1035,9 +1078,9 @@ Node* find_loading_node(Node* node, int depth = 0) {
 } // namespace
 
 void Engine::load_file(const std::string& logical_path, bool member, std::vector<ObjectView>& deferred) {
-    std::shared_ptr<const IgbDocument> document;
+    DocumentRef document;
     try {
-        document = std::make_shared<const IgbDocument>(read_igb_document(resources_.read(logical_path)));
+        document = acquire_document(logical_path);
     } catch (const std::exception& error) {
         log("load failed: " + logical_path + ": " + error.what());
         return;
@@ -1057,6 +1100,7 @@ void Engine::load_file(const std::string& logical_path, bool member, std::vector
 }
 
 bool Engine::load_common_now(const std::string& logical_path) {
+    DW4_ENGINE_ENTRY(step);
     for (const auto& file : files_)
         if (file.logical_path == logical_path) return true;
     const auto before = files_.size();
@@ -1518,8 +1562,7 @@ void Engine::loader_request(const LoaderItem& item, std::int64_t start) {
     // The file itself is parsed now and routed when the original has it.
     if (!item.timing_only) {
         try {
-            if (member) loader_file_.document = std::make_shared<const IgbDocument>(read_package_member(resources_, *member));
-            else loader_file_.document = std::make_shared<const IgbDocument>(read_igb_document(resources_.read(item.name)));
+            loader_file_.document = member ? acquire_member(*member) : acquire_document(item.name);
         } catch (const std::exception& error) {
             log("load failed: " + item.name + ": " + error.what());
         }
@@ -1529,14 +1572,15 @@ void Engine::loader_request(const LoaderItem& item, std::int64_t start) {
     // The update that routes the file takes 0.081 fields per 1000 memory
     // blocks (the stage members with 12400 and more cover a second retrace).
     if (!loader_fast_) {
-        std::shared_ptr<const IgbDocument> timing = loader_file_.document;
-        if (!timing && item.timing_only && bytes) {
+        // (That parse is for its length alone: it is not kept.)
+        std::optional<IgbDocument> timing;
+        if (!loader_file_.document && item.timing_only && bytes) {
             try {
-                timing = std::make_shared<const IgbDocument>(read_igb_document(resources_.read(item.name)));
+                timing = read_igb_document(resources_.read(item.name));
             } catch (const std::exception&) {
             }
         }
-        loader_file_.work = loader_work(timing.get(), bytes);
+        loader_file_.work = loader_work(timing ? &*timing : loader_file_.document.get(), bytes);
     }
     loader_file_.route_cost = loader_file_.document ? std::int64_t(loader_file_.document->memories.size()) * 81 / 1000 : 0;
     if (trace_loader() && std::getenv("DW4_TRACE_LOADER_CHUNKS") && loader_file_.document) {
@@ -2026,6 +2070,7 @@ namespace {
 // AI decisions and the channel, turn and MUTEKI steps follow its phase.
 const std::map<std::uint64_t, std::int64_t>& clock_file() {
     static const std::map<std::uint64_t, std::int64_t> table = [] {
+        DW4_HOST_HEAP_SCOPE(); // (process-wide: host memory in a rollback build)
         std::map<std::uint64_t, std::int64_t> out;
         if (const char* path = std::getenv("DW4_CLOCK_FILE")) {
             if (std::FILE* f = std::fopen(path, "r")) {
@@ -2047,6 +2092,7 @@ bool Engine::skip_film() const {
 }
 
 void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs) {
+    DW4_ENGINE_ENTRY(step);
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
     travel_allowed_ = travel;
@@ -2063,6 +2109,7 @@ void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bo
     }
     if (!online_.enabled) {
         step_impl(samples);
+        settle_stores();
         return;
     }
     // Online (7.4): no console reset however the game sets beSystem +0x5F.
@@ -2084,6 +2131,8 @@ void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bo
     apply_level_sync();
     step_impl(effective);
     finish_online_step(effective);
+    if (scoped_pads_off_) refresh_scoped_pads();
+    settle_stores();
 }
 
 void Engine::step_impl(const std::array<PadSample, 4>& samples) {
@@ -2282,234 +2331,9 @@ bool Engine::main_lobby() const {
     return stage == "stagml02" || stage == "stagml11" || stage == "stagml12" || stage == "stagml13";
 }
 
-TraversalContext Engine::frame_context(std::vector<DrawItem>* out, FrameCamera& camera, Vec4f& clear_color, const PictureOverrides* overrides) {
-    clear_color = {0, 0, 0, 1};
-    if (auto* bk = get<BkColorManager>()) clear_color = bk->color();
-    if (auto* cam = get<CameraManager>()) cam->frame_camera(*this, camera);
-    TraversalContext context;
-    // The stage camera's igFrustCullTraversal (8040B3EC) traverses the
-    // whole frame (ROOTATTR: scenes and 2D layers) with the game's camera.
-    context.cull = true;
-    context.cull_camera = camera;
-    context.picture_cull = !debug_camera;
-    context.picture_widen = picture_widen;
-    if (!debug_camera) context.picture_previous_view = picture_previous_view;
-    if (debug_camera) camera = *debug_camera;
-    context.cache = &scenes_;
-    context.time = time_;
-    context.camera = camera;
-    context.output = out;
-    context.frame = frame_;
-    if (auto* models = get<ModelCtrlManager>()) models->install_actor_hook(*this, context);
-    if (auto* actions = get<ActionManager>()) {
-        context.actor_pose = [this, actions](const Node& actor, bool traversed) {
-            return traversed ? actions->pose_for(actor, time_) : actions->peek_pose(actor, time_);
-        };
-        if (overrides) {
-            // A picture with poses of its own (PictureOverrides): the actors
-            // of those players' models, resolved once for this pass. Every
-            // detail level is one of them, and so is the actor the shadow
-            // proxy copies its pose from (copy_model asks with the player's
-            // own actor). Only the peek path takes them. A pose made for
-            // another skeleton than the model's present one (its form or
-            // its stage changed since) is left out.
-            std::vector<std::pair<const Node*, const ActorPose*>> given;
-            if (const auto* sys = get<GameSystem>())
-                for (int slot = 0; slot < 4; ++slot) {
-                    const auto* pose = overrides->poses[std::size_t(slot)];
-                    const auto* ram = pose ? actions->find(sys->players[std::size_t(slot)].digimon, slot) : nullptr;
-                    if (!ram || !ram->database || pose->skeleton != &ram->database->skeleton()) continue;
-                    for (const auto* actor : ram->actors)
-                        if (actor) given.emplace_back(actor, pose);
-                }
-            if (!given.empty())
-                context.actor_pose = [simulated = std::move(context.actor_pose), given = std::move(given)](const Node& actor, bool traversed) {
-                    if (!traversed)
-                        for (const auto& [node, pose] : given)
-                            if (node == &actor) return pose;
-                    return simulated(actor, traversed);
-                };
-        }
-    }
-    Mat4 inverse_view;
-    if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};
-    return context;
-}
-
-namespace {
-// DW4_TRACE_TRAVERSAL_TIME (development measurement, Engine::traversal_ns):
-// the CPU time of each traversal pass. Off, it reads no clock.
-bool trace_traversal_time() {
-    static const bool on = std::getenv("DW4_TRACE_TRAVERSAL_TIME") != nullptr;
-    return on;
-}
-struct PassTimer {
-    std::uint64_t& ns;
-    std::uint64_t& count;
-    bool on = trace_traversal_time();
-    std::chrono::steady_clock::time_point start = on ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-    ~PassTimer() {
-        if (!on) return;
-        ns += std::uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
-        ++count;
-    }
-};
-} // namespace
-
-// Per-slot cameras (OnlineRules::player_cameras, docs/SEAMLESS.md 4.2): the
-// simulation pass of the step, culled against the union of every member
-// camera's frustum (the first member's camera first: it takes the
-// view-dependent values), without draw items, and the shadow casters under
-// every member's light. Every machine of an instance computes every member's
-// camera from the lockstep inputs, so the union is the same everywhere. With
-// one camera it is the original traversal.
-void Engine::traverse_union() {
-    if (rebooting_) return;
-    PassTimer timer{traversal_ns[2], traversal_count[2]};
-    FrameCamera camera;
-    Vec4f clear_color;
-    TraversalContext context = frame_context(nullptr, camera, clear_color);
-    if (auto* cameras = get<CameraManager>()) {
-        bool first = true;
-        for (int slot = 0; slot < 4; ++slot) {
-            if (!(online_.player_cameras & (1u << slot))) continue;
-            FrameCamera own;
-            cameras->frame_camera(*this, own, slot);
-            if (first) context.cull_camera = own;
-            else context.extra_cull.push_back(own);
-            first = false;
-        }
-    }
-    context.union_cull = true;
-    traverse(&global_root_, context);
-    if (auto* shadows = get<ShadowManager>()) shadows->traverse(context);
-    union_frame_ = frame_;
-    union_time_ = time_;
-}
-
-void Engine::traverse_scene() {
-    // As render(): the same nodes in the same order with the same camera,
-    // time and poses; only the draw items (geometry, particle quads, skin
-    // palettes, lights) are left out.
-    if (rebooting_) return;
-    const detail::MxcsrGuard mxcsr;
-    if (online_.player_cameras) {
-        traverse_union();
-        return;
-    }
-    PassTimer timer{traversal_ns[1], traversal_count[1]};
-    FrameCamera camera;
-    Vec4f clear_color;
-    TraversalContext context = frame_context(nullptr, camera, clear_color);
-    traverse(&global_root_, context);
-    if (auto* shadows = get<ShadowManager>()) shadows->traverse(context);
-}
-
-void Engine::watch_items(std::vector<DrawItem>& out, FrameCamera& camera, bool culled) {
-    out.clear();
-    if (rebooting_) return;
-    const detail::MxcsrGuard mxcsr;
-    Vec4f clear_color;
-    TraversalContext context = frame_context(&out, camera, clear_color);
-    context.simulate = false;
-    if (!culled) context.cull = context.picture_cull = false;
-    traverse(&global_root_, context);
-}
-
-// What this picture leaves out: this machine's own rules (picture_hidden_roots)
-// and what the host hides (PictureOverrides::hidden).
-void Engine::hide_in_picture(TraversalContext& context, const PictureOverrides* overrides) {
-    picture_hidden_roots(picture_hidden_);
-    if (overrides) picture_hidden_.insert(picture_hidden_.end(), overrides->hidden.begin(), overrides->hidden.end());
-    if (!picture_hidden_.empty()) context.picture_hidden = &picture_hidden_;
-}
-
-void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clear_color, ShadowFrame* shadow, const PictureOverrides* overrides) {
-    const detail::MxcsrGuard mxcsr;
-    out.clear();
-    // VISetBlack (0x803162E0): a rebooting console shows black.
-    if (rebooting_) {
-        clear_color = {0, 0, 0, 1};
-        if (shadow) shadow->active = false;
-        return;
-    }
-    if (online_.player_cameras) {
-        // Per-slot cameras: the step's union simulation pass (once per step;
-        // a traversal at the same world time changes nothing), then this
-        // machine's picture with its own camera, which changes nothing
-        // either: every node takes its peek path. The picture keeps the
-        // widescreen widening and the smooth motion rule (the previous
-        // step's view of this camera, set by the host).
-        if (union_frame_ != frame_ || union_time_ != time_) traverse_union();
-        PassTimer timer{traversal_ns[3], traversal_count[3]};
-        TraversalContext context = frame_context(&out, camera, clear_color, overrides);
-        FrameCamera local = context.cull_camera;
-        if (auto* cameras = get<CameraManager>()) cameras->frame_camera(*this, local, picture_slot());
-        context.cull_camera = local;
-        context.camera = debug_camera ? *debug_camera : local;
-        camera = context.camera;
-        context.simulate = false;
-        Mat4 inverse_view;
-        if (invert(camera.view, inverse_view)) context.camera_position = {inverse_view(3, 0), inverse_view(3, 1), inverse_view(3, 2)};
-        // A multi-member instance: other members' item name lines and exit
-        // prompts are not this machine's (picture_hidden_roots).
-        hide_in_picture(context, overrides);
-        // The floor map centred on this machine's member (picture_map_shifts).
-        picture_map_shifts(picture_shifts_);
-        if (!picture_shifts_.empty()) context.picture_shifts = &picture_shifts_;
-        traverse(&global_root_, context);
-        std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
-        if (shadow) {
-            shadow->active = false;
-            if (auto* shadows = get<ShadowManager>()) shadows->render(*this, context, *shadow);
-        }
-        return;
-    }
-    if ((online_.enabled && scoped_picture_filter()) || overrides) {
-        // A member's own window or scene with the shared camera (a solo
-        // instance, SEAMLESS.md 5.3): the step's simulation traversal as
-        // traverse_scene() runs it, then this machine's picture without the
-        // other members' window copies and the layers its own window hides,
-        // which changes nothing (every node on its peek path). The same way
-        // for a picture with overrides (a gesture shows; also offline): the
-        // simulation pass never gets to see them.
-        traverse_scene();
-        PassTimer timer{traversal_ns[3], traversal_count[3]};
-        TraversalContext context = frame_context(&out, camera, clear_color, overrides);
-        context.simulate = false;
-        hide_in_picture(context, overrides);
-        traverse(&global_root_, context);
-        std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
-        if (shadow) {
-            shadow->active = false;
-            if (auto* shadows = get<ShadowManager>()) shadows->render(*this, context, *shadow);
-        }
-        return;
-    }
-    PassTimer timer{traversal_ns[0], traversal_count[0]};
-    TraversalContext context = frame_context(&out, camera, clear_color);
-    traverse(&global_root_, context);
-    // The scene traversal submits its packages to the igSorter it holds at
-    // +0x44 (geometry 801DDB84 -> 80205684). Its begin (801DB82C) resets the
-    // sorter (8020551C), its end (801DB688) flushes it (80204A80, vtable
-    // 804B37AC +5C). DW4 runs it with _mode (+0xC) SORT_TRANSPARENT (1) and
-    // _transparencyDrawMode (+0x4C) 0: a package whose effective
-    // igBlendStateAttr is on goes to _transpPackages (+0x18), every other one
-    // is drawn at once in traversal order; the flush appends the closed
-    // compound packages (_opaquePackages +0x1C: in the stages only the
-    // igProjectiveShadowShader receiver pass 801FE348, which the renderer
-    // draws at the boundary) and then the transparent ones in submission
-    // order, without a distance sort (bits 4/8 clear). The whole frame is one
-    // traversal of ROOTATTR (the layers live under its LAYERPARENT, 80301368),
-    // so the 2D layers share both lists with the 3D scene.
-    std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
-    if (shadow) {
-        shadow->active = false;
-        if (auto* shadows = get<ShadowManager>()) shadows->render(*this, context, *shadow);
-    }
-}
-
 std::vector<std::string> Engine::scene_report() {
+    DW4_ENGINE_ENTRY(picture);
+    DW4_HOST_HEAP_SCOPE(); // (the report and the lists it counts are the host's)
     std::vector<std::string> lines;
     auto* scenes = get<SceneManager>();
     if (!scenes) return lines;
@@ -2519,11 +2343,16 @@ std::vector<std::string> Engine::scene_report() {
         std::vector<DrawItem> items;
         TraversalContext context;
         context.cache = &scenes_;
+        context.pictures = picture_.get();
         context.time = time_;
         context.output = &items;
-        Node* node = scenes_.node(root);
+        Node* node = nullptr;
         // Count what the scene would draw with all switches as stored.
-        traverse(node, context);
+        {
+            DW4_ENGINE_ENTRY(picture); // (the caches it fills are the engine's)
+            node = scenes_.node(root);
+            traverse(node, context);
+        }
         std::size_t textured = 0, blended = 0, vertices = 0, lit = 0;
         for (const auto& item : items) {
             textured += item.state.texture_enabled && item.state.texture ? 1 : 0;

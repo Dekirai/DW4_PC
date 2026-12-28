@@ -144,6 +144,7 @@ struct AchievementStep {
     int cards{};            // owned cards (the story character's CARDLIST)
     int numemon_freed{};    // story flags 89..98 set
     std::uint64_t stage_serial{}; // changes with every stage load
+    std::uint64_t stage_undone{}; // ... and the loads a restore undid (rollback_counts.hpp): their serials come back
     // The story character: player 1 offline, this machine's player in an
     // online room (docs/SEAMLESS.md 11: unlocks by the local slot, never p1).
     int own_slot = 0;
@@ -262,7 +263,7 @@ private:
     bool old_entry_{};
     bool dirty_{};
     // The running stage: its serial and whether a local player lost HP in it.
-    std::uint64_t stage_serial_{};
+    std::uint64_t stage_serial_{}, stage_undone_{};
     bool stage_damage_{};
     // The bosses that fell in it: one hit again while it falls is no second one.
     std::vector<std::string> stage_bosses_;

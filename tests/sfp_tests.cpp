@@ -293,7 +293,7 @@ void pitch() {
 
 void driver() {
     const auto data = driver_bank();
-    const sndf::Driver::Banks banks{data};
+    const sndf::Driver::Banks banks{sndf::BankRef(data.get())};
     std::uint32_t random = 1;
     sndf::Driver d;
     d.ax().set_reserved(8);
@@ -533,8 +533,7 @@ void audio_timeline() {
     }
     data->pcm[0].assign(3000, 0); // the detuned one-shot of request 1: 3000 samples (about 26 AX frames)
     for (std::size_t i = 0; i < 3000; ++i) data->pcm[0][i] = std::int16_t(int(i) - 1500);
-    const std::shared_ptr<const sndf::BankData> shared = data;
-    const sndf::Driver::Banks banks{shared};
+    const sndf::Driver::Banks banks{sndf::BankRef(data.get())};
     constexpr std::int64_t kField = 8108100, kFrame = 2427840, kPhase = 1099812, kCommand = 291600;
     auto frame_time = [](std::int64_t g) { return kPhase + g * kFrame; };
     struct Result {
@@ -650,8 +649,7 @@ void mirror_restart() {
         data->loop_start.push_back(loop);
     }
     data->pcm[0].assign(3000, 0); // the one-shot of request 1: about 26 AX frames
-    const std::shared_ptr<const sndf::BankData> shared = data;
-    const sndf::Driver::Banks banks{shared};
+    const sndf::Driver::Banks banks{sndf::BankRef(data.get())};
     constexpr std::int64_t kFrame = 2427840, kPhase = 1099812;
     auto frame_time = [](std::int64_t g) { return kPhase + g * kFrame; };
     bool same_start = true, same_end = true, same_sample = true, ran = true;
@@ -705,8 +703,7 @@ void mirror_tags() {
         data->loop_start.push_back(loop);
     }
     data->pcm[0].assign(6000, 0); // the one-shot of request 1: about 50 AX frames
-    const std::shared_ptr<const sndf::BankData> shared = data;
-    const sndf::Driver::Banks banks{shared};
+    const sndf::Driver::Banks banks{sndf::BankRef(data.get())};
     constexpr std::int64_t kFrame = 2427840, kPhase = 1099812;
     auto frame_time = [](std::int64_t g) { return kPhase + g * kFrame; };
     sndf::Driver game;

@@ -44,6 +44,8 @@ public:
     void add(engine::Engine& engine, std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera);
     // A stage load: every enemy is a new one.
     void reset();
+    // Leave the placements in place for smooth motion, without the copied scene references.
+    void drop_picture();
     // Crowns in the last picture.
     int shown() const { return shown_; }
 
@@ -66,7 +68,6 @@ private:
     // knows a crown by them.)
     std::vector<std::unique_ptr<engine::Node>> crowns_;
     std::vector<std::unique_ptr<engine::Node>> above_;
-    std::vector<const engine::Node*> hidden_;
     std::vector<engine::DrawItem> made_;
     int shown_{};
 };

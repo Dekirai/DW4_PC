@@ -1,9 +1,11 @@
 #pragma once
 
+#include "address_key.hpp"
 #include "map_floor.hpp"
 #include "map_markers.hpp"
 #include "hud_zones.hpp"
 #include "map_options.hpp"
+#include "rollback_counts.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
 #include <unordered_set>
@@ -24,6 +26,13 @@ public:
     }
     // Where it stands in this picture, ImGui units (empty: not drawn).
     const HudBox& box() const { return box_; }
+    // The host lets go of the engine's pointers (HostView's drop listener,
+    // docs/ROLLBACK_D1.md): the filtered copy of the last picture, its memory
+    // too. The floor's picture stays.
+    void drop_picture() {
+        nodes_.clear();
+        release_list(filtered_);
+    }
     static void legend(const MapLayer& layer);
     // Filter the recorder's floor and cursors only in the presented copy.
     // The originals keep following their players while this map is on.
@@ -35,11 +44,12 @@ private:
     void upload(engine::Engine& engine);
     MapMarkers reader_;
     std::vector<MapMarker> markers_;
-    std::unordered_set<const engine::Node*> nodes_;
+    std::unordered_set<AddressKey> nodes_; // the recorder's floor and cursors in this picture
     std::vector<engine::DrawItem> filtered_;
     std::vector<std::uint32_t> groups_;
     std::vector<bool> states_;
     MapFloor floor_;
+    SerialMark mark_; // the stage load the floor is from
     bool built_ = false;
     unsigned texture_ = 0;
     float below_ = 0;

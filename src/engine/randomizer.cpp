@@ -3,6 +3,7 @@
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/host_alloc.hpp"
 
 #include <algorithm>
 #include <map>
@@ -345,9 +346,9 @@ void Engine::load_enemy_donors() {
                 if (member.suffix == "/s" && !preliminary) preliminary = &member;
             }
             if (!main) throw std::runtime_error("no main member");
-            auto document = std::make_shared<const IgbDocument>(read_package_member(resources_, *main));
+            const auto document = acquire_member(*main);
             files_.push_back({donor + main->specifier, document, false});
-            const auto targets = route_donor(document, families);
+            const auto targets = route_donor(*document, families);
             for (const auto& family : families)
                 if (std::none_of(donor_infos_.begin(), donor_infos_.end(), [&](const auto& info) {
                         return info.type() == "beModelCtrlInfo" && info.str(2) == family;
@@ -356,7 +357,7 @@ void Engine::load_enemy_donors() {
             for (const auto& name : families) text += " " + name + " (" + donor + ")";
             // Their sounds: the SE sets, sounds and sfp banks of the donor's /s member.
             if (auto* sound = get<SoundManager>(); sound && preliminary) {
-                auto sounds = std::make_shared<const IgbDocument>(read_package_member(resources_, *preliminary));
+                const auto sounds = acquire_member(*preliminary);
                 files_.push_back({donor + preliminary->specifier, sounds, false});
                 for (const auto& bank : sound->add_donor_sounds(*this, *sounds, targets)) text += " +" + bank;
             }
@@ -370,12 +371,11 @@ void Engine::load_enemy_donors() {
     log(text);
 }
 
-std::set<std::string, std::less<>> Engine::route_donor(const std::shared_ptr<const IgbDocument>& document,
-                                                      const std::vector<std::string>& families) {
-    if (!document->info_list_reference) return {};
+std::set<std::string, std::less<>> Engine::route_donor(const IgbDocument& document, const std::vector<std::string>& families) {
+    if (!document.info_list_reference) return {};
     std::vector<ObjectView> infos;
-    for (const auto& element : document->object_list(*document->info_list_reference))
-        if (element) infos.emplace_back(document.get(), *element);
+    for (const auto& element : document.object_list(*document.info_list_reference))
+        if (element) infos.emplace_back(&document, *element);
     // The targets: the families, then every effect a starter aimed at a
     // target starts (an effect's own starters chain on).
     std::set<std::string, std::less<>> targets(families.begin(), families.end()), effects;
@@ -452,7 +452,10 @@ namespace dw4::engine::randomizer {
 std::optional<std::u16string> zone_dialog_text(Engine& engine, int text) {
     const auto source = zone_dialog_source(sub_seed(engine.cheats().randomizer.seed, "zones"), engine.cheats().randomizer.zones(), engine.stage_name(), text);
     if (!source) return std::nullopt;
-    static std::map<std::pair<std::string, int>, std::u16string> cache;
+    // (A process-wide memo: host memory in a rollback build, dw4/host_alloc.hpp. The allocator covers the map's
+    // nodes, the head node its constructor makes included; the scope below the strings.)
+    using Key = std::pair<std::string, int>;
+    static std::map<Key, std::u16string, std::less<Key>, HostAlloc<std::pair<const Key, std::u16string>>> cache;
     const auto key = std::make_pair(source->stage, source->point);
     if (const auto found = cache.find(key); found != cache.end()) return found->second;
     std::u16string name;
@@ -476,7 +479,7 @@ std::optional<std::u16string> zone_dialog_text(Engine& engine, int text) {
         return std::nullopt;
     }
     if (name.empty()) return std::nullopt;
-    cache[key] = name;
+    DW4_ON_HOST_HEAP(cache[key] = name)
     return name;
 }
 

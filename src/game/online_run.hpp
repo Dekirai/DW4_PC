@@ -260,6 +260,8 @@ public:
     // come with its status); the session logs into it from here.
     void open_log(const std::filesystem::path& path, const std::string& client_version);
     const online::OnlineLog& log() const { return log_; }
+    // One line of the host's for online.log (the rollback arena's figures).
+    void note(const std::string& text) { log_.line("%s", text.c_str()); }
     // What the host loop did in one pass, for online.log (round 62 review:
     // with two games on one PC the rates of passes and pictures, vsync, the
     // display's rate, the frame limit and which window was in front decide

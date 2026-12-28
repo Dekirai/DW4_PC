@@ -1946,6 +1946,32 @@ rules, RESUME after a reconnect, the classic catch-up from the load as the
 fallback, and the solo-led group with its own clock and delay 0. With online
 off, tick states and checkpoints do not exist.
 
+#### 6.13.9 Pad recordings
+
+The prediction repeats each member's last sealed pad (6.13.6). How often that is
+wrong decides how often a game has to go back, and the scripted players of the
+test runs do not play like people. So a game can record its pads:
+
+- `DW4_PAD_LOG=FILE` works in every run, a normal online game included. It only
+  writes the file (a new start with the same name begins it anew); the game's
+  log says `pad log: recording the pads of every step to FILE`, or that it
+  cannot open it. `DW4_PAD_REPLAY` stays a switch of the test runs and locks the
+  online start.
+- The format is the test tools' pad log below ("The test tools' pad log"): 88
+  bytes a step, about 19 MB an hour. Online it is written after
+  `Session::before_step`, so one member's file holds the sealed pads of every
+  member of the instance. It holds no chat, account or save data.
+- `python tools/pads/analyze_pads.py FILE...` prints for every slot how often
+  "the last pad again" is wrong (buttons, each stick, the whole pad), how long
+  pads stay the same and how long they keep changing, what a stick that holds
+  its value for 1 to 3 of the 74 wire units would save, and how many ticks a
+  second would make the game go back (`--own-slot` names the recording
+  machine's slot, `--batch K` counts sealed pads that arrive K ticks at a time).
+  Its test is `tools/pads/test_analyze_pads.py`.
+
+The recording is always the sealed pads, never a guessed one: with the rollback
+it belongs to the confirmed tick.
+
 ## 7. Engine interface
 
 Everything below exists only with `Engine::online().enabled` (or a nonzero
@@ -5687,8 +5713,8 @@ It never travels: the session builds it from BARRIER_OK and hands it to the
 engine (`Engine::set_barrier`).
 
 **The test tools' pad log** (`DW4_PAD_LOG`, `DW4_PAD_REPLAY`,
-`src/game/game_main.cpp`, test runs only): per step the host frame before the
-step as u32, then 4 pads of connected u8, left x and y, right x and y as f32 and
+`src/game/game_main.cpp`; the log in every run, 6.13.9, the replay in test runs
+only): per step the host frame before the step as u32, then 4 pads of connected u8, left x and y, right x and y as f32 and
 buttons u32: 88 bytes a step. It is not the wire's pad (6 bytes, 6.4).
 
 ## Appendix: DW4R2 wire layout (round S1, pinned)

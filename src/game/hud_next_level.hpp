@@ -132,12 +132,11 @@ public:
 private:
     bool prepare(const engine::FontImage& font);
     NextLevelLook look_;
-    const engine::FontImage* checked_ = nullptr;
-    const engine::Attribute* checked_binding_ = nullptr;
+    AddressKey checked_, checked_binding_; // the font prepare() saw last (compared only)
     std::optional<char16_t> missing_;
     std::array<GameTextLine, 4> lines_;
     std::array<std::pair<std::u16string, float>, 4> squeeze_{}; // each slot's text and its squeeze
-    std::vector<HudInsert> inserts_;
+    std::vector<HudInsert> inserts_; // of one add() (nodes and state of the engine)
 };
 
 } // namespace dw4::game

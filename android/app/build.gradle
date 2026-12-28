@@ -174,6 +174,31 @@ if (buildAbis.isEmpty() || !knownAbis.containsAll(buildAbis)) {
     throw new GradleException("dw4.abis=${buildAbis.join(',')}: only ${knownAbis.join(', ')}")
 }
 
+// The rollback arena probe (docs/SEAMLESS.md 6.13.6):
+// -Pdw4.rollbackProbe=true builds the debug and profile APKs with the CMake
+// option DW4_ROLLBACK_PROBE (the memfd arena and the --rollback-probe mode,
+// src/rollback/android_probe_entry.cpp). Never a release build: a run that
+// asks for one with the property stops.
+def rollbackProbe = ((project.findProperty('dw4.rollbackProbe') ?: 'false') as String) == 'true'
+// The rollback arena in the game itself (docs/ROLLBACK_D1.md):
+// -Pdw4.rollback=true builds the same two APKs with the CMake option
+// DW4_ROLLBACK. The arena then waits for DW4_ROLLBACK=1 (dw4args' --env).
+def rollback = ((project.findProperty('dw4.rollback') ?: 'false') as String) == 'true'
+def rollbackArguments = (rollback ? ['-DDW4_ROLLBACK=ON'] : []) + (rollbackProbe ? ['-DDW4_ROLLBACK_PROBE=ON'] : [])
+if (rollback) {
+    logger.lifecycle('DW4_ROLLBACK: ON (debug and profile builds only; the rollback arena in the game, not for players yet)')
+}
+if (rollbackProbe) {
+    logger.lifecycle('DW4_ROLLBACK_PROBE: ON (debug and profile builds only; the rollback arena probe, never for players)')
+}
+if (rollback || rollbackProbe) {
+    gradle.taskGraph.whenReady { graph ->
+        if (graph.allTasks.any { it.name.toLowerCase().contains('release') }) {
+            throw new GradleException("${rollback ? 'dw4.rollback' : 'dw4.rollbackProbe'}=true builds only debug and profile APKs, never a release")
+        }
+    }
+}
+
 android {
     namespace 'org.dw4pc.game'
     compileSdk 35
@@ -239,6 +264,13 @@ android {
         // another project's key), and checks the certificate against
         // android/release_certificate.txt (docs/RELEASE.md). Gradle never
         // sees the key or its password.
+        debug {
+            externalNativeBuild {
+                cmake {
+                    arguments(*rollbackArguments)
+                }
+            }
+        }
         release {
             minifyEnabled false
         }
@@ -258,7 +290,7 @@ android {
             matchingFallbacks = ['debug']
             externalNativeBuild {
                 cmake {
-                    arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+                    arguments(*(['-DCMAKE_BUILD_TYPE=RelWithDebInfo'] + rollbackArguments))
                 }
             }
         }

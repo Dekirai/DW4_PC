@@ -478,10 +478,10 @@ real run):
 **Windows**: the tests in `build/Release-<release>/tests` from nothing
 (`Release`, `BUILD_TESTING=ON`, `DW4_ONLINE_DEV=OFF`,
 `DW4_ONLINE_REQUIRE_PINS=ON`, the pins file, `DW4_PC_COMMIT=<commit>`,
-`DW4_GHOST_PROBE=OFF`; the cache is read back), the configure must report two
-pins; `ctest`, with the game data when it is named; the Python tests
-(`tests/test_*.py`, `tests/cli_tests.py` with `dw4_inspect.exe`,
-`tests/catalog_cli_tests.py` with `dw4_catalog.exe`). Then the zip:
+`DW4_GHOST_PROBE=OFF`, `DW4_ROLLBACK=OFF`, `DW4_ROLLBACK_PROBE=OFF`; the cache
+is read back), the configure must report two pins; `ctest`, with the game data
+when it is named; the Python tests (`tests/test_*.py`, `tests/cli_tests.py` with
+`dw4_inspect.exe`, `tests/catalog_cli_tests.py` with `dw4_catalog.exe`). Then the zip:
 `scripts/package_windows.ps1 -Version <release>` with the same pins file,
 commit and third-party sources (`-BuildDirectory
 build/Release-<release>/win-package`, `-OutputDirectory` the run's staging

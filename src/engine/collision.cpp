@@ -3,6 +3,7 @@
 #include "dw4/engine/gekko_math.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <array>
@@ -73,7 +74,7 @@ void CollisionWorld::set_group_enabled(std::uint32_t group, bool enabled) {
     still_stale_ = true;
 }
 
-void CollisionWorld::cells(const Vec3f& lo, const Vec3f& hi, std::vector<std::int64_t>& out) const {
+void CollisionWorld::cells(const Vec3f& lo, const Vec3f& hi, CollisionScratch<std::int64_t>& out) const {
     // (A coordinate beyond the int range or NaN: fctiwz's rule,
     // dw4/sim_math.hpp; the host's conversion made INT_MIN of both on x86
     // and saturated on AArch64.)
@@ -105,7 +106,7 @@ void CollisionWorld::index_triangle(std::size_t index) {
         grid_[key(INT32_MAX, INT32_MAX)].push_back(std::uint32_t(index));
         return;
     }
-    std::vector<std::int64_t> keys;
+    CollisionScratch<std::int64_t> keys;
     cells(lo, hi, keys);
     for (auto k : keys) grid_[k].push_back(std::uint32_t(index));
 }
@@ -149,6 +150,15 @@ void CollisionWorld::set_dynamic(std::uint32_t id, const Node* source, const Nod
     dynamic_[id].bit = bit;
     still_stale_ = true;
 }
+
+#if defined(DW4_ROLLBACK_ARENA)
+bool CollisionWorld::keeps() const {
+    // (By the open heap, as Engine::get<T>(): an entry with the host heap open
+    // inside it would give the world's lists host memory.)
+    const auto* home = rollback::home_of(this);
+    return !home || rollback::current_heap() == home;
+}
+#endif
 
 void CollisionWorld::forget_answers() const {
     memos_.clear();
@@ -213,7 +223,7 @@ void CollisionWorld::refresh_still() const {
 }
 
 CollisionWorld::StillMemo* CollisionWorld::still_memo() const {
-    if (still_depth_ <= 0) return nullptr;
+    if (still_depth_ <= 0 || !keeps()) return nullptr;
     if (still_stale_) refresh_still();
     return memo_;
 }
@@ -226,7 +236,19 @@ std::uint32_t bits(float value) { return std::bit_cast<std::uint32_t>(value); }
 Vec3f fused_cross(const Vec3f& a, const Vec3f& b) { return gekko::cross(a, b); }
 float fused_dot(const Vec3f& a, const Vec3f& b) { return gekko::dot(a, b); }
 Vec3f triangle_normal(const Vec3f& a, const Vec3f& b, const Vec3f& c) { return gekko::triangle_normal(a, b, c); }
+
+// The space of a moving child with this matrix (CollisionWorld::Dynamic).
+void build_space(const Mat4& matrix, Mat4& top, Mat4& inverse) {
+    top = Mat4{};
+    gekko::premultiply(top, matrix);
+    inverse = Mat4{};
+    gekko::invert(top, inverse); // the status is not checked
+}
 } // namespace
+
+bool CollisionWorld::Dynamic::space_current() const {
+    return space_valid && std::memcmp(space_matrix.m.data(), node->matrix.m.data(), sizeof space_matrix.m) == 0;
+}
 
 LandResult CollisionWorld::check_land(const Vec3f& p, float width, float up, float down) const {
     StillMemo* memo = still_memo();
@@ -248,25 +270,22 @@ WallResult CollisionWorld::check_wall(const Vec3f& position, const Vec3f& direct
 }
 
 void CollisionWorld::dynamic_near(const Vec3f& p, float reach, const Vec3f& minimum, const Vec3f& maximum,
-                                  std::vector<const Dynamic*>& out) const {
+                                  CollisionScratch<const Dynamic*>& out) const {
+    const bool keep = keeps(); // (else query() builds a stale space for itself)
     auto place = [&](const Dynamic& d) {
         // The child's transform (the copy transform with its source's
         // matrix, or the check-switch transform) is pushed onto the HitLand
         // traversal's identity (8021B044 + 80128774): the stack is deeper
         // than one, so 801F6050 tests its triangles in their own vertex
         // space with the inverse (8012A92C at 0x801F62BC).
-        const Mat4& matrix = d.node->matrix;
-        if (!d.space_valid || std::memcmp(d.space_matrix.m.data(), matrix.m.data(), sizeof matrix.m) != 0) {
-            d.top = Mat4{};
-            gekko::premultiply(d.top, matrix);
-            d.inverse = Mat4{};
-            gekko::invert(d.top, d.inverse); // the status is not checked
-            d.space_matrix = matrix;
+        if (keep && !d.space_current()) {
+            build_space(d.node->matrix, d.top, d.inverse);
+            d.space_matrix = d.node->matrix;
             d.space_valid = true;
         }
         out.push_back(&d);
     };
-    if (still_depth_ > 0) {
+    if (still_depth_ > 0 && (keep || !still_stale_)) {
         // The same tests as below on the children enabled at the scope's
         // start, with their placement then.
         if (still_stale_) refresh_still();
@@ -459,12 +478,12 @@ bool CollisionWorld::stops_player(const HitSegment& segment) const {
 }
 
 void CollisionWorld::query(std::span<const HitSegment> segments, const Vec3f& minimum, const Vec3f& maximum,
-                           std::uint32_t flags, std::vector<HitCandidate>& out) const {
+                           std::uint32_t flags, CollisionScratch<HitCandidate>& out) const {
     // Scratch lists kept between queries (no allocation per query).
-    thread_local std::vector<std::int64_t> keys;
-    thread_local std::vector<const std::vector<std::uint32_t>*> lists;
-    thread_local std::vector<std::uint32_t> merged;
-    thread_local std::vector<const Dynamic*> moving;
+    thread_local CollisionScratch<std::int64_t> keys;
+    thread_local CollisionScratch<const std::vector<std::uint32_t>*> lists;
+    thread_local std::vector<std::uint32_t> merged; // (grown on the host heap below: `indices` points at it)
+    thread_local CollisionScratch<const Dynamic*> moving;
     keys.clear();
     cells({minimum.x, 0, minimum.z}, {maximum.x, 0, maximum.z}, keys);
     keys.push_back(key(INT32_MAX, INT32_MAX));
@@ -482,11 +501,13 @@ void CollisionWorld::query(std::span<const HitSegment> segments, const Vec3f& mi
     if (lists.size() == 1) {
         indices = lists[0];
     } else if (lists.size() == 2) {
+        DW4_HOST_HEAP_SCOPE();
         merged.resize(lists[0]->size() + lists[1]->size());
         std::merge(lists[0]->begin(), lists[0]->end(), lists[1]->begin(), lists[1]->end(), merged.begin());
         merged.erase(std::unique(merged.begin(), merged.end()), merged.end());
         indices = &merged;
     } else if (lists.size() > 2) {
+        DW4_HOST_HEAP_SCOPE();
         merged.clear();
         for (const auto* list : lists) merged.insert(merged.end(), list->begin(), list->end());
         std::sort(merged.begin(), merged.end());
@@ -529,12 +550,21 @@ void CollisionWorld::query(std::span<const HitSegment> segments, const Vec3f& mi
     // back through the top matrix (8012D498), its distance is measured from
     // the original segment's origin (801F63BC) and the append turns the
     // local normal with the top matrix (80300F30: 8012D434, not normalized).
-    thread_local std::vector<HitSegment> local;
+    thread_local CollisionScratch<HitSegment> local;
     for (const auto* d : moving) {
+        const Mat4 *top = &d->top, *inverse = &d->inverse;
+#if defined(DW4_ROLLBACK_ARENA)
+        Mat4 own_top, own_inverse;
+        if (!d->space_current()) { // only where dynamic_near may not keep it
+            build_space(d->node->matrix, own_top, own_inverse);
+            top = &own_top;
+            inverse = &own_inverse;
+        }
+#endif
         local.resize(segments.size());
         for (std::size_t i = 0; i < segments.size(); ++i) {
             local[i] = segments[i];
-            gekko::transform_segment(local[i].origin, local[i].direction, local[i].length, d->inverse);
+            gekko::transform_segment(local[i].origin, local[i].direction, local[i].length, *inverse);
         }
         for (const auto& t : d->local) {
             if (!selects(t.kind, flags)) continue;
@@ -542,8 +572,8 @@ void CollisionWorld::query(std::span<const HitSegment> segments, const Vec3f& mi
                 Vec3f position;
                 if (triangle_hit(local[i], t, position) < 0.0f) continue;
                 HitCandidate c;
-                c.position = gekko::transform_point(position, d->top);
-                c.normal = gekko::rotate(t.normal, d->top);
+                c.position = gekko::transform_point(position, *top);
+                c.normal = gekko::rotate(t.normal, *top);
                 c.distance = hit_distance(segments[i].origin, c.position);
                 c.info = t.info;
                 c.child = t.child;
@@ -562,7 +592,7 @@ LandResult CollisionWorld::land_query(const Vec3f& p, float width, float up, flo
     const std::array<HitSegment, 4> segments{
         HitSegment::between({right, top, far}, {right, bottom, far}), HitSegment::between({left, top, far}, {left, bottom, far}),
         HitSegment::between({right, top, near}, {right, bottom, near}), HitSegment::between({left, top, near}, {left, bottom, near})};
-    thread_local std::vector<HitCandidate> hits;
+    thread_local CollisionScratch<HitCandidate> hits;
     hits.clear();
     query(segments, {left, bottom, near}, {right, top, far}, 1u, hits);
     auto inside = [&](float height) { return up + height > p.y && height - down < p.y; };
@@ -648,7 +678,7 @@ WallResult CollisionWorld::wall_query(const Vec3f& position, const Vec3f& direct
                                          HitSegment::between(minus + side * displacement, plus + side * displacement),
                                          HitSegment::between(minus + side * -displacement, plus + side * -displacement)};
     };
-    thread_local std::vector<HitCandidate> hits;
+    thread_local CollisionScratch<HitCandidate> hits;
     hits.clear();
     Vec3f lo, hi;
     if (!skip_preflight) {
@@ -741,7 +771,7 @@ WallResult CollisionWorld::check_wall_full(const Vec3f& position, float width, f
             direction = {direction.x * inverse, direction.y * inverse, direction.z * inverse};
         }
         lo.y = hi.y = position.y;
-        thread_local std::vector<HitCandidate> hits;
+        thread_local CollisionScratch<HitCandidate> hits;
         hits.clear();
         query(segments, lo, hi, query_flags, hits);
         if (hits.empty()) return false;

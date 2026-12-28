@@ -6,6 +6,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/pad.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -717,12 +718,15 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
 #ifdef DW4_ONLINE_DEV
         if (!departed_ && control && !step.args.empty() && std::popcount(unsigned(facts.present)) == 1 && !engine.pending_stage()) {
             departed_ = true;
-            engine::Packet at;
-            at.ints.push_back(step.args.size() > 1 ? std::atoi(step.args[1].c_str()) : 0);
-            engine.messenger().post(engine.time() + engine::kFrameNs, "PLAYERPOINT", std::nullopt, -1, "SETGENERATEPOS", std::move(at));
-            engine::Packet next;
-            next.strings.emplace_back(step.args[0]);
-            engine.messenger().post(engine.time() + engine::kFrameNs, "STAGECTL", std::nullopt, -1, "NEXTSTAGE", std::move(next));
+            out.write = [stage = step.args[0], point = step.args.size() > 1 ? std::atoi(step.args[1].c_str()) : 0](engine::Engine& engine) {
+                DW4_ENGINE_WRITE(engine); // (the packets are the state's: built in the entry)
+                engine::Packet at;
+                at.ints.push_back(point);
+                engine.messenger().post(engine.time() + engine::kFrameNs, "PLAYERPOINT", std::nullopt, -1, "SETGENERATEPOS", std::move(at));
+                engine::Packet next;
+                next.strings.emplace_back(stage);
+                engine.messenger().post(engine.time() + engine::kFrameNs, "STAGECTL", std::nullopt, -1, "NEXTSTAGE", std::move(next));
+            };
             std::printf("online-script: depart %s point %s (frame %d)\n", step.args[0].c_str(), step.args.size() > 1 ? step.args[1].c_str() : "0",
                         facts.frame);
             std::fflush(stdout);
@@ -741,10 +745,13 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
 #ifdef DW4_ONLINE_DEV
         if (!shop_sent_ && control && !step.args.empty() && std::popcount(unsigned(facts.present)) == 1 && !engine.pending_stage()) {
             shop_sent_ = true;
-            engine::Packet open;
-            open.strings.emplace_back(step.args[0]);
-            open.ints.push_back(facts.own_slot);
-            engine.messenger().post(engine.time() + engine::kFrameNs, "SUBWND", std::nullopt, -1, "GENERATE", std::move(open));
+            out.write = [program = step.args[0], slot = facts.own_slot](engine::Engine& engine) {
+                DW4_ENGINE_WRITE(engine);
+                engine::Packet open;
+                open.strings.emplace_back(program);
+                open.ints.push_back(slot);
+                engine.messenger().post(engine.time() + engine::kFrameNs, "SUBWND", std::nullopt, -1, "GENERATE", std::move(open));
+            };
             std::printf("online-script: shop %s for slot %d (frame %d)\n", step.args[0].c_str(), facts.own_slot, facts.frame);
             std::fflush(stdout);
         }
@@ -818,7 +825,11 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
 #ifdef DW4_ONLINE_DEV
         if (!flag_set_ && !step.args.empty()) {
             flag_set_ = true;
-            engine.flags()[std::atoi(step.args[0].c_str())] = std::uint8_t(step.args.size() > 1 ? std::atoi(step.args[1].c_str()) : 1);
+            out.write = [flag = std::atoi(step.args[0].c_str()),
+                         value = std::uint8_t(step.args.size() > 1 ? std::atoi(step.args[1].c_str()) : 1)](engine::Engine& engine) {
+                DW4_ENGINE_WRITE(engine);
+                engine.flags()[flag] = value;
+            };
             std::printf("online-script: setflag %s (frame %d)\n", step.args[0].c_str(), facts.frame);
             std::fflush(stdout);
         }
@@ -934,12 +945,12 @@ OnlineScript::Output OnlineScript::act(engine::Engine& engine, const OnlineScrip
         // units; A then picks a device up (ModelCtrlManager::pick_item).
         const engine::ModelCtrlManager::ModelRam* drop = nullptr;
         float best = 60.0f;
-        std::erase_if(loot_left_, [&](const void* left) {
+        std::erase_if(loot_left_, [&](const AddressMark& left) {
             return std::none_of(models->rams().begin(), models->rams().end(), [&](const auto& m) { return m.get() == left && m->generated; });
         });
         for (const auto& m : models->rams()) {
             if (!m->generated || !m->node || m->category != "ITEM" || m->item_table < 0) continue;
-            if (std::find(loot_left_.begin(), loot_left_.end(), m.get()) != loot_left_.end()) continue;
+            if (std::find(loot_left_.begin(), loot_left_.end(), AddressMark(m.get())) != loot_left_.end()) continue;
             if (const float d = flat(position(*m), position(*me)); d < best) best = d, drop = m.get();
         }
         if (drop != loot_) loot_ = drop, loot_frame_ = frame;
@@ -1113,7 +1124,7 @@ OnlineScript::Output OnlineScript::update(engine::Engine& engine, const OnlineSc
             op_sent_ = false;
             flag_set_ = false;
             step_reached_ = false;
-            loot_ = nullptr;
+            loot_ = {};
             loot_left_.clear();
             // (loot steps in a row count their finds together: one walks from place to place)
             if (cursor_ == 0 || step.action != "loot" || steps_[cursor_ - 1].action != "loot")

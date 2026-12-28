@@ -1,5 +1,7 @@
 #include "crown_icons.hpp"
 
+#include "address_key.hpp"
+
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 
@@ -57,6 +59,13 @@ struct SceneWalk {
 };
 } // namespace
 
+void CrownIcons::drop_picture() {
+    release_list(made_);
+    for (auto& copy : above_) *copy = {};
+    for (auto& crown : crowns_)
+        if (crown) *crown = {};
+}
+
 void CrownIcons::reset() {
     enemies_.clear();
     last_ = 0;
@@ -108,8 +117,9 @@ void CrownIcons::add(engine::Engine& engine, std::vector<DrawItem>& items, const
     std::size_t first_blended = 0;
     while (first_blended < items.size() && !items[first_blended].state.blend_enabled) ++first_blended;
     for (std::size_t i = 0; i < items.size(); ++i) (i < first_blended ? opaque : blended)[items[i].node] = i + 1;
-    engine.picture_hidden_roots(hidden_);
-    SceneWalk walk{.target = icon->node, .hidden = hidden_, .opaque = opaque, .blended = blended, .path = {}, .blended_at = first_blended};
+    std::vector<const Node*> hidden;
+    engine.picture_hidden_roots(hidden);
+    SceneWalk walk{.target = icon->node, .hidden = hidden, .opaque = opaque, .blended = blended, .path = {}, .blended_at = first_blended};
     if (!walk.find(engine.global_root())) return;
     const auto& path = walk.path;
     while (above_.size() < path.size()) above_.push_back(std::make_unique<Node>());

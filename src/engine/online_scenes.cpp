@@ -30,6 +30,7 @@
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace dw4::engine {
 
@@ -99,6 +100,7 @@ Engine::SceneScope::~SceneScope() {
 }
 
 void Engine::set_view_slot(int slot) {
+    DW4_ENGINE_ENTRY(write);
     view_slot_ = slot < 0 || slot > 3 ? 0 : slot;
     if (auto* sound = get<SoundManager>()) sound->set_listener_slot(online_.enabled ? view_slot_ : -1);
 }
@@ -318,7 +320,22 @@ void Engine::run_own_talk(int slot, const std::string& script) {
     talk_waits_ = false;
 }
 
+void Engine::refresh_scoped_pads() const {
+    // (The sticks by their bits: 0 equals -0, and an unequal NaN itself.)
+    const auto same = [](const PadState& a, const PadState& b) {
+        return a.connected == b.connected && std::memcmp(&a.left, &b.left, sizeof a.left) == 0 &&
+               std::memcmp(&a.right, &b.right, sizeof a.right) == 0 && a.left_directions == b.left_directions &&
+               a.right_directions == b.right_directions && a.buttons == b.buttons;
+    };
+    const auto& states = pads_.states();
+    for (std::size_t s = 0; s < 4; ++s) {
+        const PadState& now = scoped_pads_off_ & bit(int(s)) ? kFifthPads[s] : states[s];
+        if (!same(scoped_pads_[s], now)) scoped_pads_[s] = now;
+    }
+}
+
 void Engine::hold_own_input(int slot, bool window, bool on) {
+    DW4_ENGINE_ENTRY(write);
     if (slot < 0 || slot > 3) return;
     auto& mask = window ? own_window_hold_ : own_scene_hold_;
     if (on) mask |= bit(slot);
@@ -348,6 +365,7 @@ std::uint8_t Engine::busy_slots() const {
 }
 
 void Engine::end_own_scenes(int slot) {
+    DW4_ENGINE_ENTRY(write);
     if (slot < 0 || slot > 3) return;
     if (auto* windows = get<SubWindowManager>()) windows->end_own_window(*this, slot);
     demo_.drop_scope(slot);
@@ -356,6 +374,7 @@ void Engine::end_own_scenes(int slot) {
     scoped_pads_off_ &= std::uint8_t(~bit(slot));
     own_window_hold_ &= std::uint8_t(~bit(slot));
     own_scene_hold_ &= std::uint8_t(~bit(slot));
+    if (scoped_pads_off_) refresh_scoped_pads(); // (a LEAVE comes between two steps)
     scoped_layers_off_[std::size_t(slot)].clear();
     // Its own floor map goes (removed, not only hidden as below).
     leave_floor_maps(slot);

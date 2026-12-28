@@ -11,8 +11,8 @@ namespace dw4::engine {
 // 256-511 are empty), 16 texels apart, row 260 (in 512ths). „ is ” moved
 // 18 rows down (the comma and ’ share that shape 17 rows apart); “ and ‘
 // are ” and ’ turned 180 degrees and moved back up to the top of the cell.
-const std::vector<ComposedGlyph>& composed_glyphs() {
-    static const std::vector<ComposedGlyph> glyphs = {
+const std::vector<ComposedGlyph, HostAlloc<ComposedGlyph>>& composed_glyphs() {
+    static const std::vector<ComposedGlyph, HostAlloc<ComposedGlyph>> glyphs = {
         {u'„', u'”', ComposedGlyph::Op::shift_down, 18, 258.0f / 512.0f, 260.0f / 512.0f},
         {u'“', u'”', ComposedGlyph::Op::rotate_up, 18, 274.0f / 512.0f, 260.0f / 512.0f},
         {u'‘', u'’', ComposedGlyph::Op::rotate_up, 17, 290.0f / 512.0f, 260.0f / 512.0f},

@@ -23,6 +23,7 @@
 // renders audio from a mirror of it (Mirror: a copy ticked on the audio's own
 // frames with the game's calls replayed), so what the game observes never
 // depends on whether or when audio is rendered.
+#include "dw4/host_store.hpp"
 #include "dw4/sfp.hpp"
 
 #include <array>
@@ -60,11 +61,19 @@ float cents_ratio(int cents);
 std::uint32_t src_ratio(float ratio);
 
 // A bank as the driver reads it: the sfp data and its samples decoded once.
+// One owner, the host's store (docs/ROLLBACK_D2.md); the driver, its voices,
+// tracks and events name it.
 struct BankData {
     std::unique_ptr<sfp::Bank> bank;
     std::vector<std::vector<std::int16_t>> pcm;
     std::vector<std::uint32_t> loop_start;
+    std::size_t store_bytes() const {
+        std::size_t bytes = bank ? bank->bytes().size() : 0;
+        for (const auto& sample : pcm) bytes += sample.capacity() * sizeof(std::int16_t);
+        return bytes;
+    }
 };
+using BankRef = StoreRef<BankData>;
 
 // AX's voice pool (__AXAllocInit: 64 voices). A voice taken from the free
 // list goes to the head of its priority's list; without a free voice
@@ -113,7 +122,7 @@ public:
     static constexpr int kVoices = 64, kTracks = 16, kSeqs = 256;
     // The banks in the driver's slot order (803C5188 searches slots 0..15
     // for the request's group; a slot is also the channel of its notes).
-    using Banks = std::vector<std::shared_ptr<const BankData>>;
+    using Banks = std::vector<BankRef>;
 
     // A voice record (284 bytes from SNDF +0x1918).
     struct Voice {
@@ -129,7 +138,7 @@ public:
         std::int32_t env_delta{}, env_target{}, env{};
         std::int16_t decay{}, sustain{}, release{}; // split +0x0E / +0x10 / +0x12
         // The sample on the AX voice and its SRC.
-        std::shared_ptr<const BankData> bank;
+        BankRef bank;
         int sample{};
         std::uint32_t ratio{};       // 16.16
         bool loop{};
@@ -149,7 +158,7 @@ public:
         std::uint8_t channel{};      // +0x02: the bank slot
         std::uint32_t id{};          // +0x08: request | sequence
         std::int32_t wait{};         // +0x0C: ms until the next event, 16.16 (tempo 1.0)
-        std::shared_ptr<const BankData> bank;
+        BankRef bank;
         sfp::Sequence sequence;
     };
     struct Seq {
@@ -194,6 +203,16 @@ public:
     // The voice's master volume for new notes (the SNDF master, 1..127).
     void set_master(float gain) { master_ = gain; }
     bool idle() const;
+    // visit(BankRef) for every bank a voice, a track (an ended one keeps its
+    // bank) or a waiting note names.
+    template <class Visit> void name_banks(Visit&& visit) const {
+        for (const auto& v : voices_)
+            if (v.bank) visit(v.bank);
+        for (const auto& t : tracks_)
+            if (t.bank) visit(t.bank);
+        for (const auto& r : ring_)
+            if (r.bank) visit(r.bank);
+    }
     // The tick state (round J): every field of the game's driver; `bank`
     // serializes a bank reference as an id, `bytes` gives a bank's bytes,
     // `slot` a bank slot (the place in the banks list, which another engine
@@ -298,15 +317,14 @@ private:
         // the two differ only if the channel's bank changes between the pass
         // and the next tick's drain; of the retail sequences only 0xA9010A00
         // leaves a note for the next tick.)
-        std::shared_ptr<const BankData> bank;
+        BankRef bank;
     };
     static constexpr std::size_t kRing = 128;
     void ring_push(RingEntry entry);
     void dispatch(std::uint32_t message, const Banks& banks);
     void start_track(std::uint32_t message, const Banks& banks);
     void run_tracks();
-    void note_on(int channel, const BankData& bank, const std::shared_ptr<const BankData>& owner, int key,
-                 int velocity, int seq, std::int64_t frame, std::uint32_t& random);
+    void note_on(int channel, BankRef bank, int key, int velocity, int seq, std::int64_t frame, std::uint32_t& random);
     int allocate(int priority);
     void key_off(int index);
     void release(int index);
@@ -358,7 +376,7 @@ public:
         std::uint32_t request{};
         std::int64_t time{};
         float gain{};
-        std::vector<std::shared_ptr<const BankData>> banks; // free_loops: the loops of these banks go
+        Driver::Banks banks;    // free_loops: the loops of these banks go
         Tag tag{};              // set: the sound the request belongs to
     };
     bool live() const { return live_; }
@@ -391,6 +409,13 @@ public:
     std::int64_t ticked() const { return ticked_; }
     std::uint32_t random() const { return random_; }
     std::size_t pending() const { return calls_.size(); }
+    // Driver::name_banks of the copy and of the calls it has not replayed.
+    template <class Visit> void name_banks(Visit&& visit) const {
+        driver_.name_banks(visit);
+        for (const auto& call : calls_)
+            for (const auto& bank : call.banks)
+                if (bank) visit(bank);
+    }
     // The sound voice `index` of driver() plays (Tag).
     const Tag& voice_tag(int index) const { return voice_tags_[std::size_t(index)]; }
 

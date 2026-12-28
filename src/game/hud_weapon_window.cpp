@@ -234,14 +234,14 @@ void WeaponWindowHud::update(const engine::Engine& engine, const LocalSlots& slo
         if (!window.stale) continue;
         window.stale = false;
         window.cells = weapon_cells(engine, slot);
-        window.title.font = nullptr; // (its text is read again with the font)
+        window.title.font = {}; // (its text is read again with the font)
     }
 }
 
 void WeaponWindowHud::read_title(const engine::Engine& engine, const engine::FontImage& font, Window& window) const {
     auto& title = window.title;
-    title.font = &font;
-    title.binding = font.binding.get();
+    title.font = AddressKey(&font);
+    title.binding = AddressKey(font.binding.get());
     title.width = 0;
     const auto* hand = hand_of(window.cells);
     auto shown = shown_weapon_name(engine, font, window.refused ? std::u16string(kNoOtherWeapon.begin(), kNoOtherWeapon.end())
@@ -314,7 +314,8 @@ void WeaponWindowHud::collect(const HudContext& hud, std::vector<HudInsert>& ins
         items_.clear();
         weapon_window_shapes(*anchor, window.cells, window.refused, alpha, look_, items_);
         if (font && font->binding) {
-            if (window.title.font != font || window.title.binding != font->binding.get()) read_title(hud.engine, *font, window);
+            if (window.title.font != AddressKey(font) || window.title.binding != AddressKey(font->binding.get()))
+                read_title(hud.engine, *font, window);
             texts(*anchor, *font, window, alpha, items_);
         }
         for (auto& item : items_) inserts.push_back({node, std::move(item)});

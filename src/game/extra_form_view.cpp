@@ -195,11 +195,11 @@ void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequen
         }
     }
     const auto& clip = take->second;
-    if (p.node != node || p.last > frame || frame - p.last > 120) p = {};
+    if (p.node != AddressKey(node) || p.last > frame || frame - p.last > 120) p = {};
     if (p.clip != &clip || (!action.loop && p.serial != serial)) {
         p.start = frame;
         p.previous = p.pose;
-        p.node = node;
+        p.node = AddressKey(node);
         p.serial = serial;
         p.clip = &clip;
         p.use_sockets = use_sockets;
@@ -260,17 +260,17 @@ Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool left, int ski
 }
 } // namespace
 
-void ExtraFormView::substitute(const Player& p, int skill, std::vector<DrawItem>& items) const {
+void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std::vector<DrawItem>& items) const {
     // Match the exact instance, never the actor's asset name. Agumon may be
     // standing next to Kuzuhamon in the same scene.
-    auto belongs = [&](const DrawItem& item) { return item.owner == p.node; };
+    auto belongs = [&](const DrawItem& item) { return item.owner == node; };
     auto body = std::find_if(items.begin(), items.end(), [&](const DrawItem& item) {
         return belongs(item) && item.palette;
     });
     if (body == items.end()) return;
     DrawItem draw = *body;
     draw.palette = p.pose;
-    draw.model = p.node->runtime_matrix ? *p.node->runtime_matrix : p.node->matrix;
+    draw.model = node->runtime_matrix ? *node->runtime_matrix : node->matrix;
     auto weapon = [&](const DrawItem& item) {
         return item.attachment && item.geometry && p.pose->size() > 40 &&
                (item.attachment->name == "RArm04" || item.attachment->name == "LArm04");
@@ -382,7 +382,8 @@ void ExtraFormView::align_attacks(const ModelCtrlManager& models, std::vector<Dr
             ram->owner_name != extra_forms::actor || ram->attach_index != ram->owner_index ||
             ram->attach_name != ram->owner_name) continue;
         auto& p = players_[std::size_t(ram->owner_index)];
-        if (!p.node || p.last != frame) continue;
+        const auto* actor = models.player(ram->owner_index);
+        if (!actor || !actor->node || p.node != AddressKey(actor->node) || p.last != frame) continue;
         const bool shot = ram->info_name == "x_100gunv01";
         const bool claw = ram->info_name == "x_100armv01";
         if (!shot && !claw && ram->info_name != "x_100slashv01") continue;
@@ -394,18 +395,18 @@ void ExtraFormView::align_attacks(const ModelCtrlManager& models, std::vector<Dr
         if (first == items.end()) continue;
         const auto pos = transform_point({}, ram->node->matrix);
         auto at = std::find_if(p.attacks.begin(), p.attacks.end(), [&](const Attack& a) {
-            return a.node == ram->node && (a.serial == ram->sequence_serial || (ending && a.serial + 1 == ram->sequence_serial));
+            return a.node == AddressKey(ram->node) && (a.serial == ram->sequence_serial || (ending && a.serial + 1 == ram->sequence_serial));
         });
         if (at == p.attacks.end()) {
             if (ending) continue;
             const bool second = claw ? seq == "SQ_ATCK02"
                                      : seq == "SQ_ATCK03" || seq == "SQ_ATCK06" || seq == "SQ_ATCK09";
-            const auto y = strike_height(items, p.node, shot, claw, second);
+            const auto y = strike_height(items, actor->node, shot, claw, second);
             if (!y) continue;
             // Pooled model nodes are reused, even by successive swings of
             // the same pair. Anchor once per visible sequence, before recoil.
-            if (shot && length(pos - transform_point({}, p.node->matrix)) > 20.f) continue;
-            p.attacks.push_back({ram->node, ram->sequence_serial, frame, pos, *y - first->model(3, 1)});
+            if (shot && length(pos - transform_point({}, actor->node->matrix)) > 20.f) continue;
+            p.attacks.push_back({AddressKey(ram->node), ram->sequence_serial, frame, pos, *y - first->model(3, 1)});
             at = p.attacks.end() - 1;
         }
         at->last = frame;
@@ -478,7 +479,7 @@ ExtraFormView::GhostPlayback ExtraFormView::ghost_playback(const Engine& engine)
         }
         const int equipped = right && weapon == last_weapon ? skill : -1;
         animate(cursor, actor, ghost_sequence(clip), 0, frame, equipped, left);
-        substitute(cursor, equipped, items);
+        substitute(cursor, actor, equipped, items);
     };
 }
 
@@ -521,10 +522,10 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
         const auto [right, left] = equipped_hands(actor->node, items);
         animate(p, actor->node, actor->seq_name, actor->sequence_serial, engine.frame(),
                 right ? player.stats.weapon_skill_no : -1, left);
-        substitute(p, player.stats.weapon_skill_no, items);
-        substitute(p, player.stats.weapon_skill_no, shadow.casters);
+        substitute(p, actor->node, player.stats.weapon_skill_no, items);
+        substitute(p, actor->node, player.stats.weapon_skill_no, shadow.casters);
     }
-    if (std::any_of(players_.begin(), players_.end(), [](const Player& p) { return p.node != nullptr; }))
+    if (std::any_of(players_.begin(), players_.end(), [](const Player& p) { return !p.node.empty(); }))
         align_attacks(*models, items, engine.frame());
 }
 

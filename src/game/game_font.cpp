@@ -126,11 +126,11 @@ float overlay_advance(const engine::FontImage& font, std::u16string_view text) {
 bool overlay_draws(const engine::FontImage& font, char16_t c) { return glyph_of(font, c) || composed(font, c, 0, nullptr) >= 0; }
 
 const engine::GeometryData& GameTextLine::get(const engine::FontImage& font, std::u16string_view text, float x_scale) {
-    if (geometry_ && !colored_ && font_ == &font && binding_ == font.binding.get() && text_ == text && x_scale_ == x_scale) return *geometry_;
+    if (geometry_ && !colored_ && from(font) && text_ == text && x_scale_ == x_scale) return *geometry_;
     geometry_ = std::make_unique<engine::GeometryData>(engine::layout_text(font, text, 0, 0.0f, x_scale));
     geometry_->valid = true;
-    font_ = &font;
-    binding_ = font.binding.get();
+    font_ = AddressKey(&font);
+    binding_ = AddressKey(font.binding.get());
     text_ = text;
     x_scale_ = x_scale;
     colored_ = false;
@@ -139,17 +139,15 @@ const engine::GeometryData& GameTextLine::get(const engine::FontImage& font, std
 
 const engine::GeometryData& GameTextLine::get(const engine::FontImage& font, std::u16string_view text, float x_scale, std::uint32_t top,
                                               std::uint32_t bottom) {
-    if (geometry_ && colored_ && top_ == top && bottom_ == bottom && font_ == &font && binding_ == font.binding.get() && text_ == text &&
-        x_scale_ == x_scale)
-        return *geometry_;
+    if (geometry_ && colored_ && top_ == top && bottom_ == bottom && from(font) && text_ == text && x_scale_ == x_scale) return *geometry_;
     auto geometry = engine::layout_text(font, text, 0, 0.0f, x_scale);
     geometry.valid = true;
     // Quad k: (x0,y1) (x1,y1) (x1,y0) (x0,y0), y1 the upper edge.
     geometry.colors.resize(geometry.positions.size());
     for (std::size_t i = 0; i < geometry.colors.size(); ++i) geometry.colors[i] = i % 4 < 2 ? top : bottom;
     geometry_ = std::make_unique<engine::GeometryData>(std::move(geometry));
-    font_ = &font;
-    binding_ = font.binding.get();
+    font_ = AddressKey(&font);
+    binding_ = AddressKey(font.binding.get());
     text_ = text;
     x_scale_ = x_scale;
     top_ = top;

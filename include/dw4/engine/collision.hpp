@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dw4/engine/igb_view.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/engine/math.hpp"
 #include "dw4/sim_math.hpp"
 
@@ -17,6 +18,10 @@
 namespace dw4::engine {
 
 struct Node;
+
+// The queries' scratch lists (thread_local, grown inside steps): host memory
+// in a rollback build (dw4/host_alloc.hpp), std::vector otherwise.
+template <class T> using CollisionScratch = std::vector<T, HostScratchAlloc<T>>;
 
 struct CollisionTriangle {
     Vec3f a, b, c;
@@ -101,7 +106,7 @@ public:
     // HITLAND_TRAVERSAL: every segment against the triangles of the selected
     // infos within the X/Z bounds; all front-face hits (801238E8, side 0).
     void query(std::span<const HitSegment> segments, const Vec3f& minimum, const Vec3f& maximum, std::uint32_t flags,
-               std::vector<HitCandidate>& out) const;
+               CollisionScratch<HitCandidate>& out) const;
     LandResult check_land(const Vec3f& position, float width, float up, float down) const;
     WallResult check_wall(const Vec3f& position, const Vec3f& direction, float width, float down, std::uint32_t flags,
                           bool skip_preflight) const;
@@ -125,21 +130,35 @@ public:
     // check_wall in such scopes are also kept with the collision state they
     // were found in (the group switches and the enabled moving children
     // with their matrices, compared word for word), so the next plan in the
-    // same state reads them instead of querying again.
+    // same state reads them instead of querying again. (A world in the
+    // rollback arena keeps nothing for the host: keeps().)
     class Still {
     public:
-        explicit Still(const CollisionWorld& world) : world_(world) {
-            if (world_.still_depth_++ == 0) world_.still_stale_ = true;
+        explicit Still(const CollisionWorld& world) : world_(world), held_(world.keeps()) {
+            if (held_ && world_.still_depth_++ == 0) world_.still_stale_ = true;
         }
-        ~Still() { --world_.still_depth_; }
+        ~Still() {
+            if (held_) --world_.still_depth_;
+        }
         Still(const Still&) = delete;
         Still& operator=(const Still&) = delete;
 
     private:
         const CollisionWorld& world_;
+        const bool held_;
     };
 
 private:
+    // Whether a query may fill the caches below (the children's spaces, what a
+    // Still scope keeps). They lie beside the world: in a rollback build
+    // whose engine lives in the arena a query of the host between two steps
+    // (the test bots, the maps) must leave them alone
+    // (docs/ROLLBACK_D1.md, "Entries"). It answers the same without them.
+#if defined(DW4_ROLLBACK_ARENA)
+    bool keeps() const;
+#else
+    static constexpr bool keeps() { return true; }
+#endif
     void add_node(const ObjectView& node, const Mat4& parent, int depth, std::uint32_t kind, std::uint32_t group,
                   std::vector<CollisionTriangle>* into = nullptr);
     struct Dynamic {
@@ -162,6 +181,7 @@ private:
         // queries between two moves of the node reuse them.
         mutable Mat4 space_matrix{}, top{}, inverse{};
         mutable bool space_valid{};
+        bool space_current() const; // built for the node's matrix of now
     };
     // A dynamic child enabled at the start of a Still scope, with its
     // placement then: the origin (grouped children) or the translation
@@ -249,7 +269,7 @@ private:
     // centre p and half-size `reach` of it), in world space: one list per
     // dynamic child, in their order.
     void dynamic_near(const Vec3f& p, float reach, const Vec3f& minimum, const Vec3f& maximum,
-                      std::vector<const Dynamic*>& out) const;
+                      CollisionScratch<const Dynamic*>& out) const;
     std::vector<Dynamic> dynamic_;
     void index_triangle(std::size_t index);
     bool enabled(const CollisionTriangle& t) const { return t.group >= groups_.size() || groups_[t.group]; }
@@ -266,7 +286,7 @@ public:
     static std::int32_t grid_cell(float coordinate, float cell) { return sim::to_i32(std::floor(coordinate / cell)); }
 
 private:
-    void cells(const Vec3f& lo, const Vec3f& hi, std::vector<std::int64_t>& out) const;
+    void cells(const Vec3f& lo, const Vec3f& hi, CollisionScratch<std::int64_t>& out) const;
 };
 
 } // namespace dw4::engine

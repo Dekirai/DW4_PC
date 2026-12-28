@@ -319,7 +319,10 @@ checkout), `-Pdw4.requirePins=true` (`DW4_ONLINE_REQUIRE_PINS`: every APK for
 players), `-Pdw4.embedForm=false` (`DW4_EMBED_KUZUHAMON`: no model inside
 libmain.so; the game reads the APK's asset `kuzuhamon.dw4form`, RELEASE.md
 section 1a), `-Pdw4.onlineDev=true` (`DW4_ONLINE_DEV`: test builds only,
-"Online and LAN play since protocol 51"). `buildToolsVersion` is pinned to
+"Online and LAN play since protocol 51"), `-Pdw4.rollbackProbe=true`
+(debug and profile builds only, "The rollback arena probe"), `-Pdw4.rollback=true`
+(the same builds only, the arena in the game itself: [ROLLBACK_D1.md](ROLLBACK_D1.md)).
+`buildToolsVersion` is pinned to
 34.0.0 (AGP 8.7.3's default) and lint's release checks are off
 (`checkReleaseBuilds false`: `com.android.tools.lint:lint-gradle:31.7.3` is
 not in the offline Gradle user home; `lintAnalyzeRelease --offline` stops
@@ -3602,3 +3605,40 @@ signal` and the `F/DEBUG` frames): the hand-on through libsigchain works. Each
 next start showed the notice of the crash before it and cleared the marker.
 The test folder, the crash folder and `dw4args.allow` were removed, the
 emulator stopped.
+
+## The rollback arena probe (test builds, 22.12.2026)
+
+`-Pdw4.rollbackProbe=true` puts the rollback prototype (docs/SEAMLESS.md
+6.13.6) into a debug or profile APK: the memfd state arena
+(`src/rollback/state_arena_android.cpp`) and `tests/rollback_probe.cpp` as the
+mode `--rollback-probe` of `dw4args`. Without that argument the APK is the
+game. A run that also asks for a release build stops. Measure with
+`assembleProfile`: the debug build type's native code is not optimized.
+
+    adb -s <emulator> shell "am start -n org.dw4pc.game/.DW4Activity --es dw4args '--rollback-probe --stage stag0102 4 --ticks 5000 --depths 4,8 --skip-serial --pageout-every 4 --keep-hot'"
+
+The results are in the app's folder, `rbprobe/results.txt`, and
+`rbprobe/exit.txt` appears with the exit code when the run is over. `--unit`
+runs only the checks that need no game data.
+
+What the backend relies on, checked on the emulator (API 33, kernel 5.15,
+x86_64) inside the app; not yet run on arm64:
+
+- **`/proc/self/pagemap` in a release app.** The file has mode 0400 and
+  belongs to root when the process is not dumpable, which is the case for
+  every app that is not debuggable: a plain `open()` is refused. The backend
+  sets `PR_SET_DUMPABLE` for the time of the `open()` and takes it back; the
+  open file keeps working. A debug build never shows the problem, so
+  `--unit` makes the process not dumpable first.
+- **Swap.** A written page that zram has taken (bit 62) counts as written.
+  `--pageout-every N` pages both views out (`MADV_PAGEOUT`) before the restore
+  of every N-th trial.
+- **Where the tracking costs time.** Restore and commit are cheap (pagemap
+  scan, `MADV_DONTNEED`, copies); most of the price is the page fault of the
+  first write to each page afterwards, inside the simulation step. The probe
+  prints both, with and without those faults.
+- **`StateArena::keep_hot`** (off by default, `--keep-hot` measures it) keeps
+  the pages written in nearly every tick private and copies them instead,
+  which removes nearly all of those faults. The price: a write from outside
+  the arena scope into such a page is not noticed, so the host-write checks run
+  without it.

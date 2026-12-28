@@ -138,6 +138,7 @@ void Engine::staff_alone_rule() {
 }
 
 void Engine::online_staff(const StaffOp& op) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || op.slot > 3) return;
     // (One op runs once (026_PLAN GM4): an id that waits here already, or
     // has a result in a ring, came twice from a faulty relay and is dropped
@@ -180,9 +181,9 @@ bool Engine::staff_safe(int slot, bool presence) const {
 }
 
 std::vector<std::pair<int, StaffDone>> Engine::take_staff_results() {
-    auto results = std::move(staff_results_);
-    staff_results_.clear();
-    return results;
+    if (staff_results_.empty()) return {};
+    DW4_ENGINE_ENTRY(write);
+    return cross_out(staff_results_);
 }
 
 void Engine::finish_staff(int slot, const StaffDone& done) {
@@ -235,6 +236,7 @@ int Engine::end_slot_ops_moved(int slot) {
 }
 
 int Engine::staff_hand_back(int slot) {
+    DW4_ENGINE_ENTRY(write);
     // (026_SECURITY_carry.md 3.4: the relay takes the moved, the member is no
     // longer in that group visit, and stamps the op again by the member's new
     // path once its JOIN is sealed; every engine of the new group applies it

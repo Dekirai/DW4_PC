@@ -24,7 +24,7 @@ struct PromptGlyphCell {
     int control = -1;                     // PromptControl
 };
 struct PromptGlyphs {
-    const void* document = nullptr; // the font image (its texture cache key)
+    std::uint64_t document = 0; // the font image: its document's serial (0: none) and its reference in it
     std::uint32_t reference = 0;
     std::vector<PromptGlyphCell> buttons;     // the button glyphs
     std::array<PromptGlyphCell, 4> letters{}; // S, T, A, R (the word START)

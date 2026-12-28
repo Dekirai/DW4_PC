@@ -126,7 +126,7 @@ PromptGlyphs prompt_glyphs(const engine::FontImage& font) {
     // (The font texture the renderer matches the lines by; the glyph cells
     // do without it.)
     if (font.binding && font.binding->image) {
-        glyphs.document = font.binding->image.document();
+        glyphs.document = font.binding->image.document()->serial();
         glyphs.reference = font.binding->image.reference();
     }
     auto cell = [&](std::uint32_t code, int control) -> std::optional<PromptGlyphCell> {

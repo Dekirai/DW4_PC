@@ -192,6 +192,7 @@ static std::unique_ptr<DemoWork> home_departure_work(Engine& engine) {
 }
 
 bool Engine::online_home(std::uint8_t mask) {
+    DW4_ENGINE_ENTRY(write);
     mask &= online_.present;
     if (!online_.enabled || !mask) return false;
     const detail::MxcsrGuard mxcsr;
@@ -208,6 +209,7 @@ bool Engine::online_home(std::uint8_t mask) {
 }
 
 bool Engine::online_go(std::uint8_t mask, const std::string& stage, int point) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || stage.empty()) return false;
     std::uint8_t alive = 0;
     if (const auto* models = get<ModelCtrlManager>())
@@ -234,12 +236,14 @@ bool Engine::online_go(std::uint8_t mask, const std::string& stage, int point) {
 }
 
 void Engine::lobby_depart(const std::string& stage, int point) {
+    DW4_ENGINE_ENTRY(write);
     // (Online too: a lobby is one member's own, note_departure tells the
     // relay of the NEXTSTAGE as for the original exits.)
     demo_.start(departure_work(*this, stage, point, "trans", true));
 }
 
 void Engine::online_test_hook(int slot, int hook, int argument) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled) return;
     const detail::MxcsrGuard mxcsr;
     if (hook == 1) {
@@ -289,6 +293,7 @@ void Engine::online_test_hook(int slot, int hook, int argument) {
 }
 
 bool Engine::online_depart_home() {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || std::popcount(unsigned(online_.present)) != 1 || !membership_safe()) return false;
     return online_home(online_.present);
 }
@@ -558,14 +563,15 @@ bool Engine::gatedisc_fork() {
 }
 
 void Engine::note_departure(std::string_view stage, int point, std::int64_t delay) {
+    DW4_ENGINE_ENTRY(write);
     if (!online_.enabled || replay_ || online_shared() || heading_ || delay <= 0 || stage.empty()) return;
     heading_ = ExitHeading{frame_, std::string(stage), point, online_.present};
 }
 
 std::optional<ExitHeading> Engine::take_heading() {
-    auto taken = heading_;
-    heading_.reset();
-    return taken;
+    if (!heading_) return {};
+    DW4_ENGINE_ENTRY(write);
+    return cross_out(heading_);
 }
 
 // Online overrides of the Lua globals (SEAMLESS.md 7.3), after func.lua ran
@@ -625,8 +631,9 @@ void Engine::tick_port(TickArchive& a, std::function<int(Engine&)>& port) {
         }
         return;
     }
-    auto exit = a.reading() ? std::make_shared<ExitPort>() : step->exit;
-    ExitPortAccess::fields(a, *exit);
+    // (Writing takes no share: a share is a count inside the state.)
+    const auto exit = a.reading() ? std::make_shared<ExitPort>() : nullptr;
+    ExitPortAccess::fields(a, exit ? *exit : *step->exit);
     if (a.reading()) port = ExitStep{exit};
 }
 

@@ -11,6 +11,7 @@
 // the disc's strings, the translations, texture packs and the snapshot stay
 // as they are: a character of ours in the text would reach other players'
 // screens.
+#include "address_key.hpp"
 #include "stat_art.hpp"
 
 #include "dw4/engine/managers.hpp"
@@ -98,7 +99,7 @@ public:
 
 private:
     const engine::Engine* engine_ = nullptr;
-    const void* catalog_ = nullptr; // the display language's
+    AddressKey catalog_; // the display language's
     bool on_ = false;
     std::uint64_t generation_ = 1;
     mutable WeaponNames weapons_; // read when the first weapon is drawn

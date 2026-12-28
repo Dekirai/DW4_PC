@@ -1,5 +1,6 @@
 #include "gestures.hpp"
 
+#include "address_key.hpp"
 #include "gesture_pose.hpp"
 #include "ghost_figures.hpp"
 #include "overhead_labels.hpp"
@@ -159,7 +160,7 @@ struct Gestures::Impl {
     };
     // Which picture `picture` is.
     struct Key {
-        const engine::Engine* engine{};
+        AddressKey engine;
         std::uint64_t steps{}, load{};
         std::int64_t time{};
         bool operator==(const Key&) const = default;
@@ -397,7 +398,7 @@ void Gestures::Impl::draw(int slot, engine::Engine& engine, engine::ActionManage
     if (!ram || !ram->database) return;
     const auto actor = std::find_if(ram->actors.begin(), ram->actors.end(), [](const engine::Node* node) { return node != nullptr; });
     if (actor == ram->actors.end()) return;
-    const auto* locals = actions.peek_locals(**actor, engine.time());
+    const auto* locals = actions.peek_locals(**actor, engine.time(), engine.picture_cache());
     if (!locals) return;
     s.present = *locals; // (theirs only until the engine's next evaluation)
 
@@ -547,7 +548,7 @@ void Gestures::clear() {
 const engine::PictureOverrides* Gestures::overrides(engine::Engine& engine) {
     auto& d = *impl_;
     const auto* snapshot = engine.stage_snapshot();
-    const Impl::Key key{&engine, d.steps, snapshot ? snapshot->serial : 0, engine.time()};
+    const Impl::Key key{AddressKey(&engine), d.steps, snapshot ? snapshot->serial : 0, engine.time()};
     // The same step's picture again (a display above 60 Hz, a paused game):
     // the same poses.
     if (d.key != key) {
@@ -561,6 +562,14 @@ const engine::PictureOverrides* Gestures::overrides(engine::Engine& engine) {
             for (int slot = 0; slot < 4; ++slot) d.draw(slot, engine, *actions, *sys);
     }
     return d.picture.any() ? &d.picture : nullptr;
+}
+
+void Gestures::drop_picture() {
+    auto& d = *impl_;
+    d.key.reset();
+    d.picture = {};
+    // The local matrices are our own. A change of gesture blends from them.
+    for (auto& slot : d.slots) slot.picture.pose.skeleton = nullptr;
 }
 
 GestureShown Gestures::shown(int slot) const {

@@ -1,6 +1,7 @@
 #include "host_view.hpp"
 #include "extra_form_view.hpp"
 
+#include "address_key.hpp"
 #include "button_prompts.hpp"
 #include "console_glyphs.hpp"
 #include "console_menu.hpp"
@@ -42,11 +43,12 @@ namespace dw4::game {
 
 void PictureState::reset() {
     items.clear();
+    view = {};
     items_current = false;
     rendered_stage.clear();
-    rendered_serial = 0;
+    rendered_serial = {};
     movie_decoder.reset();
-    movie_serial = 0;
+    movie_serial = {};
     movie_stage.clear();
     movie_drawn = 0;
     last_picture_slot = -1;
@@ -55,6 +57,25 @@ void PictureState::reset() {
     ghost_shadow = {};
     documents_digest = 0;
     documents_count = 0;
+}
+
+void drop_engine_pointers(HostView& view) {
+    // (The labels and the interpolator keep keys only: they stay, or smooth
+    // motion would start over after every restore. The film's decoder has its
+    // own copy of the video. The lists go with their memory: a cleared one
+    // keeps the old pointers in its buffer, which the root scan would find.)
+    auto& picture = view.picture;
+    release_list(picture.items);
+    picture.shadow = {};
+    picture.items_current = false;
+    release_list(picture.ghost_items);
+    picture.ghost_shadow = {};
+    release_list(picture.hud_items);
+    release_list(picture.hud_inserts);
+    view.weapon_preview.drop_picture();
+    view.weapon_window.drop_picture();
+    view.crowns.drop_picture();
+    view.minimap.drop_picture();
 }
 
 LabelRule HostView::label_rule(bool online) const {
@@ -730,7 +751,7 @@ void trace_textures(HostView& view, const std::string& stage) {
 
 bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
     auto& picture = view.picture;
-    const std::uint64_t serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+    const SerialMark serial = stage_mark(engine);
     bool changed = false;
     if (picture.rendered_stage != engine.stage_name() || picture.rendered_serial != serial) {
         if (view.renderer) {
@@ -754,31 +775,33 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
     }
     // Texture pack streaming: the documents the engine holds (handed over
     // when they change: a stage's are scanned and read ahead while it
-    // loads), then this pass's uploads.
+    // loads), then this pass's uploads. The reader's thread gets pins of the
+    // host's store (docs/ROLLBACK_D2.md): what a restore or a stage change does
+    // to the state meanwhile takes no document away under it.
     if (view.renderer) {
         const auto& files = engine.loaded_files();
         // (The fonts' document is the text manager's own, not a loaded file.)
         const auto* text = engine.get<engine::TextCtlManager>();
-        const auto font = text ? text->font_document() : nullptr;
+        const engine::DocumentRef font(text ? text->font_document().get() : nullptr);
         std::uint64_t digest = 0xcbf29ce484222325ull;
         for (const auto& file : files) {
-            digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(file.document.get()));
+            digest ^= file.document ? file.document->serial() : 0;
             digest *= 0x100000001b3ull;
         }
-        digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(font.get()));
+        digest ^= font ? font->serial() : 0;
         // (The weapon preview's packages, which the engine does not hold.)
         const auto previews = view.weapon_preview.documents();
         for (const auto& document : previews) {
             digest *= 0x100000001b3ull;
-            digest ^= std::uint64_t(reinterpret_cast<std::uintptr_t>(document.get()));
+            digest ^= document->serial();
         }
         const std::size_t count = files.size() + previews.size();
         if (digest != picture.documents_digest || count != picture.documents_count) {
             std::vector<std::shared_ptr<const IgbDocument>> documents;
             documents.reserve(count + 1);
             for (const auto& file : files)
-                if (file.document) documents.push_back(file.document);
-            if (font) documents.push_back(font);
+                if (file.document) documents.push_back(engine::pin_document(file.document));
+            if (font) documents.push_back(engine::pin_document(font));
             documents.insert(documents.end(), previews.begin(), previews.end());
             view.renderer->stream_textures(&documents);
             picture.documents_digest = digest;
@@ -824,22 +847,23 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     // without their updates.
     int width = 0, height = 0;
     SDL_GetWindowSizeInPixels(view.window, &width, &height);
-    engine.picture_widen = 1.0f;
+    float widen = 1.0f;
     if (view.settings.widescreen && width * 3 > height * 4 && height > 0) {
         const int screen_width = height * 4 / 3;
-        engine.picture_widen = (float(screen_width) / float(height)) / (float(width) / float(height));
+        widen = (float(screen_width) / float(height)) / (float(width) / float(height));
     }
+    engine.set_picture_widen(widen);
     // Smooth motion draws between the previous step's camera and this one:
     // the picture's cull keeps what is inside either.
-    engine.picture_previous_view = smooth_blending ? view.interpolator.previous_view() : std::nullopt;
+    picture.view.previous_view = smooth_blending ? view.interpolator.previous_view() : std::nullopt;
     // Seamless co-op: a new picture camera (a defeated member watches a
     // partner) starts its smooth motion anew.
     if (const int slot = engine.picture_slot(); slot != picture.last_picture_slot) {
         if (picture.last_picture_slot >= 0) view.interpolator.reset();
         picture.last_picture_slot = slot;
-        engine.picture_previous_view = std::nullopt;
+        picture.view.previous_view = std::nullopt;
     }
-    engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, overrides);
+    engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
     view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow);
     dev_hide(view.dev, picture.items, picture.shadow);
@@ -977,7 +1001,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         const float half_width = wide.width > screen.width ? 320.0f * float(wide.width) / float(std::max(screen.width, 1)) : 320.0f;
         view.weapon_preview.textures_wait = [renderer](const IgbDocument* document) { return renderer->waits_for_scan(document); };
         frame_items = &view.weapon_preview.add(engine, *frame_items, seconds, half_width, view.weapon_look());
-        for (const void* document : view.weapon_preview.take_released()) renderer->forget_document(document);
+        for (const auto document : view.weapon_preview.take_released()) renderer->forget_document(document);
     }
     // From the step that took a stage change on, the original presents
     // nothing new: the last picture stays until the loader draws.
@@ -1071,9 +1095,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         auto& movie_decoder = picture.movie_decoder;
         if (const auto* sound = engine.get<engine::SoundManager>(); sound && sound->movie() && !engine.rebooting()) {
             const auto* movie = sound->movie();
-            if (!movie_decoder || picture.movie_serial != movie->serial) {
+            if (const auto mark = movie_mark(movie->serial); !movie_decoder || picture.movie_serial != mark) {
                 movie_decoder = std::make_unique<MovieDecoder>(movie->video);
-                picture.movie_serial = movie->serial;
+                picture.movie_serial = mark;
                 picture.movie_stage = engine.stage_name();
             }
             // The picture the player's last frame took, from that frame's
@@ -1093,7 +1117,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         } else if (movie_decoder && picture.movie_stage == engine.stage_name()) {
             // A movie that stopped (a skip, the teardown) leaves the picture
             // its codec took last on the layer.
-            if (sound && sound->movie_still().serial == picture.movie_serial && sound->movie_still().picture >= 0)
+            if (sound && movie_mark(sound->movie_still().serial) == picture.movie_serial && sound->movie_still().picture >= 0)
                 movie_decoder->seek(std::size_t(sound->movie_still().picture));
             if (movie_decoder->rgba().empty())
                 movie_decoder.reset();

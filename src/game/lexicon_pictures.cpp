@@ -5,6 +5,7 @@
 #include "texture_pack.hpp"
 #include "turning_figure.hpp"
 
+#include "dw4/engine/document_store.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/igb_document.hpp"
@@ -501,7 +502,7 @@ struct LexiconPictures::Impl {
         if (!worker.resources) worker.resources = std::make_unique<const MountedResources>(engine.resources());
         Task task{Task::What::model, kind};
         for (const auto& held : engine.loaded_files())
-            if (held.document) task.stage.push_back(held.document);
+            if (held.document) task.stage.push_back(engine::pin_document(held.document));
         task.stage_only = stage_only;
         task.large = for_large;
         worker.want(std::move(task), for_large);
@@ -544,7 +545,7 @@ struct LexiconPictures::Impl {
         all.insert(all.end(), std::make_move_iterator(items.begin()), std::make_move_iterator(items.end()));
         GlRenderer::Figure picture;
         picture.items = &all;
-        picture.owner = figure.cache.get();
+        picture.owner = AddressKey(figure.cache.get());
         picture.width = width;
         picture.height = height;
         picture.clear = kEdge;
@@ -609,7 +610,7 @@ struct LexiconPictures::Impl {
     }
     void drop(GlRenderer& renderer, std::unique_ptr<Figure>& figure) {
         if (!figure) return;
-        if (figure->cache) renderer.forget_document(figure->cache.get());
+        if (figure->cache) renderer.forget_document(AddressKey(figure->cache.get()));
         auto model = std::move(figure->model);
         figure.reset();
         drop(std::move(model));

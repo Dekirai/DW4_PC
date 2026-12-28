@@ -6,6 +6,7 @@
 #include "dw4/igb_document.hpp"
 #include "dw4/resources.hpp"
 #include "dw4/save_data.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <array>
@@ -252,13 +253,18 @@ std::optional<StatCheckFiles> make_stat_check(const std::filesystem::path& data,
         for (const auto& element : document.object_list(*document.info_list_reference)) {
             if (!element) continue;
             const ObjectView info(&document, *element);
-            if (info.type() == "beDBManagerInfo") db->add_info(engine, info);
+            if (info.type() != "beDBManagerInfo") continue;
+            DW4_ENGINE_WRITE(engine);
+            db->add_info(engine, info);
         }
         if (db->rows("shinka") < 16) {
             problems.push_back("stat check: the shinka table has fewer than 16 rows");
             return std::nullopt;
         }
-        system->players[0].joined = true;
+        {
+            DW4_ENGINE_WRITE(engine);
+            system->players[0].joined = true;
+        }
 
         Generator generator(*db);
         std::string records;
@@ -273,7 +279,11 @@ std::optional<StatCheckFiles> make_stat_check(const std::filesystem::path& data,
             const auto bytes = save::encode(record);
             records.append(reinterpret_cast<const char*>(bytes.data()), bytes.size());
             // The record as loaded (GAMESTART with a loaded box).
-            system->apply_record(engine, 0, record, false);
+            const auto load = [&](const save::Record& r) {
+                DW4_ENGINE_WRITE(engine);
+                system->apply_record(engine, 0, r, false);
+            };
+            load(record);
             const auto& p = system->players[0];
             const auto& st = p.stats;
             json << (i ? ",\n" : "\n") << "{\"v\":";
@@ -298,7 +308,7 @@ std::optional<StatCheckFiles> make_stat_check(const std::filesystem::path& data,
                 bare.main_pocket.fill(-1);
                 bare.main_slot = -1;
                 bare.sub_slot = -1;
-                system->apply_record(engine, 0, bare, false);
+                load(bare);
                 json << (first ? "" : ",") << '[' << s << ',';
                 first = false;
                 json_ints(json, std::vector<int>(own.begin(), own.end()));

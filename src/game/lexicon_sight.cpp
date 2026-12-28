@@ -73,7 +73,7 @@ std::vector<int> LexiconSight::look(engine::Engine& engine, const LocalSlots& sl
         if (!stands(*model, actions)) continue;
         const auto* kind = lexicon_kind_of_model(model->info_name);
         if (!kind || std::find(seen.begin(), seen.end(), kind->id) != seen.end()) continue;
-        if (shown_in(*model, view_projection, engine.picture_widen)) seen.push_back(kind->id);
+        if (shown_in(*model, view_projection, engine.picture_widen())) seen.push_back(kind->id);
     }
     return seen;
 }

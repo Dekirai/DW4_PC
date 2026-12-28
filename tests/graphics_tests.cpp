@@ -619,7 +619,7 @@ void stream_tests(const std::string& data) {
     auto empty = std::make_shared<const IgbDocument>();
     streamer.set_documents({empty});
     check(streamer.wait_idle(2000) && streamer.stats().documents_scanned == 1, "a document scanned");
-    check(!streamer.lookup(empty.get(), 1), "no image in it");
+    check(!streamer.lookup(empty->serial(), 1), "no image in it");
     streamer.set_documents({});
     streamer.set_documents({empty});
     check(streamer.wait_idle(2000) && streamer.stats().documents_scanned == 2, "listed again after it was dropped: scanned again");
@@ -632,16 +632,29 @@ void stream_tests(const std::string& data) {
     // pending() says whether to wait for it).
     auto later = std::make_shared<const IgbDocument>();
     streamer.set_documents({empty, later});
-    check(streamer.wait_idle(2000) && !streamer.pending(later.get()) && !streamer.lookup(later.get(), 1),
+    check(streamer.wait_idle(2000) && !streamer.pending(later->serial()) && !streamer.lookup(later->serial(), 1),
           "off: listed, not scanned, nothing pending");
     const auto scanned_before = streamer.stats().documents_scanned;
     config.rgba_hashes.clear();
     streamer.configure(config);
-    const bool was_pending = streamer.pending(later.get());
-    check(streamer.wait_idle(2000) && !streamer.pending(later.get()) && streamer.stats().documents_scanned == scanned_before + 1 &&
+    const bool was_pending = streamer.pending(later->serial());
+    check(streamer.wait_idle(2000) && !streamer.pending(later->serial()) && streamer.stats().documents_scanned == scanned_before + 1 &&
               (was_pending || streamer.stats().documents_scanned > scanned_before),
           "on again: the listed document scanned");
-    check(!streamer.pending(reinterpret_cast<const IgbDocument*>(&scanned_before)), "a document not listed is never pending");
+    check(!streamer.pending(IgbDocument().serial()), "a document not listed is never pending");
+    // A document at the address of one that has gone is another document (docs/ROLLBACK_D2.md): the scan of the old one
+    // is not its scan, and nothing has to tell the streamer that addresses may have changed hands.
+    {
+        IgbDocument place;
+        const auto borrowed = std::shared_ptr<const IgbDocument>(std::shared_ptr<const void>(), &place);
+        const auto first = place.serial();
+        streamer.set_documents({borrowed});
+        check(streamer.wait_idle(2000) && !streamer.pending(first), "scanned at this address");
+        place = IgbDocument();
+        check(place.serial() != first && !streamer.pending(place.serial()), "the next document there is not taken for the old one");
+        streamer.set_documents({});
+        check(streamer.wait_idle(2000), "and it is let go");
+    }
     streamer.configure({});
     // With the game data: a real document's images are scanned and the pack's
     // texture among them is read ahead without a request.
@@ -662,7 +675,7 @@ void stream_tests(const std::string& data) {
         check(payload.hash == w_common07 && payload.levels.size() == 9 && payload.levels[0].width == 256, "read ahead from the scan");
         bool found = false;
         for (const auto& info : list_igb_textures(*document)) {
-            const auto key = streamer.lookup(document.get(), info.reference_index);
+            const auto key = streamer.lookup(document->serial(), info.reference_index);
             if (!info.supported) continue;
             check(key.has_value(), "every image of the document scanned");
             const auto image = decode_igb_texture(*document, info.reference_index);

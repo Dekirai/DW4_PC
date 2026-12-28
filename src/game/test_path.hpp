@@ -4,6 +4,7 @@
 // routes over the stage collision and an exploring player for dungeon runs.
 // A grid of floor points, steps only between neighbours without a wall
 // between them and without a large height step.
+#include "address_key.hpp"
 #include "dw4/engine/collision.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -12,6 +13,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace dw4::game {
@@ -29,6 +31,15 @@ bool perilous_floor(engine::Engine& engine, const engine::Vec3f& p);
 // matrix moves the box centre, the authored half extents stay).
 float body_gap(const engine::ModelCtrlManager::ModelRam& e, const engine::Vec3f& p);
 
+// Switches a named HITLANDMODEL wall of the stage collision outside the
+// scripts (a planner's what-if). The drivers' own tables stay on the host's
+// heap, so only the switch itself is an entry into the state
+// (dw4/state_scope.hpp), never the planning between two of them.
+void switch_wall(engine::HitLandManager& hitland, std::string_view name, bool on);
+
+// The live model a kept mark stands for, nullptr when its RAM is gone.
+const engine::ModelCtrlManager::ModelRam* marked_model(const engine::ModelCtrlManager& models, const AddressMark& mark);
+
 // While alive, the players' limit circle (limit_Circle, a ring of walls
 // round the players' centre that follows them) is left out of the stage
 // collision: it never stops a single player, but a route planned ahead would
@@ -36,10 +47,10 @@ float body_gap(const engine::ModelCtrlManager::ModelRam& e, const engine::Vec3f&
 class WithoutLimitCircle {
 public:
     explicit WithoutLimitCircle(engine::HitLandManager& hitland) : hitland_(hitland), saved_(hitland.child_hit("limit_Circle")) {
-        if (saved_) hitland_.set_child_hit("limit_Circle", false);
+        if (saved_) switch_wall(hitland_, "limit_Circle", false);
     }
     ~WithoutLimitCircle() {
-        if (saved_) hitland_.set_child_hit("limit_Circle", *saved_);
+        if (saved_) switch_wall(hitland_, "limit_Circle", *saved_);
     }
     WithoutLimitCircle(const WithoutLimitCircle&) = delete;
     WithoutLimitCircle& operator=(const WithoutLimitCircle&) = delete;
@@ -248,7 +259,7 @@ private:
     // sideways. Their path is recorded step by step: it repeats, so where
     // one will be is read from the same moment of an earlier round.
     struct Platform {
-        const void* model{};
+        AddressMark model;
         std::uint16_t info = 0xFFFF, child{}; // its collision
         float top{};                          // the top's height above the origin
         engine::Vec3f offset{};               // the top's centre from the origin (X/Z)
@@ -277,16 +288,16 @@ private:
     std::string stage_;
     std::set<std::pair<int, int>> visited_;      // 20-unit cells the player stood in
     std::set<std::string> mats_done_;            // mats the player stood on
-    std::map<const void*, int> unreachable_;     // target -> frame until which it is left alone
-    std::map<const void*, int> struck_;          // gimmick -> frames spent attacking it, pressing it or standing on it
-    std::map<const void*, int> struck_at_;       // gimmick -> frame its budget ran out (switches are tried again later)
+    std::map<AddressMark, int> unreachable_;     // target -> frame until which it is left alone
+    std::map<AddressMark, int> struck_;          // gimmick -> frames spent attacking it, pressing it or standing on it
+    std::map<AddressMark, int> struck_at_;       // gimmick -> frame its budget ran out (switches are tried again later)
     std::map<std::string, int> mat_frames_;      // mat -> steps the player has been inside it
     std::optional<engine::Vec3f> frontier_;      // the explored point being walked to
     int last_reset_ = -100000;                   // when the visited ground and mats were last forgotten
     std::vector<WalkMap::Waypoint> route_;
     std::size_t next_{};
     std::string what_;                           // the planned target, for traces and the watchdog
-    const void* target_{};
+    AddressMark target_;
     Gimmick gimmick_{};                          // how the target gimmick is worked
     std::string target_mat_;                     // the mat being walked to
     std::string target_radar_;                   // the radar generator whose base is walked to
@@ -314,30 +325,30 @@ private:
     struct FireCell {
         float lo{}, hi{};
         int frame{};
-        const void* shooter{};
+        AddressMark shooter;
     };
     std::map<std::pair<int, int>, FireCell> fire_cells_;
-    std::map<const void*, std::vector<int>> shots_;                       // turret -> frames of its last bullets' starts
-    std::vector<const void*> alive_;                                      // track_fire: the RAMs, sorted
+    std::map<AddressMark, std::vector<int>> shots_;                       // turret -> frames of its last bullets' starts
+    std::vector<AddressMark> alive_;                                      // track_fire: the RAMs, sorted
     std::uint64_t alive_generation_ = 0;                                  // ... of this RAM list
-    std::map<const void*, std::pair<engine::Vec3f, const void*>> bullets_; // live enemy bullet -> position, turret
-    std::map<const void*, std::pair<engine::Vec3f, int>> standing_;      // enemy -> where it stands and since when
-    std::map<const void*, float> bullet_speed_;                          // turret -> how far its bullets fly in a step
-    std::map<const void*, std::pair<float, float>> turret_band_;         // turret -> floor heights its fire meets
+    std::map<AddressMark, std::pair<engine::Vec3f, AddressMark>> bullets_; // live enemy bullet -> position, turret
+    std::map<AddressMark, std::pair<engine::Vec3f, int>> standing_;      // enemy -> where it stands and since when
+    std::map<AddressMark, float> bullet_speed_;                          // turret -> how far its bullets fly in a step
+    std::map<AddressMark, std::pair<float, float>> turret_band_;         // turret -> floor heights its fire meets
     // The same for a crossing that starts with a jump up into a turret's
     // lane: a bullet keeps counting while its box list is empty for a step
     // (stag0304's x_bltcannon02 re-arms its box 10 frames after the shot,
     // which bullets_ takes for a bullet gone and then for a new shot), and a
     // shot is a bullet not seen the step before (the volleys repeat cleanly:
     // 3 shots 30 frames apart every 152 frames).
-    std::map<const void*, std::pair<engine::Vec3f, const void*>> steady_bullets_; // live enemy bullet -> position, turret
-    std::map<const void*, std::vector<int>> volleys_;                              // turret -> frames of its last shots
+    std::map<AddressMark, std::pair<engine::Vec3f, AddressMark>> steady_bullets_; // live enemy bullet -> position, turret
+    std::map<AddressMark, std::vector<int>> volleys_;                              // turret -> frames of its last shots
     // Gimmicks that stopped a turret's shot away from the player (the shot
     // ended at their body), with that turret: walls between its fire and
     // the way, which a no-cheat run leaves standing while the turret lives.
-    std::map<const void*, const void*> shields_;
-    std::map<const void*, int> shot_born_;  // enemy bullet of the steady view -> the frame its shot was first seen
-    std::map<const void*, int> shot_life_;  // turret -> the longest flight of its shots so far (frames)
+    std::map<AddressMark, AddressMark> shields_;
+    std::map<AddressMark, int> shot_born_;  // enemy bullet of the steady view -> the frame its shot was first seen
+    std::map<AddressMark, int> shot_life_;  // turret -> the longest flight of its shots so far (frames)
     // Each turret's firing sequence, as seen: the sequence its shots start
     // in, the shots' frames after that sequence's start and its longest run.
     // A turret hit by the player leaves it (stag0304's g_cannon02: SQ_SDMG,
@@ -351,13 +362,13 @@ private:
         std::vector<int> offsets; // shot frames after that sequence's start
         int length{};            // its longest run (frames until the next sequence)
     };
-    std::map<const void*, FirePhase> phases_;
+    std::map<AddressMark, FirePhase> phases_;
     // Posts given up for the stage (the third time a turret's fire kept the
     // player off): forgiven once the stage is explored to the end, since the
     // turret's body may fill the only way on (stag0304's climb to matz00);
     // a forgiven turret's walk to its post then counts only a quarter.
-    std::set<const void*> unreached_;
-    std::set<const void*> forgiven_;
+    std::set<AddressMark> unreached_;
+    std::set<AddressMark> forgiven_;
     int fire_wait_since_ = -1;                                           // waiting for a gap in the fire since
     int fire_go_until_ = -1;                                             // crossing (or a wait that ran out): no waiting until
     bool fire_leap_to_post_{};                                           // the crossing's jump steers on to the turret's post
@@ -414,25 +425,25 @@ private:
     std::string mat_switch_model_, mat_switch_on_;
     std::string mat_next_;                       // the sequence mat stepped on next ("": none)
 
-    std::map<const void*, int> switched_;        // switch -> frame it was seen switched on
-    std::map<const void*, int> health_;          // strike gimmick -> lowest HP seen
-    std::map<const void*, int> lowest_hp_;       // attacked enemy -> lowest HP seen
-    std::map<const void*, int> fruitless_;       // attacked enemy -> attack steps since its last new low
-    std::map<const void*, int> fruitless_runs_;  // enemy -> times it was left alone for taking no damage
-    std::map<const void*, int> approach_;        // structure -> steps targeted without getting within reach
+    std::map<AddressMark, int> switched_;        // switch -> frame it was seen switched on
+    std::map<AddressMark, int> health_;          // strike gimmick -> lowest HP seen
+    std::map<AddressMark, int> lowest_hp_;       // attacked enemy -> lowest HP seen
+    std::map<AddressMark, int> fruitless_;       // attacked enemy -> attack steps since its last new low
+    std::map<AddressMark, int> fruitless_runs_;  // enemy -> times it was left alone for taking no damage
+    std::map<AddressMark, int> approach_;        // structure -> steps targeted without getting within reach
     std::set<std::string> regenerating_names_;   // see regenerating_names()
     std::set<std::string> exploding_names_;      // see exploding_names()
-    std::map<const void*, std::pair<int, engine::Vec3f>> born_at_; // effects on their owner: since when, where (note_explosions)
+    std::map<AddressMark, std::pair<int, engine::Vec3f>> born_at_; // effects on their owner: since when, where (note_explosions)
     void note_explosions(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, int frame);
     bool transit_ = false;                       // see set_transit()
     bool hurry_ = false;                         // see set_hurry()
     std::string wanted_;                         // see set_wanted()
     std::vector<std::pair<engine::Vec3f, int>> fall_spots_; // see avoid_fall(): where, until
-    std::set<const void*> unkillable_;           // enemies that heal themselves or took no damage thrice: left alone for the stage
-    std::set<const void*> regenerating_;         // enemies seen healing back above their lowest HP
-    std::set<const void*> vanished_;             // enemy RAMs seen free or defeated (a spawn into one is a new enemy)
-    std::map<const void*, engine::Vec3f> enemy_last_; // attacked enemy -> position one step ago (moving ones are no vents)
-    std::map<const void*, int> enemy_hp_;        // enemies' HP one step ago (kills count as progress)
+    std::set<AddressMark> unkillable_;           // enemies that heal themselves or took no damage thrice: left alone for the stage
+    std::set<AddressMark> regenerating_;         // enemies seen healing back above their lowest HP
+    std::set<AddressMark> vanished_;             // enemy RAMs seen free or defeated (a spawn into one is a new enemy)
+    std::map<AddressMark, engine::Vec3f> enemy_last_; // attacked enemy -> position one step ago (moving ones are no vents)
+    std::map<AddressMark, int> enemy_hp_;        // enemies' HP one step ago (kills count as progress)
     int kill_credits_{};                         // kills counted as progress since the last newly cleared generator
     // Walls a mat switches with the player's presence: XZ/Y bounds of each
     // HITLANDMODEL child (found by switching it once), cached per stage.
@@ -447,9 +458,9 @@ private:
     int waiting_since_ = -1;                     // waiting for defeated enemies since
     int on_goal_ = 0;                            // steps standing on the goal mat with control
     bool tech_used_{};                           // the technique of this panel round was cast
-    std::set<const void*> switches_done_;        // switches seen on that no longer react: done for the stage
+    std::set<AddressMark> switches_done_;        // switches seen on that no longer react: done for the stage
     std::map<std::string, int> radar_skip_;      // radar generator -> frame until which its base is left alone
-    std::map<const void*, engine::Vec3f> model_last_; // nearby models' positions one step ago (platform speeds)
+    std::map<AddressMark, engine::Vec3f> model_last_; // nearby models' positions one step ago (platform speeds)
     int goal_later_until_ = -1;                  // the goal did nothing yet (a gate not up): other targets first
     int wait_skip_until_ = -1;                   // a wait that never ended is skipped until
     // Endless waves: after a long fight without progress elsewhere, only
@@ -468,15 +479,15 @@ private:
     int closest_frames_{};
     int closest_counted_ = -1;
     static constexpr int kRideAfter = 6000;
-    std::map<const void*, int> ridden_; // vehicle -> the frame its ride moved the player (not boarded again for kRideAgain)
+    std::map<AddressMark, int> ridden_; // vehicle -> the frame its ride moved the player (not boarded again for kRideAgain)
     static constexpr int kRideAgain = 20000;
-    const void* ride_target_{};         // the vehicle being boarded, until ride_until_
+    AddressMark ride_target_;           // the vehicle being boarded, until ride_until_
     int ride_until_ = -1;
     static constexpr int kRideTry = 1500;
     std::vector<Platform> platforms_;                  // in the order first seen (the walking map's moving floors)
-    std::map<const void*, engine::Vec3f> stirring_;    // other models' positions one step ago (platform candidates)
-    std::set<const void*> not_platforms_;              // moved, but their floor is not their own
-    std::set<const void*> off_ride_;                   // enemies the last plan found out of reach from the ride (trace)
+    std::map<AddressMark, engine::Vec3f> stirring_;    // other models' positions one step ago (platform candidates)
+    std::set<AddressMark> not_platforms_;              // moved, but their floor is not their own
+    std::set<AddressMark> off_ride_;                   // enemies the last plan found out of reach from the ride (trace)
     // A hop under way: the run-up until `jump_at` (or the edge), then the
     // jump with the stick on the landing until touch-down at `land_at`.
     struct Hop {

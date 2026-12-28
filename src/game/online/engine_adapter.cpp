@@ -10,6 +10,7 @@
 #endif
 
 #include "dw4/save_data.hpp"
+#include "dw4/state_scope.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -35,6 +36,7 @@ int step_samples(std::uint64_t frame) {
 
 void advance_music(engine::Engine& engine, std::uint64_t& samples) {
     if (auto* sound = engine.get<engine::SoundManager>()) {
+        // (Host memory: it grows here, before render opens the engine's own heap.)
         static thread_local std::vector<std::int16_t> scratch;
         const int n = step_samples(engine.frame());
         scratch.resize(std::size_t(n) * 2);
@@ -321,6 +323,7 @@ void GameEngineLink::traverse_scene() {
 
 void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
     auto& engine = e();
+    engine_moved_ = true;
     engine.step(pads);
     // The picture's traversal (it advances simulation clocks) and the music
     // position (the sound rendered and dropped), as a save state replay.
@@ -328,18 +331,22 @@ void GameEngineLink::replay_step(const std::array<PadSample, 4>& pads) {
     advance_music(engine, replay_samples_);
 }
 
-// The engine masks and checks them itself (set_online, apply_barrier).
+// The engine masks and checks them itself (set_online, apply_barrier). What it
+// would refuse is none here already: a snapshot with such a rule cannot be read.
 static void put_rules(engine::OnlineRules& to, const VisitRules& rules) {
     to.equip_any = rules.equip_any;
     to.kuzuhamon = rules.kuzuhamon;
-    to.bonus = rules.bonus;
-    to.guest_level = rules.guest_level;
+    to.bonus = rules.bonus.valid() ? rules.bonus : engine::BonusRates{};
+    to.guest_level = rules.guest_level.valid() ? rules.guest_level : engine::GuestLevel{};
 }
 
 bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRules* rules, std::uint8_t authorized_kuzuhamon) {
-    engine::StageSnapshot snapshot;
+    // Damaged bytes are refused while the running engine still stands. This
+    // decoded copy goes no further: the new engine reads the bytes itself,
+    // inside its own heap (docs/ROLLBACK_D1.md). Other rules go into the bytes.
+    std::vector<std::uint8_t> with_rules;
     try {
-        snapshot = engine::decode_snapshot(bytes);
+        auto snapshot = engine::decode_snapshot(bytes);
         // Check the relay's grant before discarding the local engine. The
         // decoder has already checked rows against the mask in the bytes.
         if (!snapshot.online.enabled) return false;
@@ -353,13 +360,16 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
             put_rules(snapshot.online, *rules);
             snapshot.online.kuzuhamon = authorized_kuzuhamon;
             snapshot.extra_forms_enabled = authorized_kuzuhamon != 0;
+            with_rules = engine::encode_snapshot(snapshot);
+            bytes = with_rules;
         } else if (snapshot.online.kuzuhamon != authorized_kuzuhamon) return false;
     } catch (const std::exception&) {
         return false;
     }
     hooks_.fresh_engine();
     auto& engine = e();
-    engine.restore(snapshot, authorized_kuzuhamon);
+    engine_moved_ = true;
+    engine.restore_bytes(bytes, authorized_kuzuhamon);
     restored_ = true;
     // The restored load step's picture traversal (it advances simulation
     // clocks), as the members' live load step had it and as every replayed
@@ -387,7 +397,10 @@ void GameEngineLink::start_online(int own_slot, std::uint8_t present) {
     // the rebalancing off at every step). Before, the member's own room
     // settings went over the snapshot's here, which broke a join with other
     // settings.
-    if (!restored_) apply_room_cheats(settings_, engine.cheats());
+    if (!restored_) {
+        DW4_ENGINE_WRITE(engine);
+        apply_room_cheats(settings_, engine.cheats());
+    }
     if (!engine.set_creation_run(settings_.run)) throw wire::WireError("Invalid run for character creation.");
 #ifdef DW4_ONLINE_ENGINE_API
     // The engine's online rules keep the console reset off (7.4); a restore
@@ -453,6 +466,7 @@ GameEngineLink::Board::Board(engine::Engine& e) {
 }
 
 void GameEngineLink::Board::restore(engine::Engine& e) const {
+    DW4_ENGINE_WRITE(e);
     for (const auto& [f, value] : flags) e.flags()[f] = value;
     for (const auto& [c, value] : counters) e.counters()[c] = value;
     // The visit's dungeon is not this quest's, even when both were in
@@ -546,7 +560,12 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
         }
         own_board_.reset();
         apply_room_modes(settings_, engine);
-        apply_room_cheats(settings_, engine.cheats());
+        {
+            DW4_ENGINE_WRITE(engine);
+            apply_room_cheats(settings_, engine.cheats());
+        }
+        // Both maps are the host's. On MSVC even moving a map can
+        // allocate a new sentinel for the source before its reset.
         result.own_dungeon = std::exchange(own_dungeon_, std::nullopt);
     } else if (ok.story_mode == wire::StoryMode::replace && ok.wid != 0) {
         // (The own dungeon as the own settings: 3.7. From one host straight to
@@ -557,10 +576,14 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
         }
         const auto host = from_wire(ok.settings);
         apply_room_modes(host, engine);
+        DW4_ENGINE_WRITE(engine);
         apply_room_cheats(host, engine.cheats());
     }
     // Protocol 64. The host takes the relay's world rules too. A character's starting weapon stays personal.
-    if (ok.wid != 0 && ok.decision != wire::Decision::dissolve) engine.cheats().randomizer = ok.settings.run;
+    if (ok.wid != 0 && ok.decision != wire::Decision::dissolve) {
+        DW4_ENGINE_WRITE(engine);
+        engine.cheats().randomizer = ok.settings.run;
+    }
     expect_world(ok);
     // Protocol 58: a guest that comes home brings its GATESTAGE along (a
     // personal session value), and the lobby's return mat leads there: into an
@@ -714,8 +737,7 @@ bool GameEngineLink::after_live_step() {
     if (!engine.title_game_start && !engine.common_rebuilt) return false;
     // (No Game Start without the confirmed room story: the host holds, 8.8.)
     if (!room_story_) return false;
-    engine.title_game_start = false;
-    engine.common_rebuilt = false;
+    engine.clear_game_start();
     auto* sys = engine.get<engine::GameSystem>();
     if (!sys) return false;
     // (The character select wrote DIFFICULTY before GAMESTART, 0x803687D4;
@@ -726,6 +748,7 @@ bool GameEngineLink::after_live_step() {
     // Round I1a (19.8.7): the original difficulty dialog's choice stays and
     // is the own difficulty from here; the camera and light mode are the own
     // Online > Settings.
+    DW4_ENGINE_WRITE(engine);
     if (forced_difficulty_) sys->difficulty = std::clamp(*forced_difficulty_, 0, 2);
     settings_.difficulty = std::clamp(sys->difficulty, 0, 2);
     sys->camera_mode = settings_.camera_mode;
@@ -759,10 +782,13 @@ std::optional<CharacterRecord> GameEngineLink::character_record(int slot) const 
 Calibration calibrate_replay_rate(engine::Engine& engine, const std::string& stage, int max_steps, double max_seconds, bool music) {
     Calibration c;
     c.stage = stage;
-    engine.cheats().fast_loading = true;
-    if (auto* sys = engine.get<engine::GameSystem>()) {
-        sys->direct_start = true;
-        for (auto& p : sys->players) p.joined = true;
+    {
+        DW4_ENGINE_WRITE(engine);
+        engine.cheats().fast_loading = true;
+        if (auto* sys = engine.get<engine::GameSystem>()) {
+            sys->direct_start = true;
+            for (auto& p : sys->players) p.joined = true;
+        }
     }
     engine.request_stage(stage);
     std::array<PadSample, 4> pads{};

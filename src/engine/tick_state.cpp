@@ -173,7 +173,6 @@ TickIds::TickIds(Engine& engine) : engine_(engine) {
         document_ids_[d] = std::uint32_t(documents_.size());
     };
     for (const auto& file : engine.files_) add_document(file.document.get());
-    for (const auto& retired : engine.retired_) add_document(retired.get());
     engine.scenes_.for_each_node([&](const IgbDocument* d, std::uint32_t reference, const Node* node) {
         node_ids_[node] = (std::uint64_t(document(d)) << 32) | reference;
     });
@@ -492,6 +491,7 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     a.node(loading_node_);
     a.io(union_frame_);
     a.io(union_time_);
+    if (a.reading()) scene_frame_ = ~0ull;
     a.io(load_end_frame_);
     // Online.
     // Never install a checkpoint donor's mask until the relay's permission
@@ -745,7 +745,7 @@ template <class T> bool bits_equal(const T& x, const T& y) { return std::memcmp(
 // the groups present; the reader resets the absent ones). Floats compare by
 // their bits.
 void node_values(TickArchive& a, Node& n) {
-    static const Node fresh{};
+    static const Node fresh{}; // (no memory of its own: nothing for a rollback to take back)
     enum : std::uint32_t {
         children = 1u << 0, appearance = 1u << 1, matrix = 1u << 2, has_matrix = 1u << 3, mask = 1u << 4, clock = 1u << 5,
         fixed = 1u << 6, colour = 1u << 7, overrides = 1u << 8, hidden = 1u << 9, runtime = 1u << 10, lod = 1u << 11,
@@ -976,6 +976,12 @@ void Engine::tick_attributes(TickArchive& a) {
 }
 
 std::vector<std::uint8_t> Engine::save_tick_state(TickForm form) {
+    // An entry although it only reads: the archive serves both directions, so
+    // nothing but care keeps a manager's writer from storing a value back into
+    // the engine as it is, which would be a write into the state's pages. What
+    // it makes is the caller's.
+    DW4_ENGINE_ENTRY(step);
+    DW4_HOST_HEAP_SCOPE();
     if (const auto why = state_unsafe_reason(); !why.empty()) throw std::logic_error("tick state at an unsafe tick: " + why);
     const detail::MxcsrGuard mxcsr;
     TickIds ids(*this);
@@ -1026,6 +1032,7 @@ std::vector<std::uint8_t> Engine::save_tick_state(TickForm form) {
 }
 
 void Engine::apply_tick_state(std::span<const std::uint8_t> bytes, std::optional<std::uint8_t> authorized_kuzuhamon) {
+    DW4_ENGINE_ENTRY(step);
     const detail::MxcsrGuard mxcsr;
     const auto sections = tick_sections(bytes);
     const auto h = decode_tick_header(bytes);
@@ -1110,9 +1117,13 @@ void Engine::apply_tick_state(std::span<const std::uint8_t> bytes, std::optional
             managers_[m]->tick_state(a);
         });
     if (index != sections.size()) throw TickStateError("header", "extra sections");
+    if (scoped_pads_off_) refresh_scoped_pads();
 }
 
 std::uint64_t Engine::tick_state_hash() {
+    // (save_tick_state's entry; the bytes are the host's, and so is their end
+    // when the caller stands in an entry.)
+    DW4_HOST_HEAP_SCOPE();
     const auto bytes = save_tick_state(TickForm::canonical);
     return xxh64(bytes);
 }

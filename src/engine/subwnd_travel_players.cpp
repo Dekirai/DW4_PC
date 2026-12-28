@@ -56,6 +56,8 @@ std::vector<TravelLine> travel_player_lines(const Engine& engine) {
 }
 
 TravelPick travel_players_pick(Engine& engine, int line) {
+    // The host keeps the answer, including its string storage.
+    DW4_HOST_HEAP_SCOPE();
     auto* link = engine.travel_players();
     if (!link || line < 0 || std::size_t(line) >= link->rows.size()) return {};
     if (link->asked || link->waiting) return {}; // (one question at a time)

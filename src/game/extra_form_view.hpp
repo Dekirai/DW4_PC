@@ -1,5 +1,6 @@
 #pragma once
 
+#include "address_key.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
 #include <array>
@@ -16,6 +17,8 @@ namespace dw4::game {
 
 // Kept for the life of the host. Geometry and image addresses are renderer
 // cache keys, so a loaded view is immutable apart from the playback cursors.
+// Those know a model by its address alone (AddressKey, docs/ROLLBACK_D1.md):
+// the node itself is looked up again for every picture.
 class ExtraFormView {
 public:
     bool load(std::span<const std::uint8_t> data);
@@ -42,7 +45,7 @@ private:
         std::vector<engine::Mat4> samples;
     };
     struct Attack {
-        const engine::Node* node{};
+        AddressKey node;
         std::uint32_t serial{};
         std::uint64_t last{};
         engine::Vec3f origin{};
@@ -50,7 +53,7 @@ private:
     };
     struct Player {
         std::uint64_t start{}, last{};
-        const engine::Node* node{};
+        AddressKey node;
         const Clip* clip{};
         bool use_sockets{};
         std::uint32_t serial{};
@@ -68,7 +71,7 @@ private:
     void decode(std::span<const std::uint8_t> bytes);
     void animate(Player& player, const engine::Node* node, std::string_view sequence,
                  std::uint32_t serial, std::uint64_t frame, int skill, bool dual) const;
-    void substitute(const Player& player, int skill, std::vector<engine::DrawItem>& items) const;
+    void substitute(const Player& player, const engine::Node* node, int skill, std::vector<engine::DrawItem>& items) const;
     void align_attacks(const engine::ModelCtrlManager& models, std::vector<engine::DrawItem>& items,
                        std::uint64_t frame);
 };

@@ -55,6 +55,9 @@ struct GeometryData {
 };
 
 GeometryData decode_geometry(const ObjectView& geometry_attr);
+struct TransformSequence;
+// An igTransform's input: igTransformSequence1_5 or igCompressedAnimationSequenceQS (null: something else).
+std::unique_ptr<const TransformSequence> decode_sequence(const ObjectView& input);
 
 enum class AttrKind : std::uint8_t {
     unknown, texture_bind, texture_state, texture_matrix_state, color, material, blend_function, blend_state,
@@ -189,7 +192,7 @@ struct Node {
     std::vector<const Attribute*> geometries;      // igGeometry payloads
     Mat4 matrix{};
     bool has_matrix{};
-    std::shared_ptr<TransformSequence> sequence;
+    const TransformSequence* sequence{}; // the document's (SceneCache::sequence)
     bool texture_transform{}; // igTransform flag 8: a texture coordinate transform
     std::vector<std::uint32_t> mask;               // igSwitch child bits
     // beModelCtrlNode2 node clock (original slots 12..14).
@@ -240,11 +243,10 @@ struct Node {
     bool copy_resolved{};
     // ParticleTimer: its igParticleAttr list ([8]), its timer, whether
     // beParticleCtrl2 has started its effect (from its start to its stop;
-    // the port draws only those), and the quads rebuilt every frame.
+    // the port draws only those). The quads are the picture's (PictureCache).
     std::vector<ObjectView> particles;
     ParticleTimerState timer;
     bool particle_live{};
-    std::vector<std::shared_ptr<GeometryData>> particle_geometry;
     // igTransformRecorder: the world matrix it was last drawn with (TRC data).
     std::optional<Mat4> recorded;
     // beResetNode (802C0B64, fields 802C0C00): _isResetTime (+0x20) runs the
@@ -387,6 +389,9 @@ public:
     Node* node(const IgbDocument* document, std::uint32_t reference);
     Node* node(const ObjectView& view) { return view ? node(view.document(), view.reference()) : nullptr; }
     const GeometryData* geometry(const Attribute* attribute);
+    // The attribute's geometry to change (the water's surface): a copy of its own, in the state, which geometry() gives
+    // from then on. The decoded one belongs to the document (docs/ROLLBACK_D2.md).
+    GeometryData* own_geometry(const Attribute* attribute);
     // A cached attribute a manager changes at run time (LIGHTCTRL colours).
     // (Round J: its key is kept, for the tick state.)
     Attribute* edit_attribute(const ObjectView& view) {
@@ -433,11 +438,20 @@ private:
     std::unordered_map<Key, std::unique_ptr<Attribute>, KeyHash> attributes_;
     std::set<std::pair<const IgbDocument*, std::uint32_t>> edited_; // edit_attribute's keys
     void fill_attribute(Attribute& a, const ObjectView& view);
+    const TransformSequence* sequence(const ObjectView& input);
+    // The own copies, and what is decoded from a document that is not stored (StoredDocument).
     std::unordered_map<const Attribute*, std::unique_ptr<GeometryData>> geometry_;
+    std::unordered_map<Key, std::unique_ptr<const TransformSequence>, KeyHash> sequences_;
 };
+
+class PictureCache;
 
 struct TraversalContext {
     SceneCache* cache{};
+    // The buffers of the engine's pictures (particle quads); none for a
+    // context that is not the engine's: only its particle manager starts an
+    // effect (Node::particle_live).
+    PictureCache* pictures{};
     std::int64_t time{};            // world time in nanoseconds
     FrameCamera camera;             // defaults when a scene supplies no matrices
     std::vector<DrawItem>* output{};

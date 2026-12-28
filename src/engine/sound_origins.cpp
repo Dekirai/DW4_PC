@@ -278,7 +278,7 @@ void SoundManager::follow_sounds(Engine& engine) {
     const bool all = listener < 0 || !cameras || !engine.scenes_scoped() || cameras->demo_picture(slot);
     FrameCamera camera;
     if (!all) cameras->frame_camera(engine, camera, slot);
-    const float widen = engine.picture_widen > 0.0f ? engine.picture_widen : 1.0f;
+    const float widen = engine.picture_widen() > 0.0f ? engine.picture_widen() : 1.0f;
     // Where this machine listens from: the Digimon its picture shows (its
     // member's, or the one a defeated member's picture follows); and the
     // other members' Digimon in the instance.

@@ -92,9 +92,10 @@ engine::DrawItem next_level_item(const engine::DrawItem& anchor, const engine::G
 }
 
 bool NextLevelHud::prepare(const engine::FontImage& font) {
-    if (checked_ != &font || checked_binding_ != font.binding.get()) {
-        checked_ = &font;
-        checked_binding_ = font.binding.get();
+    const AddressKey seen(&font), binding(font.binding.get());
+    if (checked_ != seen || checked_binding_ != binding) {
+        checked_ = seen;
+        checked_binding_ = binding;
         missing_ = missing_glyph(font, kNextLevelGlyphs);
         if (missing_) std::fprintf(stderr, "Next LV: the game font has no glyph for U+%04X, the line is not drawn\n", unsigned(*missing_));
         // The capitals' box from the 'L' cell (NL1: font00's ink in its
@@ -151,7 +152,9 @@ std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vecto
 bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out,
                        bool next_lines) {
     inserts_.clear();
-    return collect(engine, in, inserts_, next_lines) > 0 && insert_after_anchors(in, inserts_, out) > 0;
+    const bool placed = collect(engine, in, inserts_, next_lines) > 0 && insert_after_anchors(in, inserts_, out) > 0;
+    if (engine.home_heap()) release_list(inserts_);
+    return placed;
 }
 
 } // namespace dw4::game

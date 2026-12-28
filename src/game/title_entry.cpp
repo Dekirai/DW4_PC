@@ -168,8 +168,8 @@ bool TitleEntry::apply(std::vector<engine::DrawItem>& items, bool menu_open, boo
 
     // "Online": glyph quads cut once from the "Option" item's texture.
     const auto& source = items[std::size_t(opt)];
-    if (source.geometry != text_from_ || source.geometry->serial.value != text_serial_) {
-        text_from_ = source.geometry;
+    if (AddressKey(source.geometry) != text_from_ || source.geometry->serial.value != text_serial_) {
+        text_from_ = AddressKey(source.geometry);
         text_serial_ = source.geometry->serial.value;
         text_.reset();
         text_failed_ = false;

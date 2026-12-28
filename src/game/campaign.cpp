@@ -4,6 +4,7 @@
 #include "dw4/sim_math.hpp"
 
 #include "dw4/pad.hpp"
+#include "dw4/state_scope.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/save_menu.hpp"
 
@@ -52,7 +53,7 @@ namespace {
 //   6 Lucemon defeated and reported          (stagML02 matf00.lua)
 //   7 Daemon defeated (flag 86)
 int phase(engine::Engine& engine) {
-    auto& flags = engine.flags();
+    const auto& flags = engine.flags();
     auto on = [&](int n) {
         const auto it = flags.find(n);
         return it != flags.end() && it->second;
@@ -3326,6 +3327,17 @@ CampaignBot::Output CampaignBot::boot(engine::Engine& engine, int frame) {
     return out;
 }
 
+// Whether a window program (SUBWND: a shop, the bank, the lab) runs, asked as
+// the scripts do. The question goes through the messenger, so it is an entry
+// into the state (dw4/state_scope.hpp) with the packet built inside it.
+static bool window_program_running(engine::Engine& engine) {
+    DW4_ENGINE_WRITE(engine);
+    engine::Packet running;
+    const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
+    engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
+    return !running.bools.empty() && running.bools[0];
+}
+
 bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, const Step& step, int frame,
                               Output& out) {
     auto* selects = engine.get<engine::SelectCtrlManager>();
@@ -3336,10 +3348,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
     if (step.action.rfind("evolve:", 0) == 0) {
         lab_target_ = std::atoi(step.action.c_str() + 7);
     } else if (lab_target_ >= 0) {
-        engine::Packet running;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
-        if (running.bools.empty() || !running.bools[0]) {
+        if (!window_program_running(engine)) {
             lab_target_ = -1;
             lab_leaving_ = false;
         }
@@ -3356,12 +3365,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
     // were answered as the shop's - the bank's Withdraw taken for Sell, its
     // Devices / Bits for the sale's Devices / Disks, the empty device store
     // for a sale list - round and round for 950000 frames once.)
-    const bool program_running = [&] {
-        engine::Packet running;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
-        return !running.bools.empty() && running.bools[0];
-    }();
+    const bool program_running = window_program_running(engine);
     const auto take = [&](bool& own) {
         if (!own && !program_running && !shop_open_ && !heal_open_ && !bank_open_ && !equip_open_ && !gear_open_) own = true;
         return own;
@@ -3376,10 +3380,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
         if (!bank_open_ && take(bank_open_)) bank_ran_ = false, bank_deposit_ = step.action[0] == 'd', bank_lists_ = 0;
     }
     if (bank_open_) {
-        engine::Packet running;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
-        if (!running.bools.empty() && running.bools[0]) {
+        if (window_program_running(engine)) {
             bank_ran_ = true;
         } else if (bank_ran_ || (step.action.rfind("deposit:", 0) != 0 && step.action.rfind("withdraw:", 0) != 0)) {
             if (bank_ran_) {
@@ -3412,10 +3413,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
                         : step.action.find("n_metete") != std::string::npos    ? 9
                                                                                : 6;
     if (gear_open_) {
-        engine::Packet running;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
-        if (!running.bools.empty() && running.bools[0]) {
+        if (window_program_running(engine)) {
             gear_ran_ = true;
         } else if (gear_ran_ || step.action.rfind("gear:", 0) != 0) {
             if (gear_ran_) {
@@ -3468,12 +3466,7 @@ bool CampaignBot::answer_menu(engine::Engine& engine, const engine::ModelCtrlMan
         if (trace()) std::printf("[%d] campaign menu device list page %d -> %s\n", frame, list_page_, list_turn_ > 0 ? "RIGHT" : "LEFT");
         return true;
     };
-    const auto subwnd_running = [&] {
-        engine::Packet running;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "SUBWND", std::nullopt, -1, "ISRUN", running);
-        return !running.bools.empty() && running.bools[0];
-    };
+    const auto subwnd_running = [&] { return window_program_running(engine); };
     for (const auto& menu : selects->open_selects()) {
         if (menu.index != 0 && menu.index != 4) continue;
         if (!menu.taking_input) {
@@ -3917,7 +3910,7 @@ void reach_report(engine::Engine& engine, const engine::ModelCtrlManager::ModelR
     }
     if (starts.empty()) starts.push_back(position_of(player));
     for (const auto& wall : split(env("DW4_CAMPAIGN_REACH_CLOSE"), ','))
-        hitland->set_child_hit(wall, true);
+        switch_wall(*hitland, wall, true);
     const auto line = [&](const engine::Vec3f& me, const std::string& what) {
         const WithoutLimitCircle without_limit(*hitland);
         const WalkMap map(hitland->world(), me, 1400.0f, hitland->delivery_flags(player.info_name, player.index), {},
@@ -3954,7 +3947,7 @@ void reach_report(engine::Engine& engine, const engine::ModelCtrlManager::ModelR
             std::vector<std::string> now;
             for (const auto& wall : split(item, ','))
                 if (hitland->child_hit(wall).value_or(false)) {
-                    hitland->set_child_hit(wall, false);
+                    switch_wall(*hitland, wall, false);
                     now.push_back(wall);
                     off.push_back(wall);
                 }
@@ -3962,9 +3955,9 @@ void reach_report(engine::Engine& engine, const engine::ModelCtrlManager::ModelR
             for (const auto& wall : each ? now : off) names += (names.empty() ? "" : "+") + wall;
             if (!now.empty()) line(me, "without " + names);
             if (each)
-                for (const auto& wall : now) hitland->set_child_hit(wall, true);
+                for (const auto& wall : now) switch_wall(*hitland, wall, true);
         }
-        for (const auto& wall : each ? std::vector<std::string>{} : off) hitland->set_child_hit(wall, true);
+        for (const auto& wall : each ? std::vector<std::string>{} : off) switch_wall(*hitland, wall, true);
     }
 }
 
@@ -4050,7 +4043,7 @@ std::vector<DodgeArea> dodge_areas(engine::Engine& engine, const engine::ModelCt
 // marker's first frame on (`seen`: marker RAM -> its sequence serial and
 // first frame).
 void omen_areas(engine::Engine& engine, const engine::ModelCtrlManager::ModelRam& player, std::string_view omen, int frame,
-                std::map<const void*, std::pair<std::uint32_t, int>>& seen, std::vector<DodgeArea>& areas) {
+                std::map<AddressMark, std::pair<std::uint32_t, int>>& seen, std::vector<DodgeArea>& areas) {
     auto* models = engine.get<engine::ModelCtrlManager>();
     const auto colon = omen.find(':'), colon2 = omen.find(':', colon + 1);
     if (!models || !player.node || colon == std::string_view::npos || colon2 == std::string_view::npos) return;
@@ -4848,7 +4841,7 @@ void region_report(engine::Engine& engine, const engine::ModelCtrlManager::Model
         seeds.push_back({(box.min.x + box.max.x) * 0.5f, box.min.y + 2.0f, (box.min.z + box.max.z) * 0.5f});
     for (const auto& e : models->rams())
         if (e->generated && e->node && e->info_name.rfind("g_d", 0) == 0) seeds.push_back(position_of(*e) + engine::Vec3f{0, 2, 0});
-    for (const auto& wall : walls) hitland->set_child_hit(wall, false);
+    for (const auto& wall : walls) switch_wall(*hitland, wall, false);
     std::map<std::pair<int, int>, engine::Vec3f> floor;
     for (const auto& seed : seeds) {
         bool known = false;
@@ -4857,7 +4850,7 @@ void region_report(engine::Engine& engine, const engine::ModelCtrlManager::Model
         if (known) continue;
         for (const auto& q : map_from(seed).samples()) floor.emplace(key(q), q);
     }
-    for (const auto& wall : walls) hitland->set_child_hit(wall, true);
+    for (const auto& wall : walls) switch_wall(*hitland, wall, true);
     // Regions, flooded in rising height.
     std::vector<engine::Vec3f> order;
     for (const auto& [k, q] : floor) order.push_back(q);
@@ -4923,7 +4916,7 @@ void region_report(engine::Engine& engine, const engine::ModelCtrlManager::Model
     }
     // Each wall alone open: the regions each region's seed reaches then.
     for (const auto& wall : walls) {
-        hitland->set_child_hit(wall, false);
+        switch_wall(*hitland, wall, false);
         for (std::size_t id = 0; id < region_seed.size(); ++id) {
             std::set<int> reached;
             for (const auto& r : map_from(region_seed[id]).samples())
@@ -4934,7 +4927,7 @@ void region_report(engine::Engine& engine, const engine::ModelCtrlManager::Model
             for (const int r : reached) to += " R" + std::to_string(r);
             std::printf("REGIONLINK %s R%zu --%s-->%s\n", stage.c_str(), id, wall.c_str(), to.c_str());
         }
-        hitland->set_child_hit(wall, true);
+        switch_wall(*hitland, wall, true);
     }
     for (const auto& [k, id] : label) std::printf("REGIONCELL %d %d %d %.0f\n", k.first, k.second, id, floor.at(k).y);
     std::fflush(stdout);
@@ -6388,11 +6381,16 @@ CampaignBot::Output CampaignBot::play(engine::Engine& engine, const engine::Mode
         // GETGENERATEPOS, what first.lua's PLAYERgetPos reads), asked once
         // the stage's PLAYERPOINT row exists (not yet on the frame the stage
         // changes); an exit's SETGENERATEPOS later is for the next.
-        engine::Packet packet;
-        const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
-        engine.messenger().send(engine, "PLAYERPOINT", std::nullopt, -1, "GETGENERATEPOS", packet);
-        if (!packet.ints.empty()) {
-            entry_ = packet.ints[0];
+        std::optional<int> point;
+        {
+            DW4_ENGINE_WRITE(engine);
+            engine::Packet packet;
+            const engine::Messenger::PortOnly bot_query(engine.messenger()); // not a message of the original
+            engine.messenger().send(engine, "PLAYERPOINT", std::nullopt, -1, "GETGENERATEPOS", packet);
+            if (!packet.ints.empty()) point = packet.ints[0];
+        }
+        if (point) {
+            entry_ = *point;
             ++place_visits_[{stage, entry_}];
         }
     }
@@ -6456,7 +6454,7 @@ CampaignBot::Output CampaignBot::play(engine::Engine& engine, const engine::Mode
     // (effects, markers) when they start a sequence, with their attack boxes
     // (how omens were measured).
     if (static const char* prefix = std::getenv("DW4_TRACE_XBOX"); prefix) {
-        static std::map<const void*, std::string> seen;
+        static std::map<AddressMark, std::string> seen;
         for (const auto& e : engine.get<engine::ModelCtrlManager>()->rams()) {
             if (!e->generated || !e->node || e->info_name.rfind(prefix, 0) != 0) continue;
             std::string key = e->seq_name + ":" + std::to_string(e->hitboxes.size());

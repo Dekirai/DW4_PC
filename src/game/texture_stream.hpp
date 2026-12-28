@@ -91,15 +91,20 @@ public:
     void configure(Config config);
     bool active() const;
     // The documents the engine holds now: new ones are scanned (and their
-    // pack textures read ahead), ones no longer listed are forgotten.
+    // pack textures read ahead), ones no longer listed are forgotten. An empty
+    // list lets every document go, also the ones waiting for their scan; one
+    // the worker scans at that moment lives on by the worker's own reference
+    // until that scan ends. The documents of the host's store come as pins
+    // (engine::pin_document, docs/ROLLBACK_D2.md).
     void set_documents(const std::vector<std::shared_ptr<const IgbDocument>>& documents);
-    // The hashes of a scanned image (nullopt before its document's scan).
-    std::optional<ImageKey> lookup(const IgbDocument* document, std::uint32_t reference) const;
+    // The hashes of a scanned image (nullopt before its document's scan). The
+    // documents by their serials (IgbDocument::serial).
+    std::optional<ImageKey> lookup(std::uint64_t document, std::uint32_t reference) const;
     // Whether the document is listed and its scan is still to come (false
     // when nothing streams or the document is not one of set_documents').
-    bool pending(const IgbDocument* document) const;
+    bool pending(std::uint64_t document) const;
     // Whether its images are known (true as well when nothing streams).
-    bool scanned(const IgbDocument* document) const;
+    bool scanned(std::uint64_t document) const;
     // A replacement a draw needs (ahead of read-ahead work); no-op while it
     // is queued, being read or delivered.
     void request(std::uint64_t hash, std::uint32_t original_width, std::uint32_t original_height);
@@ -137,7 +142,7 @@ private:
     bool stop_{};
     Config config_;
     std::uint32_t generation_{};
-    std::unordered_map<const IgbDocument*, Document> documents_;
+    std::unordered_map<std::uint64_t, Document> documents_; // by the document's serial
     std::deque<std::shared_ptr<const IgbDocument>> scans_;
     std::deque<Job> urgent_, ahead_;
     std::unordered_map<std::uint64_t, State> states_;

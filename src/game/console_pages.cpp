@@ -1071,15 +1071,17 @@ void cheats_root(Builder& b) {
     const bool off = a.cheats_online && a.cheats_online();
     b.section("This session (not saved)");
     if (a.cheats) {
-        auto& cheats = a.cheats();
-        const auto session = [&](const char* id, const char* label, bool& field) {
-            Row& r = b.toggle(id, label, field, [&field](bool on) { field = on; });
+        const auto& cheats = a.cheats();
+        // (A plain write into the engine: offline only, the rows are locked in
+        // a session, so it needs no entry of the rollback arena.)
+        const auto session = [&](const char* id, const char* label, bool dw4::engine::Cheats::* field) {
+            Row& r = b.toggle(id, label, cheats.*field, [&a, field](bool on) { a.cheats().*field = on; });
             r.badge = "This session";
             if (off) r.locked = "Cheats are off online.";
         };
-        session("cheats.god", "God mode", cheats.god);
-        session("cheats.infinite_mp", "Infinite MP", cheats.infinite_mp);
-        session("cheats.one_hit", "One-hit defeats", cheats.one_hit);
+        session("cheats.god", "God mode", &dw4::engine::Cheats::god);
+        session("cheats.infinite_mp", "Infinite MP", &dw4::engine::Cheats::infinite_mp);
+        session("cheats.one_hit", "One-hit defeats", &dw4::engine::Cheats::one_hit);
     }
     b.section("Balance (saved)");
     const std::vector<double> rates(std::begin(menu::kRateSteps), std::end(menu::kRateSteps));

@@ -155,6 +155,8 @@ MotionChannels::States MotionChannels::states() const {
 }
 std::shared_ptr<MotionChannelList> MotionChannels::list_owner() { require_slot(); return *slot_; }
 std::shared_ptr<const MotionChannelList> MotionChannels::list_owner() const { require_slot(); return *slot_; }
+MotionChannelList* MotionChannels::list() { require_slot(); return slot_->get(); }
+const MotionChannelList* MotionChannels::list() const { require_slot(); return slot_->get(); }
 void MotionChannels::publish(const States& values) {
     validate_shape();
     const auto list=*slot_;

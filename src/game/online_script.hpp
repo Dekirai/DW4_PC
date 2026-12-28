@@ -166,7 +166,9 @@
 // the goal is reached, and the others never end. Every step start, exit prompt change and stage change is traced
 // ("online-script: ..."). The driver only reads the engine (the instance's
 // state, the same on every member's machine) and the session's facts, and
-// writes only this machine's pad, which the session sends like any input.
+// writes only this machine's pad, which the session sends like any input; what
+// depart, shop and setflag change besides is handed to the host (Output::write).
+#include "address_key.hpp"
 #include "campaign.hpp"
 
 #include "dw4/engine/engine.hpp"
@@ -175,6 +177,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -262,6 +265,13 @@ public:
         bool type_open{};
         std::string type_text;
         bool type_enter{};
+        // What a depart, shop or setflag step changes in the engine outside
+        // the pads (development builds only, once a step). The script itself
+        // only reads: the host runs this where its other writes into the
+        // engine go, at a confirmed state and before the next step (today
+        // right after update(); docs/ROLLBACK_D1.md). It reads the engine's
+        // time when it runs, not when the script asked for it.
+        std::function<void(engine::Engine&)> write;
     };
     struct Condition {
         std::string key, op, text;
@@ -322,9 +332,9 @@ private:
     int route_frame_ = -100000;
     WalkDetour detour_;
     int wander_index_ = 0;
-    const void* loot_{}; // loot: the drop it walks to, since when; the ones it gave up
+    AddressMark loot_; // loot: the drop it walks to, since when; the ones it gave up
     int loot_frame_{};
-    std::vector<const void*> loot_left_;
+    std::vector<AddressMark> loot_left_;
     int step_equipment_{}; // weapons, Cores and Boards held when the step (or a row of loot steps) began
     std::size_t waypoint_ = 0;  // the route action's next waypoint
     bool departed_ = false;     // the depart action posted its departure

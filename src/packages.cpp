@@ -228,14 +228,21 @@ PackageDescriptor load_package_descriptor(const MountedResources& resources, std
     catch (const std::exception& error) { fail(error.what()); }
 }
 
-IgbDocument read_package_member(const MountedResources& resources, const PackageMember& member, std::size_t max_bytes) {
+void check_package_member(const MountedResources& resources, const PackageMember& member) {
     try {
-        read_limit(max_bytes);
         const auto parsed = address(member.specifier, resources.catalog());
         if (!parsed.supported) fail(parsed.diagnostic);
         if (!member.supported || member.location != parsed.location || member.suffix != parsed.suffix)
             fail("member address metadata differs from its validated specifier");
-        const auto& location = *parsed.location;
+    } catch (const PackageError&) { throw; }
+    catch (const std::exception& error) { fail(error.what()); }
+}
+
+IgbDocument read_package_member(const MountedResources& resources, const PackageMember& member, std::size_t max_bytes) {
+    try {
+        read_limit(max_bytes);
+        check_package_member(resources, member);
+        const auto& location = *member.location;
         return read_igb_document(resources.archives().at(location.archive_index).read(location.entry_index, max_bytes));
     } catch (const PackageError&) { throw; }
     catch (const std::exception& error) { fail(error.what()); }

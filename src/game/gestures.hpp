@@ -128,6 +128,9 @@ public:
     // call. Asks for the forms' packages and works on their floor curves, a
     // few poses a call.
     const engine::PictureOverrides* overrides(engine::Engine& engine);
+    // Ends the picture before a possible restore. The next one must find
+    // the engine's skeletons and hidden weapon parts again.
+    void drop_picture();
     // What the slot's figure shows (the lobby's presence, the pages); nothing
     // any more once it is on its way back to the idle.
     GestureShown shown(int slot) const;

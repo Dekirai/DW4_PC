@@ -113,6 +113,7 @@ void Engine::for_each_script(const std::function<void(std::string_view name, std
 }
 
 bool Engine::run_script(std::string_view name) {
+    DW4_ENGINE_ENTRY(write);
     // The death of a borrowed boss never runs a stage completion script.
     const bool staff = !spawn_scripts_.empty() && staff_caller();
     if (staff && name.starts_with("ded_")) return true;

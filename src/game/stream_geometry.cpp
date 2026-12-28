@@ -31,15 +31,15 @@ void append_vertices(const engine::GeometryData& g, std::vector<std::uint8_t>& o
 bool StreamPack::build(const std::vector<const engine::GeometryData*>& geometry) {
     wanted_.clear();
     for (const auto* g : geometry)
-        if (g) wanted_.emplace_back(g, g->serial.value);
+        if (g) wanted_.emplace_back(AddressKey(g), g->serial.value);
     if (wanted_ == held_) return false;
     held_.swap(wanted_);
     vertices_.clear();
     indices_.clear();
     parts_.clear();
-    for (const auto& [g, serial] : held_) {
-        if (g->indices.empty() || g->positions.empty()) continue;
-        const auto [part, fresh] = parts_.try_emplace(g);
+    for (const auto* g : geometry) {
+        if (!g || g->indices.empty() || g->positions.empty()) continue;
+        const auto [part, fresh] = parts_.try_emplace(AddressKey(g));
         if (!fresh) continue;
         const auto base = std::uint32_t(vertices_.size() / kVertexStride);
         part->second = {std::uint32_t(indices_.size()), std::uint32_t(g->indices.size()), !g->colors.empty(), !g->texcoords.empty(),
@@ -51,7 +51,7 @@ bool StreamPack::build(const std::vector<const engine::GeometryData*>& geometry)
 }
 
 const StreamPack::Part* StreamPack::find(const engine::GeometryData* geometry) const {
-    const auto found = parts_.find(geometry);
+    const auto found = parts_.find(AddressKey(geometry));
     return found == parts_.end() ? nullptr : &found->second;
 }
 

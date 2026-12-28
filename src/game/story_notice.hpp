@@ -46,7 +46,8 @@ inline StoryStep story_step(engine::Engine& engine, std::uint64_t visit, bool re
     };
     if (const auto* sys = engine.get<engine::GameSystem>())
         step.ids = on(sys->flag_folder, 6) && on(sys->flag_folder, 7) && on(sys->flag_folder, 8);
-    step.passed = on(engine.flags(), 333) || on(engine.flags(), 6);
+    const auto& flags = engine.flags();
+    step.passed = on(flags, 333) || on(flags, 6);
     return step;
 }
 

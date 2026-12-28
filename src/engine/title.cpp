@@ -268,16 +268,16 @@ void Title2Manager::update_ram(Engine& engine, TitleRam& ram) {
                     if (ram.cursor == 0) {
                         ram.cursor = 1;
                         models.set(engine, 0, "j_startmenu02", "SQ_LINEDW01", true);
-                    } else if (ram.cursor == 1 && engine.title_online_entry) {
+                    } else if (ram.cursor == 1 && engine.title_online_entry()) {
                         ram.cursor = 2;
                         entry_sound("CURSOR_MOVE2");
                     }
                     ram.step = 2;
                     ram.detail = 0;
                 } else if ((input.trigger & dw4::pad_button::a) && ram.cursor == 2) {
-                    if (engine.title_online_entry) {
+                    if (engine.title_online_entry()) {
                         entry_sound("CURSOR_START");
-                        engine.title_online_request = true;
+                        engine.request_title_online();
                     }
                     ram.choice = 0;
                     ram.step = 2;

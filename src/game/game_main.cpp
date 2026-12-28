@@ -2,6 +2,7 @@
 // reconstructed engine in dw4::engine. Original data is read from --data.
 #include "button_prompts.hpp"
 #include "dev_present.hpp"
+#include "engine_home.hpp"
 #include "gc_adapter.hpp"
 #include "pad_usb.hpp"
 #include "gl_renderer.hpp"
@@ -23,6 +24,8 @@
 #include "campaign.hpp"
 #include "online_script.hpp"
 #include "randomizer_save.hpp"
+#include "rollback_counts.hpp"
+#include "rollback_torture.hpp"
 #include "test_path.hpp"
 #include "texture_pack.hpp"
 #include "language.hpp"
@@ -95,9 +98,11 @@
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/security_hole.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/picture_cache.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/disc.hpp"
 #include "dw4/engine/state_archive.hpp"
+#include "dw4/state_scope.hpp"
 #include <algorithm>
 #include <bit>
 #include <cctype>
@@ -1517,11 +1522,27 @@ int run(const Options& options, dw4::game::Settings& settings) {
     int exit_code = 0; // (a test run's failed check: DW4_STATE_TEST)
     // F1 > Online's website buttons (0.2.6 W9) open the system browser (Android: the browser app).
     dw4::game::online::set_url_opener([](const std::string& url) { return SDL_OpenURL(url.c_str()); });
-    // The engine is replaced in place when a save state loads (same storage,
-    // so `engine` keeps naming the running one).
-    std::optional<dw4::engine::Engine> engine_storage;
-    engine_storage.emplace(options.data);
-    auto& engine = *engine_storage;
+    // The engine is replaced in place when a save state loads, a session
+    // starts or ends and the console reboots (same storage, so `engine` keeps
+    // naming the running one). An online session's lives in the rollback arena
+    // when DW4_ROLLBACK is on (engine_home.hpp).
+    std::function<void()> drop_pointers; // what the picture's part keeps of the engine (the home outlives it)
+    dw4::game::EngineHome engine_home(dw4::game::HomeOptions::from_environment());
+    // (Only with the arena: elsewhere every replacement goes as it always did.)
+    if (engine_home.enabled())
+        engine_home.on_drop([&drop_pointers] {
+            if (drop_pointers) drop_pointers();
+        });
+    auto& engine = engine_home.replace(options.data);
+    using dw4::game::EnginePlace;
+    // Every later engine comes from here. The inspection camera (--debug-camera,
+    // F2) goes with the engine it was set for, as it did as a field of the
+    // engine; the free camera sets it again in the next pass.
+    std::function<void()> end_inspection; // (set while the view lives)
+    const auto new_engine = [&](EnginePlace place) {
+        engine_home.replace(options.data, place);
+        if (end_inspection) end_inspection();
+    };
     dw4::game::ExtraFormView extra_forms;
     if (const auto model = dw4::game::embedded_kuzuhamon(); !model.empty())
         extra_forms.load(model);
@@ -1585,7 +1606,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // session go back to).
     const auto player_store = engine.card_store();
     const std::array<dw4::engine::CardSetting, 2> player_card_settings{engine.card_setting(0), engine.card_setting(1)};
-    for (const auto& [flag, value] : options.flags) engine.flags()[flag] = static_cast<std::uint8_t>(value);
+    for (const auto& [flag, value] : options.flags) {
+        DW4_ENGINE_WRITE(engine);
+        engine.flags()[flag] = static_cast<std::uint8_t>(value);
+    }
     // Content mods: mods/<id> next to the program (else in the working
     // folder); test runs only with DW4_MODS=<mods folder>.
     std::filesystem::path mods_root;
@@ -1705,11 +1729,34 @@ int run(const Options& options, dw4::game::Settings& settings) {
         cheats.damage_dealt = settings.damage_dealt;
         cheats.damage_taken = settings.damage_taken;
     };
-    apply_gameplay(engine.cheats());
+    // (Worked out on the host, then one write into the engine.)
+    const auto set_gameplay = [&] {
+        auto cheats = engine.cheats();
+        apply_gameplay(cheats);
+        DW4_ENGINE_WRITE(engine);
+        engine.cheats() = cheats;
+    };
+    // A LAN session's: the host's for every machine.
+    const auto set_session_cheats = [&](const dw4::game::SessionStart& started) {
+        DW4_ENGINE_WRITE(engine);
+        auto& cheats = engine.cheats();
+        cheats.god = started.cheats & 1;
+        cheats.infinite_mp = started.cheats & 2;
+        cheats.one_hit = started.cheats & 4;
+        cheats.exp_rate = started.exp_rate;
+        cheats.damage_dealt = started.damage_dealt;
+        cheats.damage_taken = started.damage_taken;
+        cheats.randomizer = started.randomizer;
+        cheats.fast_loading = started.fast_loading; // the host's choice for everyone
+        cheats.play_rules = started.play_rules;
+    };
+    set_gameplay();
     // DW4_PLAYERS=n: test runs start with n joined players.
     if (const char* count = std::getenv("DW4_PLAYERS"))
-        if (auto* sys = engine.get<dw4::engine::GameSystem>())
+        if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
+            DW4_ENGINE_WRITE(engine);
             for (int i = 0; i < std::clamp(std::atoi(count), 0, 4); ++i) sys->players[std::size_t(i)].joined = true;
+        }
     // Seamless co-op test switches (development and test runs only; they
     // change the simulation, so an online session refuses them,
     // docs/SEAMLESS.md 6.12), applied to every new engine before its first
@@ -1750,9 +1797,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // scripts and drop lists (802FCC44) all see it; a test character from
     // DW4_CARD_RECORD too. A title run's own choice replaces it at GAMESTART.
     if (const char* level = std::getenv("DW4_DIFFICULTY"))
-        if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->difficulty = std::clamp(std::atoi(level), 0, 2);
+        if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
+            DW4_ENGINE_WRITE(engine);
+            sys->difficulty = std::clamp(std::atoi(level), 0, 2);
+        }
     if (options.stage_given)
-        if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->direct_start = true;
+        if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
+            DW4_ENGINE_WRITE(engine);
+            sys->direct_start = true;
+        }
     // Skip intro: boot straight to the title (stagIS10) instead of the
     // license, logos and opening movie.
     std::string first_stage = (!options.smoke_frames || !dev.settings_file.empty()) && settings.skip_intro && !options.stage_given
@@ -1826,17 +1879,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // first attack, SEAMLESS.md 7.1). The boot and title stages are
         // stagis*.
         if (!options.net_host && first_stage.rfind("stagis", 0) != 0)
-            if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->direct_start = true;
-        engine.cheats().god = started.cheats & 1;
-        engine.cheats().infinite_mp = started.cheats & 2;
-        engine.cheats().one_hit = started.cheats & 4;
-        engine.cheats().exp_rate = started.exp_rate;
-        engine.cheats().damage_dealt = started.damage_dealt;
-        engine.cheats().damage_taken = started.damage_taken;
+            if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
+                DW4_ENGINE_WRITE(engine);
+                sys->direct_start = true;
+            }
         engine.set_lan_session(true);
-        engine.cheats().randomizer = started.randomizer;
-        engine.cheats().fast_loading = started.fast_loading; // the host's choice for everyone
-        engine.cheats().play_rules = started.play_rules;    // and the host's play rules
+        set_session_cheats(started);
         // Every machine plays from the same card copies.
         session_cards = std::filesystem::temp_directory_path() /
                         ("dw4_session_" + std::to_string(net.local_slot()) + "_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -1865,12 +1913,26 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // running engine's gameplay settings goes through here.
     auto apply_own_gameplay = [&] {
         if (net.active() || online) return;
-        apply_gameplay(engine.cheats());
+        set_gameplay();
     };
     // The online account's achievements in the room (online_achievements.hpp).
     std::unique_ptr<dw4::game::OnlineAchievements> online_achievements;
     // The story loop's gestures while it runs (the online hooks below are made before them).
     dw4::game::Gestures* running_gestures = nullptr;
+    // The rollback's torture mode of this session (DW4_ROLLBACK_TORTURE; null
+    // without it), and the lines the arena's session ends with: its costs, the
+    // detectors, the torture (stdout and the net log; none without the arena).
+    // Before the session and its engine go.
+    std::unique_ptr<dw4::game::RollbackTorture> torture;
+    const auto rollback_report = [&] {
+        if (online && engine_home.in_arena())
+            for (const auto& line : {engine_home.summary(), torture ? torture->summary() : std::string()})
+                if (!line.empty()) {
+                    std::cout << "online: " << line << '\n';
+                    online->note(line);
+                }
+        torture.reset();
+    };
     const auto steady_seconds = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
     // Leaves the room: the online account's last counters and open unlocks
     // first (they need the room membership), then the online character's
@@ -1888,20 +1950,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // Every replacement gets a new text manager, including F9, a soft
     // reboot and a resync that stays in the same online session.
     bool refresh_options = true;
-    auto fresh_engine = [&] {
+    auto fresh_engine = [&](EnginePlace place) {
         refresh_options = true;
-        engine_storage.reset();
-        engine_storage.emplace(options.data);
+        new_engine(place);
         engine.set_lan_session(net.active());
         engine.set_resource_overrides(mod_folders);
     };
+    // (Where a session's engine lives: the measured rate is that of its
+    // catch-ups, and the last engine is the one the session goes on with.)
     auto calibrate = [&](int steps, double seconds) {
-        fresh_engine();
+        fresh_engine(EnginePlace::session);
         // (DW4_ONLINE_CALIBRATION=nomusic: without the music position, to see what it costs.)
         const char* mode = std::getenv("DW4_ONLINE_CALIBRATION");
         const bool music = !(mode && std::string_view(mode) == "nomusic");
         const auto result = dw4::game::online::calibrate_replay_rate(engine, options.online_calibrate_stage, steps, seconds, music);
-        fresh_engine();
+        fresh_engine(EnginePlace::session);
         std::printf("online: replay rate %s%s: %d steps in %.3f s, %.0f steps per second (four players, union of their cameras not yet)\n",
                     result.stage.c_str(), music ? "" : " without the music position", result.steps, result.seconds, result.steps_per_second);
         return result;
@@ -1944,9 +2007,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const auto data = data_hash(engine.resources());
         dw4::game::online::EngineHooks hooks;
         hooks.engine = [&]() -> dw4::engine::Engine& { return engine; };
+        // (The session calls it between two steps, never inside an entry.)
         hooks.fresh_engine = [&, use_online_card] {
             if (running_gestures) running_gestures->clear(); // (a join's or a resync's state: another engine)
-            fresh_engine();
+            fresh_engine(EnginePlace::session);
             use_online_card();
         };
         hooks.hidden = [&] { return dw4::game::OverheadLabels::hidden(engine); };
@@ -2032,6 +2096,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         std::cout << "online: " << online->character()->status_text() << " (card " << online->character()->card().file().string() << ")\n";
         // The online account's achievements in the room (SEAMLESS.md 11).
         online_achievements = make_online_achievements(*online, created, options.smoke_frames != 0, online_folder);
+        torture = dw4::game::RollbackTorture::from_environment(engine_home);
         return true;
     };
     if (options.online.wanted()) {
@@ -2077,7 +2142,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // DW4_ENTRY=n (test runs): the first stage starts at its player point
     // group n, as when arriving from another stage's exit.
     if (const char* entry = std::getenv("DW4_ENTRY"); entry && options.smoke_frames)
-        if (auto* points = engine.get<dw4::engine::PlayerPointManager>()) points->set_point_no(std::atoi(entry));
+        if (auto* points = engine.get<dw4::engine::PlayerPointManager>()) {
+            DW4_ENGINE_WRITE(engine);
+            points->set_point_no(std::atoi(entry));
+        }
     // DW4_COUNTERS=n:v,... (test runs): story counters the first stage starts
     // with (COUNTERget/COUNTERset). COUNTER 2 names the dungeon whose b1/f1
     // start.lua last cleared the dungeon flags 100-299 (a flag preset for a
@@ -2087,7 +2155,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         for (const char* at = list; *at;) {
             const int counter = std::atoi(at);
             while (*at && *at != ':' && *at != ',') ++at;
-            if (*at == ':') engine.counters()[counter] = std::atoi(++at);
+            if (*at == ':') {
+                DW4_ENGINE_WRITE(engine);
+                engine.counters()[counter] = std::atoi(++at);
+            }
             while (*at && *at != ',') ++at;
             if (*at == ',') ++at;
         }
@@ -2100,9 +2171,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
         c.projection = dw4::engine::perspective_horizontal(54.43f * 3.14159265f / 180.0f, 640.0f / 448.0f, 1.0f, 4000.0f);
         return c;
     };
-    if (options.debug_camera.size() >= 6)
-        engine.debug_camera = make_camera({options.debug_camera[0], options.debug_camera[1], options.debug_camera[2]},
-                                          {options.debug_camera[3], options.debug_camera[4], options.debug_camera[5]});
     dw4::engine::EnemyWatch enemy_watch;
     // Interactive free camera (F2): position + yaw/pitch.
     bool free_camera = false;
@@ -2231,6 +2299,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // F1 menu and the pictures as the host's shared parts see them
         // (host_view.hpp).
         dw4::game::HostView view(settings, dev);
+        // After a restore and before an engine goes, the view lets go of its
+        // pointers into it (EngineHome::on_drop); until the view itself ends.
+        drop_pointers = [&view] { dw4::game::drop_engine_pointers(view); };
+        end_inspection = [&view] { view.picture.view.debug_camera.reset(); };
+        struct ViewListenersEnd {
+            std::function<void()>& drop;
+            std::function<void()>& inspection;
+            ~ViewListenersEnd() { drop = inspection = nullptr; }
+        } const view_listeners_end{drop_pointers, end_inspection};
+        if (options.debug_camera.size() >= 6)
+            view.picture.view.debug_camera = make_camera({options.debug_camera[0], options.debug_camera[1], options.debug_camera[2]},
+                                                         {options.debug_camera[3], options.debug_camera[4], options.debug_camera[5]});
         view.extra_forms = &extra_forms;
         view.test_run = options.smoke_frames != 0;
         view.updates.wants_figure = !extra_forms.loaded();
@@ -2306,12 +2386,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The font loads with the first stage: its glyph cells, again
             // whenever the engine holds another font image.)
             if (const auto* text = engine.get<dw4::engine::TextCtlManager>())
-                if (const auto* font = text->font("NORMAL"); font && font->binding && font->binding->image) {
-                    const auto& image = font->binding->image;
-                    if (!renderer->has_prompt_glyphs() || renderer->prompt_glyphs().document != image.document() ||
-                        renderer->prompt_glyphs().reference != image.reference())
-                        renderer->set_prompt_glyphs(dw4::game::prompt_glyphs(*font));
-                }
+                if (const auto* font = text->font("NORMAL"); font && font->binding && font->binding->image)
+                    if (!renderer->prompt_glyphs_from(*font)) renderer->set_prompt_glyphs(dw4::game::prompt_glyphs(*font));
         };
         auto& audio_dump = view.audio_dump;
         auto mix_audio = [&](int frames) { dw4::game::mix_audio(view, engine, frames); };
@@ -2520,7 +2596,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::RandomizerLog run_log;
         bool load_step_drawn = false, last_step_loaded = false;
         auto& items_current = view.picture.items_current; // `items` is the draw list of the last update
-        std::uint64_t log_serial = 0;
+        dw4::game::SerialMark log_serial; // the stage load input_log starts at (stage_mark)
         std::string state_message;
         auto message_until = std::chrono::steady_clock::now();
         // DW4_STATE_TEST=N (test runs): save at frame N, run to the end, load
@@ -2587,12 +2663,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // achievement tracker's stage over. Online the session counts the
         // visits: a resync's new engine goes on in the same one.
         std::uint64_t engine_generation = 0;
-        // The stage (serial and generation) a save state was loaded in: no
-        // achievement counts until the next stage load.
-        std::optional<std::uint64_t> state_loaded_stage;
-        auto stage_key = [&]() -> std::uint64_t {
-            const std::uint64_t serial = online ? online->session().visits() : engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
-            return (engine_generation << 40) ^ serial;
+        // The stage (its load's mark and the generation) a save state was loaded
+        // in: no achievement counts until the next stage load.
+        std::optional<dw4::game::SerialMark> state_loaded_stage;
+        auto stage_key = [&] {
+            auto key = dw4::game::stage_mark(engine);
+            if (online) key.serial = online->session().visits();
+            key.serial ^= engine_generation << 40;
+            return key;
         };
         auto own_slot = [&] { return net.active() ? net.local_slot() : online ? online->session().own_slot() : engine.view_slot(); }; // (offline: slot 0 unless a seamless co-op test run sets the view slot)
         // This machine's player's place (presentation: the ghost figures' cap and camera fade).
@@ -2897,7 +2975,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             toasts.push_back({"Last run", dw4::game::kLeftRunNotice, std::chrono::steady_clock::now() + std::chrono::seconds(15)});
         }
         dw4::game::AchievementGate last_gate = dw4::game::AchievementGate::open;
-        std::uint64_t taint_stage = ~0ull;
+        dw4::game::SerialMark taint_stage{~0ull};
         bool stage_cheats = false, stage_rebalanced = false;
         auto achievement_gate = [&]() {
             using Gate = dw4::game::AchievementGate;
@@ -2930,7 +3008,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             step.online = net.active();
             step.hosting = net.active() && net.role() == dw4::game::NetSession::Role::host;
             step.online_players = net.active() ? net.start().players : 0;
-            step.stage_serial = stage_key();
+            const auto load = stage_key();
+            step.stage_serial = load.serial;
+            step.stage_undone = load.undone;
             // An online room (SEAMLESS.md 11): this machine's slot only, the
             // story is the room owner's, the room's members count.
             const int room_slot = online ? std::clamp(own_slot(), 0, 3) : 0;
@@ -3001,7 +3081,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (options.smoke_frames) std::printf("[%d] toast Lexicon: %s\n", frame, name.c_str());
                 toasts.push_back({"Lexicon", name, std::chrono::steady_clock::now() + std::chrono::seconds(4)});
             }
-            const bool state_loaded = state_loaded_stage && *state_loaded_stage == step.stage_serial;
+            const bool state_loaded = state_loaded_stage && *state_loaded_stage == dw4::game::SerialMark{step.stage_serial, step.stage_undone};
             auto run = dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded);
             run.assisted = last_gate != dw4::game::AchievementGate::open && !best_times_test;
             run.randomizer = randomized();
@@ -3120,8 +3200,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     toasts.push_back({notice->title, notice->text,
                                       std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::StoryNotices::kSeconds)});
                 };
-                tell(story_notices.observe(dw4::game::story_step(engine, stage_key(), ready)));
-                tell(switch_notices.observe(dw4::game::switch_step(engine, stage_key(), ready, [&](int slot) { return view.slots(slot); })));
+                tell(story_notices.observe(dw4::game::story_step(engine, stage_key().serial, ready)));
+                tell(switch_notices.observe(dw4::game::switch_step(engine, stage_key().serial, ready, [&](int slot) { return view.slots(slot); })));
             }
             // The weapon window (hud_weapon_window.hpp): an own player's switch.
             if (!engine.replay() && view.comfort(&dw4::game::ComfortOptions::weapon_window))
@@ -3239,7 +3319,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     return;
                 }
             } else if (engine.stage_active()) {
-                engine.title_game_start = false;
+                engine.clear_game_start();
             }
             if (!sys || !sys->game_started) return;
             const auto& player = sys->players[0];
@@ -3325,7 +3405,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const SaveState state = *state_slots[slot];
             const auto started = std::chrono::steady_clock::now();
             gestures_over(); // (the replay's steps below are not shown to them)
-            fresh_engine();
+            fresh_engine(EnginePlace::offline);
             // (The replay makes the stage's saves again: they never go over the player's own, which can be newer.)
             engine.set_card_store(player_store.for_replay());
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
@@ -3338,8 +3418,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::chrono::steady_clock::duration audio_time{};
             auto change = state.randomizer.changes.begin();
             const auto update_run = [&](std::size_t index) {
-                if (change != state.randomizer.changes.end() && change->step == index)
+                if (change != state.randomizer.changes.end() && change->step == index) {
+                    DW4_ENGINE_WRITE(engine);
                     engine.cheats().randomizer = (change++)->run;
+                }
             };
             std::size_t index = 0;
             for (const auto& step : state.inputs) {
@@ -3372,8 +3454,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             // The replay loaded with the state's load timing and play rules;
             // from the next stage load on the current choices apply again.
-            engine.cheats().fast_loading = fast_loading_choice();
-            engine.cheats().play_rules = play_rules_choice();
+            {
+                const bool fast = fast_loading_choice();
+                const auto rules = play_rules_choice();
+                DW4_ENGINE_WRITE(engine);
+                engine.cheats().fast_loading = fast;
+                engine.cheats().play_rules = rules;
+            }
             // F9 may load another character or an old run. Keep the run
             // actually replayed, even if its sidecar was edited meanwhile.
             if (const auto* sys = engine.get<dw4::engine::GameSystem>()) {
@@ -3385,7 +3472,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             run_log = state.randomizer;
             load_step_drawn = state.load_step_drawn;
             last_step_loaded = false;
-            log_serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+            log_serial = dw4::game::stage_mark(engine);
             frame = state.frame;
             accumulator = 0;
             if (renderer) renderer->clear_cache();
@@ -3409,16 +3496,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         auto begin_session = [&] {
             const auto& started = net.start();
             gestures_over();
-            fresh_engine();
-            engine.cheats().god = started.cheats & 1;
-            engine.cheats().infinite_mp = started.cheats & 2;
-            engine.cheats().one_hit = started.cheats & 4;
-            engine.cheats().exp_rate = started.exp_rate;
-            engine.cheats().damage_dealt = started.damage_dealt;
-            engine.cheats().damage_taken = started.damage_taken;
-            engine.cheats().randomizer = started.randomizer;
-            engine.cheats().fast_loading = started.fast_loading; // the host's choice for everyone
-            engine.cheats().play_rules = started.play_rules;    // and the host's play rules
+            fresh_engine(EnginePlace::offline); // LAN play does not predict.
+            set_session_cheats(started);
             session_cards = std::filesystem::temp_directory_path() /
                             ("dw4_session_" + std::to_string(net.local_slot()) + "_" +
                              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -3437,7 +3516,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
-            log_serial = 0;
+            log_serial = {};
             accumulator = 0;
             if (renderer) renderer->clear_cache();
             interpolator.reset();
@@ -3481,10 +3560,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const std::array<dw4::engine::CardSetting, 2> slots{engine.card_setting(0), engine.card_setting(1)};
             frame_base += engine.frame();
             gestures_over();
-            fresh_engine();
+            fresh_engine(online ? EnginePlace::session : EnginePlace::offline);
             engine.set_card_store(cards);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, slots[std::size_t(slot)]);
-            engine.cheats() = cheats;
+            {
+                DW4_ENGINE_WRITE(engine);
+                engine.cheats() = cheats;
+            }
             if (!net.active()) apply_test_online(engine);
             engine.request_stage(!net.active() && !options.smoke_frames && settings.skip_intro ? "stagis10" : "stagis08");
             ++engine_generation;
@@ -3494,10 +3576,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
-            log_serial = 0;
+            log_serial = {};
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
-            movie_serial = 0;
+            movie_serial = {};
             movie_stage.clear();
             if (renderer) renderer->clear_cache();
             interpolator.reset();
@@ -3515,10 +3597,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
-            log_serial = 0;
+            log_serial = {};
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
-            movie_serial = 0;
+            movie_serial = {};
             movie_stage.clear();
             if (renderer) renderer->clear_cache();
             interpolator.reset();
@@ -3528,7 +3610,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Back to the offline title with the player's own cards (after an
         // online session, or when one could not start).
         auto offline_title = [&] {
-            fresh_engine();
+            fresh_engine(EnginePlace::offline);
             engine.set_card_store(player_store);
             for (int slot = 0; slot < 2; ++slot) engine.set_card_setting(slot, player_card_settings[std::size_t(slot)]);
             apply_own_gameplay();
@@ -3549,6 +3631,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the state's, from the loaded frame on (a cheat run resumed
             // without them).
             if (std::getenv("DW4_CHEATS_FROM_ENV")) {
+                DW4_ENGINE_WRITE(engine);
                 engine.cheats().god = std::getenv("DW4_GOD") != nullptr;
                 engine.cheats().one_hit = std::getenv("DW4_ONE_HIT") != nullptr;
                 engine.cheats().infinite_mp = std::getenv("DW4_INFINITE_MP") != nullptr;
@@ -3561,6 +3644,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // bring there (a cheat run's state reaches it at a lower level).
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
                 auto& player = sys->players[0];
+                DW4_ENGINE_WRITE(engine);
                 if (const char* level = std::getenv("DW4_LEVEL_ON_LOAD")) {
                     auto& stats = player.stats;
                     stats.level = std::clamp(std::atoi(level), 1, 999);
@@ -3586,17 +3670,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const char* stage_states = std::getenv("DW4_STAGE_STATES");
         // Round S1 test tools (SEAMLESS.md 6.8, 7.1), test runs only:
         // DW4_SNAPSHOT_DUMP=DIR writes every stage load's snapshot as
-        // DIR/<serial>_<stage>.raw and .canon (SnapshotForm); DW4_PAD_LOG=FILE
-        // records the four pads of every step (the frame before it, then per
-        // pad connected u8, four f32 sticks, u32 buttons); DW4_PAD_REPLAY=FILE
+        // DIR/<serial>_<stage>.raw and .canon (SnapshotForm); DW4_PAD_REPLAY=FILE
         // steps with those pads instead of the composed ones wherever the log
         // has the frame (a run resumed with --load-state replays another
         // process's session: the cross-process join check). The log holds no
         // permission for the lobby fast travel: replay a lobby with the same
         // DW4_LOBBY_TRAVEL as the recording.
+        // DW4_PAD_LOG=FILE (every run, also a normal online game: the pad
+        // recorder of the rollback measurements, SEAMLESS.md 6.13.9) records
+        // the four pads of every step (the frame before it, then per pad
+        // connected u8, four f32 sticks, u32 buttons). Online these are the
+        // sealed pads of all members; it only writes the file and never
+        // changes what is stepped.
         const char* snapshot_dump = options.smoke_frames ? std::getenv("DW4_SNAPSHOT_DUMP") : nullptr;
         std::unique_ptr<std::FILE, int (*)(std::FILE*)> pad_log(nullptr, &std::fclose);
-        if (const char* path = options.smoke_frames ? std::getenv("DW4_PAD_LOG") : nullptr) pad_log.reset(std::fopen(path, "wb"));
+        if (const char* path = std::getenv("DW4_PAD_LOG"); path && *path) {
+            pad_log.reset(std::fopen(path, "wb"));
+            std::cout << "pad log: " << (pad_log ? "recording the pads of every step to " : "cannot open ") << path << '\n';
+        }
         std::map<int, std::array<dw4::engine::PadSample, 4>> pad_replay;
         if (const char* path = options.smoke_frames ? std::getenv("DW4_PAD_REPLAY") : nullptr)
             if (std::FILE* f = std::fopen(path, "rb")) {
@@ -3628,7 +3719,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         const int trace_loadtime = std::getenv("DW4_TRACE_LOADTIME") ? std::atoi(std::getenv("DW4_TRACE_LOADTIME")) : 0;
         struct LoadTiming {
             std::string stage;
-            std::uint64_t serial{}, begin{}, started{}, control{};
+            dw4::game::SerialMark serial;
+            std::uint64_t begin{}, started{}, control{};
             double total_ms{}, longest_ms{};
             bool fast{};
             // The stage start window: every pass from the change to 600
@@ -3865,14 +3957,17 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.cheat_refill = [&](int slot) {
             if (offline_blocked()) return;
+            DW4_ENGINE_WRITE(engine);
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_refill(engine, slot);
         };
         f1.cheat_levels = [&](int slot, int levels) {
             if (offline_blocked()) return;
+            DW4_ENGINE_WRITE(engine);
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_levels(engine, slot, levels);
         };
         f1.cheat_bits = [&](int slot, int bits) {
             if (offline_blocked()) return;
+            DW4_ENGINE_WRITE(engine);
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_bits(slot, bits);
         };
         f1.achievements = &achievements;
@@ -4260,6 +4355,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const bool field_typing = (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || dw4::game::screen2_typing();
             const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
             if (!online) idle.start(steady_seconds());
+            engine_home.before_events();
             while (SDL_PollEvent(&event)) {
                 if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
@@ -4271,7 +4367,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F9) load_state(0);
                 if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2) {
                     free_camera = !free_camera;
-                    if (!free_camera) engine.debug_camera.reset();
+                    if (!free_camera) view.picture.view.debug_camera.reset();
                 }
                 if (free_camera && event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_RMASK)) {
                     free_yaw -= event.motion.xrel * 0.005f;
@@ -4359,7 +4455,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (keys[SDL_SCANCODE_A]) free_eye = free_eye - right * speed;
                 if (keys[SDL_SCANCODE_E]) free_eye.y += speed;
                 if (keys[SDL_SCANCODE_Q]) free_eye.y -= speed;
-                engine.debug_camera = make_camera(free_eye, free_eye + forward);
+                view.picture.view.debug_camera = make_camera(free_eye, free_eye + forward);
             } else if (!show_menu && !title_online.active && !chat_overlay.typing() && !field_typing) {
                 // The keyboard and the controllers (host_view.hpp). (Typing in
                 // the chat's line or a field of the second screen's panels:
@@ -4614,9 +4710,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (The online screens over an offline title wait while the title is
             // no menu, so no attract movie starts while the player types; over
             // the menu the title runs on: it waits for the player anyway.)
-            const auto* title_menu = engine.get<dw4::engine::Title2Manager>();
-            const bool paused = f1.game_paused() || net.in_lobby() || focus_paused ||
-                                (title_online.active && !online && !(title_menu && title_menu->menu_open()));
+            const bool title_menu_open = [&] {
+                const auto* title = engine.get<dw4::engine::Title2Manager>();
+                return title && title->menu_open();
+            }();
+            const bool paused = f1.game_paused() || net.in_lobby() || focus_paused || (title_online.active && !online && !title_menu_open);
             if (net.active())
                 if (auto message = net.take_message(); !message.empty()) {
                     std::cout << "online: " << message << '\n';
@@ -4642,6 +4740,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     std::fflush(stdout);
                 }
                 online->pass(steady_seconds());
+                // (A join's state or a catch-up's ticks came with this pass: one
+                // commit for all of them, docs/ROLLBACK_D1.md.)
+                if (online->link().take_engine_moved()) engine_home.commit();
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
                     // and Backspace (read every pass, so a press held when it opens is no answer). JT4: the loading
@@ -4680,11 +4781,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // same world. Online reopens its screens, just as F1 Online does.
             // DW4_TITLE_ONLINE=1 also shows the row in an offline picture test.
             static const bool title_online_test = options.smoke_frames && std::getenv("DW4_TITLE_ONLINE") != nullptr;
-            // (Looked up again: the pass above may have applied a join's state, which makes the managers anew. The old
-            // pointer crashed a joining game now and then.)
-            title_menu = engine.get<dw4::engine::Title2Manager>();
-            engine.title_online_entry = title_entry.enabled(title_menu ? title_menu->state() : -1, lobby && !title_driver.active(),
-                                                            online != nullptr, net.active() || net.in_lobby(), title_online_test);
+            // (Looked up here, not above: the online pass may have applied a join's state, which makes the managers
+            // anew. A pointer kept over it crashed a joining game now and then; no other is kept over a step, a
+            // restore or a replacement either.)
+            const auto* title_menu = engine.get<dw4::engine::Title2Manager>();
+            engine.set_title_online_entry(title_entry.enabled(title_menu ? title_menu->state() : -1, lobby && !title_driver.active(),
+                                                              online != nullptr, net.active() || net.in_lobby(), title_online_test));
             // Online: a step runs once every player's input for it is here.
             std::uint64_t net_frame = 0;
             for (int i = 0; i < steps; ++i) {
@@ -4722,6 +4824,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 for (const auto& send : scripted.sends) {
                     if (send.frame != frame) continue;
+                    DW4_ENGINE_WRITE(engine); // (the packet and the messenger's row are the engine's)
                     dw4::engine::Packet packet;
                     if (!send.argument.empty()) dw4::engine::parse_packet_arguments(send.argument, packet);
                     // An input-script SEND has no counterpart in the original.
@@ -4762,6 +4865,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     facts.ghosts = ghosts.shown();
                     facts.figures = ghosts.staying();
                     const auto out = online_script.update(engine, facts);
+                    // (depart, shop, setflag: a host write, at the confirmed state this step starts from.)
+                    if (out.write) out.write(engine);
                     if (!out.shot.empty() && !options.screenshot.empty()) ui_shot = out.shot;
                     if (online && (out.type_open || !out.type_text.empty() || out.type_enter)) {
                         // type LINE (CH4): the events a key press makes, through the
@@ -5191,6 +5296,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::cout << "online: leave prompt " << (online->leave_prompt ? "at" : "closed at") << " frame " << frame << '\n';
                     }
                     dw4::game::set_aim_help(pads[0], aim_help);
+                    // (The tick's events run in there, JOIN, LEAVE, INTENT, STAFF, HOME, GO and their setters, for the
+                    // confirmed tick this step plays. Stage E of the rollback calls EngineHome::restore() before it
+                    // and predict() after the commit at the end of this step; until then nothing is predicted.)
                     pads = online->session().before_step(pads[0], steady_seconds());
                 }
                 if (!pad_replay.empty())
@@ -5248,6 +5356,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     static const auto give_up = test_hook("DW4_TEST_GIVEUP");
                     if (frame + 1 == gatedisc.first)
                         if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
+                            DW4_ENGINE_WRITE(engine);
                             sys->gate_stage_name = "Player";
                             sys->gate_stage_no = std::clamp(gatedisc.second, 0, 3);
                             engine.run_script("gatedisc.lua");
@@ -5388,8 +5497,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (!net.active() && !online) bind_randomizer();
                 if (net.active() && (frame_base + engine.frame()) % 60 == 0) net.report_fingerprint(frame_base + engine.frame(), engine.fingerprint());
                 // The input since the running stage's load, for save states.
-                if (const auto* snapshot = engine.stage_snapshot(); snapshot && snapshot->serial != log_serial) {
-                    log_serial = snapshot->serial;
+                if (const auto* snapshot = engine.stage_snapshot(); snapshot && dw4::game::stage_mark(engine) != log_serial) {
+                    log_serial = dw4::game::stage_mark(engine);
                     if (snapshot_dump) {
                         char name[64];
                         std::snprintf(name, sizeof name, "%03llu_%s", static_cast<unsigned long long>(snapshot->serial), snapshot->stage.c_str());
@@ -5531,8 +5640,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         // Cumulative traversal ns / passes (render, traverse, union, picture).
                         std::printf(" | t");
                         for (int i = 0; i < 4; ++i)
-                            std::printf(" %llu/%llu", (unsigned long long)engine.traversal_ns[std::size_t(i)],
-                                        (unsigned long long)engine.traversal_count[std::size_t(i)]);
+                            std::printf(" %llu/%llu", (unsigned long long)engine.picture_cache().traversal_ns[std::size_t(i)],
+                                        (unsigned long long)engine.picture_cache().traversal_count[std::size_t(i)]);
                         std::printf("\n");
                     }
                 // DW4_TRACE_PLAYER=N prints player 1's sequence and position every N frames.
@@ -5548,6 +5657,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                 e->node->matrix(3, 2));
                         }
                 if (engine.reboot_due()) reboot_console();
+                if (online) {
+                    // The tick is confirmed and everything the host does with it is done, the sound mixed too: what
+                    // comes later (the picture, the next pass) belongs to the next commit (docs/ROLLBACK_D1.md).
+                    engine_home.commit();
+                    // DW4_ROLLBACK_TORTURE: a few mispredicted steps now and then, and back. Play goes on after a
+                    // mismatch: the others' desync check says what it means.
+                    if (torture && !torture->after_step(engine_home)) {
+                        const std::string text = "rollback torture: the state after the restore at frame " + std::to_string(frame) + " differs";
+                        std::cout << "online: " << text << '\n';
+                        online->note(text);
+                    }
+                }
             }
             if (online) {
                 auto& session = online->session();
@@ -5561,10 +5682,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     labels.reset();
                     input_log.clear();
                     run_log.changes.clear();
-                    log_serial = engine.stage_snapshot() ? engine.stage_snapshot()->serial : 0;
+                    log_serial = dw4::game::stage_mark(engine);
                     load_step_drawn = last_step_loaded = false;
                     movie_decoder.reset();
-                    movie_serial = 0;
+                    movie_serial = {};
                     movie_stage.clear();
                     if (renderer) renderer->clear_cache();
                     interpolator.reset();
@@ -5712,6 +5833,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // (Out of the room: open reports wait in the account's profile for the next one.)
                     if (online_achievements) online_achievements->save();
                     online_achievements.reset();
+                    rollback_report();
                     online.reset();
                     if (audio) SDL_SetAudioStreamFrequencyRatio(audio, 1.0f);
                     online_audio_ratio = 1.0f;
@@ -5818,8 +5940,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             // The title menu's third entry was chosen: the online screens open
             // over the menu (which stays, its cursor on Online).
-            if (engine.title_online_request) {
-                engine.title_online_request = false;
+            if (engine.take_title_online_request()) {
                 if (lobby) open_title_online();
                 else std::cout << "title: Online chosen (this run has no online screens)\n";
             }
@@ -5891,7 +6012,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         host.menu_open = host.title_shown && title->menu_open();
                         host.menu_waiting = host.title_shown && title->menu_waiting();
                         host.cursor = title ? title->cursor() : 0;
-                        host.title_entry = engine.title_online_entry;
+                        host.title_entry = engine.title_online_entry();
                     }
                     host.screens_shown = title_online_shown;
                     host.stage = engine.stage_name();
@@ -6035,7 +6156,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The title menu's third entry "Online" (title_entry.hpp).
                 if (static const bool trace = std::getenv("DW4_TRACE_TITLE_ENTRY") != nullptr; trace && options.smoke_frames)
                     dw4::game::TitleEntry::trace(items, engine.frame());
-                if (engine.title_online_entry) {
+                if (engine.title_online_entry()) {
                     const auto* title = engine.get<dw4::engine::Title2Manager>();
                     title_entry.apply(items, title && title->menu_open(), title && title->menu_open() && title->cursor() == 2, engine.frame());
                 }
@@ -6053,20 +6174,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 static const bool extra_widen = std::getenv("DW4_EXTRA_WIDEN") != nullptr;
                 static const bool extra_previous = std::getenv("DW4_EXTRA_PREVIOUS") != nullptr;
                 static std::optional<dw4::engine::Mat4> previous_step_view;
-                const float widen = engine.picture_widen;
-                const auto previous = engine.picture_previous_view;
+                const float widen = engine.picture_widen();
+                dw4::engine::PictureView scratch_view = view.picture.view;
                 std::vector<dw4::engine::DrawItem> scratch_items;
                 dw4::engine::FrameCamera scratch_camera;
                 dw4::engine::Vec4f scratch_clear;
                 dw4::engine::ShadowFrame scratch_shadow;
                 for (int k = 0; k < extra_renders; ++k) {
-                    if (extra_widen) engine.picture_widen = (k & 1) ? 0.5f : 0.75f;
-                    if (extra_previous) engine.picture_previous_view = previous_step_view;
-                    engine.render(scratch_items, scratch_camera, scratch_clear, &scratch_shadow, gesture_poses);
+                    if (extra_widen) engine.set_picture_widen((k & 1) ? 0.5f : 0.75f);
+                    if (extra_previous) scratch_view.previous_view = previous_step_view;
+                    engine.render(scratch_items, scratch_camera, scratch_clear, &scratch_shadow, scratch_view, gesture_poses);
                 }
                 if (!draw) engine.traverse_scene();
-                engine.picture_widen = widen;
-                engine.picture_previous_view = previous;
+                engine.set_picture_widen(widen);
                 if (extra_previous)
                     if (auto* cameras = engine.get<dw4::engine::CameraManager>()) {
                         dw4::engine::FrameCamera now;
@@ -6074,8 +6194,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         previous_step_view = now.view;
                     }
             }
+            if (engine.home_heap()) gestures.drop_picture();
             // DW4_TRACE_ENEMIES=1 (test runs): enemies without a body in the picture.
-            if (options.smoke_frames && steps > 0 && !engine.held() && dw4::engine::EnemyWatch::wanted()) enemy_watch.frame(engine);
+            if (options.smoke_frames && steps > 0 && !engine.held() && dw4::engine::EnemyWatch::wanted()) enemy_watch.frame(engine, view.picture.view);
             if (steps > 0 && !engine.held()) {
                 if (last_step_loaded) load_step_drawn = true;
                 else if (!input_log.empty()) input_log.back().drawn = true;
@@ -7094,7 +7215,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (ImGui::BeginTabItem("Cheats", nullptr, tab_flags("Cheats"))) {
                         ImGui::TextWrapped("Optional cheats for this session. They change the original game; what they "
                                            "give (levels, bits) stays in saves.");
-                        auto& cheats = engine.cheats();
+                        // (A copy for the boxes: only a change goes into the engine.)
+                        auto cheats = engine.cheats();
                         // Online, the old direct connection or a room (SEAMLESS.md
                         // 9.1.10): the controls disabled, the player buttons hidden
                         // (the engine keeps the cheats off in a room, Engine::step).
@@ -7102,9 +7224,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         if (online) ImGui::TextColored(ImVec4(1, 0.75f, 0.4f, 1), "Cheats are off online.");
                         else if (cheats_online) ImGui::TextDisabled("Set gameplay modifiers before starting or joining a LAN game.");
                         ImGui::BeginDisabled(cheats_online);
-                        ImGui::Checkbox("God mode (players lose no HP)", &cheats.god);
-                        ImGui::Checkbox("Infinite MP", &cheats.infinite_mp);
-                        ImGui::Checkbox("One-hit defeats (player hits)", &cheats.one_hit);
+                        bool cheats_changed = ImGui::Checkbox("God mode (players lose no HP)", &cheats.god);
+                        cheats_changed |= ImGui::Checkbox("Infinite MP", &cheats.infinite_mp);
+                        cheats_changed |= ImGui::Checkbox("One-hit defeats (player hits)", &cheats.one_hit);
+                        if (cheats_changed) {
+                            DW4_ENGINE_WRITE(engine);
+                            engine.cheats() = cheats;
+                        }
                         ImGui::SeparatorText("Rebalancing (saved; 100% is the original)");
                         bool gameplay_changed = false;
                         gameplay_changed |= ImGui::SliderInt("EXP from enemies", &settings.exp_rate, 10, 1000, "%d%%");
@@ -7912,14 +8038,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!draw && online) online->session().presented(steady_seconds());
             if (trace_loadtime && steps > 0) {
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - pass_start).count();
-                if (const auto* snapshot = engine.stage_snapshot(); snapshot && snapshot->serial != load_timing.serial) {
-                    if (load_timing.serial && !load_timing.control) print_load_timing();
-                    if (load_timing.serial && !load_timing.window_done) print_load_window();
-                    load_timing = {snapshot->stage, snapshot->serial, snapshot->frame};
+                if (const auto* snapshot = engine.stage_snapshot(); snapshot && dw4::game::stage_mark(engine) != load_timing.serial) {
+                    if (load_timing.serial.serial && !load_timing.control) print_load_timing();
+                    if (load_timing.serial.serial && !load_timing.window_done) print_load_window();
+                    load_timing = {snapshot->stage, dw4::game::stage_mark(engine), snapshot->frame};
                     load_timing.fast = engine.fast_loading();
                 }
                 const double texture_ms = renderer ? renderer->take_pass_texture_ms() : 0.0;
-                if (load_timing.serial && !load_timing.window_done) {
+                if (load_timing.serial.serial && !load_timing.window_done) {
                     ++load_timing.window_passes;
                     load_timing.window_texture_max_ms = std::max(load_timing.window_texture_max_ms, texture_ms);
                     if (ms > load_timing.window_longest_ms) {
@@ -7936,7 +8062,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     if (load_timing.started && engine.frame() >= load_timing.started + 600) print_load_window();
                 }
-                if (load_timing.serial && !load_timing.started) {
+                if (load_timing.serial.serial && !load_timing.started) {
                     if (trace_loadtime > 1)
                         std::printf("[%llu] load pass %.2f ms (%s)\n", (unsigned long long)engine.frame(), ms, engine.loader_state().c_str());
                     load_timing.total_ms += ms;
@@ -8036,8 +8162,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
         }
         // (The last load of the run, without player control so far.)
-        if (trace_loadtime && load_timing.serial && !load_timing.control) print_load_timing();
-        if (trace_loadtime && load_timing.serial && !load_timing.window_done) print_load_window();
+        if (trace_loadtime && load_timing.serial.serial && !load_timing.control) print_load_timing();
+        if (trace_loadtime && load_timing.serial.serial && !load_timing.window_done) print_load_window();
         dw4::game::trace_textures(view, engine.stage_name());
         // (No state saved or loaded, e.g. can_save refused the title's stage:
         // nothing was compared, so the test fails instead of passing empty.)
@@ -8065,18 +8191,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // Without pictures the last frame's draw list is collected once here
         // (a second traversal at the same time changes nothing), for the
         // draw count and DW4_DRAW_DUMP.
-        if (!draw) engine.render(items, camera, clear, &shadow, engine.held() ? nullptr : gestures.overrides(engine));
+        if (!draw) engine.render(items, camera, clear, &shadow, view.picture.view, engine.held() ? nullptr : gestures.overrides(engine));
         std::cout << "stage " << engine.stage_name() << ", frame " << engine.frame() << ", draws " << items.size() << '\n';
         // DW4_TRACE_TRAVERSAL_TIME (development): traversal times; DW4_CAM_CHECK
         // (test runs): the one-player camera check of the per-slot cameras.
         if (std::getenv("DW4_TRACE_TRAVERSAL_TIME")) {
             static constexpr const char* kNames[4] = {"render (sim+picture)", "traverse_scene", "union sim pass", "picture-only pass"};
             for (int i = 0; i < 4; ++i)
-                if (engine.traversal_count[std::size_t(i)])
+                if (engine.picture_cache().traversal_count[std::size_t(i)])
                     std::printf("traversal %s: %llu passes, %.1f us each, %.3f s total\n", kNames[i],
-                                (unsigned long long)engine.traversal_count[std::size_t(i)],
-                                double(engine.traversal_ns[std::size_t(i)]) / 1000.0 / double(engine.traversal_count[std::size_t(i)]),
-                                double(engine.traversal_ns[std::size_t(i)]) * 1e-9);
+                                (unsigned long long)engine.picture_cache().traversal_count[std::size_t(i)],
+                                double(engine.picture_cache().traversal_ns[std::size_t(i)]) / 1000.0 / double(engine.picture_cache().traversal_count[std::size_t(i)]),
+                                double(engine.picture_cache().traversal_ns[std::size_t(i)]) * 1e-9);
         }
         if (std::getenv("DW4_TRACE_TRAVERSAL_TIME"))
             if (auto* models = engine.get<dw4::engine::ModelCtrlManager>())
@@ -8113,6 +8239,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             t.exec_quantile(0.5) * 1000.0, t.exec_quantile(0.95) * 1000.0, t.exec_max * 1000.0, t.present_avg() * 1000.0,
                             t.steps_avg(), online->session().delay(), online->session().backlog_runs(), online->session().starved_steps());
             }
+            rollback_report();
             leave_room();
             online_achievements.reset();
             online.reset();

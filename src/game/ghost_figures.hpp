@@ -110,7 +110,9 @@ public:
     GhostFigures& operator=(const GhostFigures&) = delete;
 
     // The resources the loader reads (a copy: never the engine's own, which
-    // a catch-up replaces). Before the first, nothing loads.
+    // a catch-up replaces). Before the first, nothing loads. The copy is the
+    // host's: MountedResources holds paths, names and archive tables by value,
+    // no open file and no shared object, so none of it stays the engine's.
     void set_resources(const MountedResources& resources);
     // Starts loading a form and a weapon in the background (members anywhere
     // in the room: their figure is ready when they come). Only a weapon

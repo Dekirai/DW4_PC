@@ -4,6 +4,8 @@
 #include "dw4/engine/quick_menus.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/security_hole.hpp"
+#include "dw4/engine/picture_cache.hpp"
+#include "dw4/host_alloc.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/engine/gekko_math.hpp"
 #include "dw4/motion.hpp"
@@ -533,7 +535,7 @@ void ModelCtrlManager::run_commands(Engine& engine, ModelRam& ram) {
     if (static const char* dump = std::getenv("DW4_DUMP_SEQ"); dump && ram.info_name == dump && ram.sequences) {
         static std::vector<std::string> dumped;
         if (std::find(dumped.begin(), dumped.end(), ram.info_name) == dumped.end()) {
-            dumped.push_back(ram.info_name);
+            DW4_ON_HOST_HEAP(dumped.push_back(ram.info_name)) // (process-wide: host memory in a rollback build)
             for (const auto& sequence : *ram.sequences) {
                 engine.log("dumpseq " + ram.info_name + " " + sequence.name);
                 for (const auto& c : sequence.commands)
@@ -3391,13 +3393,15 @@ const ActorPose* ActionManager::pose_for(const Node& actor, std::int64_t world_t
     return &ram.pose;
 }
 
-const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_time) {
+const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_time, PictureCache& pictures) {
     auto found = actor_owner_.find(&actor);
     if (found == actor_owner_.end()) return nullptr;
-    auto& ram = *found->second;
+    const auto& ram = *found->second;
     if (!ram.database) return nullptr;
     if (ram.pose_time == world_time) return &ram.pose;
     const auto time = static_cast<std::int64_t>(scaled_clock(world_time, ram.node_clock.scale) + static_cast<std::uint64_t>(ram.node_clock.bias));
+    DW4_HOST_HEAP_SCOPE();
+    ActionPeek& peek = pictures.peek(&ram);
     // No evaluation runs for this picture (801D0C14 is never called), so the
     // combiner stays as it is and its states stay fresh. The margin shows the
     // pose an evaluation would give now, after the combiner update it starts
@@ -3407,22 +3411,22 @@ const ActorPose* ActionManager::peek_pose(const Node& actor, std::int64_t world_
     if (ram.motion.fresh || ram.motion.previous_fresh) {
         auto motion = ram.motion;
         motion.update(time);
-        evaluate_pose(*ram.database, motion, time, ram.peek, ram.peek_locals);
-        return &ram.peek;
+        evaluate_pose(*ram.database, motion, time, peek.pose, peek.locals);
+        return &peek.pose;
     }
-    evaluate_pose(*ram.database, ram.motion, time, ram.peek, ram.peek_locals);
-    return &ram.peek;
+    evaluate_pose(*ram.database, ram.motion, time, peek.pose, peek.locals);
+    return &peek.pose;
 }
 
-const std::vector<Mat4>* ActionManager::peek_locals(const Node& actor, std::int64_t world_time) {
+const std::vector<Mat4>* ActionManager::peek_locals(const Node& actor, std::int64_t world_time, PictureCache& pictures) {
     // (Asked for between the steps, outside Engine::render: a clip nobody
     // sampled yet is decoded here and stays in the database the simulation
     // samples too, SEAMLESS.md 6.12.)
     const detail::MxcsrGuard mxcsr;
-    const ActorPose* pose = peek_pose(actor, world_time);
+    const ActorPose* pose = peek_pose(actor, world_time, pictures);
     if (!pose || pose->bind_pose) return nullptr;
     const auto& ram = *actor_owner_.find(&actor)->second;
-    const auto& locals = pose == &ram.pose ? ram.locals : ram.peek_locals;
+    const auto& locals = pose == &ram.pose ? ram.locals : pictures.peek(&ram).locals;
     return locals.empty() ? nullptr : &locals;
 }
 

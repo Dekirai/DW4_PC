@@ -73,8 +73,8 @@ engine::Mat4 MotionInterpolator::blend_view(const engine::Mat4& a, const engine:
 }
 
 std::size_t MotionInterpolator::KeyHash::operator()(const Key& key) const {
-    const std::size_t a = std::hash<const void*>()(key.node);
-    const std::size_t b = std::hash<const void*>()(key.geometry);
+    const std::size_t a = key.node.hash();
+    const std::size_t b = key.geometry.hash();
     return a ^ (b * 0x9E3779B97F4A7C15ull) ^ (std::size_t(key.occurrence) << 1) ^ std::size_t(key.instance * 0xC2B2AE3D27D4EB4Full);
 }
 
@@ -103,7 +103,7 @@ void MotionInterpolator::record(Map& map, const std::vector<engine::DrawItem>& i
     map.clear();
     map.reserve(items.size());
     for (const auto& item : items) {
-        Key key{item.instance, item.node, item.geometry, 0};
+        Key key{item.instance, AddressKey(item.node), AddressKey(item.geometry), 0};
         while (map.count(key)) ++key.occurrence;
         map.emplace(key, State{item.model, item.palette, item.state.texture_matrix, item.phase, item.texture_phase,
                                item.sequence_time, item.texture_sequence_time});
@@ -125,7 +125,7 @@ void MotionInterpolator::apply(const Map& previous, std::vector<engine::DrawItem
     std::unordered_map<Key, int, KeyHash> seen;
     seen.reserve(items.size());
     for (auto& item : items) {
-        Key key{item.instance, item.node, item.geometry, 0};
+        Key key{item.instance, AddressKey(item.node), AddressKey(item.geometry), 0};
         key.occurrence = std::uint32_t(seen[key]++);
         if (report) ++report->items;
         const auto found = previous.find(key);

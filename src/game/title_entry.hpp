@@ -22,7 +22,8 @@
 // colours and the fades apply to them too.
 //
 // Presentation only: it edits the frame's draw list after Engine::render and
-// never touches the engine. Only while the engine's title_online_entry is set.
+// never touches the engine. Only while Engine::title_online_entry() says so.
+#include "address_key.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
 #include <cstdint>
@@ -55,7 +56,9 @@ public:
 
 private:
     std::shared_ptr<engine::GeometryData> text_;        // the "Online" quads
-    const engine::GeometryData* text_from_ = nullptr;   // the "Option" geometry they were cut for
+    // (Geometry serials never go back, not even in a rollback: one names one
+    // geometry for the whole run, so these caches need no other mark.)
+    AddressKey text_from_;                              // the "Option" geometry they were cut for
     std::uint64_t text_serial_ = 0;
     bool text_failed_ = false;                          // the texture has no usable glyphs
     std::unordered_map<std::uint64_t, std::shared_ptr<engine::GeometryData>> band_; // the band one row longer (by source serial)
