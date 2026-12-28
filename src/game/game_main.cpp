@@ -27,6 +27,7 @@
 #include "randomizer_save.hpp"
 #include "rollback_counts.hpp"
 #include "rollback_torture.hpp"
+#include "rollback_picture.hpp"
 #include "test_path.hpp"
 #include "texture_pack.hpp"
 #include "language.hpp"
@@ -1528,12 +1529,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // naming the running one). An online session's lives in the rollback arena
     // when DW4_ROLLBACK is on (engine_home.hpp).
     std::function<void()> drop_pointers; // what the picture's part keeps of the engine (the home outlives it)
-    dw4::game::EngineHome engine_home(dw4::game::HomeOptions::from_environment());
+    // Decide once, before the first engine. Test clients use the explicit
+    // environment only; a player's INI cannot change a reference run.
+    dw4::game::HomeOptions home_options;
+#if defined(DW4_ONLINE_DEV)
+    home_options = dw4::game::HomeOptions::from_environment();
+    if (!options.smoke_frames && !std::getenv("DW4_ROLLBACK")) home_options.enabled = settings.rollback;
+#else
+    home_options.enabled = settings.rollback;
+#endif
+    home_options.enabled = home_options.enabled && dw4::game::rollback_available();
+    dw4::game::EngineHome engine_home(home_options);
     // (Only with the arena: elsewhere every replacement goes as it always did.)
     if (engine_home.enabled())
         engine_home.on_drop([&drop_pointers] {
             if (drop_pointers) drop_pointers();
         });
+    dw4::game::RollbackDisplay rollback_display;
     auto& engine = engine_home.replace(options.data);
     using dw4::game::EnginePlace;
     // Every later engine comes from here. The inspection camera (--debug-camera,
@@ -1541,6 +1553,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine; the free camera sets it again in the next pass.
     std::function<void()> end_inspection; // (set while the view lives)
     const auto new_engine = [&](EnginePlace place) {
+        rollback_display.reset();
         engine_home.replace(options.data, place);
         if (end_inspection) end_inspection();
     };
@@ -2097,7 +2110,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         std::cout << "online: " << online->character()->status_text() << " (card " << online->character()->card().file().string() << ")\n";
         // The online account's achievements in the room (SEAMLESS.md 11).
         online_achievements = make_online_achievements(*online, created, options.smoke_frames != 0, online_folder);
+        online->session().set_rollback(engine_home.enabled());
+#if defined(DW4_ONLINE_DEV)
         torture = dw4::game::RollbackTorture::from_environment(engine_home);
+#endif
         return true;
     };
     if (options.online.wanted()) {
@@ -4743,7 +4759,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 online->pass(steady_seconds());
                 // (A join's state or a catch-up's ticks came with this pass: one
                 // commit for all of them, docs/ROLLBACK_D1.md.)
-                if (online->link().take_engine_moved()) engine_home.commit();
+                if (online->link().take_engine_moved()) {
+                    rollback_display.reset();
+                    engine_home.commit();
+                }
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
                     // and Backspace (read every pass, so a press held when it opens is no answer). JT4: the loading
@@ -4790,7 +4809,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                               online != nullptr, net.active() || net.in_lobby(), title_online_test));
             // Only confirmed steps can send messages or publish results. Preserve
             // the ordering of the gestures, session, event log, sound and traces.
+            if (online && online->session().rollback_active()) {
+                view.rollback_display = &rollback_display;
+            } else if (view.rollback_display) {
+                rollback_display.reset();
+                view.rollback_display = nullptr;
+            }
             const auto finish_step = [&](const dw4::game::StepOutputs& out) {
+                if (view.rollback_display && out.tick) rollback_display.effects.confirm(engine, *out.tick);
                 // The gestures look at every step (a pass runs up to four), before
                 // the session's after_step: its presence is this step's. The tick
                 // is the one this step executed, the same on every machine of an
@@ -5015,6 +5041,39 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (engine.reboot_due()) reboot_console();
             };
             // Online: a step runs once every player's input for it is here.
+            const auto prepare_local = [&](auto& local, bool one_pad, bool driven, auto& answers) {
+                const bool advance = !online || !online->session().rollback_active() || online->session().rollback_pad_due();
+                // Track arrival and the current question even in Ask mode.
+                // Enabling Go must not confirm a question already on screen.
+                const bool go = !driven && own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION");
+                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
+                    if (local[i].connected) local[i].buttons |= answers.step(engine, one_pad ? own_slot() : int(i), go);
+                // Run the helpers once on local input. LAN and online only
+                // see the resulting presses. Idle detection uses live devices.
+                const bool modern = (engine.play_rules() & dw4::engine::play_rule::kFightRules) != 0;
+                const bool easy = modern && own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS");
+                const bool technique = modern && own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE");
+                const int delay = online ? online->session().delay() : net.active() ? net.start().delay : 0;
+                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) {
+                    auto& sample = local[i];
+                    const bool rapid = (sample.buttons & dw4::game::kRapidHeld) != 0;
+                    sample.buttons &= ~dw4::game::kRapidHeld;
+                    if (!modern) {
+                        sample.buttons &= ~(dw4::pad_button::buffs | dw4::pad_button::heal_technique);
+                        combat_pads[i] = {};
+                        continue;
+                    }
+                    if (technique && (sample.buttons & dw4::pad_button::y)) {
+                        sample.buttons |= dw4::pad_button::heal_technique;
+                    }
+                    combat_pads[i].step(sample, engine, one_pad ? own_slot() : int(i), rapid, easy, delay, advance);
+                }
+                const bool aim_help = own_play_choice(&dw4::game::PlayOptions::aim_help, "DW4_AIM_HELP");
+                return aim_help;
+            };
+            bool sampled = false;
+            double rollback_work = 0;
+            bool traversed = false;
             std::uint64_t net_frame = 0;
             for (int i = 0; i < steps; ++i) {
                 // (An online room's barrier, a missing sealed tick or a restore ends the pass.)
@@ -5044,7 +5103,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (loading screens and route animations run on that clock).
                 // A field the running update covers draws nothing new.
                 if (i > 0 && !engine.held()) {
-                    engine.traverse_scene();
+                    if (!traversed) engine.traverse_scene();
                     items_current = false;
                     if (last_step_loaded) load_step_drawn = true;
                     else if (!input_log.empty()) input_log.back().drawn = true;
@@ -5470,32 +5529,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // an exit's question and the aim help's bit, which is no button
                 // (pad_button::aim), so it comes after every look at the pad.
                 const bool one_pad = net.active() || online;
-                // Track arrival and the current question even in Ask mode.
-                // Enabling Go must not confirm a question already on screen.
-                const bool go = !driven && own_play_choice(&dw4::game::PlayOptions::area_at_once, "DW4_AREA_QUESTION");
-                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i)
-                    if (pads[i].connected) pads[i].buttons |= exit_answer.step(engine, one_pad ? own_slot() : int(i), go);
-                // Run the helpers once on local input. LAN and online only
-                // see the resulting presses. Idle detection uses live devices.
-                const bool modern = (engine.play_rules() & dw4::engine::play_rule::kFightRules) != 0;
-                const bool easy = modern && own_play_choice(&dw4::game::PlayOptions::easy_specials, "DW4_EASY_SPECIALS");
-                const bool technique = modern && own_play_choice(&dw4::game::PlayOptions::heal_technique, "DW4_HEAL_TECHNIQUE");
-                const int delay = online ? online->session().delay() : net.active() ? net.start().delay : 0;
-                for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) {
-                    auto& sample = pads[i];
-                    const bool rapid = (sample.buttons & dw4::game::kRapidHeld) != 0;
-                    sample.buttons &= ~dw4::game::kRapidHeld;
-                    if (!modern) {
-                        sample.buttons &= ~(dw4::pad_button::buffs | dw4::pad_button::heal_technique);
-                        combat_pads[i] = {};
-                        continue;
-                    }
-                    if (technique && (sample.buttons & dw4::pad_button::y)) {
-                        sample.buttons |= dw4::pad_button::heal_technique;
-                    }
-                    combat_pads[i].step(sample, engine, one_pad ? own_slot() : int(i), rapid, easy, delay);
-                }
-                const bool aim_help = own_play_choice(&dw4::game::PlayOptions::aim_help, "DW4_AIM_HELP");
+                // Backlog steps consume sealed pads. Keep the helpers on the
+                // input clock instead of running their phases once per seal.
+                const bool already_sampled = sampled && online && online->session().rollback_active();
+                const bool aim_help = !already_sampled && prepare_local(pads, one_pad, driven, exit_answer);
                 if (!online)
                     for (std::size_t i = 0; i < (one_pad ? 1u : 4u); ++i) dw4::game::set_aim_help(pads[i], aim_help);
                 if (net.active()) {
@@ -5523,9 +5560,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         std::cout << "online: leave prompt " << (online->leave_prompt ? "at" : "closed at") << " frame " << frame << '\n';
                     }
                     dw4::game::set_aim_help(pads[0], aim_help);
-                    // (The tick's events run in there, JOIN, LEAVE, INTENT, STAFF, HOME, GO and their setters, for the
-                    // confirmed tick this step plays. Stage E of the rollback calls EngineHome::restore() before it
-                    // and predict() after the commit at the end of this step; until then nothing is predicted.)
+                    // The button helpers advance on real ticks only. A
+                    // backlog sends one sample, never one per old tick.
+                    if (!sampled && online->session().rollback_active()) {
+                        rollback_display.scripted = pads[0];
+                        online->session().sample_pass(pads[0], steady_seconds());
+                        sampled = true;
+                    }
                     pads = online->session().before_step(pads[0], steady_seconds());
                 }
                 if (!pad_replay.empty())
@@ -5662,14 +5703,25 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 engine.set_own_skip_film((play_rules_choice() & dw4::engine::play_rule::kSkipFilm) != 0);
                 const auto step_run = engine.cheats().randomizer;
                 engine.step(pads, false, travel);
-                dw4::game::frame_stats_step(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - step_started).count());
+                const double step_ms = dw4::game::RollbackPicture::ms(step_started);
+                dw4::game::frame_stats_step(step_ms);
                 dw4::game::confirmed_outputs(
                     engine_home, std::uint64_t(frame) + 1, online ? std::optional(online->session().tick()) : std::nullopt,
                     steady_seconds(), pads, finish_step, [&](dw4::game::StepOutputs& out) { publish_step(out, travel, step_run); });
+                traversed = false;
                 if (online) {
-                    // The tick is confirmed and everything the host does with it is done, the sound mixed too: what
-                    // comes later (the picture, the next pass) belongs to the next commit (docs/ROLLBACK_D1.md).
-                    engine_home.commit();
+                    if (online->session().rollback_active()) {
+                        // Keep the relay's fingerprint and event order. Traverse
+                        // before the snapshot even on a skipped or last frame.
+                        const auto traversal = std::chrono::steady_clock::now();
+                        if (!engine.held()) engine.traverse_scene();
+                        traversed = true;
+                        const double cost = step_ms + dw4::game::RollbackPicture::ms(traversal);
+                        rollback_work += cost;
+                        online->session().rollback_cost().step(cost);
+                    } else {
+                        engine_home.commit();
+                    }
                     // DW4_ROLLBACK_TORTURE: a few mispredicted steps now and then, and back. Play goes on after a
                     // mismatch: the others' desync check says what it means.
                     if (torture && !torture->after_step(engine_home)) {
@@ -5682,6 +5734,21 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (online) {
                 auto& session = online->session();
                 const double online_now = steady_seconds();
+                if (session.rollback_active() && !sampled) {
+                    // Between sealed ticks read the devices again, with the
+                    // same masks. Do not advance a bot, rapid fire or an
+                    // automatic exit answer on a display refresh.
+                    std::array<dw4::PadSample, 4> local{};
+                    if (options.smoke_frames) {
+                        local[0] = rollback_display.scripted;
+                    } else {
+                        local[0] = dw4::game::live_pad_sample(live[0]);
+                        auto answers = exit_answer;
+                        const bool aim = prepare_local(local, true, false, session.rollback_pad_due() ? exit_answer : answers);
+                        dw4::game::set_aim_help(local[0], aim);
+                    }
+                    session.sample_pass(local[0], online_now);
+                }
                 // A catch-up or co-arrival restored another engine.
                 if (session.take_engine_replaced()) {
                     fed_press.clear();
@@ -6036,7 +6103,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (host.end) running = false;
                 }
             }
-            if (steps > 0 && draw) interpolator.advance();
+            const bool predict = online && online->session().rollback_active();
+            if (!predict && steps > 0 && draw) interpolator.advance();
             if (!online) { // (offline couch co-op and LAN: the saves' names)
                 labels.set_slot_members(std::nullopt);
                 labels.set_own_name({});
@@ -6050,7 +6118,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (std::size_t i = 0; i < view.window_pads.open.size(); ++i)
                     view.window_pads.open[i] = net.active() || online ? i == 0 && dw4::game::game_window_open(engine, own_slot())
                                                                       : dw4::game::game_window_open(engine, int(i));
-            if (steps > 0 && (label_rule().mode != dw4::game::LabelMode::off || trace_labels || view.arrows_on())) labels.capture(engine, own_slot());
+            if (!predict && steps > 0 && (label_rule().mode != dw4::game::LabelMode::off || trace_labels || view.arrows_on())) labels.capture(engine, own_slot());
             if (discord) {
                 discord->configure(options.smoke_frames ? true : settings.discord, settings.discord_client_id);
                 const auto activity = presence_activity();
@@ -6155,13 +6223,43 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                            dw4::game::online::is_hub_stage(stage), gestures.wait_left(steady_seconds()), gestures.shown(slot),
                                            bool(online), online && online->session().extra_gestures());
             }
+            // A guessed menu or stage exit must not dismiss a confirmed HUD
+            // notice. Only its placement in the draw list uses the preview.
+            if (draw) {
+                update_prompts();
+                const auto hud_now = view.hud_clock(engine);
+                if (view.comfort(&dw4::game::ComfortOptions::weapon_window)) view.weapon_window.update(engine, view.slots, hud_now);
+                if (view.comfort(&dw4::game::ComfortOptions::results))
+                    view.results.update(engine, view.slots, hud_now,
+                                        view.zones.box(dw4::game::HudZone::group) || view.zones.box(dw4::game::HudZone::notice));
+            }
+            const bool step_drawn = steps > 0 && !engine.held();
+            dw4::game::RollbackPicture prediction(engine_home, rollback_display);
+            int picture_steps = steps;
+            bool replace_picture = false;
+            if (predict) {
+                double hz = dev.presenting() ? dev.hz : 60.0;
+                if (view.window && !dev.presenting())
+                    if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(view.window)); mode && mode->refresh_rate > 0)
+                        hz = mode->refresh_rate;
+                const bool changed = online->session().rollback_redraw();
+                picture_steps = prediction.begin(online->session(), draw, pass_seconds, 1000.0 / hz, rollback_work) ? 1 : 0;
+                // A sealed pad can correct the *same* displayed tick between
+                // two refreshes. Replace it, keeping the previous tick for
+                // blending. The labels also follow the corrected frame.
+                replace_picture = !picture_steps && changed;
+                if (picture_steps && draw) interpolator.advance();
+                if ((picture_steps || replace_picture) && (label_rule().mode != dw4::game::LabelMode::off || trace_labels || view.arrows_on()))
+                    labels.capture(engine, own_slot());
+            }
             const dw4::engine::PictureOverrides* const gesture_poses = engine.held() ? nullptr : gestures.overrides(engine);
             // Smooth motion: the picture is drawn between the previous step
             // and this one (MotionInterpolator::blend below).
             const bool smooth_blending = view.smooth_blending();
             // The draw list of this pass, or its traversal without pictures
             // (a field the running update covers keeps the last one).
-            if (dw4::game::make_picture(view, engine, steps, smooth_blending, gesture_poses) == dw4::game::PictureMade::drawn) {
+            if ((!predict || draw) && dw4::game::make_picture(view, engine, picture_steps, smooth_blending, gesture_poses) == dw4::game::PictureMade::drawn) {
+                if (replace_picture) interpolator.capture(items, camera, shadow);
                 // The title menu's third entry "Online" (title_entry.hpp).
                 if (static const bool trace = std::getenv("DW4_TRACE_TITLE_ENTRY") != nullptr; trace && options.smoke_frames)
                     dw4::game::TitleEntry::trace(items, engine.frame());
@@ -6204,18 +6302,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
             }
             if (engine.home_heap()) gestures.drop_picture();
+            if (!draw) prediction.finish();
             // DW4_TRACE_ENEMIES=1 (test runs): enemies without a body in the picture.
             if (options.smoke_frames && steps > 0 && !engine.held() && dw4::engine::EnemyWatch::wanted()) enemy_watch.frame(engine, view.picture.view);
-            if (steps > 0 && !engine.held()) {
+            if (step_drawn) {
                 if (last_step_loaded) load_step_drawn = true;
                 else if (!input_log.empty()) input_log.back().drawn = true;
             }
-            if (state_test_save) {
+            if (state_test_save && engine_home.confirmed()) {
                 if (auto problem = can_save(); !problem.empty()) state_test_refused = std::move(problem);
                 save_state(0);
                 state_test_save = false;
             }
-            if (stage_states && steps > 0 && last_step_loaded && can_save().empty()) {
+            if (stage_states && engine_home.confirmed() && steps > 0 && last_step_loaded && can_save().empty()) {
                 const auto state_file = std::filesystem::path(stage_states) / (std::to_string(frame) + "_" + engine.stage_name() + ".dw4state");
                 write_state_file(state_file, SaveState{*engine.stage_snapshot(), load_step_drawn, input_log, engine.fingerprint(), frame});
                 // (The campaign driver's memory beside it, for resumed runs.)
@@ -6224,7 +6323,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // The picture, the menu and the sound output.
             if (draw) {
                 // (DW4_DEV_DUMP: what the blend did, for presents.csv.)
-                const bool report_blend = dev_dumper && dev.dumping(frame);
+                // Blend details and the ID pass borrow live DrawItems.
+                // A restore releases that list before the development dump.
+                const bool report_blend = engine_home.confirmed() && dev_dumper && dev.dumping(frame);
                 // The story's online presentation (round 60, host_view.hpp): the ghost
                 // figures and the remote tags at this pass's presence samples.
                 dw4::game::RemotePresentation remote_view;
@@ -6258,7 +6359,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
 #ifdef DW4_GHOST_PROBE
                 if (probe_report) ghost_cost_max = 0; // (this pass's figure draw alone, read after present_scene)
 #endif
-                update_prompts();
                 // A Switch 2 Pro Controller that does not play (pad_usb.hpp:
                 // its input or its interface 1 unavailable, Bluetooth, another
                 // program holding it): said once rather than nothing
@@ -6273,6 +6373,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // previous step before). Presentation only.
                 const double present_accumulator = online ? online->session().present_accumulator(accumulator) : accumulator;
                 const auto scene = dw4::game::present_scene(view, engine, present_accumulator, smooth_blending, report_blend, remote_view);
+                prediction.finish();
 #ifdef DW4_GHOST_PROBE
                 const double probe_draw_ms = probe_report ? ghost_cost_max : 0.0;
 #endif
@@ -7913,9 +8014,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (dev_dumper && dev.dumping(frame)) {
                     std::vector<std::uint8_t> pixels(dev.pictures ? std::size_t(width * height * 4) : 0);
                     if (dev.pictures) glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-                    dev_dumper->picture(dev_present, frame, steps, present_alpha, smooth_blending ? &blend_report : nullptr,
+                    dev_dumper->picture(dev_present, frame, steps, present_alpha, report_blend && smooth_blending ? &blend_report : nullptr,
                                         engine.stage_name(), width, height, pixels);
-                    if (dev.ids && dev.pictures) {
+                    if (report_blend && dev.ids && dev.pictures) {
                         // (The picture's own list: its own shadow, not the ghost figures'.)
                         renderer->set_shadow(&shadow);
                         renderer->set_id_pass(true);

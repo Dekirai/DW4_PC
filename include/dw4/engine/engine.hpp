@@ -1083,6 +1083,10 @@ public:
     bool state_safe() const;
     // Why not (diagnostics; "" when state_safe()).
     std::string state_unsafe_reason() const;
+    // A window can be rewound in memory even while a portable tick state
+    // cannot describe it. A transition, movie or card request cannot.
+    enum class PreviewHold { none, gate, loading, fork, movie, card };
+    PreviewHold preview_hold();
     // Between steps at a state-safe tick (throws std::logic_error otherwise).
     std::vector<std::uint8_t> save_tick_state(TickForm form = TickForm::raw);
     // Between steps, into an engine whose topology equals the taker's (the

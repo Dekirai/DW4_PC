@@ -62,6 +62,8 @@ struct ImGuiContext;
 
 namespace dw4::game {
 
+struct RollbackDisplay;
+
 class ButtonPrompts;
 class GcAdapter;
 class GhostFigures;
@@ -159,6 +161,7 @@ struct HostView {
     SDL_AudioStream* audio = nullptr;
     const char* audio_dump_path = nullptr;
     bool audio_mix = false;
+    RollbackDisplay* rollback_display{}; // host-owned, only for a predicting member
     std::vector<std::int16_t> audio_dump;
     // The host's own gain on top of the volume setting: 0 mutes the game
     // (behind Play's loading cover, a focus pause); at 1 the mix is the

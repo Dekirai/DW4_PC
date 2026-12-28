@@ -149,6 +149,9 @@ public:
     // Told after begin(): a pad sent before it for a tick from its start on (the solo leader's, between JOIN_REQ and the
     // join). In order, without a gap.
     void sent(const OwnPad& own);
+    // Hand the stream over intact, including as yet unsent edges and flicks.
+    void inherit(const PadStream& leader);
+    PadStream reclaim(std::uint32_t from, const WirePad& played) const;
     // The own pads of the shown ticks from `from` on (LEAD_FROM): the leader plays them again alone, and nothing jumps. The
     // list ends where the last pass left the picture, so it never leads through a hold the picture stands at.
     std::vector<OwnPad> shown_own(std::uint32_t from) const;
@@ -179,6 +182,10 @@ public:
     void late(std::uint32_t first, std::span<WirePad> pads);
 
     bool guessing() const { return live_ > confirmed_; } // the engine shows a guess
+    // A host that restores immediately after drawing can also keep the
+    // previous picture without rerunning its guesses on a fast display.
+    bool reusable() const;
+    void reuse();
     void restored();                                     // it is back at confirmed()
     // The sealed tick confirmed() ran. `event`: it brought one, which no guess knows. Whether the picture had it wrong.
     bool confirm(const TickPads& sealed, bool event);
@@ -191,13 +198,19 @@ public:
     std::optional<Guess> next_guess(Hold hold);
     // The step next_guess gave threw: the caller restores, and the picture stays at confirmed() for this pass.
     void failed();
+    // A disconnected member keeps the send cursor and the sealed stream,
+    // but no picture that the host has discarded or stale unsampled taps.
+    void suspend();
     // Counts the pass. `total_ms`: what the restore, the steps and the commit took together.
     void end_pass(double total_ms);
 
     // ---- where it stands
     std::uint32_t confirmed() const { return confirmed_; }
     std::uint32_t clock() const { return clock_; }
-    std::uint32_t shown() const { return live_; }
+    std::uint32_t shown() const { return reused_ ? settled_ : live_; }
+    std::uint32_t settled() const { return settled_; }
+    std::uint64_t window_ticks() const { return window_.ticks; }
+    bool pad_due() const { return !dues_.empty(); }
     std::uint32_t input_next() const { return input_next_; } // the next tick without an own pad
     int depth() const { return int(live_ - confirmed_); }
     int delay() const { return delay_; }
@@ -294,6 +307,7 @@ private:
     std::vector<float> totals_;
     std::uint64_t falls_told_{};
     bool restored_{};
+    bool reused_{};
 };
 
 } // namespace dw4::game::online

@@ -2039,6 +2039,10 @@ bool SoundManager::ready(std::string_view name) const {
 double SoundManager::audio_frame_sample(std::int64_t frame) const { return audio_.audio_frame_sample(frame); }
 
 void SoundManager::render(std::int16_t* out, std::size_t frames) {
+    render(out, frames, nullptr);
+}
+
+void SoundManager::render(std::int16_t* out, std::size_t frames, EffectLane* effects) {
     // The resampler's table is a static of the core library, made at its first
     // use: made here, outside the entry, so that it is the host's.
     // (`out` is the host's buffer and only filled.)
@@ -2047,6 +2051,7 @@ void SoundManager::render(std::int16_t* out, std::size_t frames) {
 #endif
     DW4_OBJECT_ENTRY(sound);
     SoundOutput::Input input;
+    input.effects = effects;
     input.updated = updated_;
     input.aux_callback = aux_a_callback_;
     input.command_delay = kCommandTicks;

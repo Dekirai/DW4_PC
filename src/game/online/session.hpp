@@ -35,6 +35,7 @@
 #include "chat.hpp"
 #include "chat_page.hpp"
 #include "engine_link.hpp"
+#include "frontier.hpp"
 #include "net_log.hpp"
 #include "net_stats.hpp"
 #include "pacing.hpp"
@@ -294,6 +295,28 @@ public:
     // How many live steps the host runs now: `host_steps` is what its own
     // clock would run, `elapsed` the real seconds since the last pass.
     int steps_allowed(int host_steps, double elapsed);
+
+    // Select before entering the game. A solo player, an observer and a
+    // catch-up use their ordinary clocks. Only a member predicts.
+    void set_rollback(bool enabled) { rollback_enabled_ = enabled; }
+    bool rollback_active() const { return rollback_started_ && mode_ == Mode::sealed; }
+    // Once after steps_allowed, even on a pass with no sealed step. Apply
+    // the same UI masks to local as for before_step. Only real steps call
+    // before_step/after_step, with the engine at its confirmed frontier.
+    void sample_pass(const PadSample& local, double now);
+    bool rollback_pad_due() const { return rollback_active() && rollback_pass_ && frontier_.pad_due(); }
+    // After the sealed steps: run these pads in the driver's disposable
+    // picture, or reuse an identical prior picture on a subfield pass.
+    std::optional<std::array<PadSample, 4>> next_guess(Hold hold, std::optional<double> execution = {});
+    std::uint32_t rollback_shown() const { return rollback_active() ? frontier_.shown() : tick_; }
+    bool rollback_redraw() const;
+    void rollback_reuse();
+    void rollback_failed();
+    CostCap& rollback_cost() { return frontier_.cost(); }
+    // Count the picture before the host restores for the next pass.
+    void rollback_end_pass(double elapsed, double frame_ms, double work_ms, double diagnostic_ms = 0);
+    void rollback_restored() { frontier_.restored(); }
+
     // The session paces the steps (sealed / observing): the host keeps no
     // accumulator of its own.
     bool paces() const { return mode_ == Mode::sealed || mode_ == Mode::observing; }
@@ -313,13 +336,13 @@ public:
     // Steps the pacing ran without a picture (backlogs) and steps that found
     // no sealed tick when due (diagnostics).
     std::size_t backlog_runs() const { return backlog_runs_; }
-    std::size_t starved_steps() const { return pace_.starved(); }
-    std::size_t drained_steps() const { return pace_.drained(); }
-    double playout_level() const { return pace_.level(); }
+    std::size_t starved_steps() const { return rollback_active() ? frontier_.starved() : pace_.starved(); }
+    std::size_t drained_steps() const { return rollback_active() ? frontier_.drained() : pace_.drained(); }
+    double playout_level() const { return rollback_active() ? frontier_.level() : pace_.level(); }
 
     // Presentation.
-    bool backlog_run() const { return pace_.catching_up(); } // no pictures for these steps
-    double audio_ratio() const { return paces() ? pace_.ratio() : 1.0; }
+    bool backlog_run() const { return rollback_active() ? rollback_backlog_ : pace_.catching_up(); } // no pictures for these steps
+    double audio_ratio() const { return rollback_active() ? frontier_.ratio() : paces() ? pace_.ratio() : 1.0; }
     // Smooth motion's place of this pass's picture between the previous step
     // and the last one, in fields (0..1): while the session paces the steps
     // (sealed / observing, where the host keeps no accumulator of its own)
@@ -972,7 +995,13 @@ private:
     // Sealed from `first` on: `pad` for the first d ticks at once (6.7), then one sample a step.
     void start_pads(std::uint32_t first, const wire::WirePad& pad);
     // The member plays alone from tick_: its pads under way are not sealed any more, their presses are played here.
-    void take_pads_back();
+    void take_pads_back(bool lead = false);
+    enum class BeginClock { load, leader, join };
+    void begin_clock(BeginClock how);
+    void note_sealed(std::uint32_t tick, const wire::TickBody& body);
+    int plan_rollback(double elapsed, std::uint32_t through);
+    void report_rollback();
+    void stop_rollback();
     void start_sealed(const wire::WirePad& pad);
     void notice(std::string text);
     // Room story (8.3): the pending set as STORY (at a barrier always, else
@@ -1204,6 +1233,13 @@ private:
 
     // Pacing and lag (INSTANCE_INFO's and WORLD_NOTICE's lagging members).
     PaceController pace_;
+    Frontier frontier_{true};
+    bool rollback_enabled_ = false, rollback_started_ = false;
+    bool rollback_pass_ = false, rollback_sampled_ = false, rollback_backlog_ = false, rollback_changed_ = false;
+    std::uint64_t rollback_sample_step_{};
+    TickPads rollback_tick_{};
+    bool rollback_event_ = false;
+    std::deque<OwnPad> lead_pads_; // already displayed when the relay let the leader play alone
     double held_present_ = 0; // present_accumulator's last value (held while no step runs)
     std::set<std::uint32_t> lagging_members_;
     // The AFK mark: this machine's player, what the last PRESENCE2 that went

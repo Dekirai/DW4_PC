@@ -418,6 +418,24 @@ bool g_tick_state_skip_hp = false;
 void Engine::set_tick_state_skip_hp(bool on) { g_tick_state_skip_hp = on; }
 bool Engine::tick_state_skip_hp() { return g_tick_state_skip_hp; }
 
+Engine::PreviewHold Engine::preview_hold() {
+    if (!pending_stage_.empty() || reloading_ || barrier_ || barrier_pads_) return PreviewHold::gate;
+    if (pending_fork_ || split_) return PreviewHold::fork;
+    if (hold_fields_ > 0 || held_) return PreviewHold::movie;
+    if (const auto* sound = get<SoundManager>(); sound && (sound->movie() || sound->movie_still().picture >= 0))
+        return PreviewHold::movie;
+    if (!online_.enabled || replay() || !stage_active_ || loading() || torn_down_ || rebooting_ || hub_stage(stage_name_))
+        return PreviewHold::loading;
+    // Only SAVEUTILITY starts a card operation. It takes many steps from
+    // request to physical write. Stop at the first one (also on a guess).
+    for (const auto& row : messenger_.rows()) {
+        if (row.category != "SAVEUTILITY" || !row.recipient || !row.recipient->manager) continue;
+        Packet answer;
+        if (!row.recipient->manager->command(*this, *row.recipient, "ISBUSY", answer) || answer.boolean(0)) return PreviewHold::card;
+    }
+    return PreviewHold::none;
+}
+
 bool Engine::state_safe() const { return state_unsafe_reason().empty(); }
 
 std::string Engine::state_unsafe_reason() const {

@@ -59,6 +59,13 @@ public:
     // for the network (a sealed tick, or a solo leader's tick after JOIN_REQ),
     // not a solo tick that ran in the step of its sample.
     void executed(std::uint32_t visit, std::uint32_t tick, double now, std::uint64_t step, const WirePad& sealed, bool delayed = true);
+    // A successful picture may show an own pad earlier than its sealed tick.
+    // Time only the first such picture, but count the sample and determine
+    // dropped inputs only when the relay's actual pad is known.
+    void predicted(std::uint32_t visit, std::uint32_t tick, double now, std::uint64_t step, const WirePad& pad);
+    void cancel_predictions();
+    // Solo from this tick: pads already shown will still run, later ones are taken back.
+    void forget_from(std::uint32_t visit, std::uint32_t tick);
     // A picture was presented: every tick that ran since the last one shows.
     void presented(double now);
     // A new visit, a resync, a mode change: the samples in flight are dropped
@@ -80,8 +87,12 @@ private:
         double at = 0;
         std::uint64_t step = 0;
         WirePad pad{};
+        double predicted_at = -1;
+        double shown_at = -1;
+        std::uint64_t predicted_step = 0;
     };
     std::map<std::pair<std::uint32_t, std::uint32_t>, Sample> in_flight_; // (visit, tick) -> sample
+    std::deque<std::pair<std::uint32_t, std::uint32_t>> predicted_;
     std::deque<double> ran_; // sample times of ticks that ran but were not presented yet
     LatencyWindow current_, total_, delayed_total_;
     // The rolling window: per-second buckets of the last few seconds.

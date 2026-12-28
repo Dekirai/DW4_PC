@@ -108,7 +108,25 @@ w::PlanPurpose purpose_of(engine::DepartureChoice::Purpose p) {
 
 } // namespace
 
+void Session::sample_pass(const PadSample& local, double now) {
+    if (!rollback_active() || !rollback_pass_ || rollback_sampled_) return;
+    rollback_sampled_ = true;
+    rollback_sample_step_ = steps_;
+    now_ = now;
+    last_own_ = quantize_pad(menu_yield(gate_filter(local, now), now));
+    for (const auto& own : frontier_.sample(last_own_)) {
+        if (!rollback_active()) break; // a send may lose the link
+        send_pad(own.tick, own.pad);
+    }
+    flush_late_pads(); // the ring must contain the pads as sent before a guess
+}
+
 std::array<PadSample, 4> Session::before_step(const PadSample& local, double now) {
+    if (rollback_active()) {
+        sample_pass(local, now);
+        return step_pads(local, now);
+    }
+    if (!lead_pads_.empty()) return step_pads(local, now);
     return step_pads(menu_yield(gate_filter(local, now), now), now);
 }
 

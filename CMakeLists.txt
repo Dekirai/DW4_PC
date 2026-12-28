@@ -55,7 +55,7 @@ add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/
   src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp src/engine/weapon_fusion.cpp src/engine/loot_box.cpp
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
-  src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp src/engine/sound_output.cpp
+  src/engine/online_cameras.cpp src/engine/online_exits.cpp src/engine/online_scenes.cpp src/engine/online_story.cpp src/engine/sound_origins.cpp src/engine/sound_output.cpp src/engine/effect_lane.cpp
   src/engine/online_departure.cpp src/engine/online_travel.cpp src/engine/online_staff.cpp src/engine/online_spawn.cpp src/engine/spawn_donor.cpp src/engine/floor_switches.cpp
   src/engine/tick_state.cpp src/engine/tick_state_managers.cpp)
 # The start-up self-test of the simulation's math (dw4::sim, docs/ANDROID.md
@@ -521,6 +521,9 @@ if(BUILD_TESTING)
   target_include_directories(dw4_rollback_host_tests PRIVATE src/game)
   target_link_libraries(dw4_rollback_host_tests PRIVATE dw4_engine)
   add_test(NAME rollback_host COMMAND dw4_rollback_host_tests "${DW4_TEST_DATA}")
+  add_executable(dw4_rollback_effect_tests tests/rollback_effect_tests.cpp)
+  target_link_libraries(dw4_rollback_effect_tests PRIVATE dw4_engine)
+  add_test(NAME rollback_effect COMMAND dw4_rollback_effect_tests "${DW4_TEST_DATA}")
   if(DW4_ROLLBACK AND WIN32)
     # With the replaced operator new: the engine's home and the arena's reset, the engine's entries and what crosses
     # them, the detectors and the torture mode (game data: DW4_TEST_DATA).
@@ -862,7 +865,7 @@ if(DW4_BUILD_APP)
   target_link_libraries(dw4_game PRIVATE dw4_engine dw4_online imgui zstd_decoder zstd_encoder SDL3::SDL3 OpenGL::GL)
   # Where the engine lives and the torture mode (docs/ROLLBACK_D1.md); without DW4_ROLLBACK both are empty and the
   # program keeps the CRT's operator new. (Android: cmake/android.cmake adds the arena.)
-  target_sources(dw4_game PRIVATE src/game/engine_home.cpp src/game/rollback_torture.cpp)
+  target_sources(dw4_game PRIVATE src/game/engine_home.cpp src/game/rollback_torture.cpp src/game/rollback_picture.cpp)
   if(DW4_ROLLBACK AND WIN32)
     target_sources(dw4_game PRIVATE src/rollback/arena_new.cpp)
     target_link_libraries(dw4_game PRIVATE dw4_rollback)

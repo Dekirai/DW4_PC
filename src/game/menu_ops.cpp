@@ -156,6 +156,12 @@ void set_follow_popup(Target t, bool on) {
     t.changed = true;
 }
 
+void set_rollback(Target t, bool on) {
+    if (!rollback_available()) return;
+    t.settings.rollback = on;
+    t.changed = true;
+}
+
 void set_chat_box(Target t, const std::string& word) {
     t.settings.chat_box = word == "off" || word == "whispers" || word == "auto" ? word : "on";
     t.changed = true;

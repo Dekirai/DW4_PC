@@ -23,6 +23,17 @@
 
 namespace dw4::game {
 
+// EngineHome needs the Windows x64 arena and a build without iterator
+// debugging. The probe alone does not provide an online session.
+constexpr bool rollback_available() {
+#if defined(DW4_ROLLBACK) && defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__)) && !defined(_M_ARM64EC) && \
+    (!defined(_ITERATOR_DEBUG_LEVEL) || _ITERATOR_DEBUG_LEVEL == 0)
+    return true;
+#else
+    return false;
+#endif
+}
+
 // The GameCube controls a key or controller input can stand for: the
 // buttons, the D-pad and the digital directions of the main stick and the
 // C-stick. Like on a GameCube pad the three direction groups are separate
@@ -298,6 +309,9 @@ struct Settings {
     // [online] follow_popup: "Follow Kim to Dry Land?" when the party's leader
     // leaves the lobby. Off: every offer is answered Stay, with the chat line.
     bool follow_popup = true;
+    // [online] rollback: local prediction for the next launch. Never
+    // renegotiate a running session when the player changes this setting.
+    bool rollback = false;
     // [lan] the F1 menus' LAN page (lan_page.hpp): the port it hosts on and
     // the address it joined last. Written only once they are not the
     // defaults (a file without a LAN game stays as it was).

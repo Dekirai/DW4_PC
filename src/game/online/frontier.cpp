@@ -240,6 +240,26 @@ void Frontier::sent(const OwnPad& own) {
     ++input_next_;
 }
 
+void Frontier::inherit(const PadStream& leader) {
+    for (; input_next_ < leader.next(); ++input_next_) {
+        const auto pad = leader.handed(input_next_);
+        if (!pad) throw std::logic_error("frontier: gap in leader pads");
+        own_[input_next_ % kOwnPads] = {input_next_, *pad};
+    }
+    stream_ = leader;
+}
+
+PadStream Frontier::reclaim(std::uint32_t from, const WirePad& played) const {
+    PadStream out = stream_;
+    // These already shown ticks are about to run alone: their presses
+    // have a home and must not be queued a second time by take_back.
+    for (auto tick = confirmed_; tick < from; ++tick) out.sealed(tick, own_pad(tick, played).buttons);
+    out.take_back(from, played);
+    for (const auto& w : waiting_)
+        if (time_ - w.at <= double(kKeptFields)) out.take(w.pad);
+    return out;
+}
+
 std::vector<OwnPad> Frontier::shown_own(std::uint32_t from) const {
     // (The restore before the sealed ticks took live_ back. Not up to target_, where the clock wants the picture in this pass:
     // nobody has asked yet whether a hold lies before it.)
@@ -268,6 +288,7 @@ Frontier::Plan Frontier::pass(const Pass& in) {
     const auto before = clock_;
     dues_.clear();
     restored_ = false;
+    reused_ = false;
     beat_ += std::max(in.elapsed, 0.0) / kFieldSeconds;
     fields_ = int(std::min(beat_, 1e6));
     beat_ -= fields_;
@@ -474,6 +495,21 @@ void Frontier::late(std::uint32_t first, std::span<WirePad> pads) {
     }
 }
 
+bool Frontier::reusable() const {
+    if (target_ != settled_ || settled_ <= confirmed_ || guessing() || held_ != Hold::none) return false;
+    // A new sample could have changed the fallback pad of an old guess.
+    for (auto tick = confirmed_; tick < settled_; ++tick) {
+        const auto& g = guesses_[tick % kOwnPads];
+        if (g.tick != tick || g.pads.pads[std::size_t(slot_)] != own_pad(tick, last_sealed_.pads[std::size_t(slot_)])) return false;
+    }
+    return true;
+}
+
+void Frontier::reuse() {
+    if (!reusable()) throw std::logic_error("frontier: changed picture");
+    reused_ = true;
+}
+
 void Frontier::restored() {
     if (guessing()) {
         ++window_.restores;
@@ -505,7 +541,7 @@ bool Frontier::confirm(const TickPads& sealed, bool event) {
 std::optional<Frontier::Guess> Frontier::next_guess(Hold hold) {
     held_ = hold;
     if (!guessing()) held_confirmed_ = hold != Hold::none;
-    if (!rollback_ || hold != Hold::none || live_ >= target_) return std::nullopt;
+    if (!rollback_ || reused_ || hold != Hold::none || live_ >= target_) return std::nullopt;
     Guess guess{live_, last_sealed_};
     // (A partner goes on with its last sealed pad. The own pad is the one that was sent for this tick.)
     if (guess.pads.present >> slot_ & 1) {
@@ -525,16 +561,31 @@ void Frontier::failed() {
     if (cost_.delayed() == DelayedBy::exceptions) p_ = 0; // (not another two seconds of them)
 }
 
+void Frontier::suspend() {
+    restored();
+    settled_ = target_ = raw_ = confirmed_;
+    reused_ = false;
+    guesses_.fill({});
+    waiting_.clear();
+}
+
 void Frontier::end_pass(double total_ms) {
-    if (live_ != settled_) ++depths_[std::size_t(std::clamp(depth(), 0, kMaxDepth))];
-    if (restored_ && total_ms > 0) totals_.push_back(float(total_ms));
+    // A held picture is still a displayed tick. At the depth limit the
+    // headless host can reuse it while the clock wants to go further:
+    // count the same stall a drawing host sees, without inventing work.
+    const auto picture = shown();
+    if (picture != settled_) ++depths_[std::size_t(std::clamp(depth(), 0, kMaxDepth))];
+    // Also count passes on a host that restores after end_pass (the
+    // restore time is included in its measured work on the following pass).
+    if (!reused_ && (restored_ || guessing()) && total_ms > 0) totals_.push_back(float(total_ms));
     if (rollback_) {
-        if (fields_ > 0 && held_ == Hold::none && live_ == settled_ && raw_ > live_) window_.stood += std::uint64_t(std::min<std::int64_t>(fields_, raw_ - live_));
+        if (fields_ > 0 && held_ == Hold::none && picture == settled_ && raw_ > picture)
+            window_.stood += std::uint64_t(std::min<std::int64_t>(fields_, raw_ - picture));
         // At a hold the picture stands and the clock comes nearer: p is what is left, so that it goes on from there.
-        if (held_ != Hold::none) p_ = std::min(p_, std::max(double(live_) - double(clock_) - part_, -behind()));
+        if (held_ != Hold::none) p_ = std::min(p_, std::max(double(picture) - double(clock_) - part_, -behind()));
     }
-    at_target_ = live_ >= raw_;
-    settled_ = live_;
+    at_target_ = picture >= raw_;
+    settled_ = picture;
 }
 
 // ---- where it stands
@@ -542,7 +593,7 @@ double Frontier::ratio() const { return ratio_; }
 
 double Frontier::phase() const {
     if (!rollback_) return pace_.phase();
-    const double past = double(clock_) + part_ + p_ - double(live_);
+    const double past = double(clock_) + part_ + p_ - double(shown());
     return past < 0 || past > 1 ? 1.0 : past;
 }
 

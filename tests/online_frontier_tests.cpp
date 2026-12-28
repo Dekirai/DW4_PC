@@ -652,6 +652,50 @@ std::vector<std::uint16_t> shown_of(const World& w) {
     return out;
 }
 
+// Both hosts restore after drawing. At 144 Hz the headless one keeps
+// identical pictures between ticks, then for most of a one-second outage.
+// Those first refreshes are not stalls, the ones at the depth limit are.
+void reused_stalls() {
+    for (const int hz : {60, 144}) {
+        Frontier draw(true), headless(true);
+        for (auto* f : {&draw, &headless}) {
+            for (int k = 0; k < 10; ++k) f->cost().step(0.1), f->cost().commit(0.05);
+            f->cost().pass(0.25, 1000.0 / hz, 0);
+            f->begin({0, 7, 0, true, {0b11, {}}});
+            (void)f->fill({});
+        }
+        int reused = 0;
+        const auto pass = [&](Frontier& f, std::uint32_t sealed, bool keep) {
+            const auto plan = f.pass({1.0 / hz, sealed});
+            (void)f.sample({});
+            for (int i = 0; i < plan.confirm; ++i) f.confirm({0b11, {}}, false);
+            if (keep && !plan.confirm && f.reusable()) {
+                f.reuse();
+                ++reused;
+                f.end_pass(0);
+            } else {
+                while (f.next_guess(Hold::none)) {}
+                f.end_pass(1);
+                f.restored();
+            }
+            return f.settled();
+        };
+        for (int i = 1; i <= 5 * hz; ++i) {
+            const auto sealed = std::uint32_t(double(std::min(i, 4 * hz)) / hz / kFieldSeconds);
+            const auto shown = pass(draw, sealed, false);
+            check(pass(headless, sealed, true) == shown, "reusing a picture cannot change the displayed tick");
+            if (i == 4 * hz) {
+                if (hz == 144) check(reused > hz, "the faster host skipped repeated pictures");
+                check(headless.take_window().stood == 0 && draw.take_window().stood == 0, "subfield refreshes do not count as stalls");
+                reused = 0;
+            }
+        }
+        const auto drawn = draw.take_window(), kept = headless.take_window();
+        check(kept.depth_max == kMaxDepth && reused > hz / 2 && kept.rerun < drawn.rerun, "reuse at the prediction limit saves work");
+        check(drawn.stood > 40 && drawn.stood < 60 && kept.stood == drawn.stood, "the same fields stood with or without a redraw");
+    }
+}
+
 void stalls() {
     for (const double hz : kRates) {
         // Nothing comes down for 170 ms: the clock runs on, so the pads still go out in time.
@@ -1293,6 +1337,7 @@ int main(int argc, char** argv) {
         late_pads();
         guessed_edges();
         stalls();
+        reused_stalls();
         presses_in_a_standstill();
         moved_schedule();
         link_numbers();

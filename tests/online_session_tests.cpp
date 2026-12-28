@@ -214,7 +214,7 @@ void solo_join_fork() {
 // (Engine::join_spawn_waits; the fake's member is ready `ready_after` ticks
 // after the JOIN's tick, never later than 180): both apply it in the same
 // step and the net fingerprints stay equal. A walk-in (0xFF) never waits.
-void travel_join_hold() {
+void travel_join_hold(bool rollback = false) {
     struct Case {
         const char* name;
         std::uint8_t spawn;
@@ -230,12 +230,14 @@ void travel_join_hold() {
         world.hub.suggested_delay = 4;
         world.hub.join_spawn = k.spawn;
         auto& a = world.add("kim", 1);
+        a.session->set_rollback(rollback);
         a.engine.spawn_ready_after = k.ready_after;
         a.engine.boss_locked = w::staff_spawn(k.spawn);
         a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
         check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), name + "A reaches stag0101 solo");
         world.run(3);
         auto& b = world.add("lee", 2);
+        b.session->set_rollback(rollback);
         b.engine.spawn_ready_after = k.ready_after;
         b.engine.boss_locked = a.engine.boss_locked;
         b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
@@ -1012,11 +1014,12 @@ void co_arrival() {
 // ticks the relay sealed meanwhile go together, up to 32 in one INPUT (before:
 // one frame each, which broke the relay's frame budget of 400 a second with a
 // burst of 2,000 and closed the resumed member as abuse).
-void long_cut_resume_pads() {
+void long_cut_resume_pads(bool rollback = false) {
     World world;
     world.hub.co_arrival_hold = 3.0;
     auto& a = world.add("kim", 1);
     auto& b = world.add("lee", 2);
+    b.session->set_rollback(rollback);
     a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
     b.input = press_in({{"stagis10", 20}, {"stagml11", 260}}, fake::kExitButton);
     check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "both sealed");
@@ -1034,6 +1037,7 @@ void long_cut_resume_pads() {
     check(frames * 8 < pads, "in few INPUT frames (" + std::to_string(frames) + " frames for " + std::to_string(pads) + " pads)");
     world.run(5.0);
     check(b.session->mode() == Mode::sealed && world.hub.netfp_mismatches == 0, "B plays on sealed with identical fingerprints");
+    if (rollback) check(b.session->rollback_active() && b.guesses > 50, "B uses predictions in the recovered session");
 }
 
 bool has_notice(std::vector<std::string> notices, const std::string& part);
@@ -1534,13 +1538,14 @@ void leave_with_open_prompt() {
 // and goes back to sending its pads as a member: no JOIN comes for a resync
 // (the relay ignores READY of members; S1 review: the client stayed an
 // observer for good and was lag-removed).
-void resync_back_to_member() {
+void resync_back_to_member(bool rollback = false) {
     World world;
     world.hub.kuzuhamon_members = {2};
     world.hub.co_arrival_hold = 3.0;
     world.hub.suggested_delay = 6;
     auto& a = world.add("kim", 1);
     auto& b = world.add("lee", 2);
+    b.session->set_rollback(rollback);
     co_arrive(world, a, b);
     world.run(10);
     check(world.hub.netfp_mismatches == 0, "equal before");
@@ -1564,6 +1569,7 @@ void resync_back_to_member() {
     bool notice = false;
     for (const auto& n : b.session->take_notices()) notice |= n.find("Back in sync") != std::string::npos;
     check(notice, "B is told");
+    if (rollback) check(b.session->rollback_active() && b.guesses > 50, "B uses predictions in the recovered session");
 }
 
 // A RESYNC that reaches a member parked after its barrier is no resync: the
@@ -1598,12 +1604,14 @@ void resync_while_parked() {
 // The partner leaves while a member catches up after a RESYNC: the LEAD_FROM
 // is in the ticks the replay runs, and the member leads alone afterwards
 // (second S1 review: it went back to sealed and waited for good).
-void resync_then_alone() {
+void resync_then_alone(bool rollback = false) {
     World world;
     world.hub.co_arrival_hold = 3.0;
     world.hub.suggested_delay = 6;
     auto& a = world.add("kim", 1);
+    a.session->set_rollback(rollback);
     auto& b = world.add("lee", 2);
+    b.session->set_rollback(rollback);
     co_arrive(world, a, b);
     world.run(5);
     b.engine.state_ ^= 0x55; // a desync on B's machine
@@ -1623,12 +1631,14 @@ void resync_then_alone() {
 // engine, in its own slot. (Before, it restored the shared visit's load as slot
 // 0 alone, another member's player, and stayed marked as resyncing: its next
 // join ended as a resync does, without its JOIN.)
-void resync_with_a_damaged_state() {
+void resync_with_a_damaged_state(bool rollback = false) {
     World world;
     world.hub.co_arrival_hold = 0.5;
     world.hub.suggested_delay = 6;
     auto& a = world.add("kim", 1);
+    a.session->set_rollback(rollback);
     auto& b = world.add("lee", 2);
+    b.session->set_rollback(rollback);
     a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
     b.input = press_in({{"stagis10", 20}, {"stagml11", 210}}, fake::kExitButton);
     check(world.run_until(20, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }), "damaged resync: both sealed");
@@ -5693,7 +5703,7 @@ void unresumed_host_in_slot_1(Slot0 slot0, bool at_gate = false) {
 // exit's fade): with its link, after a reconnect that was not resumed, and
 // with its instance gone. The next stage has its own player in slot 0, and it
 // stays. (Before: the first safe step there removed "the other" of slot 0.)
-void others_wait_until_the_next_stage(bool link, bool gone) {
+void others_wait_until_the_next_stage(bool link, bool gone, bool rollback = false) {
     World world;
     world.hub.co_arrival_hold = 0.3;
     world.hub.suggested_delay = 6;
@@ -5716,11 +5726,13 @@ void others_wait_until_the_next_stage(bool link, bool gone) {
         ok.arrival = w::Arrival::none;
     };
     auto& a = world.add("kim", 1);
+    a.session->set_rollback(rollback);
     a.engine.who[0] = 1;
     a.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
     check(world.run_until(20, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "the host in the field");
     world.run(1.0);
     auto& b = world.add("lee", 2);
+    b.session->set_rollback(rollback);
     b.engine.who[0] = 2;
     b.input = press_in({{"stagis10", 20}, {"stagml11", 60}}, fake::kExitButton);
     check(world.run_until(20, [&] { return a.session->present() == 0b11 && b.session->present() == 0b11 && b.session->mode() == Mode::sealed; }), "the guest joined");
@@ -7049,6 +7061,101 @@ void staff_session() {
     }
 }
 
+// The real Session against the same fake relay. No settings or protocol
+// differences on the wire, including with a peer on the old clock.
+void rollback_play(bool both) {
+    World world;
+    world.hub.co_arrival_hold = 0.25;
+    world.hub.suggested_delay = 7;
+    auto& a = world.add("kim", 1);
+    a.session->set_rollback(true);
+    a.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(10, [&] { return a.engine.stage() == "stag0101" && a.session->mode() == Mode::solo; }), "rollback leader solo");
+    world.run(3);
+    check(!a.session->rollback_active() && !a.guesses, "no guesses on a solo leader");
+    auto& b = world.add("lee", 2);
+    b.session->set_rollback(both);
+    b.input = press_in({{"stagis10", 30}, {"stagml11", 40}}, fake::kExitButton);
+    check(world.run_until(20, [&] { return b.session->mode() == Mode::sealed && a.session->mode() == Mode::sealed; }), "rollback after JOIN");
+    check(a.session->rollback_active() && b.session->rollback_active() == both, "only opting members predict");
+    check(b.engine.replayed > 100 && b.session->own_slot() == 1, "late arrival caught up and owns the right slot");
+    const auto pass = [&] {
+        constexpr double elapsed = 1.0 / 144;
+        world.now += elapsed;
+        world.hub.tick(world.now);
+        a.frame(world.now, elapsed);
+        b.frame(world.now, elapsed);
+    };
+    for (int i = 0; i < 144 * 6; ++i) pass();
+    check(a.guesses > 200 && a.reused > 20 && (b.guesses > 0) == both, "real predictions and unchanged subfield pictures");
+    const auto& latency = a.session->stats().delayed_total();
+    check(latency.samples > 240 && latency.exec_quantile(0.5) <= kFieldSeconds, "execution latency measured at the first displayed prediction");
+    check(world.hub.netfp_compared >= 4 && !world.hub.netfp_mismatches, "fingerprints use sealed inputs only");
+
+    constexpr auto key = dw4::pad_button::right;
+    bool pressed = false;
+    int seen = 0;
+    std::uint32_t shown = 0, played = 0;
+    a.input = [&](const fake::Client& c) {
+        if (pressed || c.session->rollback_redraw()) return 0u;
+        pressed = true;
+        return std::uint32_t(key);
+    };
+    a.guessed = [&](std::uint32_t tick, const auto& pads) {
+        if ((pads[0].buttons & key) && !shown) shown = tick;
+    };
+    a.played = [&](const fake::Client& c, const auto& pads) {
+        if (pads[0].buttons & key) {
+            ++seen;
+            played = c.session->tick();
+        }
+    };
+    for (int i = 0; i < 144; ++i) pass();
+    check(pressed && shown && seen == 1 && played == shown, "a tap with no sealed step was shown, sent and confirmed exactly once");
+
+    auto& instance = world.hub.instances.at(a.session->inst());
+    for (const int delay : {11, 6}) {
+        w::Event change{w::EventKind::delay};
+        change.slot = 0;
+        change.delay = std::uint8_t(delay);
+        instance.events[instance.next_seal + 8].push_back(change);
+        for (int i = 0; i < 144 * 2; ++i) pass();
+        check(a.session->delay() == delay, "DELAY follows the pad clock");
+    }
+    check(!world.hub.netfp_mismatches && seen == 1, "no second press or divergence across DELAY");
+    // A one-frame tap sent for a tick that will never be sealed. The
+    // previous picture has already shown it when LEAD_FROM arrives.
+    a.input = [&](const fake::Client& c) {
+        if (pressed && c.session->mode() == Mode::sealed) {
+            pressed = false;
+            return std::uint32_t(key);
+        }
+        return 0u;
+    };
+    shown = played = 0;
+    const auto lead = instance.next_seal + 2;
+    w::Event end{w::EventKind::lead_from};
+    end.tick = lead;
+    instance.events[lead - 1].push_back(end);
+    instance.lead_from = lead;
+    for (int i = 0; i < 144 && a.session->mode() != Mode::solo; ++i) pass();
+    check(!a.session->rollback_active() && a.session->mode() == Mode::solo, "the last tick handed the leader back to its own clock");
+    check(shown >= lead && shown == played && a.session->tick() > shown, "shown lead pads ran on the same pass, in their original ticks");
+    for (int i = 0; i < 30; ++i) pass();
+    check(seen == 2 && !a.engine.lost_traversals, "no duplicate after taking the stream back");
+}
+
+void rollback_cases() {
+    rollback_play(false);
+    rollback_play(true);
+    travel_join_hold(true);
+    long_cut_resume_pads(true);
+    resync_back_to_member(true);
+    resync_then_alone(true);
+    resync_with_a_damaged_state(true);
+    others_wait_until_the_next_stage(false, true, true);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -7063,6 +7170,9 @@ int main(int argc, char** argv) {
         return 0;
     }
     try {
+        std::cout << "rollback: joining, delay, high refresh, lead, reconnect, resync\n";
+        rollback_cases();
+        if (argc > 1 && std::string(argv[1]) == "--rollback") return 0;
         std::cout << "solo, join, fork\n";
         solo_join_fork();
         std::cout << "travel JOIN: the spawn and the hold\n";

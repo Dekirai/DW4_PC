@@ -18,6 +18,8 @@
 
 namespace dw4::engine {
 
+class EffectLane;
+
 class SoundOutput {
 public:
     // One pull, possibly part of a step or covering several AX frames. Calls
@@ -25,6 +27,7 @@ public:
     // The short-lived names are needed only by the trace and test tools.
     struct Input {
         SoundStep step;
+        EffectLane* effects{}; // borrowed for this pull only, never stored
         bool updated{}, aux_callback{}, movie_present{};
         std::int64_t command_delay{};
         std::vector<std::pair<std::uint64_t, std::string>> names;

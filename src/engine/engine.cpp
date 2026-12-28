@@ -1,3 +1,4 @@
+#include "dw4/engine/preview.hpp"
 #include "dw4/engine/trip_bank.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/sim_math.hpp"
@@ -679,6 +680,7 @@ Manager* Engine::manager(std::string_view type_name) const {
 }
 
 void Engine::note(std::string text) {
+    if (previewing) return;
     DW4_ENGINE_ENTRY(write);
     for (auto& n : notes_) {
         if (n.text == text) { ++n.count; return; }
@@ -688,6 +690,7 @@ void Engine::note(std::string text) {
 }
 
 void Engine::log(std::string text) {
+    if (previewing) return;
     DW4_ENGINE_ENTRY(write);
     DW4_ON_HOST_HEAP(std::cerr << "[" << frame_ << "] " << text << '\n') // (the stream is the process')
     log_.push_back(cross_in(text));

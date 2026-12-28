@@ -1,4 +1,6 @@
 #include "host_view.hpp"
+#include "rollback_picture.hpp"
+#include "dw4/engine/preview.hpp"
 #include "extra_form_view.hpp"
 
 #include "address_key.hpp"
@@ -720,7 +722,7 @@ void mix_audio(HostView& view, engine::Engine& engine, int frames) {
     sound->set_mix_gains(float(view.settings.music_volume) / 100.0f, float(view.settings.effects_volume) / 100.0f,
                          float(view.settings.movie_volume) / 100.0f);
     // A rebooting console is silent (the reset stops the DSP).
-    if (!engine.rebooting()) sound->render(pcm.data(), std::size_t(frames));
+    if (!engine.rebooting()) sound->render(pcm.data(), std::size_t(frames), view.rollback_display ? &view.rollback_display->effects : nullptr);
     // Master volume (settings.ini [audio] volume, percent).
     if (view.settings.volume < 100)
         for (auto& sample : pcm) sample = std::int16_t(int(sample) * view.settings.volume / 100);
@@ -953,7 +955,6 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                          smooth_blending ? (1.0 - double(present_alpha)) * engine::kFieldSeconds : 0.0};
     if (view.comfort(&ComfortOptions::charge_bar)) view.charge_bar.collect(hud, inserts);
     if (view.comfort(&ComfortOptions::weapon_window)) {
-        view.weapon_window.update(engine, view.slots, hud.now);
         view.weapon_window.collect(hud, inserts);
     } else if (view.weapon_window.open()) view.weapon_window.reset();
     if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
@@ -966,7 +967,6 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     else view.technique_values.reset();
     // The results after a boss (a go-along offer and a staff message come first).
     if (view.comfort(&ComfortOptions::results)) {
-        view.results.update(engine, view.slots, hud.now, view.zones.box(HudZone::group) || view.zones.box(HudZone::notice));
         view.results.collect(hud, inserts);
     } else if (view.results.open() || view.results.waiting()) view.results.reset();
     if (!inserts.empty() && insert_after_anchors(*frame_items, inserts, hud_items) > 0) {
@@ -1092,40 +1092,44 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         // A playing movie covers the screen with its current picture.
         // After its end Sofdec's last picture stays up until the stage
         // changes (the opening's end script switches a frame later).
-        auto& movie_decoder = picture.movie_decoder;
-        if (const auto* sound = engine.get<engine::SoundManager>(); sound && sound->movie() && !engine.rebooting()) {
-            const auto* movie = sound->movie();
-            if (const auto mark = movie_mark(movie->serial); !movie_decoder || picture.movie_serial != mark) {
-                movie_decoder = std::make_unique<MovieDecoder>(movie->video);
-                picture.movie_serial = mark;
-                picture.movie_stage = engine.stage_name();
-            }
-            // The picture the player's last frame took, from that frame's
-            // second field on (none before the first).
-            if (movie->visible >= 0 && movie_decoder->seek(std::size_t(movie->visible)) && !minimized) {
-                const bool fresh = movie_decoder->picture_id() != picture.movie_drawn;
-                const auto upload_start = std::chrono::steady_clock::now();
-                renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
-                                     screen, width, height);
-                if (fresh) {
-                    picture.movie_drawn = movie_decoder->picture_id();
-                    const auto& costs = movie_decoder->costs();
-                    frame_stats_movie(costs.decode_ms, costs.convert_ms, costs.waited_ms,
-                                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_start).count());
+        // A prediction can request a movie just before reaching its
+        // hold. Leave the host decoder alone until that tick is sealed.
+        if (!engine::previewing) {
+            auto& movie_decoder = picture.movie_decoder;
+            if (const auto* sound = engine.get<engine::SoundManager>(); sound && sound->movie() && !engine.rebooting()) {
+                const auto* movie = sound->movie();
+                if (const auto mark = movie_mark(movie->serial); !movie_decoder || picture.movie_serial != mark) {
+                    movie_decoder = std::make_unique<MovieDecoder>(movie->video);
+                    picture.movie_serial = mark;
+                    picture.movie_stage = engine.stage_name();
                 }
-            }
-        } else if (movie_decoder && picture.movie_stage == engine.stage_name()) {
-            // A movie that stopped (a skip, the teardown) leaves the picture
-            // its codec took last on the layer.
-            if (sound && movie_mark(sound->movie_still().serial) == picture.movie_serial && sound->movie_still().picture >= 0)
-                movie_decoder->seek(std::size_t(sound->movie_still().picture));
-            if (movie_decoder->rgba().empty())
+                // The picture the player's last frame took, from that frame's
+                // second field on (none before the first).
+                if (movie->visible >= 0 && movie_decoder->seek(std::size_t(movie->visible)) && !minimized) {
+                    const bool fresh = movie_decoder->picture_id() != picture.movie_drawn;
+                    const auto upload_start = std::chrono::steady_clock::now();
+                    renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
+                                         screen, width, height);
+                    if (fresh) {
+                        picture.movie_drawn = movie_decoder->picture_id();
+                        const auto& costs = movie_decoder->costs();
+                        frame_stats_movie(costs.decode_ms, costs.convert_ms, costs.waited_ms,
+                                          std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - upload_start).count());
+                    }
+                }
+            } else if (movie_decoder && picture.movie_stage == engine.stage_name()) {
+                // A movie that stopped (a skip, the teardown) leaves the picture
+                // its codec took last on the layer.
+                if (sound && movie_mark(sound->movie_still().serial) == picture.movie_serial && sound->movie_still().picture >= 0)
+                    movie_decoder->seek(std::size_t(sound->movie_still().picture));
+                if (movie_decoder->rgba().empty())
+                    movie_decoder.reset();
+                else if (!minimized)
+                    renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
+                                         screen, width, height);
+            } else {
                 movie_decoder.reset();
-            else if (!minimized)
-                renderer->draw_movie(movie_decoder->rgba().data(), movie_decoder->width(), movie_decoder->height(), movie_decoder->picture_id(),
-                                     screen, width, height);
-        } else {
-            movie_decoder.reset();
+            }
         }
         if (!minimized) renderer->keep_picture(width, height);
     }
@@ -2055,6 +2059,13 @@ void settings_presence_section(HostView& view, const char* discord_status) {
     settings_help("Show ping and input delay in the lower left corner. See F1 > Online for details.");
     if (bool on = settings.follow_popup; settings_toggle("Ask to follow the party leader", on)) ops::set_follow_popup(host_ops(view), on);
     settings_help("Ask when the party leader leaves the lobby. If disabled, join on the Party page or use /follow.");
+    if (rollback_available()) {
+        if (bool on = settings.rollback; settings_toggle(ops::kRollbackLabel, on)) ops::set_rollback(host_ops(view), on);
+        settings_help(ops::kRollbackHelp);
+        ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextDisabled("Restart the game to apply changes to rollback.");
+        ImGui::PopTextWrapPos();
+    }
 }
 
 void settings_chat_section(HostView& view) {

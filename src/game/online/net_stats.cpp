@@ -73,13 +73,32 @@ void NetStats::sampled(std::uint32_t visit, std::uint32_t tick, double now, std:
     while (in_flight_.size() > kMaxInFlight) in_flight_.erase(in_flight_.begin());
 }
 
+void NetStats::predicted(std::uint32_t visit, std::uint32_t tick, double now, std::uint64_t step, const WirePad& pad) {
+    const auto it = in_flight_.find({visit, tick});
+    if (it == in_flight_.end() || it->second.pad != pad || it->second.predicted_at >= 0) return;
+    it->second.predicted_at = now;
+    it->second.predicted_step = step;
+    predicted_.push_back(it->first);
+}
+
+void NetStats::cancel_predictions() {
+    for (const auto& key : predicted_)
+        if (const auto it = in_flight_.find(key); it != in_flight_.end()) it->second.predicted_at = -1;
+    predicted_.clear();
+}
+
+void NetStats::forget_from(std::uint32_t visit, std::uint32_t tick) {
+    in_flight_.erase(in_flight_.lower_bound({visit, tick}), in_flight_.end());
+}
+
 void NetStats::executed(std::uint32_t visit, std::uint32_t tick, double now, std::uint64_t step, const WirePad& sealed, bool delayed) {
     const auto it = in_flight_.find({visit, tick});
     if (it == in_flight_.end()) return;
     const Sample s = it->second;
     // Everything older than this tick will not run any more.
     in_flight_.erase(in_flight_.begin(), std::next(it));
-    const double exec = std::max(0.0, now - s.at);
+    if (s.shown_at >= 0) step = s.predicted_step;
+    const double exec = std::max(0.0, (s.shown_at >= 0 ? s.predicted_at : now) - s.at);
     const double steps = double(step - std::min(step, s.step));
     // (Lost: the relay sealed another pad. A sealed pad with the sent one's
     // buttons and more, a press the relay carried from a late pad, is not.
@@ -93,11 +112,21 @@ void NetStats::executed(std::uint32_t visit, std::uint32_t tick, double now, std
     if (delayed) delayed_total_.add_exec(exec, steps, dropped);
     add_bucket(now);
     buckets_.back().w.add_exec(exec, steps, dropped);
+    if (s.shown_at >= 0) {
+        const double seconds = std::max(0.0, s.shown_at - s.at);
+        current_.add_present(seconds);
+        total_.add_present(seconds);
+        buckets_.back().w.add_present(seconds);
+        return;
+    }
     ran_.push_back(s.at);
     if (ran_.size() > kMaxInFlight) ran_.pop_front();
 }
 
 void NetStats::presented(double now) {
+    for (const auto& key : predicted_)
+        if (const auto it = in_flight_.find(key); it != in_flight_.end()) it->second.shown_at = now;
+    predicted_.clear();
     if (ran_.empty()) return;
     add_bucket(now);
     for (const double at : ran_) {
@@ -110,6 +139,7 @@ void NetStats::presented(double now) {
 }
 
 void NetStats::forget_in_flight() {
+    predicted_.clear();
     in_flight_.clear();
     ran_.clear();
 }

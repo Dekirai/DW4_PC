@@ -496,6 +496,8 @@ public:
     // whatever their sizes and however they run ahead of or fall behind the
     // game (a host keeping its queue filled).
     void render(std::int16_t* out, std::size_t frames);
+    // Confirmed audio, with any effects already heard from a prediction.
+    void render(std::int16_t* out, std::size_t frames, EffectLane* effects);
     static constexpr int kOutputRate = 48000;
     // The player's volumes of the output's three groups (settings.ini [audio]
     // music / effects / movies, 0..1): the music is the BGM stream (channel 0),
@@ -621,6 +623,7 @@ public:
     void set_stores_moved(bool moved) { stores_moved_ = moved; }
 
 private:
+    friend class EffectLane; // captures a copy of the active effects only
     // The SNDF's AX-frame sequencer (802A8F7C, an AX callback) up to the
     // frame's world time and, with `frame`, the entries' fades of the Cri
     // module's update (802F53B8; its server pass is server_tick); without it

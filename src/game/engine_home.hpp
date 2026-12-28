@@ -18,9 +18,8 @@
 //
 // The order of an epoch (docs/ROLLBACK_B2.md): restore() the last confirmed
 // tick; host changes for the next one (events, setters); step it with the true
-// pads; commit(); predict(); step with predicted pads; draw. Stage D1 has no
-// predicted steps yet except the torture mode's (rollback_torture.hpp): the
-// game commits after every online step.
+// pads; commit(); predict(); step with predicted pads; draw; restore before
+// any host work can observe a guess (rollback_picture.hpp).
 // Main thread only.
 
 #include "dw4/engine/engine.hpp"
@@ -55,7 +54,7 @@ struct HomeOptions {
 #if defined(DW4_ROLLBACK)
     rollback::GuardModes guard;
 #endif
-    // DW4_ROLLBACK=1 (read once at the start; an F1 row comes with stage F),
+    // DW4_ROLLBACK=1 (overrides the F1 switch on supported builds),
     // DW4_ROLLBACK_ARENA_MB, DW4_ROLLBACK_KEEP_HOT=0, DW4_ROLLBACK_GUARD.
     static HomeOptions from_environment();
 };
@@ -113,6 +112,9 @@ public:
 
     rollback::StateArena* arena() const { return arena_.get(); }
     rollback::ArenaGuard* guard() const { return guard_.get(); }
+    // Time in the optional whole-heap / shadow scans of the latest
+    // checkpoint operation. These never run on a player's machine.
+    double diagnostic_ms() const { return diagnostic_ms_; }
     // One line for the net log and the session's end: pages, bytes, times of
     // commits and restores, the guard's summary ("" without an arena).
     std::string summary() const;
@@ -135,6 +137,7 @@ private:
     void* arena_at_ = nullptr; // the arena's first block (the same after every reset)
     bool in_arena_ = false, committed_ = false, confirmed_ = true;
     Costs costs_;
+    double diagnostic_ms_{};
     std::vector<std::function<void()>> drops_;
     alignas(engine::Engine) std::byte storage_[sizeof(engine::Engine)];
 };
@@ -166,6 +169,7 @@ public:
 
     bool enabled() const { return false; }
     bool in_arena() const { return false; }
+    double diagnostic_ms() const { return 0; }
     std::size_t commit() { return 0; }
     void predict() {}
     std::size_t restore() { return 0; }

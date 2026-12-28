@@ -6,6 +6,7 @@
 #include "online/frontier.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/effect_lane.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/state_scope.hpp"
 
@@ -156,12 +157,41 @@ bool same_event(const PortEvent& a, const PortEvent& b) {
     return a.kind == b.kind && a.slot == b.slot && a.value == b.value && a.extra == b.extra && a.text == b.text && a.last == b.last;
 }
 
-// No step is allowed to leave this test's field, even when guessing.
-Hold hold(const Engine& e) {
-    if (e.pending_stage()) return Hold::gate;
-    if (e.loading()) return Hold::loading;
-    if (e.held()) return Hold::movie;
-    return e.state_safe() ? Hold::none : Hold::fork;
+// A guess cannot leak a host log, replace a checkpoint or run through a
+// movie. Throw after dirtying the state, then resume on the real tape.
+void boundaries(EngineHome& home) {
+    auto& e = home.engine();
+    const auto at = e.net_fingerprint();
+    require(e.preview_hold() == Engine::PreviewHold::none, "field cannot run a guess", 0);
+    const auto before = e.log_lines().size();
+    home.predict();
+    e.log("not on the real tape");
+    e.note("not an unimplemented feature");
+    require(before == e.log_lines().size(), "preview escaped to the real log", 0);
+    e.hold_update(2);
+    require(e.preview_hold() == Engine::PreviewHold::movie, "movie started inside a prediction", 0);
+    bool refused = false;
+    try {
+        home.commit();
+    } catch (const std::logic_error&) {
+        refused = true;
+    }
+    require(refused, "a guess replaced the checkpoint", 0);
+    home.restore();
+    require(e.preview_hold() == Engine::PreviewHold::none && e.net_fingerprint() == at, "failed to restore movie hold", 0);
+    // A real host request is a confirmed write. Discard it by restoring
+    // the same checkpoint to keep this synthetic case off the tape.
+    e.request_stage("stag0101");
+    require(e.preview_hold() == Engine::PreviewHold::gate, "exit missed its gate", 0);
+    home.restore();
+    require(e.preview_hold() == Engine::PreviewHold::none && e.net_fingerprint() == at, "failed to restore gate", 0);
+}
+
+void mix(Engine& engine, dw4::engine::EffectLane* lane) {
+    auto* sound = engine.get<SoundManager>();
+    require(sound != nullptr, "no sound manager", 0);
+    std::array<std::int16_t, 2 * 801> pcm{};
+    sound->render(pcm.data(), engine.frame() % 5 == 0 ? 800 : 801, lane);
 }
 
 struct Evidence {
@@ -185,6 +215,7 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
     f.cost().pass(0.25, 16.6, 0);
     f.begin({0, kDelay, 0, true, {kAll, {}}});
     Evidence proof;
+    dw4::engine::EffectLane lane;
     proof.initial = e.net_fingerprint();
     std::uint32_t sealed = 0, sent = 0;
     const auto send = [&](const std::vector<OwnPad>& batch) {
@@ -244,6 +275,8 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
                             if (event.kind == PortEvent::Kind::weapon_switched && event.slot >= 0 && event.slot < 4)
                                 ++proof.switches[std::size_t(event.slot)];
                     });
+                lane.confirm(e, t);
+                mix(e, &lane);
                 row.print = e.net_fingerprint();
                 if (row.guessed_print && *row.guessed_print != row.print) ++proof.different;
             }
@@ -252,9 +285,16 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
             work += millis(before);
         }
         while (f.shown() < count) {
-            const auto guess = f.next_guess(hold(e));
+            if (e.preview_hold() != Engine::PreviewHold::none) {
+                (void)f.next_guess(Hold::loading);
+                break;
+            }
+            const auto guess = f.next_guess(Hold::none);
             if (!guess) break;
-            if (home.confirmed()) home.predict();
+            if (home.confirmed()) {
+                lane.begin_preview(e);
+                home.predict();
+            }
             const auto t = guess->tick;
             require(t < sent && guess->pads.present == kAll, "a guessed step has no sent input", t);
             auto& row = rows.at(t);
@@ -263,6 +303,7 @@ Evidence predict(EngineHome& home, std::vector<Result>& rows, unsigned stride) {
             const auto pads = unpack(guess->pads);
             const auto before = Clock::now();
             advance(e, pads);
+            lane.predict(e, t);
             work += millis(before);
             ++proof.guesses;
             if (t == f.confirmed()) row.guessed_print = e.net_fingerprint();
@@ -325,6 +366,7 @@ void reference(EngineHome& home, const std::vector<Result>& rows, const Evidence
                 events += std::uint32_t(out.events.size());
                 ++published;
             });
+        mix(e, nullptr);
         require(ready_mask(e) == row.ready, "a correction changed who was ready", t);
         require(e.net_fingerprint() == row.print, "NETFP differs from the ordinary engine", t);
     }
@@ -344,6 +386,7 @@ void run(const std::filesystem::path& data, std::uint32_t count, unsigned stride
     require(home.enabled(), "cannot create rollback arena", 0);
     std::cout << "rollback frontier: " << count << " ticks, seed " << kSeed << ", input delay " << kDelay << std::endl;
     enter(home, data, EnginePlace::session);
+    boundaries(home);
     const auto started = Clock::now();
     const auto proof = predict(home, rows, stride);
     std::cout << "prediction with checks: " << millis(started) / 1000 << " s" << std::endl;

@@ -58,6 +58,33 @@ void same(const char* name, const std::function<void(ops::Target)>& op, const st
     check(fx.calls == effects, std::string(name) + ": side effects");
 }
 
+void rollback_setting() {
+    const auto fresh = Settings::parse(dw4::IniFile::parse("[online]\nfollow_popup=false\n"));
+    check(!Settings{}.rollback && !fresh.rollback && !fresh.follow_popup, "new and existing profiles start without rollback");
+    check(!dw4::IniFile::parse(stored(fresh)).get("online", "rollback"), "no new rollback key before opting in");
+    check(!Settings::parse(dw4::IniFile::parse("[online]\nrollback=invalid\n")).rollback, "invalid rollback setting stays off");
+    auto active = Settings::parse(dw4::IniFile::parse("[online]\nrollback=1\nnet_indicator=false\n"));
+    check(active.rollback == rollback_available() && !active.net_indicator, "only a supported build accepts the opt-in");
+    bool changed = false;
+    Recorder fx;
+    if (rollback_available()) {
+        same("rollback", [](ops::Target t) { ops::set_rollback(t, true); }, [](Settings& s) { s.rollback = true; });
+        Settings chosen;
+        ops::set_rollback({chosen, changed, fx}, true);
+        check(changed && Settings::parse(dw4::IniFile::parse(stored(chosen))).rollback, "rollback survives a restart");
+        changed = false;
+        ops::set_rollback({active, changed, fx}, false);
+        const auto saved = dw4::IniFile::parse(stored(active));
+        check(changed && !saved.get_bool("online", "rollback", true) && !Settings::parse(saved).rollback,
+              "turning rollback off replaces the saved opt-in");
+    } else {
+        ops::set_rollback({active, changed, fx}, true);
+        check(!changed && !active.rollback, "unsupported builds cannot switch rollback on");
+        check(dw4::IniFile::parse(stored(active)).get_or("online", "rollback", "") == "1", "preserve an opt-in from another build");
+    }
+    check(fx.calls.empty(), "changing rollback has no live side effects");
+}
+
 void ops_match_direct_assignment() {
     same("ui_scale", [](ops::Target t) { ops::set_ui_scale(t, 175); }, [](Settings& s) { s.ui_scale = 175; });
     same("widescreen", [](ops::Target t) { ops::set_widescreen(t, true); }, [](Settings& s) { s.widescreen = true; });
@@ -750,6 +777,7 @@ void play_rows() {
 int main() {
     try {
         ops_match_direct_assignment();
+        rollback_setting();
         party_rule_answers();
         notes();
         comfort_switches();

@@ -1486,6 +1486,42 @@ void net_stats() {
     stats.roll_recent(20.0);
     check(stats.recent().samples == 0, "the recent window forgets");
 
+    // A predicted input is measured at its first picture, even when it
+    // was rerun many times. Its actual loss is known only at confirmation.
+    NetStats instant;
+    instant.sampled(1, 21, 1.0, 15, a);
+    instant.predicted(1, 21, 1.002, 15, a);
+    instant.presented(1.007);
+    instant.predicted(1, 21, 1.018, 16, a);
+    instant.presented(1.023);
+    check(!instant.take_window().samples, "guesses do not add samples on their own");
+    instant.executed(1, 21, 1.10, 21, b);
+    instant.presented(1.12);
+    const auto first = instant.take_window();
+    check(first.samples == 1 && first.presented == 1 && first.dropped == 1 && first.steps_sum == 0 &&
+              std::abs(first.exec_sum - 0.002) < 1e-9 && std::abs(first.present_sum - 0.007) < 1e-9,
+          "first displayed prediction and the relay's actual fill");
+    instant.sampled(1, 22, 2.0, 21, a);
+    instant.predicted(1, 22, 2.001, 21, a);
+    instant.cancel_predictions();
+    instant.presented(2.01);
+    instant.predicted(1, 22, 2.02, 22, b); // a different pad, no own sample shown
+    instant.presented(2.03);
+    instant.executed(1, 22, 2.08, 26, a);
+    instant.presented(2.09);
+    const auto missed = instant.take_window();
+    check(missed.samples == 1 && missed.presented == 1 && !missed.dropped && missed.steps_sum == 5 &&
+              std::abs(missed.exec_sum - 0.08) < 1e-9 && std::abs(missed.present_sum - 0.09) < 1e-9,
+          "an abandoned picture and a different pad do not improve latency");
+    instant.sampled(1, 23, 3.0, 27, a);
+    instant.sampled(1, 24, 3.01, 28, b);
+    instant.forget_from(1, 24);
+    instant.executed(1, 23, 3.05, 30, a);
+    instant.sampled(1, 24, 3.10, 31, a);
+    instant.executed(1, 24, 3.10, 31, a, false);
+    check(instant.take_window().dropped == 0 && instant.delayed_total().samples == 3,
+          "lead keeps only the samples already shown and takes back the rest");
+
     check(link_quality(3, 25, 0, false) == LinkQuality::good, "d 3 at 25 ms is good");
     check(link_quality(5, 40, 0, false) == LinkQuality::fair, "d 5 is fair");
     check(link_quality(3, 25, 0.02, false) == LinkQuality::fair, "2 % lost inputs are fair");

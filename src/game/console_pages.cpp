@@ -2556,6 +2556,13 @@ void online_root(Builder& b) {
         b.info("This run has no online screens.");
     }
     if (room) b.link("online.connection", "Connection", "connection");
+    // Keep the existing paths to Chat, Gestures and LAN in the same order.
+    if (rollback_available() && b.st.platform == MenuPlatform::pc) {
+        Row& r = b.toggle("online.rollback", ops::kRollbackLabel, view.settings.rollback,
+                          [&view](bool on) { ops::set_rollback(host_ops(view), on); });
+        r.badge = "Next start";
+        r.desc = std::string("Restart the game to apply. ") + ops::kRollbackHelp;
+    }
 }
 
 // CH4 (the chat design 5.3): the chat for the pad while a world session

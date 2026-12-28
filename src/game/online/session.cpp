@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <random>
+#include <stdexcept>
 #include <thread>
 
 namespace dw4::game::online {
@@ -193,8 +194,8 @@ void Session::report_window(double now, bool force) {
                 net_.pass_wait_ms, net_.rtt_spread_ms, net_.tcp_rtt_ms,
                 net_.margin_ms, static_cast<unsigned long long>(l.samples), static_cast<unsigned long long>(l.dropped), l.exec_avg() * 1000.0,
                 l.exec_quantile(0.95) * 1000.0, l.exec_max * 1000.0, static_cast<unsigned long long>(net_.sealed),
-                static_cast<unsigned long long>(net_.filled), static_cast<unsigned long long>(net_.late), backlog_runs_, pace_.starved(),
-                pace_.drained(), net_.tcp_loss);
+                static_cast<unsigned long long>(net_.filled), static_cast<unsigned long long>(net_.late), backlog_runs_, starved_steps(),
+                drained_steps(), net_.tcp_loss);
         log_window_ = {};
     }
     if (!w.samples && !force) return;
@@ -203,7 +204,7 @@ void Session::report_window(double now, bool force) {
           "sealed=%llu",
           mode_name(mode_), inst_, visit_, tick_, delay_, static_cast<unsigned long long>(w.samples), static_cast<unsigned long long>(w.dropped),
           w.exec_avg() * 1000.0, w.exec_quantile(0.5) * 1000.0, w.exec_quantile(0.95) * 1000.0, w.exec_max * 1000.0, w.present_avg() * 1000.0,
-          w.present_max * 1000.0, w.steps_avg(), pace_.starved(), backlog_runs_, pace_.level(), net_.rtt_ms, net_.rtt_spread_ms, net_.margin_ms,
+          w.present_max * 1000.0, w.steps_avg(), starved_steps(), backlog_runs_, playout_level(), net_.rtt_ms, net_.rtt_spread_ms, net_.margin_ms,
           static_cast<unsigned long long>(net_.late), static_cast<unsigned long long>(net_.filled), static_cast<unsigned long long>(net_.sealed));
 }
 
@@ -393,12 +394,18 @@ void Session::lose_connection(double now) {
         notice("Connection lost, reconnecting...");
         return;
     }
+    if (rollback_active()) {
+        report_rollback();
+        frontier_.suspend();
+        rollback_pass_ = false;
+    }
     mode_before_lost_ = mode_;
     mode_ = Mode::lost;
     last_tick_at_ = now;
 }
 
 void Session::leave(const std::string& reason) {
+    stop_rollback();
     flush_log(now_, true);
     send(w::Type::bye, w::encode(w::Bye{0}));
     if (transport_) transport_->close();
@@ -476,6 +483,7 @@ bool Session::await_hello(double timeout) {
 
 void Session::poll(double now) {
     now_ = now;
+    if (rollback_started_ && frontier_.window_ticks() >= 600 && !frontier_.guessing()) report_rollback();
     const double gap = last_poll_at_ >= 0 ? std::max(0.0, now - last_poll_at_) : 0.0;
     poll_gap_ = std::min(gap, 1.0);
     last_poll_at_ = now;
@@ -944,6 +952,11 @@ void Session::handle(const w::Frame& frame, double now) {
         ++net_.resyncs;
         log("RESYNC: this machine lost sync with the group at tick %u of instance %u (stage %s); catching up again", tick_, inst_,
             engine_.stage().c_str());
+        if (rollback_active()) {
+            if (frontier_.p() > 0) frontier_.cost().resynced();
+            stop_rollback();
+            stats_.forget_in_flight();
+        }
         resyncing_ = true;
         ready_sent_ = false;
         ticks_.clear(); // the state brings every tick from 0 again
@@ -1089,6 +1102,7 @@ void Session::handle(const w::Frame& frame, double now) {
         if (transport_) transport_->close();
         transport_.reset();
         mode_ = Mode::closed;
+        stop_rollback();
         close_code_ = std::uint8_t(m.reason);
         close_reason_ = m.reason == w::CloseReason::replaced  ? std::string("Signed in on ") + kOtherMachineText + "."
                         : m.reason == w::CloseReason::account ? "Your account can't play online right now" + (m.text.empty() ? std::string(".") : " (" + m.text + ").")
@@ -1138,7 +1152,11 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     if (mode_ == Mode::parked) return; // ticks sealed after B are discarded (after BARRIER_OK inst / visit are the new ones)
     // (Release 0.2.6: a membership event the newest INSTANCE_INFO did not see; the relay's next one names its slots.)
     for (const auto& e : body.events) info_stale_ = std::uint8_t(info_stale_ | membership_slots(e));
-    if ((mode_ == Mode::sealed || join_at_) && (body.present & (1u << slot_))) own_pads_.sealed(tick, body.pads[std::size_t(slot_)].buttons);
+    if (rollback_active()) {
+        if (!ticks_.contains(tick)) note_sealed(tick, body);
+    } else if ((mode_ == Mode::sealed || join_at_) && (body.present & (1u << slot_))) {
+        own_pads_.sealed(tick, body.pads[std::size_t(slot_)].buttons);
+    }
     ticks_[tick] = std::move(body);
     last_tick_at_ = now;
 }
@@ -1251,6 +1269,10 @@ void Session::on_welcome(const w::Welcome& m, double now) {
             flush_log(now, true);
             gestures_after_resume();
             return;
+        }
+        if (rollback_started_) {
+            stop_rollback();
+            stats_.forget_in_flight();
         }
         clear_gestures(); // (another stage group's, or nobody's)
         const Unresumed u{m.inst, m.visit, m.slot, lost_instance, restarted || (unresumed_ && unresumed_->restarted)};
@@ -1806,6 +1828,115 @@ bool Session::report(std::uint32_t member, w::ReportReason reason) {
     return true;
 }
 
+// ---- The shared clock. The host restores before every pass, including
+// the ones without a new sealed tick. Nothing here commits a guessed step.
+void Session::report_rollback() {
+    if (!rollback_started_) return;
+    const auto window = frontier_.take_window();
+    if (!window.ticks && !window.rerun && !window.falls) return;
+    const auto line = rollback_line(window);
+    trace("%s", line.c_str());
+    log("%s", line.c_str());
+}
+
+void Session::stop_rollback() {
+    report_rollback();
+    rollback_started_ = rollback_pass_ = rollback_sampled_ = rollback_backlog_ = false;
+}
+
+void Session::note_sealed(std::uint32_t tick, const w::TickBody& body) {
+    // The delay belongs to the playout clock. Its tick need not have run
+    // and may already have passed on that clock when this sealed tick comes.
+    for (const auto& e : body.events)
+        if (e.kind == w::EventKind::delay && e.slot == slot_) frontier_.delay_event(tick, e.delay);
+    if (body.present & (1u << slot_)) frontier_.sealed_pad(tick, body.pads[std::size_t(slot_)]);
+}
+
+void Session::begin_clock(BeginClock how) {
+    if (!rollback_enabled_) return;
+    stop_rollback();
+    TickPads last;
+    last.present = present_;
+    for (std::size_t i = 0; i < last.pads.size(); ++i)
+        if (present_ & (1u << i)) last.pads[i] = quantize_pad(last_pads_[i]);
+    frontier_.begin({tick_, delay_, slot_, how != BeginClock::join, last});
+    rollback_started_ = true;
+    if (how == BeginClock::join) {
+        // This observer's JOIN is part of the current real step. Its first
+        // d pads start one tick later and go on the wire exactly once.
+        for (const auto& own : frontier_.join(delay_, last_own_)) send_input_ahead(own.tick, own.pad);
+    } else {
+        // Either start_pads just primed the line or a leader has been
+        // sending through JOIN_AT. Preserve its pending edges and flicks.
+        frontier_.inherit(own_pads_);
+    }
+    // A load, catch-up, resync or pending JOIN can already have received
+    // ticks of this visit. Only their own new slot belongs to this stream.
+    for (auto it = ticks_.lower_bound(tick_); it != ticks_.end(); ++it) note_sealed(it->first, it->second);
+}
+
+int Session::plan_rollback(double elapsed, std::uint32_t through) {
+    if (frontier_.confirmed() != tick_ || frontier_.guessing()) throw std::logic_error("rollback: unconfirmed session pass");
+    stats_.cancel_predictions(); // a picture that never reached presented()
+    rollback_pass_ = true;
+    rollback_sampled_ = false;
+    auto ends = lead_from_;
+    for (auto it = ticks_.find(tick_); it != ticks_.end() && it->first < through && !ends; ++it)
+        for (const auto& e : it->second.events)
+            if (e.kind == w::EventKind::lead_from) ends = e.tick;
+    const auto plan = frontier_.pass({elapsed, through, ends && *ends <= through});
+    set_delay(frontier_.delay(), "delay_event");
+    rollback_backlog_ = plan.backlog;
+    rollback_changed_ = plan.confirm != 0;
+    if (rollback_backlog_) {
+        ++backlog_runs_;
+        trace("backlog inst=%u visit=%u tick=%u waiting=%u run=%d", inst_, visit_, tick_, through - tick_, plan.confirm);
+    }
+    // A leader continuing alone must also run the solo ticks of the
+    // already shown picture. They are real steps and go in the solo LOG.
+    const auto after = tick_ + std::uint32_t(plan.confirm);
+    if (ends && *ends <= after && frontier_.settled() > after) return int(frontier_.settled() - tick_);
+    return plan.confirm;
+}
+
+bool Session::rollback_redraw() const {
+    return !rollback_active() || !rollback_pass_ || rollback_changed_ || story_hold_ || !frontier_.reusable();
+}
+
+void Session::rollback_reuse() {
+    if (rollback_redraw()) throw std::logic_error("rollback: missing picture");
+    frontier_.reuse();
+}
+
+std::optional<std::array<PadSample, 4>> Session::next_guess(Hold hold, std::optional<double> execution) {
+    if (!rollback_active() || !rollback_pass_ || !rollback_sampled_) return std::nullopt;
+    // The driver passes the hold of the current picture. Never ask the
+    // engine here: it can be showing a guess.
+    if (story_hold_) hold = Hold::loading;
+    const auto guess = frontier_.next_guess(hold);
+    if (!guess) return std::nullopt;
+    if (guess->pads.present & (1u << slot_))
+        stats_.predicted(visit_, guess->tick, execution.value_or(now_), rollback_sample_step_, guess->pads.pads[std::size_t(slot_)]);
+    std::array<PadSample, 4> pads{};
+    for (std::size_t i = 0; i < pads.size(); ++i)
+        pads[i] = dequantize_pad(guess->pads.pads[i], (guess->pads.present & (1u << i)) != 0);
+    return pads;
+}
+
+void Session::rollback_failed() {
+    stats_.cancel_predictions();
+    frontier_.failed();
+}
+
+void Session::rollback_end_pass(double elapsed, double frame_ms, double work_ms, double diagnostic_ms) {
+    if (!rollback_active() || !rollback_pass_) return;
+    frontier_.end_pass(work_ms);
+    // Only passes with a restore participate in the whole-pass budget.
+    // Individual steps and commits are measured on both paths.
+    frontier_.cost().pass(elapsed, frame_ms, frontier_.guessing() ? std::max(0.0, work_ms - diagnostic_ms) : 0);
+    rollback_pass_ = false;
+}
+
 // ---- steps
 int Session::steps_allowed(int host_steps, double elapsed) {
     switch (mode_) {
@@ -1816,6 +1947,7 @@ int Session::steps_allowed(int host_steps, double elapsed) {
         // Only consecutive ticks from the next one count as waiting.
         std::size_t waiting = 0;
         for (auto it = ticks_.find(tick_); it != ticks_.end() && it->first == tick_ + waiting; ++it) ++waiting;
+        if (rollback_active()) return plan_rollback(elapsed, tick_ + std::uint32_t(waiting));
         int due = pace_.due_steps(elapsed, waiting);
         if (due == 0 && mode_ == Mode::sealed && waiting > 0 && !pace_.primed()) {
             // A sealed stretch whose end is in hand (LEAD_FROM among its
@@ -1838,7 +1970,7 @@ int Session::steps_allowed(int host_steps, double elapsed) {
     }
 }
 
-double Session::present_phase() const { return paces() ? std::clamp(pace_.phase(), 0.0, 1.0) : 0.0; }
+double Session::present_phase() const { return paces() ? std::clamp(rollback_active() ? frontier_.phase() : pace_.phase(), 0.0, 1.0) : 0.0; }
 
 double Session::present_accumulator(double host_accumulator) {
     switch (mode_) {
@@ -1858,7 +1990,11 @@ bool Session::step_ready() const {
     switch (mode_) {
     case Mode::solo:
     case Mode::transition: return true;
-    case Mode::sealed: return ticks_.contains(tick_) || (lead_from_ && tick_ >= *lead_from_);
+    case Mode::sealed:
+        // A JOIN or a finished load may have just changed clocks in the
+        // middle of a pass. Plan this clock first.
+        if (rollback_active() && !rollback_pass_) return false;
+        return ticks_.contains(tick_) || (lead_from_ && tick_ >= *lead_from_);
     case Mode::observing: return ticks_.contains(tick_);
     default: return false;
     }
@@ -2065,7 +2201,12 @@ bool Session::apply_events(bool replaying) {
             break;
         case w::EventKind::delay:
             if (slot == slot_ && replaying && resyncing_) set_delay(std::clamp(int(e.delay), 1, 15), "delay_replayed");
-            if (slot == slot_ && !replaying && mode_ == Mode::sealed) {
+            // A travel JOIN in this slot can already have been stamped
+            // while its player still waits to spawn. This DELAY is ours,
+            // not a previous occupant's: prime with it when the JOIN runs.
+            if (rollback_enabled_ && slot == slot_ && !replaying && own_join_held)
+                set_delay(std::clamp(int(e.delay), 1, 15), "delay_held");
+            if (slot == slot_ && !replaying && mode_ == Mode::sealed && !rollback_active()) {
                 // From this step's sample on (6.4, PadStream): a longer
                 // delay sends it for the ticks in between too, a shorter one
                 // sends nothing until the pads sent run out.
@@ -2085,14 +2226,15 @@ bool Session::apply_events(bool replaying) {
 
 void Session::send_pad(std::uint32_t tick, w::WirePad pad) {
     stats_.sampled(visit_, tick, now_, steps_, pad);
-    if (mode_ == Mode::sealed && pace_.catching_up()) {
+    if (mode_ == Mode::sealed && backlog_run()) {
         // A backlog run at once (a stall of this game, a resume): the relay
         // sealed this tick already, its late pad goes with the others of the
         // run. What is left there of a press the group saw and let go of
         // meanwhile would count as a second one (PadStream::late).
         if (ticks_.contains(tick)) return queue_late_pad(tick, pad);
         flush_late_pads();
-        own_pads_.late({&pad, 1});
+        if (rollback_active()) frontier_.late(tick, {&pad, 1});
+        else own_pads_.late({&pad, 1});
     }
     send_input_ahead(tick, pad);
 }
@@ -2117,7 +2259,8 @@ void Session::queue_late_pad(std::uint32_t tick, const w::WirePad& pad) {
 void Session::flush_late_pads() {
     auto& b = late_pads_;
     if (b.pads.empty()) return;
-    own_pads_.late(b.pads);
+    if (rollback_active()) frontier_.late(b.first, b.pads);
+    else own_pads_.late(b.pads);
     send(w::Type::input, w::encode(w::Input{b.inst, b.visit, b.first, std::move(b.pads)}));
     b.pads.clear();
 }
@@ -2127,19 +2270,34 @@ void Session::start_pads(std::uint32_t first, const w::WirePad& pad) {
     if (delay_ > 0) own_pads_.sample(first, delay_ - 1, pad, [&](std::uint32_t tick, const w::WirePad& p) { send_input_ahead(tick, p); });
 }
 
-void Session::take_pads_back() { own_pads_.take_back(tick_, quantize_pad(last_pads_[std::size_t(slot_)])); }
+void Session::take_pads_back(bool lead) {
+    auto played = quantize_pad(last_pads_[std::size_t(slot_)]);
+    if (!rollback_started_) return own_pads_.take_back(tick_, played);
+    lead_pads_.clear();
+    if (lead) {
+        for (const auto& own : frontier_.shown_own(tick_)) {
+            lead_pads_.push_back(own);
+            played = own.pad;
+        }
+    }
+    const auto first = tick_ + std::uint32_t(lead_pads_.size());
+    stats_.forget_from(visit_, first);
+    own_pads_ = frontier_.reclaim(first, played);
+    stop_rollback();
+}
 
 void Session::start_sealed(const w::WirePad& pad) {
     start_pads(tick_, pad);
     pace_.reset();
     mode_ = Mode::sealed;
+    begin_clock(BeginClock::load);
     last_tick_at_ = now_;
 }
 
 std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) {
     now_ = now;
     in_step_ = true;
-    const auto own = quantize_pad(local);
+    const auto own = rollback_active() ? last_own_ : quantize_pad(local);
     last_own_ = own; // (also while this member only watches or loads: its first pads are what it holds then)
     std::array<PadSample, 4> pads{};
     switch (mode_) {
@@ -2149,7 +2307,7 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
             // From L the remaining member leads alone, resampling with delay 0.
             lead_from_.reset();
             mode_ = Mode::solo;
-            take_pads_back();
+            take_pads_back(true);
             log_first_ = tick_;
             log_.clear();
             return step_pads(local, now);
@@ -2158,11 +2316,21 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
         if (it == ticks_.end()) return last_pads_; // the host ran a step it was not given (should not happen)
         w::TickBody body = std::move(it->second);
         ticks_.erase(it);
+        const bool observing = mode_ == Mode::observing;
+        const bool had_events = !body.events.empty();
         for (auto& e : body.events) events_.push_back({tick_, std::move(e)});
         apply_events(false);
+        if (rollback_active()) {
+            // become_member can have started the clock in apply_events.
+            // Retain pad values only, never actor pointers or event payloads.
+            if (observing) note_sealed(tick_, body);
+            rollback_tick_ = {body.present, body.pads};
+            rollback_event_ = had_events;
+        }
         if (mode_ == Mode::sealed) {
             if (body.present & (1u << slot_)) stats_.executed(visit_, tick_, now, steps_, body.pads[std::size_t(slot_)]);
-            own_pads_.sample(tick_, delay_, own, [&](std::uint32_t tick, const w::WirePad& pad) { send_pad(tick, pad); });
+            if (!rollback_active())
+                own_pads_.sample(tick_, delay_, own, [&](std::uint32_t tick, const w::WirePad& pad) { send_pad(tick, pad); });
         }
         pads = pads_of(body);
         break;
@@ -2187,7 +2355,11 @@ std::array<PadSample, 4> Session::step_pads(const PadSample& local, double now) 
         }
         apply_events(false);
         w::WirePad pad = own;
-        if (join_at_) {
+        if (!lead_pads_.empty()) {
+            if (lead_pads_.front().tick != tick_) throw std::logic_error("rollback: gap in shown solo pads");
+            pad = lead_pads_.front().pad;
+            lead_pads_.pop_front();
+        } else if (join_at_) {
             // Delayed sampling until J: this tick plays the sample taken d
             // ticks ago; the new sample is for tick + d (from J an INPUT).
             own_pads_.sample(tick_, delay_, own, [&](std::uint32_t tick, const w::WirePad& p) {
@@ -2249,6 +2421,7 @@ void Session::step_done(double now) {
         return;
     }
     if (mode_ != Mode::solo && mode_ != Mode::sealed && mode_ != Mode::observing) return;
+    if (rollback_active()) frontier_.confirm(rollback_tick_, rollback_event_);
     const std::uint32_t executed = tick_;
     const bool member = mode_ != Mode::observing;
     if (member) {
@@ -2317,7 +2490,7 @@ void Session::step_done(double now) {
         // clock, delay 0, LOG from here); nothing more is sealed.
         lead_from_.reset();
         mode_ = Mode::solo;
-        take_pads_back();
+        take_pads_back(true);
         ticks_.clear();
         log_first_ = tick_;
         log_.clear();
@@ -2331,6 +2504,7 @@ void Session::step_done(double now) {
         delayed_.clear();
         pace_.reset();
         mode_ = Mode::sealed;
+        begin_clock(BeginClock::leader);
         trace("sealed from J inst=%u visit=%u tick=%u", inst_, visit_, tick_);
         last_tick_at_ = now;
     }
@@ -2537,6 +2711,8 @@ void Session::park(double now) {
     send(w::Type::barrier, w::encode(b));
     barrier_unsent_ = !transport_; // (no link before, or it broke in this very send or one of the step's before it)
     trace("barrier to=%s point=%u plan=%u inst=%u visit=%u tick=%u", b.stage.c_str(), unsigned(b.point), unsigned(b.plan), b.inst, b.visit, b.tick);
+    stop_rollback();
+    lead_pads_.clear();
     ticks_.clear(); // ticks sealed after B are discarded
     events_.clear();
     join_at_.reset();
@@ -2821,6 +2997,9 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
 }
 
 void Session::begin_visit(double now) {
+    stop_rollback();
+    lead_pads_.clear();
+    if (rollback_enabled_) frontier_.cost().new_stage();
     // The load step ran: tick 0 drives the next step (6.7).
     // (ticks_ holds only ticks of the new visit: the old visit's went at the
     // barrier, and a joiner's LIVE ticks that came during the transition stay.)
@@ -3275,6 +3454,7 @@ void Session::finish_resync(double now) {
     trace("resynced inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot_);
     start_pads(tick_, last_own_);
     mode_ = Mode::sealed;
+    begin_clock(BeginClock::load);
     notice("Back in sync with the group.");
 }
 
@@ -3336,8 +3516,9 @@ void Session::become_member(double now) {
     engine_.set_view_slot(slot_);
     trace("member inst=%u visit=%u tick=%u slot=%d", inst_, visit_, tick_, slot_);
     joined_tick_ = tick_;
-    start_pads(tick_ + 1, last_own_);
+    if (!rollback_enabled_) start_pads(tick_ + 1, last_own_);
     mode_ = Mode::sealed;
+    begin_clock(BeginClock::join);
     last_tick_at_ = now;
     // The STATEHASH raster from here (round J's review: a classic joiner kept
     // begin_visit's 600 and reported its first member tick in [600, 1200),

@@ -503,6 +503,7 @@ Settings Settings::parse(IniFile document) {
     settings.achievement_popups = ini.get_bool("achievements", "popups", settings.achievement_popups);
     settings.net_indicator = ini.get_bool("online", "net_indicator", settings.net_indicator);
     settings.follow_popup = ini.get_bool("online", "follow_popup", settings.follow_popup);
+    if (rollback_available()) settings.rollback = ini.get_bool("online", "rollback", false);
     {
         std::string box = ini.get_or("chat", "box", settings.chat_box);
         std::transform(box.begin(), box.end(), box.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -673,6 +674,7 @@ void Settings::store() {
     ini_.set_bool("achievements", "popups", achievement_popups);
     ini_.set_bool("online", "net_indicator", net_indicator);
     ini_.set_bool("online", "follow_popup", follow_popup);
+    if (rollback_available() && (rollback || ini_.get("online", "rollback"))) ini_.set_bool("online", "rollback", rollback);
     ini_.set("chat", "box", chat_box);
     ini_.set_int("chat", "fade", chat_fade);
     ini_.set_bool("chat", "timestamps", chat_timestamps);

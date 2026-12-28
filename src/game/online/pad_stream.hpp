@@ -33,6 +33,12 @@ public:
         if (next_ != tick) next_ = kept_from_ = tick;
     }
     std::uint32_t next() const { return next_; }
+    // A leader's first INPUTs have already gone out at the time its
+    // playout clock changes. The new clock needs the exact same values.
+    std::optional<WirePad> handed(std::uint32_t tick) const {
+        if (tick < kept_from_ || tick >= next_) return std::nullopt;
+        return kept_[tick % kKept];
+    }
 
     // A picture between two ticks may see a change no tick of its own can
     // take (Frontier). Remember it as sample() would with a full delay line.

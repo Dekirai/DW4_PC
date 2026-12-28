@@ -31,7 +31,7 @@ public:
         return actor;
     }
 
-    void step(PadSample& pad, const engine::Engine& engine, int slot, bool rapid, bool easy, int delay) {
+    void step(PadSample& pad, const engine::Engine& engine, int slot, bool rapid, bool easy, int delay, bool advance = true) {
         View view;
         const auto* actor = ready_player(engine, slot);
         view.blocked = !actor;
@@ -42,11 +42,13 @@ public:
             // A previous swing's combo_released survives until phase 1.
             view.release_for_swing = actor->seq_name == "SQ_ATCK1" && !(actor->combo_phase && actor->combo_released);
         }
-        apply(pad, view, rapid, easy, delay);
+        apply(pad, view, rapid, easy, delay, advance);
     }
 
-    void apply(PadSample& pad, View view, bool rapid, bool easy, int delay) {
+    void apply(PadSample& pad, View view, bool rapid, bool easy, int delay, bool advance = true) {
         namespace b = pad_button;
+        // A refresh between two due INPUTs can start a slam, cancel it
+        // or request a panel. Only a due pad advances the button rhythm.
         const auto buttons = pad.buttons;
         const bool guard = (buttons & b::b) != 0;
         const bool attack = (buttons & b::a) != 0;
@@ -63,7 +65,7 @@ public:
             return;
         }
         if (cooldown_) {
-            --cooldown_;
+            if (advance) --cooldown_;
             return;
         }
         if (consumed_) pad.buttons &= ~b::a;
@@ -83,17 +85,18 @@ public:
                 phase_ = 0;
                 direction_ = pad.left;
             }
-            if (guard_frames_ < kGuardFrames) ++guard_frames_;
-            else if (slam_) {
+            if (guard_frames_ < kGuardFrames) {
+                if (advance) ++guard_frames_;
+            } else if (slam_) {
                 pad.left = phase_ % 4 < 2 ? PadStick{} : direction_;
-                if (++phase_ == 8) slam_ = false;
+                if (advance && ++phase_ == 8) slam_ = false;
             }
             return;
         }
         if (rapid && !guard && !consumed_ && !(buttons & b::x)) {
             pad.buttons &= ~b::a;
             if (!view.release_for_swing && phase_ % 4 < 2) pad.buttons |= b::a;
-            phase_ = (phase_ + 1) % 4;
+            if (advance) phase_ = (phase_ + 1) % 4;
         } else phase_ = 0;
     }
 

@@ -76,6 +76,9 @@ void set_achievements(Target t, bool on);
 void set_achievement_popups(Target t, bool on);
 void set_net_indicator(Target t, bool on);
 void set_follow_popup(Target t, bool on);
+inline constexpr char kRollbackLabel[] = "Rollback (experimental)";
+inline constexpr char kRollbackHelp[] = "Predict other players' moves to reduce input delay online. Corrections can make them jump.";
+void set_rollback(Target t, bool on); // next launch only
 // ---- The online chat's [chat] (release 0.2.6, chat_overlay.hpp)
 void set_chat_box(Target t, const std::string& word); // "on", "whispers", "off"
 void set_chat_fade(Target t, int seconds);            // 5-30, 0: always

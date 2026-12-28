@@ -163,6 +163,9 @@ engine::GeometryData texts_of(const ResultsLayout& l, const engine::FontImage& f
 // drew before and under everything the later layers draw.
 engine::DrawItem hud_layer(const engine::DrawItem& digits) {
     engine::DrawItem item = digits;
+    // The layer can survive a restore. Keep no part of the borrowed
+    // scene graph, including the digit's model or joint.
+    item.node = item.owner = item.attachment = nullptr;
     const float z = digits.geometry && !digits.geometry->positions.empty() ? engine::transform_point(digits.geometry->positions.front(), digits.model).z
                                                                            : digits.model(3, 2);
     item.geometry = nullptr;

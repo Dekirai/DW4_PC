@@ -289,6 +289,30 @@ void controls() {
         if (i >= 26) check(pad.left.x == ((i - 26) % 4 < 2 ? 0.f : 1.f), "slam double tap");
     }
     helper = {};
+    // Press and release A entirely between two due pads, keeping B
+    // and the stick down. Extra refreshes cannot eat the slam or speed
+    // up its stick pulses, rapid attacks or the panel delay.
+    for (int i = 0; i < 34; ++i) {
+        for (int sample = 0; sample < 4; ++sample) {
+            PadSample tap;
+            tap.connected = true;
+            tap.buttons = b::b | (i == 0 && sample == 1 ? b::a : 0);
+            tap.left.x = 1.f;
+            helper.apply(tap, {false, true}, false, true, 0, sample == 3);
+            check(tap.buttons == b::b, "subframe press belongs to the slam");
+            if (i >= 26) check(tap.left.x == ((i - 26) % 4 < 2 ? 0.f : 1.f), "slam follows input ticks");
+        }
+    }
+    helper = {};
+    for (int i = 0; i < 100; ++i) {
+        for (int sample = 0; sample < 3; ++sample) {
+            PadSample tap;
+            tap.connected = true;
+            helper.apply(tap, {false, true}, true, true, 0, sample == 2);
+            check(tap.buttons == (i % 4 < 2 ? b::a : 0), "rapid follows input ticks");
+        }
+    }
+    helper = {};
     PadSample start;
     start.connected = true;
     start.buttons = b::b | b::a;

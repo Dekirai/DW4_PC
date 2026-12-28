@@ -772,6 +772,10 @@ struct Client {
     // Between the engine's step and the session's after_step, where the game
     // looks at its gestures.
     std::function<void(Client&)> figures;
+    // Only opt-in clients draw from disposable predictions. The real
+    // session still works against engine, the authoritative fake.
+    std::uint64_t guesses = 0, reused = 0;
+    std::function<void(std::uint32_t, const std::array<dw4::PadSample, 4>&)> guessed;
 
     void frame(double now, double elapsed) {
         session->poll(now);
@@ -784,9 +788,17 @@ struct Client {
         }
         if (session->paces()) accumulator = 0;
         const int n = session->steps_allowed(host, elapsed);
+        const auto read = [&] { return dw4::PadSample{true, {0.25f, 0}, {}, input ? input(*this) : 0u}; };
+        const bool sampling = session->rollback_active();
+        dw4::PadSample sample{};
+        if (sampling) {
+            sample = read();
+            session->sample_pass(sample, now);
+        }
+        int real = 0;
         for (int i = 0; i < n; ++i) {
             if (!session->step_ready()) break;
-            dw4::PadSample local{true, {0.25f, 0}, {}, input ? input(*this) : 0u};
+            const auto local = sampling ? sample : read();
             if (i > 0) engine.traverse_scene();
             const auto pads = session->before_step(local, now);
             if (played) played(*this, pads);
@@ -795,6 +807,42 @@ struct Client {
             session->after_step(now);
             if (stepped) stepped(*this);
             ++steps;
+            ++real;
+        }
+        if (session->rollback_active()) {
+            engine.traverse_scene();
+            auto& costs = session->rollback_cost();
+            for (int i = 0; i < real; ++i) costs.step(0.08);
+            if (real) costs.commit(0.03);
+            const auto before = guesses;
+            if (!session->rollback_redraw()) {
+                session->rollback_reuse();
+                ++reused;
+            } else {
+                Engine picture = engine;
+                for (;;) {
+                    const auto tick = session->rollback_shown();
+                    const auto hold = picture.pending_stage() ? Hold::gate : picture.split_ ? Hold::fork : Hold::none;
+                    const auto pads = session->next_guess(hold);
+                    if (!pads) break;
+                    if (guessed) guessed(tick, *pads);
+                    picture.step(*pads);
+                    picture.traverse_scene();
+                    costs.step(0.08);
+                    ++guesses;
+                }
+            }
+            present = session->present_accumulator(accumulator);
+            session->presented(now);
+            const auto predicted = guesses - before;
+            const auto ms = real * 0.08 + (real ? 0.03 : 0) + double(predicted) * 0.08 + (predicted ? 0.05 : 0);
+            session->rollback_end_pass(elapsed, elapsed * 1000, ms);
+            if (predicted) {
+                costs.restore(0.05);
+                session->rollback_restored();
+            }
+            session->poll(now);
+            return;
         }
         present = session->present_accumulator(accumulator);
         session->poll(now);

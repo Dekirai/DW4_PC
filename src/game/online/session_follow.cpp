@@ -317,7 +317,10 @@ PadSample Session::menu_yield(const PadSample& local, double now) {
         // The rhythm that leaves every page of the window: B in 3 of 30 steps.
         out = PadSample{};
         out.connected = local.connected;
-        if (yield_steps_++ % 30 < 3) out.buttons = pad_button::b;
+        if (yield_steps_ % 30 < 3) out.buttons = pad_button::b;
+        // A 144 Hz picture without a free input tick must not speed up
+        // the automatic answers or create a press on a stopped clock.
+        if (!rollback_active() || frontier_.pad_due()) ++yield_steps_;
         if (start_held) yield_start_up_ = false;
     } else if (start_held) {
         out.buttons &= ~pad_button::start;

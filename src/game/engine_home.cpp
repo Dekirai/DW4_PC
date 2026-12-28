@@ -5,6 +5,7 @@
 // time. Only a session's engine is constructed and destroyed inside the arena's
 // scope. An offline one has nothing but the object there: its members are blocks
 // of the CRT heap, which must not be freed inside a scope either.
+#include "dw4/engine/preview.hpp"
 #include "engine_home.hpp"
 
 #if defined(DW4_ROLLBACK)
@@ -224,6 +225,7 @@ void EngineHome::destroy() {
         old->~Engine();
         return;
     }
+    engine::previewing = false;
     if (guard_) guard_->stopping();
     {
         const rollback::ArenaScope scope(arena_->heap());
@@ -302,7 +304,9 @@ void EngineHome::clear() {
 
 std::size_t EngineHome::commit() {
     if (!in_arena_) return 0;
+    if (!confirmed_) throw std::logic_error("rollback: refusing to commit a guessed step");
     between_entries("commit");
+    const auto checked = guard_ ? Clock::now() : Clock::time_point{};
     if (guard_) guard_->before_commit();
     const auto start = Clock::now();
     const std::size_t pages = arena_->commit();
@@ -315,6 +319,7 @@ std::size_t EngineHome::commit() {
     if (guard_) {
         guard_->set_confirmed(true);
         guard_->after_commit();
+        diagnostic_ms_ = double(ns_since(checked) - ns) / 1e6;
     }
     // The live state is the confirmed one now, and no restore goes back behind it: what it does not name may go
     // (docs/ROLLBACK_D2.md). Nowhere else: a predicted state may have let go of what a restore names again.
@@ -324,6 +329,8 @@ std::size_t EngineHome::commit() {
 
 void EngineHome::predict() {
     if (!in_arena_) return;
+    if (!committed_ || !confirmed_) throw std::logic_error("rollback: prediction requires a confirmed commit");
+    engine::previewing = true;
     confirmed_ = false;
     if (guard_) guard_->set_confirmed(false);
 }
@@ -332,10 +339,13 @@ std::size_t EngineHome::restore() {
     if (!in_arena_) return 0;
     between_entries("restore");
     if (!committed_) throw std::logic_error("rollback: restore before the first commit");
+    const auto checked = guard_ ? Clock::now() : Clock::time_point{};
     if (guard_) guard_->before_restore();
+    if (guard_) diagnostic_ms_ = double(ns_since(checked)) / 1e6;
     const Marks before = marks_of(*engine_);
     const auto start = Clock::now();
     const std::size_t pages = arena_->restore();
+    engine::previewing = false;
     const std::uint64_t ns = ns_since(start);
     ++costs_.restores;
     costs_.restore_ns += ns;
@@ -344,8 +354,10 @@ std::size_t EngineHome::restore() {
     confirmed_ = true;
     if (guard_) {
         // (At once: the shadow is compared before anyone can write again.)
+        const auto check_start = Clock::now();
         guard_->set_confirmed(true);
         guard_->after_restore();
+        diagnostic_ms_ += double(ns_since(check_start)) / 1e6;
     }
     count_restore(before, marks_of(*engine_));
     drop();

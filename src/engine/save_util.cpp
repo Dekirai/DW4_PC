@@ -2,6 +2,8 @@
 // the card store (GCI folders or single save files, dw4/card_store.hpp).
 // The requests run as the beSv*Api state machines on the simulated card
 // (card_timing.hpp) and end with the beSv*Api codes.
+#include "dw4/engine/preview.hpp"
+#include <stdexcept>
 #include "dw4/engine/managers.hpp"
 #include "dw4/host_alloc.hpp"
 #include "dw4/save_data.hpp"
@@ -43,6 +45,7 @@ std::optional<std::size_t> valid_copy(std::span<const std::uint8_t> gci, int ver
     return save::checked_copy(gci.subspan(save::kGciEntrySize), std::uint32_t(version));
 }
 bool write_gci(Engine& engine, int slot, std::span<const std::uint8_t> file) {
+    if (previewing) throw std::logic_error("rollback: attempted card write during prediction");
     save::GciEntry entry;
     // The entry's time is the console clock's (CARDSetStatus 0x8024C43C), the
     // local time of a console set to the PC's clock: the PC's local calendar

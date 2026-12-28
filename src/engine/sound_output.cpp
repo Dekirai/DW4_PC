@@ -1,4 +1,6 @@
 #include "dw4/engine/sound_output.hpp"
+#include "dw4/engine/effect_lane.hpp"
+#include "sound_effect_mix.hpp"
 #include "dw4/disc_timing.hpp"
 #include "dw4/sim_math.hpp"
 
@@ -12,17 +14,6 @@
 
 namespace dw4::engine {
 namespace {
-// An ADX stream's output volume (ADXT_SetOutVol 8029A754: + the header's
-// AINF volume, which no DW4 ADX file has; the renderer clamps it to
-// -999..0, 802A6B8C, and the AX mixer input (MIXSetInput) is silent from
-// -90.4 dB on).
-float out_gain(int volume) {
-    volume = std::clamp(volume, -999, 0);
-    return volume <= -904 ? 0.0f : dw4::sim::pow(10.0f, float(volume) / 200.0f);
-}
-
-using sndf::mix_pan;
-
 // Round to the nearest AX frame, toward the later one on a tie. The
 // quotient must round down even when the audio is behind the game.
 std::int64_t lead_frames(std::int64_t lead) {
@@ -200,7 +191,6 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
     // 802A7534); a frame before that keeps the earlier state (a stream the
     // update stopped or replaced is gone already and stays silent).
     const bool due = ax_frame_ticks(game) >= step.update_ticks + input.command_delay;
-    const auto [centre_left, centre_right] = mix_pan(64);
     for (std::size_t channel = 0; channel <= streams_.size(); ++channel) {
         const bool movie = channel == streams_.size();
         const auto& stream = movie ? step.movie.sound : step.streams[channel];
@@ -215,7 +205,7 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
             // -99.9 dB, 802A7B5C).
             const bool on = stream.on && playback.decoder && (!movie || ax_frame_ticks(game) >= step.movie.start);
             const std::uint64_t serial = movie ? step.movie.serial : stream.serial;
-            const float level = movie ? 1.0f : out_gain(stream.out_volume);
+            const float level = movie ? 1.0f : sound_mix::out_gain(stream.out_volume);
             if (on && m.on && m.serial != serial) m.on = false; // another sound on the channel starts afresh
             if (on && m.on) {
                 m.from = m.to;
@@ -252,20 +242,6 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
             note_stream(channel, stream, false);
             continue;
         }
-        // 802A7F34: a stereo stream's channels sit hard left and right (pan
-        // 0 / 127, full level on their side), a mono stream in the centre.
-        const bool stereo = playback.decoder->header().channels > 1;
-        std::int16_t source[16];
-        bool ended = false;
-        auto fetch = [&](std::array<std::int16_t, 2>& sample) {
-            if (ended || playback.decoder->read(source, 1) == 0) {
-                ended = true;
-                return false;
-            }
-            ++playback.frames_read;
-            sample = {source[0], stereo ? source[1] : source[0]};
-            return true;
-        };
         // (DW4_AUDIO_DUMP_STREAMS: the share of the channels it names.)
         static const unsigned part_channels = [] {
             const char* list = std::getenv("DW4_AUDIO_STREAMS_CHANNELS");
@@ -278,24 +254,10 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
         // (The group: channel 0 the music, the movie its own, the rest effects.)
         const float group_from = movie ? groups_from.movie : channel == 0 ? groups_from.music : groups_from.effects;
         const float group_to = movie ? groups_to.movie : channel == 0 ? groups_to.music : groups_to.effects;
-        const bool grouped = group_from != 1.0f || group_to != 1.0f;
         // (Far sounds: out of the picture it runs on silently.)
-        const auto [far_from, far_to] = movie ? std::pair(1.0f, 1.0f) : followed_level(stream.serial);
-        const bool followed = far_from != 1.0f || far_to != 1.0f;
-        for (int j = 0; j < n; ++j) {
-            const auto x = playback.src.next(fetch);
-            float gain = m.from + (m.to - m.from) * float(j) / float(n);
-            if (grouped) gain *= group_from + (group_to - group_from) * float(j) / float(n);
-            if (followed) gain *= far_from + (far_to - far_from) * float(j) / float(n);
-            const float left = stereo ? float(x[0]) * gain : float(x[0]) * gain * centre_left;
-            const float right = stereo ? float(x[1]) * gain : float(x[0]) * gain * centre_right;
-            main[std::size_t(2 * j)] += left;
-            main[std::size_t(2 * j + 1)] += right;
-            if (share) {
-                (*part)[std::size_t(j)][0] += left;
-                (*part)[std::size_t(j)][1] += right;
-            }
-        }
+        auto [far_from, far_to] = movie ? std::pair(1.0f, 1.0f) : followed_level(stream.serial);
+        if (!movie && channel >= 2 && input.effects && input.effects->replaced(stream.serial)) far_from = far_to = 0.0f;
+        const bool ended = sound_mix::stream(playback, m.from, m.to, group_from, group_to, far_from, far_to, main, share ? part : nullptr);
         if (!movie) note_stream(channel, stream, far_from > 0.0f || far_to > 0.0f);
         // (A one-shot that ran out falls silent; the game never reads the decoder.)
         if (ended) {
@@ -308,7 +270,6 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
     // from the last frame's (MIXUpdateSettings), into the main bus and, at the
     // split's send level, the AUX A bus.
     const auto& voices = mirror_.driver().voices();
-    const bool effects_grouped = groups_from.effects != 1.0f || groups_to.effects != 1.0f;
     for (int index = 0; index < sndf::Driver::kVoices; ++index) {
         const auto& voice = voices[std::size_t(index)];
         if (!voice.used || !voice.bank || std::size_t(voice.sample) >= voice.bank->pcm.size()) continue;
@@ -318,35 +279,23 @@ bool SoundOutput::mix_frame(const Input& input, std::int64_t frame, axmix::Outpu
         // its machine. A voice is the sound it started for, the tag its
         // sequence had then: a tail keeps its member when the game gives the
         // sfp entry to another sound, or the voice leaves the sequence.)
-        if (!heard_here(mirror_.voice_tag(index).owner, step.listener)) {
+        const auto tag = mirror_.voice_tag(index);
+        if (!heard_here(tag.owner, step.listener) || (input.effects && input.effects->replaced(tag.serial))) {
             note_voice(index, int(voice.seq), false);
             continue;
         }
         // (Far sounds: a sound out of this machine's picture is left out; its
         // voice runs on in the copy, so it comes back where it is by then.)
-        const auto [far_from, far_to] = followed_level(mirror_.voice_tag(index).serial);
+        const auto [far_from, far_to] = followed_level(tag.serial);
         if (far_from <= 0.0f && far_to <= 0.0f) {
             note_voice(index, int(voice.seq), false);
             continue;
         }
-        const bool followed = far_from != 1.0f || far_to != 1.0f;
-        const auto& pcm = voice.bank->pcm[std::size_t(voice.sample)];
-        const std::size_t loop = voice.bank->loop_start[std::size_t(voice.sample)];
-        const bool aux = voice.aux_left != 0.0f || voice.aux_right != 0.0f;
-        for (int j = 0; j < n; ++j) {
-            const float x = float(axmix::voice_sample(pcm.data(), pcm.size(), loop, voice.loop, std::uint64_t(first + j), voice.ratio));
-            float value = x * (voice.gain_from + (voice.gain_to - voice.gain_from) * float(j) / float(n));
-            if (effects_grouped) value *= groups_from.effects + (groups_to.effects - groups_from.effects) * float(j) / float(n);
-            if (followed) value *= far_from + (far_to - far_from) * float(j) / float(n);
-            main[std::size_t(2 * j)] += value * voice.left;
-            main[std::size_t(2 * j + 1)] += value * voice.right;
-            if (aux) {
-                sends[std::size_t(2 * j)] += value * voice.aux_left;
-                sends[std::size_t(2 * j + 1)] += value * voice.aux_right;
-            }
-        }
+        sound_mix::voice(voice, first, groups_from.effects, groups_to.effects, far_from, far_to, main, sends);
         note_voice(index, int(voice.seq), true);
     }
+
+    if (input.effects) input.effects->mix(main, sends, groups_from.effects, groups_to.effects);
 
     // AUX A: the callback ran on the buffer of the frame before (the frame
     // interrupt), the DSP adds the buffer it processed then (a send comes
