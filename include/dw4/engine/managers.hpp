@@ -1,8 +1,6 @@
 #pragma once
 
 #include "dw4/adx.hpp"
-#include "dw4/axfx.hpp"
-#include "dw4/axmix.hpp"
 #include "dw4/card_timing.hpp"
 #include "dw4/disc_timing.hpp"
 #include "dw4/engine/collision.hpp"
@@ -10,6 +8,7 @@
 #include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/gear_set.hpp"
 #include "dw4/engine/random.hpp"
+#include "dw4/engine/sound_output.hpp"
 #include "dw4/engine/text_fixes.hpp"
 #include "dw4/engine/store_roots.hpp"
 #include "dw4/motion.hpp"
@@ -406,7 +405,7 @@ public:
     // Whether this machine's output plays a sound of `owner` (the member
     // whose own window or scene started it, -1 the instance's): every sound
     // offline, online the instance's and the listener's own (render's filter).
-    bool heard_here(int owner) const { return owner < 0 || listener_slot_ < 0 || owner == listener_slot_; }
+    bool heard_here(int owner) const { return SoundOutput::heard_here(owner, listener_slot_); }
     // The sounds held right now (the streams and sfp entries with a play id)
     // and the member each belongs to: the owners heard_here reads (tests).
     struct HeldSound {
@@ -422,18 +421,14 @@ public:
     // machine's mix, or the filter left it out (heard_here). A sound noted
     // both ways was left out and mixed all the same. take_output_sounds hands
     // the notes over.
-    struct OutputSound {
-        std::uint64_t serial{};
-        int owner = -1;
-        bool heard{};
-    };
+    using OutputSound = SoundOutput::OutputSound;
     void keep_output_sounds(bool keep) {
         DW4_OBJECT_ENTRY(sound);
-        keep_output_ = keep;
+        audio_.keep_output_sounds(keep);
     }
     std::vector<OutputSound> take_output_sounds() {
         DW4_OBJECT_ENTRY(sound);
-        return cross_out(output_sounds_);
+        return cross_out(audio_.notes());
     }
     // Far sounds (sound_origins.cpp, SEAMLESS.md 5.3): online outside the hub
     // stages a sound effect or voice with a source in the stage plays on this
@@ -521,7 +516,7 @@ public:
     // (digits, 0 BGM, 1 ambience, 2-5 the SE streams, 6 the movie; default
     // 01), so the output minus it is the rest as the full mix has it, like the
     // reference captures' residuals.
-    const std::vector<std::int16_t>& stream_part() const { return stream_part_; }
+    const std::vector<std::int16_t>& stream_part() const { return audio_.stream_part(); }
     // An ACTION2 action started on a model (ACTION_BROADCAST, 803130D4): the
     // model's SE set (beSeInfo) sends it MODELCTRL SETSOUND for each sound of
     // the action, which the model queues as a sound subcommand.
@@ -655,11 +650,6 @@ private:
         int owner = -1;                  // presentation: the member whose own window started it (-1 none)
         int out_volume{-999};            // ADXT_SetOutVol (0.1 dB): volume + base, then the fade's steps
         Fade fade;
-        // Audio only (never consulted by the game): the decoder the host mixes
-        // and its AX voice's sample-rate converter.
-        std::uint64_t frames_read{};     // source frames decoded so far
-        std::unique_ptr<adx::Decoder> decoder;
-        axmix::LinearSrc src;
     };
     // A loaded sfp bank with its samples decoded once.
     struct SeBank {
@@ -708,7 +698,6 @@ private:
         std::uint64_t seen{};   // the last one the game or the audio's copy held it
         bool wanted = true;     // this machine plays it
         bool fresh = true;      // not mixed yet: the level starts at its goal, without a fade
-        float from = 1.0f, level = 1.0f; // of the AX frame being mixed: its first and last sample
     };
     std::map<std::uint64_t, Followed> followed_;
     // A sound effect started, or was refused by the repeat lock of a sound of
@@ -716,11 +705,9 @@ private:
     void follow_started(Engine& engine, std::uint64_t serial, const std::string& name);
     void follow_refused(Engine& engine, const std::string& name, int owner);
     void locate(Engine& engine, FollowedOrigin& followed) const;
-    void step_levels(); // once per AX frame, before the voices
-    // The levels of a sound in the AX frame being mixed (1, 1 when it is not followed).
-    std::pair<float, float> followed_level(std::uint64_t serial) const {
-        const auto found = followed_.empty() ? followed_.end() : followed_.find(serial);
-        return found == followed_.end() ? std::pair(1.0f, 1.0f) : std::pair(found->second.from, found->second.level);
+    void clear_followed() {
+        followed_.clear();
+        audio_.clear_levels();
     }
     // 802F5828: a BGM or ambience start on its channel (0 while the channel
     // still runs: it fades out first).
@@ -763,7 +750,7 @@ private:
     // 802F5828 / 802F5A04 after the entry is chosen: pause, SetOutVol,
     // ADXT_StartAfs, the PLAYatPAUSE flag, the serial (0: not started).
     std::uint64_t start_stream(Engine& engine, int channel, const std::string& name, const SoundData& data);
-    bool open_stream(Engine& engine, Stream& stream, const std::string& name, const SoundData& data);
+    bool open_stream(Engine& engine, std::size_t channel, const std::string& name, const SoundData& data);
     // 802F56B0 for an ADX sound effect: the first free SE stream entry, else
     // the oldest whose priority does not exceed the sound's (stopped); -1: none.
     int choose_se_channel(int priority);
@@ -779,7 +766,7 @@ private:
     // else of every SE list entry of that name (the sfp entries too).
     void fade_named(std::string_view name, float from, float to, float frames);
     // The game's calls into its SNDF (driver_), also replayed on the audio's
-    // copy (audio_driver_) between the same ticks; a set names the sound the
+    // copy (SoundOutput) between the same ticks; a set names the sound the
     // request belongs to for the audio's copy (presentation, Mirror::Tag).
     bool seq_set(int seq, std::uint32_t request, std::int64_t time, sndf::Mirror::Tag tag = {});
     bool seq_play(int seq, std::int64_t time);
@@ -788,8 +775,6 @@ private:
     // DW4_TRACE_SOUND: the SNDF voices that started and ended (the game's driver).
     void trace_voices(Engine& engine);
     std::vector<std::uint32_t> traced_voices_;
-    bool trace_audio_{};                   // render() notes the streams' audio starts for the next update's trace
-    std::vector<std::string> audio_trace_;
     // 8031D294 (ADXT_Pause) on a channel's handle.
     void pause_channel(Engine& engine, int channel, bool paused);
     // 802F7244: the SNDF master volume, set once (803C2734).
@@ -816,9 +801,9 @@ private:
     // The audio's decoder of a stream (presentation only): `stream.file`
     // opened and decoded up to `frames` source frames (a save state's and a
     // tick state's streams; none for an empty or unreadable file).
-    void open_decoder(Engine& engine, Stream& stream, std::uint64_t frames);
+    void open_decoder(Engine& engine, std::size_t channel, std::uint64_t frames);
     // The stream has no decoder any more; its file may go.
-    void drop_decoder(Stream& stream);
+    void drop_decoder(std::size_t channel);
     bool stores_moved_{};
     std::vector<std::unique_ptr<Ram>> rams_;
     std::map<std::string, SoundData, std::less<>> sounds_;
@@ -850,7 +835,6 @@ private:
     int se_volume_{};               // Cri +0x38: SNDF master 1..127 (beSoundInfo [10] / SNDFVOLUME), 0 unset
     int base_volume_{};             // Cri +0x34: beSoundInfo [9] _baseVolume, 0.1 dB
     std::optional<Movie> movie_;
-    Stream movie_stream_;
     std::uint32_t movie_serial_{};
     MovieStill movie_still_;
     // The beMovie RAM's name is set (+0x24: MOVIE PLAY of a name its
@@ -887,74 +871,17 @@ private:
     // 0xFF none), the bank and preset set up (+0x982 / +0x983), the bank of
     // the next preset command (+0x984).
     std::uint8_t fx_type_a_{0xff}, fx_type_b_{0xff}, fx_bank_{0xff}, fx_preset_{0xff}, fx_bank_select_{};
-    axfx::ReverbStd reverb_a_;             // 80537748, AXRegisterAuxACallback 8023D07C
     bool aux_a_callback_{};
-    axfx::AuxBus aux_a_;
-
-    // ---- Audio: render() and its state (nothing here reaches the game) ----
-    // The audio timeline (axmix::Output): output sample s plays the DSP at
-    // render tick s * kSampleTicks + one field - the resampler's delay (the
-    // chunk rendered after the game update at t holds the audio from t on);
-    // the DSP's AX frame a starts at render tick ax_phase + a * kAxFrameTicks
-    // and plays the game's AX frame a - audio_delta_. The mapping moves by
-    // whole frames only when the audio runs more than half a field ahead of
-    // or behind the game's clock (a host topping up its queue, a clock file's
-    // jump, a restore); the mix itself never repeats or skips a frame.
-    static constexpr std::int64_t kSampleTicks = axmix::Output::kSampleTicks;
-    axmix::Output output_;
-    std::int64_t audio_delta_{};
     std::int64_t last_update_ticks_{};  // the world clock (CPU ticks) of the last driver update
     bool updated_{};
-    // One AX frame of the DSP (the command list of __AXNextFrame 8023D0D8):
-    // the audio SNDF's callback of the frame before, the streams, the effect
-    // voices with their AUX A sends, the AUX A return, the compressor, 16-bit
-    // saturation (`part`: DW4_AUDIO_DUMP_STREAMS, the named channels' share).
-    void mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmix::Output::Part* part);
-    std::vector<std::int16_t> stream_part_;
-    axmix::Compressor compressor_;
-    // The SNDF the audio hears (sndf::Mirror): a copy of the game's driver_
-    // ticked once per AX frame of the audio timeline and given the game's
-    // calls between the same ticks. An SFP voice sounds from the AX frame
-    // after the callback that started it (the callback's PB changes reach the
-    // DSP at the next frame, 802A8F7C -> 803C325C).
-    void record(sndf::Mirror::Call call);
-    sndf::Mirror mirror_;
     int listener_slot_ = -1; // presentation (set_listener_slot)
-    // The output's verdict on a sound it meets (`what`: "stream slot N name"
-    // or "sound effect name", `entry`: an sfp voice's sequence, -1 none):
-    // DW4_TRACE_SOUND traces each sound it leaves out ("mix drops"),
-    // keep_output_sounds notes each sound.
-    void note_output(std::uint64_t serial, int owner, bool heard, const std::string& what, int entry);
-    // The name of the sound with play id `serial` the game still holds ("" none).
-    std::string held_name(std::uint64_t serial) const;
-    bool keep_output_{};
-    std::vector<OutputSound> output_sounds_;
-    // What each stream channel and sfp voice noted last (play id * 2 + 1 if
-    // played), so each sound is noted (and traced) once per verdict.
-    std::array<std::uint64_t, 2 + kSeStreams> noted_streams_{};
-    std::array<std::uint64_t, sndf::Driver::kVoices> noted_voices_{};
-    float recorded_master_{-1.0f};
-    int recorded_reserved_{-1};
-    // MIXUpdateSettings for the streams: a stream's output volume reaches
-    // the mix at the next AX frame and ramps across it (802A6B8C ->
-    // MIXSetInput); a stream that starts plays at once at its level. A change
-    // of the game's update reaches the first AX frame at or after the
-    // update's command time (kCommandTicks).
-    struct StreamMix {
-        float from{}, to{};
-        bool on{};
-        std::uint64_t serial{}; // the sound the ramp belongs to
-    };
     bool stream_on(std::size_t channel) const;
-    std::array<StreamMix, 2 + kSeStreams> stream_mix_{};
-    StreamMix movie_mix_{};
-    // set_mix_gains: the groups' wanted gains and those the last AX frame
-    // ended with (the ramp of the next frame runs from these to those).
-    struct MixGains {
-        float music = 1.0f, effects = 1.0f, movie = 1.0f;
-        bool operator==(const MixGains&) const = default;
-    };
-    MixGains mix_wanted_{}, mix_applied_{};
+    void record(sndf::Mirror::Call call);
+
+    // D3a, first cut: one output, still under the manager's entry and store
+    // roots. Restoring an arena therefore also restores its playback state.
+    static_assert(2 + kSeStreams == SoundStep::kStreams);
+    SoundOutput audio_;
 };
 
 // beTextureCtrl (80324B30 / 80324C54): binds named pack textures to the

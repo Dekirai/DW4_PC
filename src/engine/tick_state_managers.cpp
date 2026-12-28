@@ -303,8 +303,9 @@ void SwitchCtrlManager::tick_rams(std::vector<const Ram*>& out) const { ram_list
 // ---- SOUND (the game's side; the SNDF driver follows in the sound lane)
 void SoundManager::tick_state(TickArchive& a) {
     base_rams(a, rams_);
-    if (a.reading()) followed_.clear(); // (far sounds: presentation, the play ids read are another engine's)
-    for (auto& s : streams_) {
+    if (a.reading()) clear_followed(); // (far sounds: presentation, the play ids read are another engine's)
+    for (std::size_t channel = 0; channel < streams_.size(); ++channel) {
+        auto& s = streams_[channel];
         a.io(s.name);
         // (Reading: a stream whose file changed since this engine's own load -
         // an event or boss BGM, another ambience, an ADX effect - gets its
@@ -314,7 +315,8 @@ void SoundManager::tick_state(TickArchive& a) {
         // engine kept is still the own load's, presentation only.)
         const std::string before = s.file;
         a.io(s.file);
-        if (a.reading() && (s.file != before || (!s.file.empty() && !s.decoder))) open_decoder(a.engine(), s, 0);
+        if (a.reading() && (s.file != before || (!s.file.empty() && !audio_.file(channel))))
+            open_decoder(a.engine(), channel, 0);
         a.io(s.serial);
         a.io(s.priority);
         a.io(s.type);

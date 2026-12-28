@@ -1480,32 +1480,20 @@ void SoundManager::store_roots(StoreRoots& roots) const {
         roots.sound_settled = false;
     };
     driver_.name_banks(name);
-    mirror_.name_banks(name);
+    audio_.mirror().name_banks(name);
     // (A movie's sound is its decoder's own.)
-    for (const auto& stream : streams_)
-        if (stream.decoder && stream.decoder->file()) roots.files.push_back(stream.decoder->file().get());
+    for (std::size_t channel = 0; channel < streams_.size(); ++channel)
+        if (const auto file = audio_.file(channel)) roots.files.push_back(file.get());
 }
 
-void SoundManager::drop_decoder(Stream& stream) {
-    if (stream.decoder && stream.decoder->file()) stores_moved_ = true;
-    stream.decoder.reset();
+void SoundManager::drop_decoder(std::size_t channel) {
+    if (audio_.file(channel)) stores_moved_ = true;
+    audio_.close(channel);
 }
 
 namespace {
 // Engine time (ns) as the CRI model's CPU ticks (486 MHz).
 std::int64_t cri_ticks(std::int64_t ns) { return ns / 1000 * 486 + ns % 1000 * 486 / 1000; }
-
-// An ADX stream's output volume (ADXT_SetOutVol 8029A754: + the header's
-// AINF volume, which no DW4 ADX file has; the renderer clamps it to
-// -999..0, 802A6B8C, and the AX mixer input (MIXSetInput) is silent from
-// -90.4 dB on).
-float out_gain(int volume) {
-    volume = std::clamp(volume, -999, 0);
-    return volume <= -904 ? 0.0f : dw4::sim::pow(10.0f, float(volume) / 200.0f);
-}
-
-using sndf::mix_level;
-using sndf::mix_pan;
 
 std::int64_t floor_div(std::int64_t a, std::int64_t b) {
     const std::int64_t q = a / b;
@@ -1597,7 +1585,7 @@ void SoundManager::seq_volume(int seq, int volume, std::int64_t time) {
 // (only while the audio has one; a host that renders nothing keeps none).
 void SoundManager::record(sndf::Mirror::Call call) {
     call.after = driver_frame_;
-    mirror_.record(std::move(call));
+    audio_.record(std::move(call));
 }
 
 std::int64_t SoundManager::command_ticks(Engine& engine) const { return cri_ticks(engine.time()) + kCommandTicks; }
@@ -1617,14 +1605,7 @@ void SoundManager::advance_driver(std::int64_t ticks) {
     const int reserved = int(kSeStreams) + 4 + (movie_ ? 2 : 0);
     driver_.set_master(master);
     driver_.ax().set_reserved(reserved);
-    if (master != recorded_master_) {
-        recorded_master_ = master;
-        record({sndf::Mirror::Call::Kind::master, 0, 0, 0, 0, 0, master});
-    }
-    if (reserved != recorded_reserved_) {
-        recorded_reserved_ = reserved;
-        record({sndf::Mirror::Call::Kind::reserved, 0, 0, reserved});
-    }
+    audio_.record_settings(driver_frame_, master, reserved);
     const std::int64_t rel = ticks - cri_.ax_phase;
     const std::int64_t last = (rel > 0 ? (rel - 1) / CriStreams::kAxFrameTicks : -((-rel) / CriStreams::kAxFrameTicks) - 1);
     // (A fresh or restored manager starts at the current frame.)
@@ -1728,21 +1709,6 @@ std::uint64_t SoundManager::play(Engine& engine, const std::string& name) {
 
 int SoundManager::sound_owner(const Engine& engine) const { return own_slot_ >= 0 ? own_slot_ : engine.scene_scope(); }
 
-void SoundManager::note_output(std::uint64_t serial, int owner, bool heard, const std::string& what, int entry) {
-    if (keep_output_) output_sounds_.push_back({serial, owner, heard});
-    if (trace_audio_ && !heard)
-        audio_trace_.push_back("mix drops " + what + " (" + (entry >= 0 ? "entry " + std::to_string(entry) + ", " : std::string()) + "owner " +
-                               std::to_string(owner) + ", listener " + std::to_string(listener_slot_) + ")");
-}
-
-std::string SoundManager::held_name(std::uint64_t serial) const {
-    for (const auto& entry : sfp_)
-        if (entry.serial == serial) return entry.name;
-    for (const auto& stream : streams_)
-        if (stream.serial == serial) return stream.name;
-    return {};
-}
-
 std::vector<SoundManager::HeldSound> SoundManager::held_sounds() const {
     std::vector<HeldSound> out;
     for (const auto& stream : streams_)
@@ -1816,7 +1782,7 @@ std::uint64_t SoundManager::start_stream(Engine& engine, int channel, const std:
     stream.volume = data.volume;
     pause_channel(engine, channel, true);
     stream.out_volume = data.volume + base_volume_;
-    if (!open_stream(engine, stream, name, data)) return 0;
+    if (!open_stream(engine, std::size_t(channel), name, data)) return 0;
     if (pause_next_) pause_next_ = false;
     else pause_channel(engine, channel, false);
     stream.serial = ++serial_;
@@ -1830,7 +1796,7 @@ std::uint64_t SoundManager::start_stream(Engine& engine, int channel, const std:
     return stream.serial;
 }
 
-bool SoundManager::open_stream(Engine& engine, Stream& stream, const std::string& name, const SoundData& data) {
+bool SoundManager::open_stream(Engine& engine, std::size_t channel, const std::string& name, const SoundData& data) {
     // "[archive.entry]" names an ADX file of an AFS archive (802A9828).
     const std::string file = data.file >= 0 && data.file < int(files_.size()) ? files_[std::size_t(data.file)] : std::string();
     unsigned archive = 0, entry = 0;
@@ -1845,10 +1811,9 @@ bool SoundManager::open_stream(Engine& engine, Stream& stream, const std::string
         engine.note("audio stream " + file + ": " + error.text);
         return false;
     }
-    drop_decoder(stream);
-    stream.decoder = std::make_unique<adx::Decoder>(stored);
-    stream.file = file;
-    stream.frames_read = 0;
+    drop_decoder(channel);
+    const auto& header = audio_.open(channel, stored);
+    streams_[channel].file = file;
     // ADXT_StartAfs on the channel's handle: the stream is ready once its
     // first block came off the (simulated) disc and was decoded. The CRI
     // servers run in their own threads at every retrace, ahead of the frame
@@ -1861,8 +1826,7 @@ bool SoundManager::open_stream(Engine& engine, Stream& stream, const std::string
     // port runs after the managers (Engine::update_managers; Dolphin
     // dngq1b1e: first.lua's ADXT_StartAfs after that field's ADXT and file
     // server passes, the first read in the next field's file server pass).
-    const int slot = int(&stream - streams_.data());
-    cri_.start(slot, stream_file(engine, archive, entry, stream.decoder->header()));
+    cri_.start(int(channel), stream_file(engine, archive, entry, header));
     return true;
 }
 
@@ -2028,7 +1992,7 @@ void SoundManager::stop(int channel) {
     stream.fade = Fade{};
     stream.volume = 0;
     stream.out_volume = -999;
-    drop_decoder(stream);
+    drop_decoder(std::size_t(channel));
     cri_.handles[std::size_t(channel)].paused = true;
     cri_.stop(channel);
 }
@@ -2069,15 +2033,10 @@ bool SoundManager::ready(std::string_view name) const {
 }
 
 // ---------------------------------------------------------------------------
-// render(): the AX mix of the audio timeline at the DSP rate, frame by frame
-// (axmix::Output mixes every frame once, in order, when the output first
-// needs it: a frame's inputs are all known by its start, the game's update
-// before it), resampled to the output rate.
-namespace {
-const bool kStreamPart = std::getenv("DW4_AUDIO_DUMP_STREAMS") != nullptr;
-} // namespace
-
-double SoundManager::audio_frame_sample(std::int64_t frame) const { return output_.frame_sample(frame + audio_delta_); }
+// Until confirmed steps cross to the host, describe the current output at
+// each render. A top-up never repeats a command, reopens a decoder or moves
+// the clock: those changes still happen at the game's original call sites.
+double SoundManager::audio_frame_sample(std::int64_t frame) const { return audio_.audio_frame_sample(frame); }
 
 void SoundManager::render(std::int16_t* out, std::size_t frames) {
     // The resampler's table is a static of the core library, made at its first
@@ -2087,239 +2046,52 @@ void SoundManager::render(std::int16_t* out, std::size_t frames) {
     DW4_ON_HOST_HEAP(static_cast<void>(axmix::Output::resampler()))
 #endif
     DW4_OBJECT_ENTRY(sound);
-    if (!output_.started()) {
-        // The first render: output sample 0 at one field of the render
-        // timeline, and the game's AX frame of the first output sample (whole
-        // frames; 0 when the game's clock stands at that field, as after the
-        // first step of a boot).
-        output_.start(CriStreams::kFieldTicks, cri_.ax_phase, 0);
-        const std::int64_t lead = updated_ ? CriStreams::kFieldTicks - last_update_ticks_ : 0;
-        audio_delta_ = floor_div(lead + CriStreams::kAxFrameTicks / 2, CriStreams::kAxFrameTicks);
+    SoundOutput::Input input;
+    input.updated = updated_;
+    input.aux_callback = aux_a_callback_;
+    input.command_delay = kCommandTicks;
+    auto& step = input.step;
+    step.update_ticks = last_update_ticks_;
+    step.ax_phase = cri_.ax_phase;
+    step.driver_frame = driver_frame_;
+    step.banks = driver_banks();
+    step.listener = listener_slot_;
+    step.effect_bank = fx_bank_;
+    step.effect_preset = fx_preset_;
+    for (std::size_t i = 0; i < streams_.size(); ++i) {
+        const auto& stream = streams_[i];
+        step.streams[i] = {stream.serial, audio_.noting() ? stream.name : std::string{}, audio_.file(i), audio_.position(i), stream_on(i),
+                           stream.out_volume, stream.owner, stream.type};
     }
-    output_.render(out, frames, [&](std::int64_t frame, axmix::Output::Frame& samples, axmix::Output::Part* part) {
-        mix_frame(frame, samples, part);
-    }, kStreamPart ? &stream_part_ : nullptr);
+    if (movie_) {
+        input.movie_present = true;
+        step.movie.serial = movie_->serial;
+        step.movie.start = cri_ticks(movie_->start);
+        step.movie.sound.on = movie_->sound_on;
+        if (audio_.noting()) step.movie.sound.name = movie_->name;
+    }
+    step.far.reserve(followed_.size());
+    for (const auto& [serial, followed] : followed_) step.far.push_back({serial, followed.wanted});
+    if (audio_.noting())
+        for (const auto& entry : sfp_)
+            if (entry.serial) input.names.emplace_back(entry.serial, entry.name);
+    if (frames && !audio_.mirror().live()) {
+        auto fresh = std::make_shared<SoundStep::Fresh>();
+        fresh->driver = driver_;
+        fresh->random = random_;
+        for (std::size_t i = 0; i < kSfpEntries; ++i)
+            fresh->tags[std::size_t(kSfpFirstSeq) + i] = {sfp_[i].serial, sfp_[i].owner};
+        step.fresh = std::move(fresh);
+    }
+    if (audio_.render(input, out, frames)) stores_moved_ = true;
 }
 
 void SoundManager::set_mix_gains(float music, float effects, float movie) {
     // (Called with every block of sound: only a change is written.)
-    const MixGains wanted{std::clamp(music, 0.0f, 1.0f), std::clamp(effects, 0.0f, 1.0f), std::clamp(movie, 0.0f, 1.0f)};
-    if (wanted == mix_wanted_) return;
+    const SoundOutput::MixGains wanted{std::clamp(music, 0.0f, 1.0f), std::clamp(effects, 0.0f, 1.0f), std::clamp(movie, 0.0f, 1.0f)};
+    if (wanted == audio_.gains()) return;
     DW4_OBJECT_ENTRY(sound);
-    mix_wanted_ = wanted;
-}
-
-void SoundManager::mix_frame(std::int64_t frame, axmix::Output::Frame& out, axmix::Output::Part* part) {
-    constexpr int n = axmix::kFrameSamples;
-    const std::int64_t game = frame - audio_delta_;
-    // The player's group volumes (set_mix_gains), ramped across this frame
-    // from the last frame's; a group at 1 is not touched (the mix stays the
-    // same bit for bit).
-    const MixGains groups_from = mix_applied_, groups_to = mix_wanted_;
-    mix_applied_ = mix_wanted_;
-    // The audio's SNDF up to the AX callback of the frame before (a fresh copy
-    // with the sounds the sfp entries hold, and held last: an entry keeps its
-    // member after it was freed, as the tail of its sound may ring on).
-    if (!mirror_.live()) {
-        std::array<sndf::Mirror::Tag, sndf::Driver::kSeqs> tags{};
-        for (std::size_t i = 0; i < kSfpEntries; ++i) tags[std::size_t(kSfpFirstSeq) + i] = {sfp_[i].serial, sfp_[i].owner};
-        mirror_.start(driver_, random_, driver_frame_, audio_delta_, tags);
-    }
-    if (mirror_.ticked() < frame - 1)
-        mirror_.advance(frame - 1, audio_delta_, driver_banks(), [&](std::int64_t g) { return ax_frame_ticks(g); });
-    // (DW4_TRACE_SOUND, keep_output_sounds: the output's verdict on each sound,
-    // noted on the path it takes, left out where the filter skips it, played
-    // where its samples went into the mix; once per sound and verdict. A
-    // voice is the sound it started for, Mirror::Tag.)
-    const bool noting = trace_audio_ || keep_output_;
-    auto note_stream = [&](std::size_t channel, const Stream& stream, bool heard) {
-        const std::uint64_t key = stream.serial << 1 | (heard ? 1u : 0u);
-        if (!noting || noted_streams_[channel] == key) return;
-        noted_streams_[channel] = key;
-        note_output(stream.serial, stream.owner, heard, "stream slot " + std::to_string(channel) + " " + stream.name, -1);
-    };
-    auto note_voice = [&](int index, int seq, bool heard) {
-        const auto& tag = mirror_.voice_tag(index);
-        const std::uint64_t key = tag.serial << 1 | (heard ? 1u : 0u);
-        if (!noting || !tag.serial || noted_voices_[std::size_t(index)] == key) return;
-        // (Once per sound: another of its voices may have noted it.)
-        const bool noted = std::find(noted_voices_.begin(), noted_voices_.end(), key) != noted_voices_.end();
-        noted_voices_[std::size_t(index)] = key;
-        if (!noted) note_output(tag.serial, tag.owner, heard, "sound effect " + held_name(tag.serial), seq);
-    };
-    std::array<float, 2 * n> main{};
-    std::array<float, 2 * n> sends{};
-    step_levels(); // (far sounds: each followed sound's level of this frame)
-    // The streams and the movie's sound. The state the game's last update
-    // left reaches the first frame at or after the update's command time (its
-    // ADXT calls reach the RNA's voices at the next AX frame, 8029A480 ->
-    // 802A7534); a frame before that keeps the earlier state (a stream the
-    // update stopped or replaced is gone already and stays silent).
-    const bool due = ax_frame_ticks(game) >= last_update_ticks_ + kCommandTicks;
-    const auto [centre_left, centre_right] = mix_pan(64);
-    for (std::size_t channel = 0; channel <= streams_.size(); ++channel) {
-        const bool movie = channel == streams_.size();
-        auto& stream = movie ? movie_stream_ : streams_[channel];
-        auto& m = movie ? movie_mix_ : stream_mix_[channel];
-        if (due) {
-            // The movie's sound has no base volume; it plays from the first AX
-            // frame at or after Sofdec's unpause (803E38C4: ADXT_Pause 0 in a
-            // server pass of the movie's covered fields, Movie::start;
-            // update_held sets sound_on in the field it falls in). Neither the
-            // streams nor the movie send to AUX A (the RNA's AUX levels stay at
-            // -99.9 dB, 802A7B5C).
-            const bool on = movie ? movie_ && movie_->sound_on && stream.decoder && ax_frame_ticks(game) >= cri_ticks(movie_->start)
-                                  : stream_on(channel);
-            const std::uint64_t serial = movie ? (movie_ ? movie_->serial : 0) : stream.serial;
-            const float level = movie ? 1.0f : out_gain(stream.out_volume);
-            if (on && m.on && m.serial != serial) m.on = false; // another sound on the channel starts afresh
-            if (on && m.on) {
-                m.from = m.to;
-                m.to = level;
-            } else {
-                m.from = m.to = level;
-            }
-            if (on && !m.on) {
-                // The RNA (re)starts the voice: a fresh SRC at the stream's
-                // ratio (802A6C38; Sofdec's handle mode 1).
-                stream.src.reset(rna_src_ratio(stream.decoder->header().sample_rate, movie));
-                // DW4_TRACE_SOUND: where the stream's audio begins in the dump
-                // (port field of the frame's first sample: output sample / 800.8 + 1).
-                if (trace_audio_) {
-                    char line[160];
-                    if (movie)
-                        std::snprintf(line, sizeof line, "movie audio %s from port field %.4f", stream.name.c_str(),
-                                      audio_frame_sample(game) / 800.8 + 1.0);
-                    else
-                        std::snprintf(line, sizeof line, "stream audio slot %zu %s from port field %.4f", channel, stream.name.c_str(),
-                                      audio_frame_sample(game) / 800.8 + 1.0);
-                    audio_trace_.emplace_back(line);
-                }
-            }
-            m.on = on;
-            m.serial = serial;
-        } else {
-            m.from = m.to;
-        }
-        // (A stream or movie the game replaced since waits for its frame.)
-        if (!m.on || !stream.decoder || (movie ? !movie_ || movie_->serial != m.serial : stream.serial != m.serial)) continue;
-        // (Seamless co-op: another member's own window's sound effect plays on its machine.)
-        if (!movie && !heard_here(stream.owner)) {
-            note_stream(channel, stream, false);
-            continue;
-        }
-        // 802A7F34: a stereo stream's channels sit hard left and right (pan
-        // 0 / 127, full level on their side), a mono stream in the centre.
-        const bool stereo = stream.decoder->header().channels > 1;
-        std::int16_t source[16];
-        bool ended = false;
-        auto fetch = [&](std::array<std::int16_t, 2>& input) {
-            if (ended || stream.decoder->read(source, 1) == 0) {
-                ended = true;
-                return false;
-            }
-            ++stream.frames_read;
-            input = {source[0], stereo ? source[1] : source[0]};
-            return true;
-        };
-        // (DW4_AUDIO_DUMP_STREAMS: the share of the channels it names.)
-        static const unsigned part_channels = [] {
-            const char* list = std::getenv("DW4_AUDIO_STREAMS_CHANNELS");
-            unsigned mask = 0;
-            for (const char* c = list ? list : "01"; *c; ++c)
-                if (*c >= '0' && *c <= '6') mask |= 1u << (*c - '0');
-            return mask;
-        }();
-        const bool share = part && ((part_channels >> channel) & 1u);
-        // (The group: channel 0 the music, the movie its own, the rest effects.)
-        const float group_from = movie ? groups_from.movie : channel == 0 ? groups_from.music : groups_from.effects;
-        const float group_to = movie ? groups_to.movie : channel == 0 ? groups_to.music : groups_to.effects;
-        const bool grouped = group_from != 1.0f || group_to != 1.0f;
-        // (Far sounds: out of the picture it runs on silently.)
-        const auto [far_from, far_to] = movie ? std::pair(1.0f, 1.0f) : followed_level(stream.serial);
-        const bool followed = far_from != 1.0f || far_to != 1.0f;
-        for (int j = 0; j < n; ++j) {
-            const auto x = stream.src.next(fetch);
-            float gain = m.from + (m.to - m.from) * float(j) / float(n);
-            if (grouped) gain *= group_from + (group_to - group_from) * float(j) / float(n);
-            if (followed) gain *= far_from + (far_to - far_from) * float(j) / float(n);
-            const float left = stereo ? float(x[0]) * gain : float(x[0]) * gain * centre_left;
-            const float right = stereo ? float(x[1]) * gain : float(x[0]) * gain * centre_right;
-            main[std::size_t(2 * j)] += left;
-            main[std::size_t(2 * j + 1)] += right;
-            if (share) {
-                (*part)[std::size_t(j)][0] += left;
-                (*part)[std::size_t(j)][1] += right;
-            }
-        }
-        if (!movie) note_stream(channel, stream, far_from > 0.0f || far_to > 0.0f);
-        // (A one-shot that ran out falls silent; the game never reads the decoder.)
-        if (ended) drop_decoder(stream);
-    }
-    // The effect voices of the audio's SNDF: the sample through the linear
-    // SRC from the voice's first frame on, the level ramping across the frame
-    // from the last frame's (MIXUpdateSettings), into the main bus and, at the
-    // split's send level, the AUX A bus.
-    const auto& voices = mirror_.driver().voices();
-    const bool effects_grouped = groups_from.effects != 1.0f || groups_to.effects != 1.0f;
-    for (int index = 0; index < sndf::Driver::kVoices; ++index) {
-        const auto& voice = voices[std::size_t(index)];
-        if (!voice.used || !voice.bank || std::size_t(voice.sample) >= voice.bank->pcm.size()) continue;
-        const std::int64_t first = (frame - (voice.start + 1)) * n;
-        if (first < 0) continue;
-        // (Seamless co-op: another member's own window's sound effect plays on
-        // its machine. A voice is the sound it started for, the tag its
-        // sequence had then: a tail keeps its member when the game gives the
-        // sfp entry to another sound, or the voice leaves the sequence.)
-        if (!heard_here(mirror_.voice_tag(index).owner)) {
-            note_voice(index, int(voice.seq), false);
-            continue;
-        }
-        // (Far sounds: a sound out of this machine's picture is left out; its
-        // voice runs on in the copy, so it comes back where it is by then.)
-        const auto [far_from, far_to] = followed_level(mirror_.voice_tag(index).serial);
-        if (far_from <= 0.0f && far_to <= 0.0f) {
-            note_voice(index, int(voice.seq), false);
-            continue;
-        }
-        const bool followed = far_from != 1.0f || far_to != 1.0f;
-        const auto& pcm = voice.bank->pcm[std::size_t(voice.sample)];
-        const std::size_t loop = voice.bank->loop_start[std::size_t(voice.sample)];
-        const bool aux = voice.aux_left != 0.0f || voice.aux_right != 0.0f;
-        for (int j = 0; j < n; ++j) {
-            const float x = float(axmix::voice_sample(pcm.data(), pcm.size(), loop, voice.loop, std::uint64_t(first + j), voice.ratio));
-            float value = x * (voice.gain_from + (voice.gain_to - voice.gain_from) * float(j) / float(n));
-            if (effects_grouped) value *= groups_from.effects + (groups_to.effects - groups_from.effects) * float(j) / float(n);
-            if (followed) value *= far_from + (far_to - far_from) * float(j) / float(n);
-            main[std::size_t(2 * j)] += value * voice.left;
-            main[std::size_t(2 * j + 1)] += value * voice.right;
-            if (aux) {
-                sends[std::size_t(2 * j)] += value * voice.aux_left;
-                sends[std::size_t(2 * j + 1)] += value * voice.aux_right;
-            }
-        }
-        note_voice(index, int(voice.seq), true);
-    }
-
-    // AUX A: the callback ran on the buffer of the frame before (the frame
-    // interrupt), the DSP adds the buffer it processed then (a send comes
-    // back two frames later) and stores this frame's sends.
-    if (const auto* back = aux_a_.begin_frame(aux_a_callback_ ? &reverb_a_ : nullptr)) {
-        for (int j = 0; j < n; ++j)
-            for (int c = 0; c < 2; ++c) main[std::size_t(2 * j + c)] += float(back->data()[std::size_t(c * n + j)]);
-        std::array<std::int32_t, 2 * n> words{};
-        for (std::size_t i = 0; i < words.size(); ++i) words[i] = sim::to_i32(std::floor(sends[i] + 0.5f));
-        aux_a_.end_frame(words);
-    }
-
-    // (Test tool: DW4_AX_COMPRESSOR=0 leaves the compressor out.)
-    static const bool compress = [] {
-        const char* value = std::getenv("DW4_AX_COMPRESSOR");
-        return !value || std::strcmp(value, "0") != 0;
-    }();
-    if (compress) compressor_.process(main.data());
-    for (int j = 0; j < n; ++j)
-        out[std::size_t(j)] = {axmix::Output::saturate(main[std::size_t(2 * j)]), axmix::Output::saturate(main[std::size_t(2 * j + 1)])};
+    audio_.set_gains(wanted);
 }
 
 // 802F6F10 (the SOUND RAM's first update 80314E78 with "REVERB", the Cri's
@@ -2348,7 +2120,7 @@ void SoundManager::sndf_effect(Engine& engine, int bank, int preset) {
     if ((bank == 0xff && preset != 0x7f) || preset == 0xff) return;
     static const bool trace = std::getenv("DW4_TRACE_SOUND") != nullptr;
     auto shut_down = [&] {
-        if (fx_type_a_ == 0) reverb_a_.shutdown();
+        if (fx_type_a_ == 0) audio_.stop_reverb();
         aux_a_callback_ = false; // AXRegisterAuxACallback(NULL)
         // (AUX B never has an effect: no preset of the game uses it.)
     };
@@ -2375,7 +2147,7 @@ void SoundManager::sndf_effect(Engine& engine, int bank, int preset) {
     fx_preset_ = std::uint8_t(preset);
     if (fx_type_a_ == 0 && effect->a.size() == 5) {
         const auto param = [&](std::size_t i) { return float(effect->a[i]) / 1000.0f; };
-        aux_a_callback_ = reverb_a_.init(param(3), param(0), param(4), param(2), param(1));
+        aux_a_callback_ = audio_.start_reverb(param(3), param(0), param(4), param(2), param(1));
         if (trace)
             engine.log("sound effect AUX A ReverbStd (bank " + std::to_string(bank) + " preset " + std::to_string(preset) + ": time " +
                        std::to_string(param(0)) + " pre-delay " + std::to_string(param(1)) + " damping " +
@@ -2392,7 +2164,7 @@ void SoundManager::sndf_effect(Engine& engine, int bank, int preset) {
 bool SoundManager::stream_on(std::size_t channel) const {
     const auto& stream = streams_[channel];
     const int status = cri_.status(int(channel));
-    return stream.serial && stream.decoder && (status == 3 || status == 4) && !cri_.handles[channel].paused;
+    return stream.serial && (status == 3 || status == 4) && !cri_.handles[channel].paused;
 }
 
 // The movie (MOVIE PLAY, 8031EDFC): the beMovie RAM makes an igMovieInfo
@@ -2490,7 +2262,7 @@ void SoundManager::play_movie(Engine& engine, const Ram& ram, const std::string&
     movie_.reset();
     Movie movie;
     movie.name = name;
-    movie_stream_.decoder.reset();
+    audio_.close_movie();
     try {
         auto streams = sfd::demux(engine.resources().read(lower(name), 512u * 1024u * 1024u));
         const auto info = sfd::video_info(streams.video);
@@ -2498,10 +2270,7 @@ void SoundManager::play_movie(Engine& engine, const Ram& ram, const std::string&
         movie.pictures = info.pictures;
         movie.picture_ends = std::move(streams.picture_file_ends);
         movie.video = std::move(streams.video);
-        if (!streams.audio.empty()) {
-            movie_stream_.decoder = std::make_unique<adx::Decoder>(std::move(streams.audio));
-            movie_stream_.name = name;
-        }
+        if (!streams.audio.empty()) audio_.open_movie(std::move(streams.audio));
     } catch (const std::exception& error) {
         engine.note("movie " + name + ": " + error.what());
     }
@@ -2521,7 +2290,7 @@ void SoundManager::play_movie(Engine& engine, const Ram& ram, const std::string&
         // A file the codec cannot open or play: 802AEC7C returns after the
         // failed open (802ADC8C) before it makes the scene or schedules the
         // codec, so the movie manager keeps nothing and the RAM no name.
-        movie_stream_.decoder.reset();
+        audio_.close_movie();
         keep_name(false);
         return;
     }
@@ -2545,7 +2314,7 @@ void SoundManager::stop_movie(Engine& engine) {
     if (movie_) movie_still_ = {movie_->serial, movie_->taken};
     movie_.reset();
     ended_codecs_ = 0;
-    movie_stream_.decoder.reset();
+    audio_.close_movie();
     cri_.movie_close();
 }
 
@@ -2815,12 +2584,13 @@ struct SoundState {
 
 std::shared_ptr<const void> SoundManager::persistent() const {
     auto state = std::make_shared<SoundState>();
-    for (const auto& stream : streams_) {
+    for (std::size_t i = 0; i < streams_.size(); ++i) {
+        const auto& stream = streams_[i];
         StreamState s;
         s.name = stream.name;
         if (stream.serial) {
             s.file = stream.file;
-            s.frames_read = stream.frames_read;
+            s.frames_read = audio_.position(i);
         }
         s.serial = stream.serial;
         s.priority = stream.priority;
@@ -2851,16 +2621,15 @@ void SoundManager::restore(Engine& engine, const std::shared_ptr<const void>& op
     // review): an offline save state restores as before round J (Engine::
     // restore applied the snapshot's online rules before this).
     if (engine.online().enabled) load_common_banks(engine);
-    followed_.clear(); // (far sounds: the restored play ids are another engine's)
+    clear_followed(); // (far sounds: the restored play ids are another engine's)
     const auto& state = *static_cast<const SoundState*>(opaque.get());
     for (std::size_t i = 0; i < streams_.size() && i < state.streams.size(); ++i) {
         const auto& s = state.streams[i];
         auto& stream = streams_[i];
-        drop_decoder(stream);
         stream = Stream{};
         stream.file = s.file;
-        open_decoder(engine, stream, s.frames_read);
-        if (!stream.decoder) stream.file.clear();
+        open_decoder(engine, i, s.frames_read);
+        if (!audio_.file(i)) stream.file.clear();
         stream.name = s.name;
         stream.serial = s.serial;
         stream.priority = s.priority;
@@ -2878,33 +2647,21 @@ void SoundManager::restore(Engine& engine, const std::shared_ptr<const void>& op
     cri_ = state.cri;
 }
 
-void SoundManager::open_decoder(Engine& engine, Stream& stream, std::uint64_t frames) {
-    drop_decoder(stream);
-    stream.frames_read = 0;
-    stream.src = {};
-    if (stream.file.empty()) return;
+void SoundManager::open_decoder(Engine& engine, std::size_t channel, std::uint64_t frames) {
+    drop_decoder(channel);
+    const auto& path = streams_[channel].file;
+    adx::FileRef file;
     unsigned archive = 0, entry = 0;
     char close = 0;
-    try {
-        if (std::sscanf(stream.file.c_str(), "[%u.%u%c", &archive, &entry, &close) != 3) return;
-        StoreError error;
-        const auto stored = acquire_adx(engine.store_client(), engine.resources(), archive, entry, error);
-        if (!stored) return;
-        stream.decoder = std::make_unique<adx::Decoder>(stored);
-        std::int16_t scratch[16 * 512];
-        const std::uint32_t channels = std::max<std::uint32_t>(1, stream.decoder->header().channels);
-        std::uint64_t left = frames;
-        while (left > 0) {
-            const auto chunk = std::size_t(std::min<std::uint64_t>(left, sizeof scratch / sizeof scratch[0] / channels));
-            const auto got = stream.decoder->read(scratch, chunk);
-            if (got == 0) break;
-            left -= got;
+    if (!path.empty() && std::sscanf(path.c_str(), "[%u.%u%c", &archive, &entry, &close) == 3) {
+        try {
+            StoreError error;
+            file = acquire_adx(engine.store_client(), engine.resources(), archive, entry, error);
+        } catch (const std::exception&) {
+            // A missing file leaves this channel silent.
         }
-        stream.frames_read = frames - left;
-    } catch (const std::exception&) {
-        stream.decoder.reset();
-        stream.frames_read = 0;
     }
+    audio_.restore(channel, file, frames);
 }
 
 // Online, at a live load's snapshot (Engine::begin_stage_load): a restored
@@ -2922,7 +2679,7 @@ void SoundManager::fresh_game_driver() {
     driver_ = sndf::Driver{};
     stores_moved_ = true;
     sfp_ = {};
-    followed_.clear();
+    clear_followed();
 }
 
 // The CRI streams' state (the stage snapshot's and the tick state's).
@@ -3110,17 +2867,12 @@ void SoundManager::update_driver(Engine& engine, bool frame) {
     advance_driver(now);
     last_update_ticks_ = now;
     updated_ = true;
-    if (output_.started()) {
-        const std::int64_t lead = std::int64_t(output_.sample()) * kSampleTicks + CriStreams::kFieldTicks -
-                                  audio_delta_ * CriStreams::kAxFrameTicks - now;
-        if (std::llabs(lead) > CriStreams::kFieldTicks / 2)
-            audio_delta_ += floor_div(lead + CriStreams::kAxFrameTicks / 2, CriStreams::kAxFrameTicks);
-    }
+    audio_.synchronize(now);
     if (trace) {
-        trace_audio_ = true;
+        audio_.enable_trace();
         trace_voices(engine);
-        for (const auto& line : audio_trace_) engine.log(line);
-        audio_trace_.clear();
+        for (const auto& line : audio_.trace()) engine.log(line);
+        audio_.trace().clear();
     }
     if (frame) update_entries(engine);
 }
@@ -3180,7 +2932,7 @@ void SoundManager::trace_voices(Engine& engine) {
         if (std::find(traced_voices_.begin(), traced_voices_.end(), v.id) == traced_voices_.end()) {
             // (Where it sounds in the dump: the audio frame after the callback, port field = output sample / 800.8 + 1.)
             char at[48] = "";
-            if (output_.started()) std::snprintf(at, sizeof at, " (port field %.4f)", audio_frame_sample(v.start + 1) / 800.8 + 1.0);
+            if (audio_.started()) std::snprintf(at, sizeof at, " (port field %.4f)", audio_frame_sample(v.start + 1) / 800.8 + 1.0);
             engine.log("sfp voice " + std::to_string(i) + " id " + std::to_string(v.id) + " seq " + std::to_string(v.seq) + " sample " +
                        std::to_string(v.sample) + " ratio " + std::to_string(v.ratio) + " from AX frame " + std::to_string(v.start) + at +
                        ", frame " + std::to_string(engine.frame()));

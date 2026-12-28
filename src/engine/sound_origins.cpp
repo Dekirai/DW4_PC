@@ -66,8 +66,6 @@ constexpr float kMarginIn = 0.05f, kMarginOut = 0.15f;
 // how much more a sound that plays already keeps (the near circle and the
 // nearest member), so that it does not flicker.
 constexpr float kNear = 100.0f, kKeepNear = 1.15f;
-// The fades, in AX frames of 5 ms: into the picture 60 ms, out of it 150 ms.
-constexpr float kFadeIn = 1.0f / 12.0f, kFadeOut = 1.0f / 30.0f;
 // Steps a sound is kept after neither the game nor the audio's copy of the
 // driver holds it (the copy runs a few frames behind the game).
 constexpr std::uint64_t kKeep = 120;
@@ -176,6 +174,7 @@ void SoundManager::follow_started(Engine& engine, std::uint64_t serial, const st
     followed.origins.push_back({origin});
     if (trace_sound()) engine.log("sound origin " + name + " (" + std::to_string(serial) + "): " + describe(origin));
     followed_.insert_or_assign(serial, std::move(followed));
+    audio_.forget_level(serial);
 }
 
 // The repeat lock is the whole instance's (SOUND PLAY, 50 ms): two members
@@ -263,10 +262,15 @@ void SoundManager::follow_sounds(Engine& engine) {
     };
     for (const auto& stream : streams_) hold(stream.serial);
     for (const auto& entry : sfp_) hold(entry.serial);
-    if (mirror_.live())
+    const auto& mirror = audio_.mirror();
+    if (mirror.live())
         for (int i = 0; i < sndf::Driver::kVoices; ++i)
-            if (mirror_.driver().voices()[std::size_t(i)].used) hold(mirror_.voice_tag(i).serial);
-    std::erase_if(followed_, [&](const auto& entry) { return frame > entry.second.seen + kKeep; });
+            if (mirror.driver().voices()[std::size_t(i)].used) hold(mirror.voice_tag(i).serial);
+    std::erase_if(followed_, [&](const auto& entry) {
+        if (frame <= entry.second.seen + kKeep) return false;
+        audio_.forget_level(entry.first);
+        return true;
+    });
     if (followed_.empty()) return;
 
     const int listener = listener_slot_;
@@ -334,23 +338,15 @@ void SoundManager::follow_sounds(Engine& engine) {
         followed.wanted = wanted;
         if (followed.fresh) {
             followed.fresh = false;
-            followed.from = followed.level = wanted ? 1.0f : 0.0f;
+            audio_.start_level(serial, wanted);
         }
-    }
-}
-
-void SoundManager::step_levels() {
-    for (auto& [serial, followed] : followed_) {
-        followed.from = followed.level;
-        if (followed.wanted) followed.level = std::min(1.0f, followed.level + kFadeIn);
-        else followed.level = std::max(0.0f, followed.level - kFadeOut);
     }
 }
 
 std::vector<SoundManager::FollowedSound> SoundManager::followed_sounds() const {
     std::vector<FollowedSound> out;
     for (const auto& [serial, followed] : followed_) {
-        FollowedSound sound{serial, {}, {}, followed.wanted, followed.level};
+        FollowedSound sound{serial, {}, {}, followed.wanted, audio_.followed_level(serial).second};
         bool placed = false;
         for (const auto& from : followed.origins) {
             if (from.located && !placed) sound.point = from.point;
