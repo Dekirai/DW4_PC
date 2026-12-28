@@ -5,7 +5,44 @@ restore must leave alone). Stage E runs the picture ahead of the sealed ticks on
 sealed ones come. It needs a `DW4_ROLLBACK` build and no change of the protocol or the relay. Nothing of it is in effect
 in a normal build.
 
-This file describes the parts that exist: the headers the lanes share, and the clock (E1). The clock is in no session yet.
+## Integration on protocol 64
+
+The local development branch builds from 0.5.0. Both CMake switches are off by default. Windows test builds can put
+the online engine in the arena with `DW4_ROLLBACK=1`. The real session still waits for sealed input. The separate
+`DW4_ROLLBACK_TORTURE` test runs extra steps and restores immediately. It never advances the player's picture on a guess.
+
+- **Arena and host.** The text manager copies option rows into the arena, including long labels. On dissolution, finish
+  the engine write before moving the guest's dungeon maps. A move can allocate a new sentinel for the old map on MSVC.
+  Host-side prefetched enemies can be adopted again after a restore. A gesture's skeleton and hidden nodes belong to a
+  single picture, even when the local pose outlives that picture.
+- **Outputs.** The live loop goes through `confirmed_outputs`. It checks the state before gestures, room updates or saves,
+  takes the port events once, and passes the actual inputs and events to the host. A call on a guessed step throws before
+  either callback. The effects of character uploads and host writes *between* steps still need the restore barrier before
+  any session can leave a predicted state on the screen.
+- **Input.** The isolated clock uses the same `PadStream` as 0.5.0. `ConfirmedFacts` owns the values a session can show
+  between ticks. Replace the whole record when the world, engine or slot changes. An empty slot has no presence. Ask for
+  story values only when due. For an unexpected story acknowledgement, restore first if the required values are absent.
+- **Sound.** `SoundOutput` contains the mixer, mirror and decoders. `SoundManager` still owns it in the same heap. Mixer
+  input is gathered at each render call. Moving playback to the host needs pinned files and banks, playback positions fed
+  back before a save and the separate handling of confirmed music and predicted effects. Never play speculative effects
+  through this intermediate path.
+- **Still to connect.** Sampling with no confirmed step, the hold and recovery rules, the confirmed data and write barrier,
+  audio handoff, and the frame loop must work together before enabling prediction. Run the mixed-client scenarios, including
+  joins, saves, transitions and loss, on that implementation. The scope of the figures below is the clock model alone.
+
+### Windows checks on the 0.5.0 base
+
+- Before the first audio move a 60,000-frame campaign had the same 247 events and 100 fingerprints in the same order as
+  the unmodified client. The bot cannot unlock achievements. `rollback_home` separately tries to post a provisional
+  reward, restores and verifies that the confirmed event alone reaches the consumer. The achievement suites run separately.
+- After the move, two 6,000-frame runs per rule set matched both original fingerprint/audio pairs, `4004f056 / 396cb219`
+  and `e26ee78c / be9894c9`. The output and the stream portion, also with extra audio pulls within one field, matched
+  the 0.5.0 WAV files byte for byte.
+- Two local clients ran RB1 with `DW4_ROLLBACK=1`, `DW4_ROLLBACK_GUARD=all`, `DW4_STORE_CHECK=1`, `DW4_AUDIO_MIX=1`
+  and `DW4_ROLLBACK_TORTURE=1:7:8`. The guest saved, joined from a checkpoint, resynced after the injected network
+  mismatch, left and saved again. The clients ran 5,445 and 3,015 speculative steps. All 1,182 and 657 restores
+  matched, with no guard finding. The network checks covered 4,500 ticks together, 2,700 after resync. The background
+  trials do not measure perceived input delay or play speculative sounds.
 
 ## The shared headers
 
@@ -53,9 +90,8 @@ Every number is the next tick, as `Session::tick()` counts.
 - Without SEALED the clock runs 30 ticks on and waits then. The pads are at most 45 ticks past the newest sealed one.
 - When it is wrong by a tick for half a second it takes one more or waits one. Far off, it takes or waits all at once.
 - DELAY counts as the clock passes its tick, or at once if it has. The lead of the pads grows at once and falls by a tick
-  in eight, so no pad is left out and none is sent twice. A button that was down in a pass without a pad goes with the next,
-  if that comes within 8 ticks. While the clock stands (before the first sealed ticks, in a long stall, waiting for a relay
-  that stood) older presses are dropped: together they would be a chord nobody pressed.
+  in eight, so no pad is left out and none is sent twice. Changes between samples are kept for up to eight fields in
+  the prediction clock. The stream delivers button edges in order and preserves brief pushes of either stick.
 - `starved()`, `drained()`, `level()` are for the link's log lines and mean what they mean without rollback: ticks that were
   not there when the clock passed them, ticks it was moved forward by, and the sealed ones waiting as a pass begins.
 
@@ -82,13 +118,13 @@ Three failed guesses in a minute, or a second resync in a stage, end the guesses
 
 ### Without rollback
 
-`Frontier(false)` is today's clock and today's pads: `PaceController`, the pads of a tick as it runs, a longer delay repeats
-the last sample, a shorter one skips. The test compares it with the rules of `Session` step for step over 200 random runs
-with stalls, joins and DELAY events. So the session can use one path for both.
+`Frontier(false)` uses `PaceController` and samples only on delayed steps. When delay increases the current sample fills
+the gap. With fewer ticks to fill, `PadStream` keeps the pending button edges and stick pushes. The test compares this
+with the 0.5.0 session rules step for step over 200 random runs with stalls, joins and DELAY events.
 
 `Frontier(true)` with `p = 0` is not the same: its clock runs on in a stall, and its pads leave earlier.
 
-## Measured
+## Original E1 model measurements
 
 `online_frontier_tests --table`, on a made-up link: a relay that seals a tick a field and fills a late pad, 2 ms of jitter
 each way, a lost message costs a round trip and three fields and holds back what follows it. Two minutes a row, the same
@@ -142,6 +178,8 @@ row. An own press takes at most a tick longer than without rollback, and two whe
 - The order of a pass is in the head of `frontier.hpp`. The own pads go out before the sealed ticks run.
 - `restored()` before `confirm()` whenever `guessing()`: a sealed tick on a guess throws.
 - `delay_event` as soon as the SEALED came, not when its tick runs. It may come before the own JOIN has run.
+- Call `sealed_pad(tick, pad)` when the relay confirms the local input. On a backlog use `late(first, pads)` before sending
+  the block. The correction must reach the ring as well as the network.
 - The own JOIN: `join()` while its tick is `confirmed()`, before `confirm()`.
 - LEAD_FROM: restore, then `shown_own(confirmed())` are the pads for the ticks the picture has shown. They end where the last
   pass left it, so at a hold it stands at.
