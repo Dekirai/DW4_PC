@@ -389,6 +389,42 @@ void both() {
     s.toggle();
     check(!s.typing() && !ImGui::GetIO().WantCaptureKeyboard, "F1 closed: the panels did not take the keyboard");
 }
+// A visit can start at a gate while the lower screen shows Status.
+// No detour through F1 or Chat, and no lost tab when the question goes away.
+void lower_rules() {
+    Screen s;
+    Screen2Online net;
+    net.chat = &s.ui;
+    Screen2Menu menu;
+    ImGui::GetIO().DisplaySize = ImVec2(360, 480);
+    const auto draw = [&] {
+        for (int i = 0; i < 3; ++i) {
+            ImGui::NewFrame();
+            draw_screen2_screen(s.settings, s.changed, {}, net, menu);
+            ImGui::Render();
+        }
+    };
+    for (auto tab : {Screen2Tab::status, Screen2Tab::online, Screen2Tab::chat}) {
+        s.settings.screen2_tab = tab;
+        draw();
+        auto& f = s.ui.party;
+        f.active = f.connected = f.rule_question = true;
+        f.follow = 27;
+        f.follow_text = "WWWWWWWWWWWWWWWWWWWW joins a Full game.\nThe host chooses the rules.";
+        f.follow_now = 0.49;
+        draw();
+        const auto* panel = Screen::window("##run_rules");
+        check(panel && panel->ScrollMax.x <= 1, "the visit question fits the lower panel");
+        check(!screen2_chat_shown() && !f.can_answer(), "chat waits while the visit is being reviewed");
+        f.follow_now = 0.5;
+        draw();
+        check(f.can_answer() && !s.ui.party_ask.follow, "waiting alone never joins");
+        f.follow = 0;
+        draw();
+        check(!Screen::window("##run_rules") && s.settings.screen2_tab == tab, "previous tab restored");
+        check(screen2_chat_shown() == (tab == Screen2Tab::chat), "chat visibility restored");
+    }
+}
 } // namespace
 
 int main() {
@@ -400,6 +436,7 @@ int main() {
         panels();
         whisper();
         both();
+        lower_rules();
     } catch (const std::exception& error) {
         std::cerr << "chat_window: " << error.what() << '\n';
         return 1;

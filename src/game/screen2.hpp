@@ -30,6 +30,7 @@
 #include <SDL3/SDL_events.h>
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -56,6 +57,7 @@ struct Screen2Player {
     int bits = -1;
     std::array<TechniqueSkill, 3> techniques{}; // Blast, Heal, Force. A zero limit hides the table.
     std::string where;           // an online member's area line
+    std::uint32_t style{};       // mode and visible marks, independent of tag visibility
 };
 
 struct Screen2Status {

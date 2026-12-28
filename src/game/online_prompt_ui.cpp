@@ -82,7 +82,9 @@ void draw_arrival_prompt(const online::Session& session, bool keyboard, bool oth
     ImGui::TextUnformatted(header_of(p.stage).c_str());
     if (p.rtt_ms >= 0) {
         const std::string ping = "Your ping: " + std::to_string(p.rtt_ms) + " ms";
-        ImGui::SameLine(std::max(ImGui::GetCursorPosX() + 24.0f, 560.0f));
+        const float right = display.x * 0.88f - ImGui::CalcTextSize(ping.c_str()).x;
+        const float left = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x + 24.0f;
+        if (right >= left) ImGui::SameLine(std::clamp(560.0f, left, right));
         ImGui::TextUnformatted(ping.c_str());
     }
     if (!p.notice.empty()) ImGui::TextColored(gold, "%s", p.notice.c_str());
@@ -90,12 +92,16 @@ void draw_arrival_prompt(const online::Session& session, bool keyboard, bool oth
     if (p.in_step()) {
         // Round 026's JT4 (join design 1.3): the row's second step in the same window; the session wrote its lines.
         const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+        // The second step names the host twice; allow a long name and the R
+        // to use another line on small screens.
+        ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + display.x * 0.88f);
         {
             online::look::Name name(std::size_t(p.step) < p.rows.size() ? style(p.rows[std::size_t(p.step)]) : 0u);
             ImGui::TextUnformatted(p.step_header.c_str());
         }
         ImGui::TextColored(p.go_to_choosable ? text : grey, "%s %s", p.step_cursor == 0 ? ">" : " ", p.go_to.c_str());
         if (!p.enter_at.empty()) ImGui::TextColored(text, "%s %s", p.step_cursor == 1 ? ">" : " ", p.enter_at.c_str());
+        ImGui::PopTextWrapPos();
         ImGui::Separator();
         prompt_text(keyboard ? "Enter: Choose   Backspace: Back" : "{A} Choose   {B} Back");
         ImGui::End();

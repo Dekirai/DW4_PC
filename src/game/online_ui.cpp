@@ -50,6 +50,21 @@ void wrapped_colored(const ImVec4& color, const std::string& text) {
     wrapped(text.c_str());
     ImGui::PopStyleColor();
 }
+// Selectable clips a label to one line. Keep the whole name (including any
+// leading marks) readable and make wrapped lines part of the same target.
+bool member_button(const std::string& text, std::uint32_t id, bool selected) {
+    const auto pos = ImGui::GetCursorScreenPos();
+    const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+    const std::string key = "###card" + std::to_string(id);
+    if (ImGui::CalcTextSize(text.c_str()).x <= width) return ImGui::Selectable((text + key).c_str(), selected);
+    const auto size = ImGui::CalcTextSize(text.c_str(), nullptr, false, width);
+    const bool pressed = ImGui::Selectable(key.c_str(), selected, 0, ImVec2(width, size.y));
+    if (ImGui::IsItemVisible())
+        ImGui::GetWindowDrawList()->AddText(ImGui::GetFont(), ImGui::GetFontSize(), pos, ImGui::GetColorU32(ImGuiCol_Text),
+                                           text.c_str(), nullptr, width);
+    return pressed;
+}
+
 void wrapped_disabled(const char* text) {
     ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
     wrapped(text);
@@ -961,7 +976,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
                 {
                     online::look::Name member_name(m.style);
                     if (you) wrapped_colored(kAccent, m.name + tags);
-                    else if (ImGui::Selectable((m.name + tags + "##card" + std::to_string(m.member)).c_str(), s.card_member == m.member)) {
+                    else if (member_button(m.name + tags, m.member, s.card_member == m.member)) {
                         // (A on another member's row: its player card below the table, round I1b.)
                         s.card_member = s.card_member == m.member ? 0 : m.member;
                         s.card_remove_asked = s.card_report_open = s.card_block_asked = false;
@@ -1564,15 +1579,15 @@ void draw_party_section(OnlineUiState& s, bool touch) {
     if (f.party == 0) {
         wrapped_disabled("You're not in a party. Invite a player from the player card, by name below or with /invite name in the chat; "
                          "up to four play together.");
-    } else if (touch) {
-        // (The lower screen is narrow: each member on two lines, the leader's buttons under them.)
+    } else if (touch || ImGui::GetContentRegionAvail().x < 48.0f * ImGui::GetFontSize()) {
+        // A long name, the marks and the leader's buttons cannot share a narrow row.
         for (const auto& r : f.rows) {
             ImGui::PushID(int(r.member & 0x7FFFFFFF));
             const std::string name = r.name + (r.leader && r.you ? " (leader, you)" : r.leader ? " (leader)" : r.you ? " (you)" : "");
             {
                 online::look::Name badge(r.style);
-                if (r.leader) ImGui::TextColored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), "%s", name.c_str());
-                else ImGui::TextUnformatted(name.c_str());
+                if (r.leader) wrapped_colored(ImVec4(0.55f, 0.9f, 0.55f, 1.0f), name);
+                else wrapped(name.c_str());
             }
             std::string line = r.where;
             if (r.level > 0) line += "   Lv " + std::to_string(r.level);

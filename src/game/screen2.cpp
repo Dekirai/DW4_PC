@@ -41,8 +41,10 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
         Screen2Player p;
         p.slot = slot;
         p.own = slot == own_slot;
+        if (const auto& slots = labels.slot_members()) p.style = (*slots)[std::size_t(slot)].style;
         // (Release 0.2.6: online the account name, as the member's tag shows it; offline couch co-op and LAN the save's.)
         p.name = online_member_name(slot, ascii_player_name(player.name), labels.slot_members() ? &*labels.slot_members() : nullptr);
+        if (p.own && !labels.own_name().empty()) p.name = labels.own_name();
         const FormInfo* form = player.stats.ready ? form_by_species(player.stats.species) : nullptr;
         if (!form) form = form_by_model(player.digimon);
         if (form) p.form = form->name;
@@ -72,6 +74,7 @@ Screen2Status screen2_status(engine::Engine& engine, const OverheadLabels& label
         if (remote.stage != stage) continue;
         Screen2Player p;
         p.name = remote.name.empty() ? std::string("Online player") : remote.name;
+        p.style = remote.style;
         if (const FormInfo* form = form_by_species(remote.species)) p.form = form->name;
         p.level = remote.level;
         p.hp = remote.hp;
@@ -144,7 +147,7 @@ void skill_progress(const Screen2Player& player) {
     }
 }
 
-void status_panel(const Screen2Status& status) {
+void status_panel(const Screen2Status& status, const RoomLive* live) {
     ImGui::PushTextWrapPos(0.0f);
     if (!status.game) {
         ImGui::TextUnformatted("No game is running.");
@@ -158,14 +161,18 @@ void status_panel(const Screen2Status& status) {
     for (const auto& p : status.party) {
         ImGui::PushID(p.slot >= 0 ? p.slot : 100 + int(&p - status.party.data()));
         ImGui::SeparatorText(p.slot >= 0 ? ("Player " + std::to_string(p.slot + 1)).c_str() : "Online");
-        if (p.own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", p.name.c_str());
-        else ImGui::TextUnformatted(p.name.c_str());
-        ImGui::SameLine();
-        ImGui::TextDisabled("%s%s%s", p.form.c_str(), p.form.empty() ? "" : "  ", level_label(p.level, p.own_level).c_str());
-        if (!p.where.empty()) {
-            ImGui::SameLine();
-            ImGui::TextDisabled("(%s)", p.where.c_str());
+        {
+            online::look::Name badge(p.own && live && live->active ? live->own_style : p.style);
+            if (p.own) ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f), "%s", p.name.c_str());
+            else ImGui::TextUnformatted(p.name.c_str());
         }
+        std::string info = p.form.empty() ? "" : p.form + "  ";
+        info += level_label(p.level, p.own_level);
+        if (!p.where.empty()) info += "  (" + p.where + ")";
+        const float left = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x;
+        const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+        if (left + ImGui::CalcTextSize(info.c_str()).x <= right) ImGui::SameLine();
+        ImGui::TextDisabled("%s", info.c_str());
         stat_bar("HP", p.hp, p.max_hp, hp_colour(p.hp, p.max_hp));
         stat_bar("MP", p.mp, p.max_mp, IM_COL32(74, 128, 214, 255));
         if (p.exp >= 0 && p.next_exp > 0) {
@@ -370,6 +377,10 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
     // (The Chat tab only while a world session runs: else Online.)
     const int slot = place == Screen2Place::lower ? 0 : 1;
     const bool chat = online.chat && online.chat->chat.active;
+    // Keep the user's tab and scroll position. A menu on this display handles
+    // input itself; outside the menu, offer Back/Join on every lower tab.
+    const bool review = place == Screen2Place::lower && online.chat && online.chat->party.asking_rules() &&
+                        !(menu && menu->open && menu->here);
     if (!chat && wanted == Screen2Tab::chat) wanted = Screen2Tab::online;
     // (The Gestures tab while the host gives its buttons, offline too: else Status.)
     if (!status.gestures && wanted == Screen2Tab::gestures) wanted = Screen2Tab::status;
@@ -382,6 +393,7 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
         // (Tabs for a finger: as tall as two lines.)
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui_px(16.0f), ui_px(9.0f)));
     }
+    ImGui::BeginDisabled(review);
     if (ImGui::BeginTabBar("screen2", ImGuiTabBarFlags_FittingPolicyResizeDown)) {
         const auto tab = [&](const char* name, Screen2Tab id) {
             const bool open = ImGui::BeginTabItem(name, nullptr, select && wanted == id ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None);
@@ -403,6 +415,7 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
         if (menu) tab("Menu", Screen2Tab::menu);
         ImGui::EndTabBar();
     }
+    ImGui::EndDisabled();
     if (place == Screen2Place::lower) ImGui::PopStyleVar();
     if (shown != drawn) {
         drawn = shown;
@@ -415,10 +428,15 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
     // game would stay paused behind a menu nobody sees).
     if (menu && menu->open && menu->here && shown != Screen2Tab::menu && !select) menu->ask = Screen2Menu::Ask::close;
     const bool own_chrome = menu && menu->own_chrome && menu->open && menu->here && shown == Screen2Tab::menu;
-    ImGui::BeginChild("##panel", ImVec2(0, 0), ImGuiChildFlags_None,
+    ImGui::BeginChild(review ? "##run_rules" : "##panel", ImVec2(0, 0), ImGuiChildFlags_None,
                       own_chrome ? ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse : ImGuiWindowFlags_None);
-    switch (shown) {
-    case Screen2Tab::status: status_panel(status); break;
+    if (review) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetScrollY(0.0f);
+        if (online.chat->chat_font) ImGui::PushFont(online.chat->chat_font, 16.0f);
+        draw_party_section(*online.chat, true);
+        if (online.chat->chat_font) ImGui::PopFont();
+    } else switch (shown) {
+    case Screen2Tab::status: status_panel(status, online.live); break;
     case Screen2Tab::online:
         online_panel(online, place, menu);
         online_shown = true;
@@ -441,7 +459,7 @@ bool draw_screen2_panels(Settings& settings, bool& settings_changed, Screen2Plac
         if (status.gestures) draw_gesture_buttons(*status.gestures);
         break;
     }
-    g_chat_shown[slot] = chat && shown == Screen2Tab::chat;
+    g_chat_shown[slot] = !review && chat && shown == Screen2Tab::chat;
     if (!own_chrome) touch_scroll();
     ImGui::EndChild();
     return online_shown;
