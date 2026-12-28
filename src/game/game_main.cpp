@@ -49,6 +49,7 @@
 #include "cloud_backup_panel.hpp"
 #include "online_ui.hpp"
 #include "online_prompt_ui.hpp"
+#include "online/live_look.hpp"
 #include "online_ui_script.hpp"
 #include "console_glyphs.hpp"
 #include "console_menu.hpp"
@@ -6298,7 +6299,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                                          (e.flags & dw4::game::online::wire::InstanceMember::lagging) != 0,
                                                          (e.flags & dw4::game::online::wire::InstanceMember::host) != 0,
                                                          dw4::game::online::look::member_style(session.style(e.member), e.member == session.member_id(),
-                                                                                              settings.other_looks, session.member_flags(e.member))});
+                                                                                              settings.other_looks, session.member_flags(e.member),
+                                                                                              (e.flags & dw4::game::online::wire::InstanceMember::connected) != 0)});
                 }
                 last_room_live = room_live;
                 // CH4: what the chat pages asked for last frame (the F1 Online
@@ -6330,6 +6332,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         facts.last_seq = last;
                     }
                     facts.active = true;
+                    if (online_ui.chat_card_member)
+                        online_ui.chat_card_style = dw4::game::online::look::card_style(
+                            session, online_ui.chat_card_member, online_ui.chat_card_name, settings.other_looks);
                     facts.current = session.chat_channel();
                     facts.label = session.chat_label("");
                     facts.channels = session.chat_channels();
@@ -6386,7 +6391,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         row.leader = (r.flags & pw::PartyRow::leader) != 0;
                         row.you = (r.flags & pw::PartyRow::you) != 0;
                         row.style = dw4::game::online::look::member_style(session.style(r.member), row.you, settings.other_looks,
-                                                                           session.member_flags(r.member));
+                                                                           session.member_flags(r.member), row.connected);
                         row.where = !row.connected ? std::string("Offline")
                                                    : dw4::game::area_line(r.stage) + (r.wid == 0 && !r.stage.empty() ? ", at home" : "");
                         row.level = r.level;
@@ -7524,7 +7529,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (online && online->session().prompt() && !online->session().follow_prompt()) {
                     const auto* prompts = dw4::game::ButtonPrompts::active_prompts();
                     const bool keyboard = prompts ? prompts->family() == dw4::game::PadFamily::keyboard : gamepads.empty();
-                    dw4::game::draw_arrival_prompt(*online->session().prompt(), keyboard);
+                    dw4::game::draw_arrival_prompt(online->session(), keyboard, settings.other_looks);
                 }
                 // Protocol 58: "Follow Kim to Dry Land?" over the lobby.
                 if (online && online->session().follow_prompt() && !show_menu) {

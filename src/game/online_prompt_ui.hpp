@@ -25,7 +25,7 @@ std::string prompt_row_text(const online::wire::OptionRow& row, std::string_view
 
 // Draws the prompt (nothing when none is open). `keyboard`: the last input
 // was the keyboard (the key names of 19.5.7 in the hint line).
-void draw_arrival_prompt(const online::PromptView& prompt, bool keyboard);
+void draw_arrival_prompt(const online::Session& session, bool keyboard, bool other_looks);
 
 // Protocol 58: "Follow Kim to Dry Land?" in the middle of the lobby's picture:
 // two buttons for the mouse and the finger (0 none, 1 Follow, 2 Stay

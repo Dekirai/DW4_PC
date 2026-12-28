@@ -667,9 +667,8 @@ double expected_seconds(const GestureRow& row, int species) {
     case 5: return 1.3;
     case 6: return gesture_rookie(species) ? 2.8 : 1.2;
     case 7: return 1.5;
-    case 128: return 3.33;
-    case 129: return 3.67;
-    case 130: return 1.3 / 2 + 1.6 + 2.7;
+    case 128: return 50.0 / 30; // enjoy
+    case 129: return (70.0 - 30) / 30; // entr starts at key 30
     default: return 0;
     }
 }
@@ -682,11 +681,23 @@ void lengths(const GestureForm& form, const std::string& name) {
         for (const char c : kClasses) {
             auto shape = gesture_shape(row, form.species(), c);
             if (shape.rounds == 0) shape.rounds = 1;
-            const double seconds = gesture_frames(shape, c, keys) / 60.0;
-            check(std::abs(seconds - expected) <= 0.1, name + " " + shape.label + " (" + c + "): " + std::to_string(seconds) + " s");
+            const int frames = gesture_frames(shape, c, keys);
+            const double seconds = frames / 60.0;
+            if (row.id == 130) {
+                // Big Finish uses one round of each component. Their actual lengths vary by form and weapon.
+                int total = 0;
+                for (const int id : {5, 4, 1}) {
+                    auto part = gesture_shape(*find_gesture(id), form.species(), c);
+                    part.rounds = 1;
+                    total += gesture_frames(part, c, keys);
+                }
+                check(frames == total && total > 0, name + " Big Finish (" + c + "): one Shadow Box, Spin and Victory");
+            } else {
+                check(std::abs(seconds - expected) <= 0.1, name + " " + shape.label + " (" + c + "): " + std::to_string(seconds) + " s");
+            }
             if (c != 'D') continue;
             char text[64];
-            if (expected > 0) std::snprintf(text, sizeof text, " %s %.2f s,", shape.label, seconds);
+            if (frames > 0) std::snprintf(text, sizeof text, " %s %.2f s,", shape.label, seconds);
             else if (const int up = gesture_up_frames(shape, c, keys)) std::snprintf(text, sizeof text, " %s stays (up %.2f s),", shape.label, up / 60.0);
             else std::snprintf(text, sizeof text, " %s stays,", shape.label);
             line += text;
@@ -750,7 +761,8 @@ void forms_pictures(const std::string& data) {
         check(form.valid() && form.species() == info.species && form.skeleton().names == own->skeleton().names, name + "'s clips");
         check(!form.has_scene() && !form.keys("enjoy"), name + " starts without a scene");
         form.attach_scene(std::make_shared<const dw4::IgbDocument>(dw4::read_igb_document(resources.read("_common/s_" + short_name + ".igb"))));
-        check(form.keys("enjoy") > 90 && form.keys("entr") > 125, name + " has both scene clips");
+        // The 101 and 141 game frames in the scene are 50.5 and 70.5 sample intervals at 30 Hz.
+        check(form.keys("enjoy") == 50 && form.keys("entr") == 70, name + " has both complete scene clips");
         lengths(form, name);
 
         dw4::engine::ActorPose stand;

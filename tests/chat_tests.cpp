@@ -949,13 +949,35 @@ int main(int argc, char** argv) {
                   "chat page shares the overlay's style");
             const auto without = chat::page_lines(page, {true, true, false, true, false});
             check(without.size() == 1 && without[0].rich == text && !without[0].sender_colour, "name colours off keeps the marks");
+            chat::Log cards;
+            l.sender = 9;
+            l.flags = w::Chat::friend_;
+            cards.add(l);
+            l.flags = w::Chat::party | w::Chat::staff;
+            cards.add(l);
             l.flags = w::Chat::staff;
+            cards.add(l);
+            const auto open = chat::page_lines(cards, {true, true, false});
+            check(open.size() == 3 && open[0].card && look::name_ink(open[0].style) == 0x6EB4FFFFu &&
+                      look::name_ink(open[1].style) == 0x7DE67DFFu && look::name_ink(open[2].style) == 0xFFD24BFFu &&
+                      look::marks(open[0].style) == 2, "chat card maps friend, party and staff to the list colours");
+            check(open[1].sender_colour == 0xFFD24BFFu, "the chat line itself keeps staff first");
+            const auto hidden = chat::page_lines(cards, {true, true, false, false, false});
+            check(hidden.size() == 3 && !hidden[0].sender_colour && !look::symbol(hidden[0].style) &&
+                      (hidden[0].style & look::randomizer) && look::name_ink(hidden[0].style) == 0x6EB4FFFFu,
+                  "the chat colour switch and hidden decorations leave the card's relation and mode visible");
             check(chat::name_colour(l) == 0xFFD24BFFu, "the staff colour wins over a chosen ink");
             text = chat::box_text(l, false, &name, false);
             check(name == 4 && text[3] == look::mode_cell, "the mode mark survives the display switch");
             l.flags = w::Chat::own;
             text = chat::box_text(l, false, &name, false);
             check(name == 5 && text[3] == look::symbol_cell(l.style), "own look stays visible");
+            constexpr auto decorated = 0x53u;
+            const auto offline = look::member_style(decorated, false, true, 1, false);
+            check(!look::symbol(offline) && !look::floor(offline) && (offline & look::randomizer) &&
+                  look::name_ink(offline) == look::name_ink(look::member_style(0, false, true, 1)),
+                  "a disconnected row keeps its mode and relationship but no previous decoration");
+            check(look::symbol(look::member_style(decorated, false, true, 1, true)) == 1, "the connected row displays the look again");
             check(!look::symbol(0x3E) && !look::marks(0x300u) && look::floor(0xD2) == 3 && look::visible(0xD2, true, true) == 0x12,
                   "an unknown colour, a private permission or a future floor do not draw a new mark");
         }

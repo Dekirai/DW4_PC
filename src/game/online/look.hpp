@@ -30,7 +30,9 @@ inline constexpr bool cell(char32_t c) { return c >= glyph && c <= mode_cell; }
 inline constexpr char32_t symbol_cell(std::uint32_t s) { return glyph + (s & 0x3Eu); }
 inline constexpr int marks(std::uint32_t s) { return int(symbol(s) != 0) + int(s & randomizer); }
 // Only for member lists. Keep the existing relation colours ahead of a chosen colour.
-inline constexpr std::uint32_t member_style(std::uint32_t s, bool own, bool others, std::uint8_t flags) {
+inline constexpr std::uint32_t member_style(std::uint32_t s, bool own, bool others, std::uint8_t flags, bool connected = true) {
+    // A disconnected party member may keep the same member id until the relay removes the row.
+    if (!connected) s &= randomizer;
     return visible(s, own, others) | ((std::uint32_t(flags) & 7) << 16) | (own ? 1u << 19 : 0);
 }
 inline constexpr std::uint32_t name_ink(std::uint32_t s) {

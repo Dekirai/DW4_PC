@@ -1,4 +1,4 @@
-Changelog (27.12.2026) - DW4_PC 0.5.0
+Changelog (28.12.2026) - DW4_PC 0.5.0
 
 Update before playing online or on LAN. This release uses game 0.58.0, online protocol 64 and LAN version 54.
 Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing the normal game.
@@ -33,4 +33,6 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
   an unsaved box keeps its roll for 24 hours. Trading on the website needs two Normal characters.
 * Boost rewards stay the same. You get 5,000 Bits per UTC day while boosting and 200 X-Data once when you
   link Discord with an active boost. Use Check now on the website to refresh your boost status.
+* Older offline characters keep their original rules. If you load a new offline Randomizer character in 0.4.0,
+  enemies and entrances keep your chosen settings, but loot goes back to the original tables.
 * Keep 0.5.0 to load new save states. Regular memory card saves are separate.

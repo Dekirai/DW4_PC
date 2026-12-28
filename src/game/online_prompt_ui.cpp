@@ -1,6 +1,8 @@
 #include "online_prompt_ui.hpp"
 
 #include "button_prompts.hpp"
+#include "look_draw.hpp"
+#include "online/live_look.hpp"
 
 #include "dw4/pad.hpp"
 #include "presence_data.hpp"
@@ -63,7 +65,10 @@ std::string prompt_row_text(const w::OptionRow& row, std::string_view arrival_st
     return text;
 }
 
-void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
+void draw_arrival_prompt(const online::Session& session, bool keyboard, bool other_looks) {
+    if (!session.prompt()) return;
+    const auto& p = *session.prompt();
+    const auto style = [&](const w::OptionRow& row) { return online::look::host_style(session, row, other_looks); };
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     // The gate form stands where the gate's list was (the upper middle of the
     // picture); the loading-screen form in the middle of the loading screen.
@@ -85,7 +90,10 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
     if (p.in_step()) {
         // Round 026's JT4 (join design 1.3): the row's second step in the same window; the session wrote its lines.
         const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-        ImGui::TextUnformatted(p.step_header.c_str());
+        {
+            online::look::Name name(std::size_t(p.step) < p.rows.size() ? style(p.rows[std::size_t(p.step)]) : 0u);
+            ImGui::TextUnformatted(p.step_header.c_str());
+        }
         ImGui::TextColored(p.go_to_choosable ? text : grey, "%s %s", p.step_cursor == 0 ? ">" : " ", p.go_to.c_str());
         if (!p.enter_at.empty()) ImGui::TextColored(text, "%s %s", p.step_cursor == 1 ? ">" : " ", p.enter_at.c_str());
         ImGui::Separator();
@@ -100,7 +108,14 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
             const ImVec4 colour = greyed ? grey : ImGui::GetStyleColorVec4(ImGuiCol_Text);
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
-            ImGui::TextColored(colour, "%s %s", i == p.cursor ? ">" : " ", prompt_row_text(r, p.stage).c_str());
+            ImGui::TextColored(colour, "%s", i == p.cursor ? ">" : " ");
+            ImGui::SameLine(0, ImGui::CalcTextSize(" ").x);
+            {
+                online::look::Name name(style(r));
+                const auto text = prompt_row_text(r, p.stage);
+                if (greyed) ImGui::TextColored(grey, "%s", text.c_str());
+                else ImGui::TextUnformatted(text.c_str());
+            }
             ImGui::TableNextColumn();
             ImGui::TextColored(colour, "%u/4", unsigned(r.players));
             ImGui::TableNextColumn();
@@ -129,7 +144,13 @@ void draw_arrival_prompt(const online::PromptView& p, bool keyboard) {
         ImGui::Separator();
         for (const auto& m : r.members) {
             const auto* form = form_by_species(m.species);
-            ImGui::Text("  %s  Lv %u  %s", m.name.c_str(), unsigned(m.level), form ? form->name : "");
+            // Only the host has a member id in this list.
+            {
+                online::look::Name name(m.name == r.host_name ? style(r) : 0u);
+                ImGui::Text("  %s", m.name.c_str());
+            }
+            ImGui::SameLine();
+            ImGui::Text("Lv %u  %s", unsigned(m.level), form ? form->name : "");
         }
         ImGui::Text("  %s%s", difficulty_name(r.difficulty), (r.settings & w::OptionRow::randomizer) ? ", Randomizer" : "");
     }

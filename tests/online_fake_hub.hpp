@@ -521,6 +521,7 @@ public:
     void set_fork_sides(std::span<const w::Fork>) override {}
     void set_barrier(const w::BarrierOk& ok, bool join_redirect = false) override {
         barrier_ = ok;
+        last_barrier_settings = ok.settings;
         // Round I1a (19.8.3, M2): a DISSOLVE redirected: the pending stage replaced.
         if ((ok.decision == w::Decision::dissolve || join_redirect) && !ok.redirect_stage.empty() && pending_) {
             pending_ = ok.redirect_stage;
@@ -702,6 +703,7 @@ public:
     std::optional<int> redirected_point;
     bool own_settings_set_back = false;
     std::optional<w::Settings> host_settings;
+    w::Settings last_barrier_settings;
     // The travel JOIN (protocol 55; the placement itself: online_tests.cpp):
     // a spawn next to a slot waits until a member there is ready, here
     // spawn_ready_after ticks after the JOIN's tick (every machine alike: the

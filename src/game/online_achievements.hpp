@@ -45,7 +45,7 @@ namespace dw4::game {
 struct OnlineAchievementConfig {
     std::string room_code;
     bool owner_hint = false;            // this account opened the room (until GET /rooms answers)
-    bool randomizer = false;            // the room's randomizer (its own ruleset on the server)
+    bool randomizer = false;            // the character's own run, before the first live step
     int protocol = 0;
     std::string client_version;
     int box = 1;                        // the box that is played, and its character's number (0: box 1's has none yet)
@@ -70,8 +70,8 @@ public:
         owner_ = owner;
         room_members_ = players < 1 ? 1 : players;
     }
-    // The ranked context of a report now (the room, the instance's and the room's players, the room's
-    // randomizer, the difficulty of the last step): also the context of an online character upload.
+    // Account totals use the latest live context. Each event keeps the list of the step
+    // that earned it, even after a world change or reconnect. The server decides the award.
     online::achievements::ReportContext report_context() const;
     // The engine's real cheat flags for the reports' context (God mode,
     // Infinite MP, One-hit; the EXP / damage rates), before every observe.
@@ -119,6 +119,7 @@ public:
         double not_before = 0;
         int attempts = 0;
         std::int64_t character = 0; // who did it, whoever is played when it goes out (0: 0.3.2's, box 1's)
+        bool randomizer = false;    // the character or the host was playing a randomizer run
     };
     const std::deque<Pending>& pending() const { return pending_; }
     // Counters another character of the account left unsent: a batch of their own, with its number.
@@ -146,6 +147,7 @@ private:
     OnlineAchievementConfig config_;
     AchievementTracker tracker_;
     bool owner_;
+    bool randomizer_;
     int room_members_ = 1;
     int instance_players_ = 1;
     int difficulty_ = 0;

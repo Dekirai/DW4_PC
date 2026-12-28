@@ -60,6 +60,94 @@ void reports_name_their_character() {
     check(h.sync->pending().empty() && folder.pending().empty(), "and dropped when that one is gone");
 }
 
+// A normal guest visits a randomizer world, then a normal world before the
+// first answer. Both lists can earn the same event. Only one request fits.
+void mixed_world_retries() {
+    const Folder folder;
+    auto config = playing(folder, 1, kKim);
+    config.max_in_flight = 1;
+    {
+        Harness h(config);
+        const auto step = room_step(1, false);
+        h.sync->observe(step, {}, AchievementGate::open, true, 1, 0);
+        auto posts = h.take("/achievements/unlock");
+        check(posts.size() == 1 && body(posts[0])["code"].str() == "online_join" && body(posts[0])["context"]["randomizer"].flag() == true,
+              "a normal guest earns the host's randomizer list");
+        h.sync->observe(step, {}, AchievementGate::open, false, 2, 1);
+        check(h.take("/achievements/unlock").empty() && h.sync->pending().size() == 1, "the normal event waits for a slot");
+        h.reply(posts[0].id, 503, "");
+        h.sync->pass(2);
+        posts = h.take("/achievements/unlock");
+        check(posts.size() == 1 && body(posts[0])["code"].str() == "online_join" && body(posts[0])["context"]["randomizer"].flag() == false,
+              "the normal event goes out on its own list");
+        h.reply(posts[0].id, 200, R"({"code":"online_join","ruleset":"standard","newlyUnlocked":true})");
+        h.sync->pass(11);
+        check(h.take("/achievements/unlock").empty(), "retry delay kept");
+        h.sync->set_cheats(false, true);
+        h.sync->pass(12);
+        posts = h.take("/achievements/unlock");
+        check(posts.size() == 1 && body(posts[0])["context"]["randomizer"].flag() == true &&
+                  body(posts[0])["context"]["rebalanced"].flag() == true && !h.sync->report_context().randomizer,
+              "the retry keeps its list while the rest of the context stays live");
+        check(h.sync->save(), "save with the retry still in flight");
+    }
+    Harness rejoined(playing(folder, 2, kLee));
+    rejoined.sync->pass(0);
+    const auto posts = rejoined.take("/achievements/unlock");
+    check(posts.size() == 1 && body(posts[0])["character"].i64() == kKim && body(posts[0])["context"]["randomizer"].flag() == true &&
+              body(posts[0])["evidence"]["stage"].str() == "stag0101",
+          "another normal character reconnects and delivers the guest's original randomizer event");
+}
+
+// A 0.4.0 line has a character but no list. A newly queued report can also
+// belong to a character without a number yet. Neither borrows the next run.
+void pending_lists() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.path / "achievements.dat.pending", std::ios::binary)
+        << "DW4PENDING 1\nunlock boss_first -1 -1 stag0101 " << kKim << "\n";
+    {
+        auto config = playing(folder, 1, 0);
+        config.max_in_flight = 0;
+        Harness h(config);
+        h.sync->observe(room_step(1, false), {}, AchievementGate::open, true, 1, 0);
+        check(h.sync->pending().size() == 2 && h.sync->save(), "save an old numbered event and an unnumbered randomizer event");
+    }
+    auto config = playing(folder, 2, kLee);
+    config.randomizer = true;
+    Harness h(config);
+    check(h.sync->report_context().randomizer, "the new character is a randomizer even before the first live tick");
+    h.sync->pass(0);
+    const auto posts = h.take("/achievements/unlock");
+    check(posts.size() == 2 && body(posts[0])["character"].i64() == kKim && body(posts[0])["context"]["randomizer"].flag() == false,
+          "0.4.0's numbered event stays standard");
+    check(body(posts[1])["character"].is_null() && body(posts[1])["context"]["randomizer"].flag() == true,
+          "the unnumbered event stays on its randomizer list");
+}
+
+// Counters stay cumulative across worlds. The server sees the live list
+// when each batch is sent, independently of any unlock still in flight.
+void mixed_world_counters() {
+    OnlineAchievementConfig config;
+    config.room_interval = 0;
+    config.stats_interval = 1;
+    Harness h(config);
+    h.sync->pass(0);
+    const auto step = room_step(0, false);
+    h.sync->observe(step, std::vector{kill(1)}, AchievementGate::open, true, 1, 1);
+    h.sync->pass(1);
+    auto posts = h.take("/stats");
+    check(posts.size() == 1 && body(posts[0])["context"]["randomizer"].flag() == true &&
+              body(posts[0])["deltas"]["enemies_defeated"].i64() == 1, "guest counters in a randomizer world");
+    h.reply(posts[0].id, 200, R"({"totals":{},"unlocked":[]})");
+    h.sync->observe(step, std::vector{kill(2)}, AchievementGate::open, false, 2, 2);
+    h.sync->pass(2);
+    posts = h.take("/stats");
+    check(posts.size() == 1 && body(posts[0])["context"]["randomizer"].flag() == false &&
+              body(posts[0])["deltas"]["enemies_defeated"].i64() == 1 && h.sync->tracker().profile().stat("kills") == 2,
+          "the standard world reports only the new kill against the same account total");
+}
+
 // 0.3.2's file: four fields, box 1's; its unsent counters too.
 void files_of_030() {
     const Folder folder;
@@ -256,6 +344,9 @@ void special_numemon() {
 int main() {
     try {
         reports_name_their_character();
+        mixed_world_retries();
+        pending_lists();
+        mixed_world_counters();
         files_of_030();
         box_one_goes_on();
         in_game_times();

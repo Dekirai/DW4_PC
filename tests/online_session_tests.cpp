@@ -7,6 +7,7 @@
 // RESUME, the barrier timeout of a solo group, the 1 -> 2 pads and the room
 // story (STORY / STORY_ACK, the barrier merge, the dropped set).
 #include "online_fake_hub.hpp"
+#include "online/live_look.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1933,6 +1934,48 @@ fake::Client& run_prompt(World& world, bool gate, bool ask = true) {
     return c;
 }
 
+// The same LOOK_OF and MEMBER_INFO drive the arrival list and the open
+// player card. A change of appearance cannot move the cursor or accept a row.
+void live_member_looks() {
+    for (bool gate : {false, true}) {
+        World world;
+        auto& c = run_prompt(world, gate);
+        auto& s = *c.session;
+        auto row = s.prompt()->rows.front();
+        const auto info = [&](std::uint8_t flags) {
+            world.hub.send(2, w::Type::member_info, w::encode(w::MemberInfo{row.host, row.host_name, 5, flags}), world.now);
+        };
+        const auto show = [&](std::uint32_t bits) {
+            world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{row.host, bits}), world.now);
+            world.run(.1);
+        };
+        const auto card = [&](bool others) { return look::card_style(s, row.host, row.host_name, others); };
+        info(w::MemberInfo::friend_);
+        show(0x53u);
+        check(look::host_style(s, row, true) == card(true) && look::name_ink(card(true)) == 0x6EB4FFFFu &&
+                  look::marks(card(true)) == 2, "the host and card show a friend's blue name, star and R");
+        check(look::host_style(s, row, false) == card(false) && !look::symbol(card(false)) &&
+                  (card(false) & look::randomizer) && look::name_ink(card(false)) == 0x6EB4FFFFu,
+              "hiding looks keeps the friend colour and R on both screens");
+        check(!look::card_style(s, row.host, "another", true), "a reused id cannot dress a different player's old card");
+        row.state = w::RowState::host_away;
+        check(look::host_style(s, row, true) == card(false), "a reconnecting host has no decoration");
+        row.state = w::RowState::joinable;
+        info(w::MemberInfo::friend_ | w::MemberInfo::party);
+        show(1);
+        check(look::host_style(s, row, true) == card(true) && look::name_ink(card(true)) == 0x7DE67DFFu &&
+                  look::marks(card(true)) == 1, "an expired look keeps the party's green and R");
+        row.relation = w::OptionRow::friends_in;
+        info(0);
+        show(0x14u);
+        check(look::host_style(s, row, true) == card(true) && look::symbol(card(true)) == 2 &&
+                  look::name_ink(card(true)) == 0x60C0A8FFu && !(card(true) & look::randomizer),
+              "a friend in the instance and its world rules do not change the host's own renewed look");
+        check(s.prompt() && s.prompt()->step == 0 && s.prompt()->cursor == 0 && world.hub.choices.empty(),
+              "look updates leave the open prompt alone");
+    }
+}
+
 void run_consent_arrival() {
     constexpr auto a = dw4::pad_button::a, b = dw4::pad_button::b, down = dw4::pad_button::down;
     for (bool gate : {false, true}) {
@@ -2866,7 +2909,7 @@ int value(const std::map<std::int32_t, std::uint8_t>& values, std::int32_t key) 
 // with B's own story (the hub's room story: flag 20, key 1) by the replace.
 // `level`: the level cap of its BARRIER_OKs, for a player of `own_level`.
 fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::function<void(SessionConfig&)>& tweak = {},
-                            const dw4::engine::GuestLevel& level = {}, int own_level = 3) {
+                            const dw4::engine::GuestLevel& level = {}, int own_level = 3, w::Settings settings = {}) {
     dw4::engine::RoomStory host;
     host.flags[19] = 1;
     host.folder[4] = 1;
@@ -2875,13 +2918,14 @@ fake::Client& guest_of_nine(World& world, std::uint32_t id = 2, const std::funct
     world.hub.room_story.flags[20] = 1;
     world.hub.room_story.folder[1] = 1;
     world.hub.room_story.revision = 3;
-    world.hub.shape_ok = [host, level](std::uint32_t member, w::BarrierOk& ok) {
+    world.hub.shape_ok = [host, level, settings](std::uint32_t member, w::BarrierOk& ok) {
         if (ok.decision == w::Decision::dissolve) {
             ok.owner = member;
             ok.story_mode = w::StoryMode::replace;
             return;
         }
         ok.guest_level = level;
+        ok.settings = settings;
         ok.wid = 7;
         ok.host = 9;
         ok.owner = 9;
@@ -3563,17 +3607,20 @@ void restart_at_home() {
 // replace, no own settings); a guest's way home is the DISSOLVE the relay
 // would give: the own settings and the own story in place of the host's.
 void fallback_in_world() {
+    const w::Settings full{1, 1, 0, 1, {4242, 2, 25}};
     {
         World world;
         world.hub.co_arrival_hold = 0.3;
         world.hub.suggested_delay = 6;
-        auto& b = guest_of_nine(world);
+        auto& b = guest_of_nine(world, 2, {}, {}, 3, full);
+        check(b.session->mixed_world(), "normal guest in a Full world");
         world.hub.answer_barriers = false;
         b.engine.own_settings_set_back = false;
         const int replaces = b.engine.story_replaces;
         b.input = press_in({{"stag0101", b.session->tick() + 30}}, fake::kExitButton);
         check(world.run_until(5, [&] { return b.session->mode() == Mode::parked; }), "B parked at its field exit");
         check(world.run_until(10, [&] { return b.engine.stage() == "stag0102" && b.session->mode() == Mode::solo; }), "B's own NEW after the timeout");
+        check(b.session->mixed_world() && b.engine.last_barrier_settings == full, "local NEW keeps the host's Full rules and seed");
         check(b.session->wid() == 7 && b.session->host() == 9 && b.session->in_instance() && !b.session->is_host() &&
                   b.session->visit_owner() == std::make_pair(std::uint32_t(9), std::uint8_t(1)) && !b.session->holds_own_story(),
               "still a guest in 9's instance");
@@ -3586,13 +3633,15 @@ void fallback_in_world() {
         World world;
         world.hub.co_arrival_hold = 0.3;
         world.hub.suggested_delay = 6;
-        auto& b = guest_of_nine(world);
+        auto& b = guest_of_nine(world, 2, {}, {}, 3, full);
+        check(b.session->mixed_world(), "normal guest in a Full world");
         world.hub.answer_barriers = false;
         b.engine.own_settings_set_back = false;
         const int replaces = b.engine.story_replaces;
         b.engine.home(b.session->present()); // (the gate disc: a departure into stagML11)
         check(world.run_until(5, [&] { return b.session->mode() == Mode::parked; }), "B parked at its barrier home");
         check(world.run_until(10, [&] { return b.engine.stage() == "stagml11" && b.session->mode() == Mode::solo; }), "B home after the timeout");
+        check(!b.session->mixed_world() && !b.engine.last_barrier_settings.run.active(), "timeout home leaves the host rules behind");
         check(b.session->wid() == 0 && b.session->host() == 0 && b.session->holds_own_story(), "home, on the own story");
         check(b.engine.story_replaces == replaces + 1 && b.engine.own_settings_set_back && value(b.engine.story.flags, 19) == 0 &&
                   value(b.engine.story.flags, 20) == 1 && value(b.engine.story.folder, 4) == 0,
@@ -7067,6 +7116,7 @@ int main(int argc, char** argv) {
         std::cout << "world: the members in the slots (name tags)\n";
         slot_names();
         std::cout << "world: consent to Randomizer rules\n";
+        live_member_looks();
         run_consent_arrival();
         run_consent_refresh();
         run_consent_follow();

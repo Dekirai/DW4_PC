@@ -33,7 +33,7 @@ bool is_clear(std::string_view code) { return code == "clear_normal" || code == 
 } // namespace
 
 OnlineAchievements::OnlineAchievements(std::unique_ptr<api::RequestQueue> queue, OnlineAchievementConfig config)
-    : queue_(std::move(queue)), config_(std::move(config)), owner_(config_.owner_hint) {
+    : queue_(std::move(queue)), config_(std::move(config)), owner_(config_.owner_hint), randomizer_(config_.randomizer) {
     if (!config_.profile_file.empty())
         if (auto profile = AchievementProfile::load(config_.profile_file)) tracker_ = AchievementTracker(std::move(*profile));
     load_pending();
@@ -66,7 +66,7 @@ api::ReportContext OnlineAchievements::report_context() const {
     c.room_code = config_.room_code;
     c.players = std::clamp(instance_players_, 1, 4);
     c.room_players = std::clamp(std::max(room_members_, instance_players_), 1, 10);
-    c.randomizer = config_.randomizer;
+    c.randomizer = randomizer_;
     c.cheats = cheats_;
     c.rebalanced = rebalanced_;
     c.difficulty = difficulty_;
@@ -91,6 +91,7 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     for (const auto& p : step.players) joined += p.joined ? 1 : 0;
     instance_players_ = std::max(1, joined);
     difficulty_ = step.difficulty;
+    randomizer_ = randomizer; // live rules include a guest's own run and the host's world
     const auto bosses = tracker_.profile().stat("bosses");
     auto unlocks = tracker_.observe(step, events, gate, randomizer, now_unix);
     if (tracker_.profile().stat("bosses") > bosses) next_stats_ = now; // (while this machine still is where the boss fell)
@@ -103,6 +104,7 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
         Pending p;
         p.code = unlock.def->id;
         p.character = config_.character;
+        p.randomizer = unlock.randomizer;
         p.evidence.stage = step.stage;
         if (p.code == "lowlevel_apocalymon") p.evidence.level = me.level;
         // The story character's in-game time: speed goals, and the owner's clears for the speedrun boards (a guest's
@@ -130,7 +132,9 @@ void OnlineAchievements::submit_unlocks(double now) {
             ++it;
             continue;
         }
-        const auto id = queue_->submit(api::unlock_request(it->code, report_context(), it->evidence, it->character));
+        auto context = report_context();
+        context.randomizer = it->randomizer;
+        const auto id = queue_->submit(api::unlock_request(it->code, context, it->evidence, it->character));
         unlocks_in_flight_[id] = std::move(*it);
         it = pending_.erase(it);
     }
@@ -314,8 +318,12 @@ void OnlineAchievements::load_pending() {
         if (!(fields >> kind >> code >> igt >> level >> stage) || kind != "unlock") continue;
         const auto* online = find_achievement_online(code);
         if (!online || online->kind != AchievementOnlineKind::event || pending_.size() >= 256) continue;
-        fields >> character; // (0.3.2 wrote four fields: box 1's)
+        // 0.3.2 omitted the character (box 1). 0.4.0 had numbered characters
+        // but no online randomizer. Both forms remain valid without a suffix.
+        std::string list;
+        fields >> character >> list;
         Pending p;
+        p.randomizer = list == "randomizer";
         p.code = code;
         p.character = std::max<std::int64_t>(0, character);
         if (igt >= 0) p.evidence.igt_ms = igt;
@@ -337,7 +345,8 @@ bool OnlineAchievements::save_pending() const {
     auto line = [&](const Pending& p) {
         out << "unlock " << p.code << ' ' << p.evidence.igt_ms.value_or(-1) << ' ' << p.evidence.level.value_or(-1) << ' '
             << (p.evidence.stage.empty() ? std::string("-") : p.evidence.stage);
-        if (p.character) out << ' ' << p.character;
+        if (p.character || p.randomizer) out << ' ' << p.character;
+        if (p.randomizer) out << " randomizer";
         out << '\n';
     };
     for (const auto& p : pending_) line(p);

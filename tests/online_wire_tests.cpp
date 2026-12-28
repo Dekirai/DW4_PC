@@ -186,6 +186,11 @@ void form_permissions() {
     check(w::encode(welcome) == hello && w::decode_welcome(hello).flags == w::Welcome::kuzuhamon,
           "WELCOME can grant a form independently of equipment and staff");
 
+    for (const int box : {0, 5, 255}) {
+        auto wrong = welcome;
+        wrong.box = std::uint8_t(box);
+        check(throws([&] { (void)w::decode_welcome(w::encode(wrong)); }), "WELCOME requires an actual character box");
+    }
     welcome.run = {4242, 2, 281};
     check(w::decode_welcome(w::encode(welcome)).run == welcome.run, "WELCOME grants a personal Full run");
     welcome.run = welcome.run.world();

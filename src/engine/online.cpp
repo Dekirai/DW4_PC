@@ -268,6 +268,8 @@ const std::vector<std::string_view>& online_presentation_env() {
         // round I1a: the automatic choice of the scenarios (DW4_ONLINE_DEV builds only, online_run.cpp: first = the
         // relay's automatic join, new = a new instance; the relay decides, the simulation is the same)
         "DW4_ONLINE_AUTOCHOICE",
+        // Scripted answers to the host rules question, next to autochoice in the development client.
+        "DW4_ONLINE_TEST_RULES",
         // round I1a's counter-proof of W1 and W30: the replace switched off (DW4_ONLINE_DEV builds only, engine_adapter.cpp:
         // it is the point of the test)
         "DW4_ONLINE_TEST_NO_REPLACE",

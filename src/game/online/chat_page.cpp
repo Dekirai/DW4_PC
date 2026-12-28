@@ -58,6 +58,12 @@ std::vector<PageLine> page_lines(const Log& log, const PageFilter& filter) {
         }
         p.card = card_line(line);
         if (p.card) {
+            // The card opens in this frame, before the next live refresh.
+            // CHAT and MEMBER_INFO assign different bits to the same relations.
+            const auto flags = std::uint8_t(((line.flags & w::Chat::party) ? w::MemberInfo::party : 0) |
+                                            ((line.flags & w::Chat::friend_) ? w::MemberInfo::friend_ : 0) |
+                                            ((line.flags & w::Chat::staff) ? w::MemberInfo::staff : 0));
+            p.style = look::member_style(p.style, false, filter.other_looks, flags);
             p.sender = line.sender;
             p.sender_name = line.sender_name;
         }

@@ -1160,7 +1160,7 @@ bool Session::check_kuzuhamon_grant(bool granted) {
 void Session::on_welcome(const w::Welcome& m, double now) {
     // (0.4.0: before anything of this WELCOME counts. The box is part of the own story's key, so with another one the own
     // story and the stage would go to another character's.)
-    if (m.box && m.box != config_.box) {
+    if (m.box != config_.box) {
         log("WELCOME: box %u, but this session entered box %u: closed", unsigned(m.box), unsigned(config_.box));
         if (transport_) transport_->close();
         transport_.reset();
@@ -1321,6 +1321,7 @@ void Session::go_on_unresumed(const Unresumed u, double now) {
         alone_pending_ = std::uint8_t(alone_pending_ | others); // (go_alone's may still wait for their step)
         present_ = std::uint8_t(1u << slot_);
         wid_ = 0;
+        visit_settings_ = config_.own_settings;
         host_ = 0;
     } else {
         // Removed meanwhile: this engine plays on alone until its next
@@ -1461,7 +1462,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
         level_arrival_.reset();
         level_told_ = level_passed_ = false;
     }
-    mixed_world_ = ok.wid && ok.settings.run.active();
+    visit_settings_ = ok.wid ? ok.settings : config_.own_settings;
     wid_ = ok.wid;
     host_ = ok.wid ? ok.host : 0;
     if (ok.decision == w::Decision::dissolve || ok.wid == 0) {
@@ -1553,7 +1554,7 @@ void Session::arrival_toast() {
     const auto arrival = *arrival_pending_;
     arrival_pending_.reset();
     const std::string host = host_name();
-    if (!is_host() && config_.character_run.active() && !mixed_world_) {
+    if (!is_host() && config_.character_run.active() && !mixed_world()) {
         const std::string line = host + " plays the normal game. Your Randomizer settings rest here.";
         chat_system(line, now_);
         trace("%s", line.c_str());
@@ -2585,6 +2586,7 @@ void Session::barrier_fallback(double now) {
     ok.stage = barrier_stage_;
     ok.own_slot = 0;
     ok.kuzuhamon = std::uint8_t(own_kuzuhamon_);
+    ok.settings = config_.own_settings;
     ok.slot_map = {-1, -1, -1, -1};
     ok.slot_map[std::size_t(slot_)] = 0;
     ok.mode = w::Mode::solo;
@@ -2605,6 +2607,7 @@ void Session::barrier_fallback(double now) {
         if (wid_ != 0) {
             ok.wid = wid_;
             ok.host = host_;
+            ok.settings = visit_settings_;
             if (instance_ && instance_->wid == wid_) ok.visibility = instance_->visibility;
         }
     }

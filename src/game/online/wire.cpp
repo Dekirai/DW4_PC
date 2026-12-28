@@ -1237,7 +1237,7 @@ Welcome decode_welcome(std::span<const std::uint8_t> b) {
     m.box = r.u8();
     m.run = read_run(r, true);
     r.end();
-    if (m.slot > 3 || std::uint8_t(m.mode) > 2) throw WireError("bad welcome");
+    if (m.slot > 3 || std::uint8_t(m.mode) > 2 || m.box < 1 || m.box > 4) throw WireError("bad welcome");
     return m;
 }
 
