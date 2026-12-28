@@ -25,6 +25,8 @@ Everyone in a LAN game needs 0.5.0. Your existing online characters keep playing
   type. Auto Equip also picks a Core and Board and fills free Mod slots. It leaves the bank alone.
 
 ## Changed
+* Undead Yard counts the team's kills online. Everyone who took the quest on the same difficulty can
+  turn it in at their own Digi-Elf. The usual score and time requirements still apply.
 * With the new fight rules, you can open, close and switch the disk and technique panels during recovery.
   The next use still has to wait. Press again when ready.
 * Item names have the full line again in the Device Folder, bank, shops and on the ground. The selected

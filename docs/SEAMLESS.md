@@ -4196,8 +4196,15 @@ the host's count. When the engine reads them:
   quest, and \<name> is not at the same point of it; you play this stage on your
   own."
 - At home the member's own story returns, its own quest state included.
-- Helping in a quest without progressing the own story is a later mode: not
-  built.
+- Undead Yard (0.5.0): the instance records kills by slot in COUNTER 3 to
+  6. At DISSOLVE into stagML11 the engine folds those into slot 0 for each
+  eligible character. The original treasure02.lua sees only joined slots
+  and decides the reward at the Digi-Elf. The member must have taken the
+  quest on the same difficulty. Following into a visit without taking it
+  does not grant the host's quest. The link keeps the own board alongside
+  the own dungeon until the return, across the host's snapshot. A pending
+  hand-in and an unrelated quest stay with their owner. A wipe still ends
+  the participating member's quest. Other board quests keep their rules.
 
 #### 19.8.9 Rewards, quest boards, achievements, uploads
 

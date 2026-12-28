@@ -1075,6 +1075,25 @@ void Engine::apply_barrier() {
     case Decision::dissolve: {
         const int own = std::clamp(b.own_slot, 0, 3);
         const PersonalSession personal = personal_session(own);
+        // Undead Yard records the killer's slot (COUNTER 3..6). In ML11
+        // treasure02.lua adds only joined slots, and after DISSOLVE each
+        // participant is alone in slot 0. Keep the whole floor's work,
+        // including kills by members who left. The script still decides
+        // the time, score, form and repeat reward for this character.
+        if (stage_name_.starts_with("dngq2b") && pending_stage_ == "stagml11" && flag_on(377) &&
+            flag_on(385) && counter(kDungeonCounter) == kQuestDungeons + 2) {
+            std::int64_t kills = 0;
+            for (int s = 0; s < 4; ++s) {
+                const auto n = counter(3 + s);
+                if (n < 0) {
+                    kills = 0;
+                    break;
+                }
+                kills += n;
+            }
+            counters_[3] = kills <= INT32_MAX ? std::int32_t(kills) : 0;
+            for (int s = 1; s < 4; ++s) counters_[3 + s] = 0;
+        }
         for (int s = 0; s < 4; ++s)
             if (s != own) {
                 sys->players[std::size_t(s)] = GameSystem::PlayerSlot{};

@@ -1276,6 +1276,37 @@ void dungeon_of_the_own_world() {
         check(m.holds({102, {}}), "dungeon: a guest who enters a later floor first starts that dungeon");
     }
     {
+        // Following into another world must not lose a pending
+        // Undead Yard run, even across a second replacement snapshot.
+        Member m;
+        for (const int flag : {377, 409}) m.engine.flags()[flag] = 1;
+        m.set(started);
+        visit(m, "stag0201", 7);
+        for (const int flag : {377, 409}) m.engine.flags().erase(flag);
+        m.set(beaten);
+        visit(m, "stag0101", 9);
+        home(m);
+        check(m.engine.session_context_hash() == 4 && m.engine.flag_on(409) && m.holds(started),
+              "yard: the guest's pending quest survives an unrelated visit");
+    }
+    {
+        // A member already back at the Digi-Elf can help without
+        // replacing its unclaimed result, even in the same dungeon.
+        Member m;
+        home(m);
+        for (const int flag : {377, 385, 409}) m.engine.flags()[flag] = 1;
+        m.engine.counters()[3] = 278;
+        m.set({902, {{105, 1}}});
+        visit(m, "dngq2b2e", 7);
+        m.set({902, {{108, 1}}});
+        m.engine.counters()[3] = 179;
+        m.engine.counters()[4] = 100;
+        home(m);
+        check(m.engine.session_context_hash() == 5 && m.engine.counter(3) == 278 && m.engine.counter(4) == 0 &&
+                  m.holds({902, {{105, 1}}}),
+              "yard: helping cannot replace an outstanding result or its dungeon");
+    }
+    {
         // A board quest comes home with its member, and its dungeon with it:
         // the game over of quests 2 and 6 asks COUNTER 2 whether it ends the quest.
         Member m;
@@ -4669,6 +4700,144 @@ void own_weapon_rows(const std::filesystem::path& data) {
               << " equal tick states\n";
 }
 
+// Undead Yard: the original reward script totals only *joined* players.
+// Run the real dungeon opening, supply the kill split at the exit and talk
+// to the actual Digi-Elf through hit_n_digilfm.lua in the private lobby.
+void undead_yard(const std::filesystem::path& data) {
+    namespace o = dw4::game::online;
+    namespace w = o::wire;
+    const auto run = [&](int own, int count, std::array<int, 4> kills, int difficulty, int time, bool unlock,
+                         bool took = true, bool different = false, bool wipe = false) {
+        const std::string what = "yard: slot " + std::to_string(own) + " of " + std::to_string(count) +
+                                 ", time " + std::to_string(time) + ", kills " + std::to_string(kills[0]) + ": ";
+        auto holder = std::make_unique<Engine>(data);
+        auto& e = *holder;
+        auto& sys = *e.get<GameSystem>();
+        CardSetting none;
+        none.mode = CardSetting::Mode::none;
+        e.set_card_setting(0, none);
+        e.set_card_setting(1, none);
+        if (auto* sound = e.get<SoundManager>()) (void)sound->missing_cues(e, {});
+        sys.direct_start = true;
+        sys.ninzu = count;
+        for (int s = 0; s < count; ++s) {
+            auto& p = sys.players[std::size_t(s)];
+            p.joined = true;
+            p.digimon = "p_agumon";
+        }
+        o::EngineHooks hooks;
+        hooks.engine = [&]() -> Engine& { return e; };
+        o::RoomSettings settings;
+        sys.difficulty = settings.difficulty = different ? 1 : difficulty;
+        o::GameEngineLink link(hooks, settings);
+        link.start_online(own, std::uint8_t((1 << count) - 1));
+        e.set_pad_input_enabled(true);
+        e.flags()[90] = e.flags()[409] = e.flags()[424] = 1;
+        // A helper was still doing another quest at home.
+        e.flags()[took ? 377 : 378] = 1;
+        if (!took) {
+            e.counters()[3] = 13;
+            sys.flag_folder[11] = 1;
+        }
+        if (different) e.counters()[2] = 902;
+        RoomStory home;
+        home.flags[90] = 1;
+        const auto enter = [&](const char* stage, bool back) {
+            w::BarrierOk ok;
+            ok.decision = back ? w::Decision::dissolve : w::Decision::new_instance;
+            ok.mode = back ? w::Mode::hub : w::Mode::sealed;
+            ok.wid = back ? 0 : 7;
+            ok.own_slot = std::uint8_t(back ? 0 : own);
+            if (back) {
+                ok.slot_map[std::size_t(own)] = 0;
+            } else {
+                for (int s = 0; s < count; ++s) ok.slot_map[std::size_t(s)] = std::int8_t(s);
+            }
+            ok.story_mode = own && (back || e.stage_name().empty()) ? w::StoryMode::replace : w::StoryMode::merge;
+            ok.story = story::encode_story(home);
+            ok.settings.difficulty = std::uint8_t(back ? settings.difficulty : difficulty);
+            e.request_stage(stage);
+            link.set_barrier(ok);
+        };
+        std::array<PadSample, 4> pads{};
+        pads[0].connected = true;
+        const auto step = [&](int f) {
+            pads[0].buttons = f % 16 == 3 ? dw4::pad_button::a : 0;
+            e.step(pads);
+            if (!e.held()) e.traverse_scene();
+        };
+        enter("dngq2b1e", false);
+        // A FOLLOW join gets the host's session flags from its snapshot.
+        e.flags().erase(378);
+        e.counters()[2] = 0; // the host's fresh first floor, not the visitor's old dungeon
+        e.flags()[377] = 1;
+        sys.flag_folder.erase(11);
+        for (int f = 0; f < 2500; ++f) {
+            step(f);
+            if (e.stage_active() && e.flag_on(385) && e.counter(0) > 0 && !e.demo().running()) break;
+        }
+        check(e.counter(2) == 902 && e.session_context_hash() == 5 && sys.difficulty == difficulty, what + "quest started");
+        // The second floor keeps the first one's score. An ordinary
+        // change of floor must leave the per-slot counts alone.
+        if (count == 4 || difficulty) {
+            e.counters()[3] = 15;
+            e.counters()[4] = 27;
+            const char* next = difficulty ? "dngq2b2h" : "dngq2b2e";
+            enter(next, false);
+            for (int f = 0; f < 2500 && (e.barrier_set() || !e.stage_active() || e.demo().running()); ++f) step(f);
+            check(e.stage_name() == next && e.counter(3) == 15 && e.counter(4) == 27, what + "second floor");
+        }
+        e.counters()[0] = time;
+        for (int s = 0; s < 4; ++s) e.counters()[3 + s] = kills[std::size_t(s)];
+        if (wipe) {
+            for (const int f : {377, 385, 409, 424, 571}) e.flags().erase(f);
+            e.counters()[2] = 0;
+        }
+        if (different) e.flags()[105] = 1;
+        enter("stagml11", true);
+        for (int f = 0; f < 2500 && (e.barrier_set() || !e.stage_active() || !e.has_script("treasure02.lua") || e.demo().running()); ++f)
+            step(f);
+        check(!e.barrier_set() && e.has_script("treasure02.lua") && e.online().present == 1, what + "private lobby");
+        if (!took || different || wipe) {
+            check(!e.flag_on(385) && e.flag_on(377) == (took && !wipe), what + "no borrowed completion");
+            if (!took)
+                check(e.flag_on(378) && e.counter(3) == 13 && sys.flag_folder[11] == 1, what + "own quest restored");
+            if (wipe) check(e.counter(3) == kills[0], what + "no credit on a wipe");
+            if (different) check(e.counter(2) == 902 && !e.flag_on(105), what + "no borrowed dungeon flags");
+            return;
+        }
+        auto& p = sys.players[0];
+        for (int i = 0; i < (difficulty ? 5 : 2); ++i) p.base_isuse[std::size_t(i)] = 1;
+        p.base_exp[0] = 200;
+        p.base_exp[1] = 2;
+        const std::size_t form = difficulty ? 7 : 6;
+        check(!p.base_isuse[form] && !e.flag_on(416), what + "unclaimed");
+        ModelScriptContext talk;
+        talk.category = "NPC";
+        talk.name = "n_digilfm";
+        talk.index = 2;
+        talk.shooter = 0;
+        talk.shooter_name = p.digimon;
+        e.push_model_context(talk);
+        const bool ran = e.run_script("hit_n_digilfm.lua");
+        e.pop_model_context();
+        for (int f = 0; f < 320; ++f) step(f);
+        check(ran && e.flag_on(416) && !e.flag_on(385), what + "turned in");
+        check(bool(p.base_isuse[form]) == unlock, what + "personal reward from the team score");
+    };
+    run(0, 1, {279}, 0, 800, true);
+    run(0, 2, {159, 120}, 0, 800, true);
+    run(1, 2, {159, 120}, 0, 800, true);
+    run(3, 4, {50, 80, 74, 75}, 0, 800, true);
+    run(0, 2, {159, 119}, 0, 800, false);
+    run(0, 2, {150, 152}, 1, 600, true);
+    run(1, 2, {150, 152}, 1, 600, true);
+    run(1, 2, {150, 152}, 1, 599, false);
+    run(1, 2, {279, 0}, 0, 800, false, false);
+    run(1, 2, {159, 120}, 0, 800, false, true, true);
+    run(0, 2, {159, 120}, 0, 800, false, true, false, true);
+}
+
 void data_scenarios(const std::filesystem::path& data) {
     // Development shortcuts for the travel gate, travel JOINs, defeat in START
     // and the weapon rows of two members.
@@ -4689,6 +4858,9 @@ void data_scenarios(const std::filesystem::path& data) {
     } else if (only && std::string_view(only) == "cave") {
         own_cave_after_a_visit(data);
         return;
+    } else if (only && std::string_view(only) == "yard") {
+        undead_yard(data);
+        return;
     } else if (only && std::string_view(only) == "rows") {
         own_weapon_rows(data);
         return;
@@ -4698,6 +4870,7 @@ void data_scenarios(const std::filesystem::path& data) {
     solo_status_yields(data);
     defeat_in_status(data);
     own_weapon_rows(data);
+    undead_yard(data);
     home_with_data(data);
     own_cave_after_a_visit(data);
     cross_stage_restore(data);

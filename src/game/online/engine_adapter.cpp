@@ -440,6 +440,31 @@ void GameEngineLink::set_fork_sides(std::span<const wire::Fork> forks) {
 #endif
 }
 
+// SEAMLESS 3.7. Keep this on the local link, never in the shared
+// snapshot. Capture it only on leaving the own world, not on a hop
+// between two hosts. COUNTER 2 travels in own_dungeon_.
+GameEngineLink::Board::Board(engine::Engine& e) {
+    awaiting_reward = e.flag_on(385) && engine::Engine::hub_stage(e.stage_name());
+    for (const int f : engine::session_value_tables().context_flags) flags[f] = e.flag_on(f);
+    for (const int f : {409, 424, 571}) flags[f] = e.flag_on(f);
+    for (const int c : {0, 3, 4, 5, 6}) counters[c] = e.counter(c);
+    if (const auto* sys = e.get<engine::GameSystem>())
+        if (const auto it = sys->flag_folder.find(11); it != sys->flag_folder.end()) item = it->second;
+}
+
+void GameEngineLink::Board::restore(engine::Engine& e) const {
+    for (const auto& [f, value] : flags) e.flags()[f] = value;
+    for (const auto& [c, value] : counters) e.counters()[c] = value;
+    // The visit's dungeon is not this quest's, even when both were in
+    // 902. DISSOLVE must take the member's saved dungeon and door flags,
+    // not fold the borrowed floor's score into a pending reward.
+    e.counters()[2] = 0;
+    if (auto* sys = e.get<engine::GameSystem>()) {
+        if (item) sys->flag_folder[11] = item;
+        else sys->flag_folder.erase(11);
+    }
+}
+
 void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) {
 #ifdef DW4_ONLINE_ENGINE_API
     engine::BarrierResult result;
@@ -507,13 +532,29 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     // load a join keeps as its fallback).
     auto& engine = e();
     if (ok.decision == wire::Decision::dissolve) {
+        // The visit's quest flags come from the host. A helper must not
+        // take those home or lose an unrelated quest. The score and timer
+        // are specific to the difficulty that was played. Check it before
+        // applying the member's own modes.
+        if (own_board_) {
+            const auto* sys = engine.get<engine::GameSystem>();
+            const bool took = own_board_->flags.at(377) && own_board_->flags.at(409);
+            // A wipe clears the flags while still on the quest floor.
+            const bool visited = engine.stage_name().starts_with("dngq2b") || engine.flag_on(377) || engine.flag_on(385);
+            if ((took || visited) && (!took || !visited || own_board_->awaiting_reward || !sys || sys->difficulty != settings_.difficulty))
+                own_board_->restore(engine);
+        }
+        own_board_.reset();
         apply_room_modes(settings_, engine);
         apply_room_cheats(settings_, engine.cheats());
         result.own_dungeon = std::exchange(own_dungeon_, std::nullopt);
     } else if (ok.story_mode == wire::StoryMode::replace && ok.wid != 0) {
         // (The own dungeon as the own settings: 3.7. From one host straight to
         // the next one the engine holds the first host's.)
-        if (!own_dungeon_) own_dungeon_ = engine.dungeon_state();
+        if (!own_dungeon_) {
+            own_dungeon_ = engine.dungeon_state();
+            own_board_.emplace(engine);
+        }
         const auto host = from_wire(ok.settings);
         apply_room_modes(host, engine);
         apply_room_cheats(host, engine.cheats());
@@ -681,6 +722,7 @@ bool GameEngineLink::after_live_step() {
     // gameStart.lua runs a few steps later, once the card worker is gone.)
     engine.apply_room_story(*room_story_);
     own_dungeon_.reset();
+    own_board_.reset();
     // Round I1a (19.8.7): the original difficulty dialog's choice stays and
     // is the own difficulty from here; the camera and light mode are the own
     // Online > Settings.

@@ -26,6 +26,7 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <optional>
 
 namespace dw4::game::online {
@@ -183,6 +184,17 @@ private:
     bool restored_ = false; // the engine came from a restore since its construction: the snapshot's cheats stay (M1)
     std::optional<int> forced_difficulty_;
     std::optional<engine::RoomStory> room_story_;
+    // A guest following a party can join a quest without having taken it.
+    // Like the own dungeon, the local board must survive snapshot restores.
+    struct Board {
+        std::map<int, std::uint8_t> flags;
+        std::map<int, std::int32_t> counters;
+        std::uint8_t item{};
+        bool awaiting_reward{};
+        explicit Board(engine::Engine& engine);
+        void restore(engine::Engine& engine) const;
+    };
+    std::optional<Board> own_board_;
     std::optional<engine::DungeonState> own_dungeon_; // a guest's own last dungeon, until it is home again (SEAMLESS.md 3.7)
     bool replay_ = false;
     int own_slot_ = 0;
