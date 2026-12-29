@@ -209,6 +209,8 @@ public:
     bool connect(double now, std::string& error);
     // Every loop pass: network, catch-up, reconnects, the character's uploads.
     void pass(double now);
+    // Own confirmed anomalies only. Never participates in saving or simulation.
+    void report_integrity(int kind, std::int64_t expected, std::int64_t observed);
     // After every live step (instead of link().after_live_step()): the room's
     // modes and story at game_started (the session's confirmed room story,
     // handed to the link on the step that set game_started, SEAMLESS.md 8.5),
@@ -285,6 +287,8 @@ public:
 
 private:
     void dispatch(std::uint64_t id, const online::HttpResponse& response, double now);
+    online::api::IntegrityReports::Source integrity_source() const;
+    void send_integrity();
     // The Game Start with the confirmed story (or the hold without one).
     void begin_game(double now);
     std::optional<engine::RoomStory> story_for_start(double now);
@@ -297,6 +301,10 @@ private:
 
     std::unique_ptr<online::HttpWorker> http_;
     std::unique_ptr<online::HttpWorker> unsent_http_; // send_other_boxes' own: a request that hangs holds up nothing else
+    std::unique_ptr<online::HttpWorker> integrity_http_; // only created on a report, separate from saves and tickets
+    online::api::IntegrityReports integrity_;
+    std::int64_t integrity_character_ = 0; // the server's binding at entry or a later reconnect
+    bool integrity_busy_ = false;
     OnlineRoom room_;
     std::uint64_t data_hash_ = 0;
     std::function<engine::Engine&()> engine_;

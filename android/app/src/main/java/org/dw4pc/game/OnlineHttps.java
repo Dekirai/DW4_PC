@@ -134,7 +134,8 @@ final class OnlineHttps {
      * One exchange. fields: NUL-terminated UTF-8 strings in this order: the
      * method, the URL (https only), the user agent, the bearer token ("":
      * none), "1" when pinned, the pins separated by ',', then header name and
-     * value pairs. body: the request body (may be empty).
+     * value pairs. body: the request body (may be empty). A bodyLimit of zero
+     * marks a best-effort notice. Do not follow redirects or read a response body.
      */
     static Result request(byte[] fields, byte[] body, int connectTimeoutMs, int readTimeoutMs, int bodyLimit) {
         final Result result = new Result();
@@ -168,6 +169,9 @@ final class OnlineHttps {
             }
             final HttpsURLConnection https = (HttpsURLConnection) url.openConnection();
             connection = https;
+            if (bodyLimit == 0) {
+                connection.setInstanceFollowRedirects(false);
+            }
             if (pinned) {
                 https.setSSLSocketFactory(pinnedFactory(pins));
                 https.setHostnameVerifier(PIN_NAMES);
@@ -224,6 +228,9 @@ final class OnlineHttps {
                 }
             }
             result.status = connection.getResponseCode();
+            if (bodyLimit == 0) {
+                return result;
+            }
             final InputStream in = result.status >= 400 ? connection.getErrorStream() : connection.getInputStream();
             if (in != null) {
                 try (InputStream stream = in) {

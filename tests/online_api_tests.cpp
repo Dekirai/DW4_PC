@@ -17,6 +17,7 @@
 #include <wincrypt.h>
 #endif
 
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -273,6 +274,64 @@ void api_calls() {
 #define DW4_EXPECTED_PINS ""
 #endif
 
+void integrity_reports() {
+    using Reports = api::IntegrityReports;
+    using namespace std::chrono_literals;
+    const Reports::Source home{1, 123, 0}, away{4, 9223372036854775807LL, 4294967295u};
+    const auto now = Reports::Clock::time_point{};
+    auto next = now;
+    Reports batch;
+    constexpr Reports::Source invalid_sources[] = {{0, 123, 1}, {5, 123, 1}, {1, 0, 1}, {1, -1, 1}};
+    for (auto invalid : invalid_sources) {
+        batch.add(invalid, 1, 35, 50);
+        check(!batch.pending(), "a notice needs a bound character and box");
+    }
+    batch.add(home, 0, 35, 50);
+    batch.add(home, 6, 35, 50);
+    batch.add(home, 1, 50, 50);
+    batch.add(home, 1, -4294967297LL, 50);
+    batch.add(home, 1, 35, 8589934591LL);
+    check(!batch.pending() && !batch.take(home, now, next) && next == now, "invalid notices spend no time slot");
+
+    batch.add(home, 1, 35, 50);
+    for (int i = 0; i < 300; ++i) batch.add(home, 1, 36, 51);
+    batch.add(home, 4, -4294967296LL, 8589934590LL);
+    for (int kind : {5, 2, 3}) batch.add(home, kind, 2, 3);
+    const auto request = batch.take(home, now, next);
+    check(request && request->method == "POST" && request->path == "/world/integrity" && request->authorized &&
+              request->best_effort && request->content_type == "application/json" && request->headers.empty() &&
+              !api::world_leave_request().best_effort, "notices use a dedicated authenticated POST with short deadlines");
+    const auto body = json::parse(request->body);
+    check(body && body->members.size() == 4 && (*body)["box"].i64() == 1 && (*body)["character"].i64() == 123 &&
+              (*body)["wid"].i64() == 0 && (*body)["signals"].items.size() == 5, "a home report uses the real zero world id");
+    const auto& signals = (*body)["signals"].items;
+    for (int i = 0; i < 5; ++i) {
+        const auto& s = signals[std::size_t(i)];
+        check(s.members.size() == 4 && s["kind"].i64() == i + 1 && s["expected"].i64() && s["observed"].i64() &&
+                  s["count"].i64() == (i == 0 ? 255 : 1), "one numeric sample per kind with a bounded count");
+    }
+    check(signals[0]["expected"].i64() == 35 && signals[0]["observed"].i64() == 50 &&
+              signals[3]["expected"].i64() == -4294967296LL && signals[3]["observed"].i64() == 8589934590LL,
+          "the first observation and both signed range limits survive");
+    check(next == now + 30s && !batch.pending() && !batch.take(home, next, next), "submission consumes the report without retries");
+
+    Reports later;
+    later.add(home, 3, 5, 10);
+    check(!later.take({1, 123, 1}, now + 1s, next) && !later.pending(), "discard old world even during cooldown");
+    later.add(home, 3, 5, 10);
+    check(!later.take({1, 124, 0}, now + 1s, next) && !later.pending(), "no carry-over to a different character");
+    later.add(home, 3, 5, 10);
+    later.add(away, 2, 7, 9);
+    check(!later.take(away, now + 29999ms, next) && later.pending(), "the same deadline applies after login");
+    check(!later.take(away, now + 30s, next, true) && later.pending(), "never queue behind an unfinished exchange");
+    const auto second = later.take(away, now + 30s, next);
+    check(second.has_value(), "next report allowed after thirty seconds");
+    const auto other = json::parse(second->body);
+    check(other && (*other)["box"].i64() == 4 && (*other)["character"].i64() == away.character &&
+              (*other)["wid"].u64() == away.wid && (*other)["signals"].items.size() == 1 &&
+              (*other)["signals"].items[0]["kind"].i64() == 2, "full precision and no stale hints from another source");
+}
+
 void endpoints() {
     const auto release = release_endpoint();
 #ifndef DW4_ONLINE_USE_DOMAIN
@@ -392,6 +451,7 @@ int main() {
         json_reader();
         settings();
         api_calls();
+        integrity_reports();
         endpoints();
         tokens();
         pins();

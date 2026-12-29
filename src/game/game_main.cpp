@@ -54,6 +54,7 @@
 #include "cloud_backup_panel.hpp"
 #include "online_ui.hpp"
 #include "online_prompt_ui.hpp"
+#include "online/integrity.hpp"
 #include "online/live_look.hpp"
 #include "online_ui_script.hpp"
 #include "console_glyphs.hpp"
@@ -1546,6 +1547,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (drop_pointers) drop_pointers();
         });
     dw4::game::RollbackDisplay rollback_display;
+    dw4::game::online::IntegrityWatch integrity;
     auto& engine = engine_home.replace(options.data);
     using dw4::game::EnginePlace;
     // Every later engine comes from here. The inspection camera (--debug-camera,
@@ -1553,6 +1555,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine; the free camera sets it again in the next pass.
     std::function<void()> end_inspection; // (set while the view lives)
     const auto new_engine = [&](EnginePlace place) {
+        integrity.reset();
         rollback_display.reset();
         engine_home.replace(options.data, place);
         if (end_inspection) end_inspection();
@@ -1918,6 +1921,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // engine starts again at the title in online mode with the room's
     // settings and an empty online card (round S1 keeps nothing online).
     std::unique_ptr<dw4::game::OnlineRun> online;
+    const auto integrity_sample = [&] {
+        return dw4::game::online::IntegritySample::read(engine, online->session(), engine_home.confirmed());
+    };
+    const auto check_integrity = [&] {
+        if (!online || !integrity.armed()) return;
+        integrity.check(integrity_sample(), [&](int kind, std::int64_t expected, std::int64_t observed) {
+            online->report_integrity(kind, expected, observed);
+        });
+    };
     auto gear_enabled = [&] { return !online && use_card_gear(); };
     // The player's own choices (settings.ini, the F1 menu, --loading, a
     // save's randomizer bond) into the running engine: offline only. In an
@@ -1952,6 +1964,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // first (they need the room membership), then the online character's
     // automatic save, BYE and the REST leave (OnlineRun::leave).
     auto leave_room = [&] {
+        check_integrity();
         if (online_achievements) online_achievements->flush(steady_seconds(), 2.0);
         online->leave();
     };
@@ -4767,6 +4780,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     else std::printf("online: back (%s)\n", idle.last() ? dw4::game::idle_input_name(*idle.last()) : "start");
                     std::fflush(stdout);
                 }
+                // The preceding picture is restored by now, even on a pass
+                // with no live steps. Poll itself can replace the whole state.
+                check_integrity();
                 online->pass(steady_seconds());
                 // (A join's state or a catch-up's ticks came with this pass: one
                 // commit for all of them, docs/ROLLBACK_D1.md.)
@@ -4774,6 +4790,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     rollback_display.reset();
                     engine_home.commit();
                 }
+                integrity.begin(integrity_sample());
                 {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
                     // and Backspace (read every pass, so a press held when it opens is no answer). JT4: the loading
@@ -4848,6 +4865,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (online) {
                     online->session().after_step(out.now);
                     online->after_live_step(out.now);
+                    // Track every confirmed tick, including a short-lived
+                    // deduction in a batch of several steps per display pass.
+                    integrity.begin(integrity_sample());
                 }
             };
             const auto publish_step = [&](dw4::game::StepOutputs& out, bool travel, const auto& step_run) {
@@ -5580,6 +5600,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         online->session().sample_pass(pads[0], steady_seconds());
                         sampled = true;
                     }
+                    // This tick's membership and staff events can already
+                    // change the player's values before Engine::step.
+                    check_integrity();
                     pads = online->session().before_step(pads[0], steady_seconds());
                 }
                 if (!pad_replay.empty())

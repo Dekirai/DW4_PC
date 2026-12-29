@@ -128,6 +128,39 @@ HttpRequest world_ticket_request(int protocol, std::uint64_t data_hash, const st
     return post("/world/ticket", entry_body(box, character, protocol, data_hash, client_version));
 }
 HttpRequest world_leave_request() { return post("/world/leave", ""); }
+
+void IntegrityReports::add(Source source, int kind, std::int64_t expected, std::int64_t observed) {
+    if (source != source_) *this = {};
+    constexpr auto valid = [](std::int64_t n) { return n >= -4294967296LL && n <= 8589934590LL; };
+    if (source.box < 1 || source.box > 4 || source.character <= 0 || kind < 1 || kind > int(signals_.size()) ||
+        !valid(expected) || !valid(observed) || expected == observed)
+        return;
+    source_ = source;
+    auto& signal = signals_[std::size_t(kind - 1)];
+    if (!signal.count) signal = {expected, observed, 1};
+    else if (signal.count < 255) ++signal.count;
+}
+
+std::optional<HttpRequest> IntegrityReports::take(Source current, Clock::time_point now, Clock::time_point& next, bool busy) {
+    if (current != source_) *this = {};
+    if (!pending() || busy || now < next) return std::nullopt;
+    const auto signals = signals_;
+    *this = {};
+    next = now + std::chrono::seconds(30);
+    auto body = "{\"box\":" + std::to_string(current.box) + ",\"character\":" + std::to_string(current.character) +
+                ",\"wid\":" + std::to_string(current.wid) + ",\"signals\":[";
+    for (std::size_t i = 0; i < signals.size(); ++i) {
+        const auto& s = signals[i];
+        if (!s.count) continue;
+        if (body.back() != '[') body += ',';
+        body += "{\"kind\":" + std::to_string(i + 1) + ",\"expected\":" + std::to_string(s.expected) +
+                ",\"observed\":" + std::to_string(s.observed) + ",\"count\":" + std::to_string(s.count) + "}";
+    }
+    auto request = post("/world/integrity", body + "]}");
+    request.best_effort = true;
+    return request;
+}
+
 HttpRequest world_counts_request() {
     HttpRequest r;
     r.path = "/world";

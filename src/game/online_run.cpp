@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <thread>
 #include <tuple>
@@ -141,6 +142,7 @@ std::optional<OnlineRoom> online_enter_world(online::HttpWorker& http, const Onl
 OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, online::EngineHooks hooks, std::uint64_t data_hash,
                      std::uint32_t rate)
     : http_(std::move(http)), room_(std::move(room)), data_hash_(data_hash), engine_(hooks.engine), link_(std::move(hooks), room_.settings) {
+    integrity_character_ = room_.character;
     online::SessionConfig config;
     config.ticket = room_.ticket;
     config.protocol = kOnlineProtocol;
@@ -338,6 +340,48 @@ void OnlineRun::test_cut_at_park(double now) {
 #endif
 }
 
+online::api::IntegrityReports::Source OnlineRun::integrity_source() const {
+    if (left_ || saved_on_leave_ || room_.token.empty() || integrity_character_ <= 0 || !character_ || character_->blocked() ||
+        !character_->ended().empty() || !session_->connected() || session_->wrong_box() || session_->replaced() ||
+        (session_->mode() != online::Mode::solo && session_->mode() != online::Mode::sealed) || !link_.game_started())
+        return {};
+    const int own = session_->own_slot();
+    if (own < 0 || own >= 4 || !(session_->present() & (1u << own))) return {};
+    const auto wid = session_->wid();
+    if (!wid && (!session_->hub() || !online::is_hub_stage(engine_().stage_name()))) return {};
+    return {room_.box, integrity_character_, wid};
+}
+
+void OnlineRun::report_integrity(int kind, std::int64_t expected, std::int64_t observed) {
+    try {
+        integrity_.add(integrity_source(), kind, expected, observed);
+    } catch (const std::exception&) {
+        integrity_ = {};
+    }
+}
+
+void OnlineRun::send_integrity() {
+    // Only the host loop accesses this deadline, also across character changes.
+    using Clock = online::api::IntegrityReports::Clock;
+    static auto next = Clock::time_point::min();
+    try {
+        if (integrity_busy_ && integrity_http_->poll()) integrity_busy_ = false;
+        if (!integrity_.pending()) return;
+        auto request = integrity_.take(integrity_source(), Clock::now(), next, integrity_busy_);
+        if (!request) return;
+        if (!integrity_http_) {
+            auto worker = std::make_unique<online::HttpWorker>(http_->endpoint(), "DW4_PC/" + client_version_);
+            worker->set_token(room_.token);
+            integrity_http_ = std::move(worker);
+        }
+        integrity_http_->submit(std::move(*request));
+        integrity_busy_ = true;
+    } catch (const std::exception&) {
+        // A missing worker must never end the visit or delay a character upload.
+        integrity_ = {};
+    }
+}
+
 void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
@@ -381,6 +425,7 @@ void OnlineRun::pass(double now) {
         leave(8.0, visit_end_);
         return;
     }
+    send_integrity();
     if (left_ || session_->closed() || !session_->wants_transport()) return;
     // Reconnect: a new one-time ticket, then the relay again (6.10). It names what is played, and the server gives it for
     // that character only.
@@ -499,6 +544,12 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
     if (auto transport = online::connect_tcp(room_.endpoint.host, relay_port_for(room_.relay_port), 2000, error)) {
         log_.line("reconnected to the relay");
         session_->attach(std::move(transport), now, *ticket);
+        // An empty first box can have acquired its number since entry. Only
+        // the renewed binding can supply it. The save's UNIQUE is unrelated.
+        if (!room_.character) {
+            const auto entry = online::api::parse_world_entry(response);
+            integrity_character_ = entry && entry->box == room_.box ? entry->character : 0;
+        }
     } else {
         log_.line("reconnect failed: %s", error.c_str());
     }

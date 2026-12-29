@@ -11,6 +11,7 @@
 //   POST /world/enter                  {box, character, protocol, dataHash, clientVersion} (character: protocol 62, its number)
 //        -> relayTicket (or ticket), relay {host, port}, protocol, role, relayRole, box, prefs, settings
 //   POST /world/ticket                 the same body and answer (a reconnect)
+//   POST /world/integrity              {box, character, wid, signals} (optional, no answer used)
 //   POST /world/leave                  -> 204
 //   GET  /world                        -> players (playersOnline), instances, areas
 //   GET  /me/online-prefs              -> defaultVisibility, invites, whereabouts, friendToasts, cameraMode, lightMode,
@@ -20,6 +21,8 @@
 #include "http.hpp"
 #include "room_settings.hpp"
 
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -93,6 +96,33 @@ HttpRequest world_enter_request(int box, int protocol, std::uint64_t data_hash, 
 HttpRequest world_ticket_request(int protocol, std::uint64_t data_hash, const std::string& client_version, int box = 0, std::int64_t character = 0);
 HttpRequest world_leave_request();
 HttpRequest world_counts_request();
+
+// Keep at most one observation and a saturated count per kind for this
+// character and world. A different binding discards the old observations.
+// The host supplies one monotonic deadline shared by successive logins.
+class IntegrityReports {
+public:
+    using Clock = std::chrono::steady_clock;
+    struct Source {
+        int box = 0;
+        std::int64_t character = 0;
+        std::uint32_t wid = 0;
+        bool operator==(const Source&) const = default;
+    };
+    void add(Source source, int kind, std::int64_t expected, std::int64_t observed);
+    bool pending() const { return source_.character > 0; }
+    // Consume on submission, even when the exchange later fails. Never retry.
+    std::optional<HttpRequest> take(Source current, Clock::time_point now, Clock::time_point& next, bool busy = false);
+
+private:
+    struct Signal {
+        std::int64_t expected = 0, observed = 0;
+        int count = 0;
+    };
+    Source source_;
+    std::array<Signal, 5> signals_{};
+};
+
 // The server filters presence according to each friend's privacy settings.
 // Never fill a hidden location from other players or cached world data.
 struct Friend {

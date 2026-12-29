@@ -126,6 +126,15 @@ HttpResponse HttpWorker::perform_platform(const HttpRequest& request) {
         out.error = "WinHTTP error " + std::to_string(GetLastError());
         return out;
     }
+    if (request.best_effort) {
+        constexpr int ms = kHttpNoticeTimeoutMs;
+        DWORD disabled = WINHTTP_DISABLE_REDIRECTS;
+        if (!WinHttpSetTimeouts(req, ms, ms, ms, ms) ||
+            !WinHttpSetOption(req, WINHTTP_OPTION_DISABLE_FEATURE, &disabled, sizeof disabled)) {
+            WinHttpCloseHandle(req);
+            return out;
+        }
+    }
     PinCheck check{&endpoint_.pins};
     if (endpoint_.pinned) {
         DWORD flags = SECURITY_FLAG_IGNORE_UNKNOWN_CA | SECURITY_FLAG_IGNORE_CERT_CN_INVALID;
@@ -156,7 +165,7 @@ HttpResponse HttpWorker::perform_platform(const HttpRequest& request) {
         WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX, &status, &size,
                             WINHTTP_NO_HEADER_INDEX);
         out.status = int(status);
-        for (DWORD avail = 0; WinHttpQueryDataAvailable(req, &avail) && avail;) {
+        for (DWORD avail = 0; !request.best_effort && WinHttpQueryDataAvailable(req, &avail) && avail;) {
             std::string chunk(avail, '\0');
             DWORD read = 0;
             if (!WinHttpReadData(req, chunk.data(), avail, &read)) break;

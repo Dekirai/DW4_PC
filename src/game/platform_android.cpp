@@ -351,9 +351,12 @@ online::HttpResponse java_https(const online::HttpsExchange& exchange) {
     wipe(packed);
     jbyteArray jbody = byte_array(env, request.body.data(), request.body.size());
     jobject result = nullptr;
-    if (jfields && jbody)
-        result = env->CallStaticObjectMethod(g_online.https, g_online.request, jfields, jbody, jint(online::kHttpConnectTimeoutMs),
-                                             jint(online::kHttpTransferTimeoutMs), jint(online::kHttpBodyLimit));
+    if (jfields && jbody) {
+        const jint connect = request.best_effort ? online::kHttpNoticeTimeoutMs : online::kHttpConnectTimeoutMs;
+        const jint transfer = request.best_effort ? online::kHttpNoticeTimeoutMs : online::kHttpTransferTimeoutMs;
+        const jint limit = request.best_effort ? 0 : jint(online::kHttpBodyLimit);
+        result = env->CallStaticObjectMethod(g_online.https, g_online.request, jfields, jbody, connect, transfer, limit);
+    }
     if (clear_exception(env) || !result) {
         out.error = "the HTTPS request failed in Java";
     } else {

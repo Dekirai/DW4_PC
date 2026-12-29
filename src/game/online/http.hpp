@@ -53,6 +53,7 @@ inline constexpr bool kHttpsTransport = false;
 // small; a runaway body stops there).
 inline constexpr int kHttpConnectTimeoutMs = 5000;
 inline constexpr int kHttpTransferTimeoutMs = 15000;
+inline constexpr int kHttpNoticeTimeoutMs = 500; // per phase, best-effort notices only
 inline constexpr std::size_t kHttpBodyLimit = std::size_t(8) << 20;
 
 struct HttpRequest {
@@ -62,6 +63,7 @@ struct HttpRequest {
     std::string content_type;         // "application/json" when body is JSON
     std::vector<std::pair<std::string, std::string>> headers;
     bool authorized = true;           // sends the bearer token when one is set
+    bool best_effort = false;         // short deadlines, no redirects or response body
 };
 
 struct HttpResponse {
