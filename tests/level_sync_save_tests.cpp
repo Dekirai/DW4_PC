@@ -735,6 +735,7 @@ void load_and_save_again(Engine& engine, const std::vector<Kept>& kept) {
     auto& sys = *engine.get<GameSystem>();
     const auto& db = *engine.get<DatabaseManager>();
     int lowered = 0;
+    int repaired = 0;
     for (const auto& k : kept) {
         const auto r = dw4::save::decode(k.bytes);
         const int form = db.find_row("shinka", "MODEL_NAME", r.digimon);
@@ -759,8 +760,22 @@ void load_and_save_again(Engine& engine, const std::vector<Kept>& kept) {
         sys.players[std::size_t(kSlot)] = GameSystem::PlayerSlot{};
         sys.apply_record(engine, kSlot, r, false);
         const auto again = sys.make_record(engine, kSlot);
-        check(dw4::save::encode(again) == k.bytes, k.label + ", loaded and saved again: " + difference(again, r));
+        auto expected = r;
+        if (k.label == "the weapon taken off") {
+            // Protocol 64 keeps the shared simulation intact. On private load only the
+            // orphaned chip and its pocket change. Compare every other byte as before.
+            check(r.power_socket == std::array<std::int32_t, 3>{-1, -1, -1} && r.power_pocket[0] == 3,
+                  "the shared save still contains the original pocket without a weapon");
+            auto chip = ItemDevice::unpack(std::uint32_t(r.devices[3]));
+            check(chip.type == 3 && chip.record == 59 && chip.flag, "the guest's original chip is still equipped in the shared save");
+            chip.flag = false;
+            expected.devices[3] = std::int32_t(chip.pack());
+            expected.power_pocket[0] = -1;
+            ++repaired;
+        }
+        check(dw4::save::encode(again) == dw4::save::encode(expected), k.label + ", loaded and saved again: " + difference(again, expected));
     }
+    check(repaired == 1, "exactly one shared record needed its chip released on private load");
     sys.players[std::size_t(kSlot)] = GameSystem::PlayerSlot{};
     check(lowered >= 20, "most of them were saved while he was lowered");
     std::cout << "  " << kept.size() << " records of the run, " << lowered << " while lowered\n";

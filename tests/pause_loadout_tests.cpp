@@ -415,12 +415,14 @@ void cycle(const std::filesystem::path& data) {
     sys->recalc_player(engine, 0);
     rig.press(b::right);
     check(p.power_socket == std::vector<int>({2, -1, 0}) && p.power_pocket[0] == 5 && p.devices[5].flag, "cycle: skip an empty socket");
+    const auto supported = dw4::save::encode(sys->make_record(engine, 0));
     p.devices[0].flag = false;
     p.devices[4].flag = true;
     p.power_socket[2] = 4;
     p.devices[5].flag = true;
     p.power_pocket[0] = 5;
     sys->recalc_player(engine, 0);
+    const auto stranded = dw4::save::encode(sys->make_record(engine, 0));
     rig.press(b::left);
     check(p.power_socket == std::vector<int>({2, -1, 4}) && p.power_pocket[0] == 5 && p.devices[5].flag,
           "cycle: no usable spare keeps chips installed");
@@ -428,10 +430,19 @@ void cycle(const std::filesystem::path& data) {
     sys->recalc_player(engine, 0);
     rig.press(b::right);
     check(p.power_socket == std::vector<int>({2, -1, 4}), "cycle: an ineligible hand can switch to a usable spare");
+    const auto released = [&] {
+        return rig.p().devices.size() == 36 && rig.p().power_pocket[0] == -1 && !rig.p().devices[5].flag &&
+               rig.p().devices[5].record == picks.chip;
+    };
+    check(released(), "cycle: no remaining weapon supports the chip, so it is free in the full folder");
     const auto saved = dw4::save::encode(sys->make_record(engine, 0));
     sys->apply_record(engine, 0, dw4::save::decode(saved), false);
-    check(rig.p().power_pocket[0] == 5 && rig.p().devices[5].flag && rig.p().devices[5].record == picks.chip,
-          "cycle: a saved game restores the installed mod even on the smaller hand");
+    check(released(), "cycle: the saved game preserves the free chip");
+    sys->apply_record(engine, 0, dw4::save::decode(stranded), false);
+    check(released(), "cycle: an older save with no compatible weapon releases the chip once");
+    sys->apply_record(engine, 0, dw4::save::decode(supported), false);
+    check(rig.p().power_socket == std::vector<int>({2, -1, 0}) && rig.p().power_pocket[0] == 5 && rig.p().devices[5].flag &&
+              rig.p().devices[5].record == picks.chip, "cycle: the ranked reserve keeps the installed mod on a smaller hand");
 }
 
 // START > Equipment > Weapon Slot: the socket cursor on socket 1.
