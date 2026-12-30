@@ -14,12 +14,13 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 * Challenges keep your story intact. You keep the EXP and skills you earn. Disks you use stay spent.
 
 ## Ultimate
-* Cleared Very Hard? Pick Very Hard again at Game Start to find Ultimate. You can also join a friend's
+* Cleared Very Hard? Choose Ultimate directly at Game Start. You can also join a friend's
   Ultimate game online from level 85. Ultimate starts a new story with its own keys and area progress.
   Your Very Hard progress stays intact. Ultimate has its own story leaderboard.
 * Strength, Defense, Wisdom, Spirit and Speed can reach 99,999 in Ultimate. Bonuses you already earned
   count too. Higher stats give smaller gains in combat. Other difficulties keep the 9,999 limit.
-* Randomizer characters stay on the original three difficulties and sit out timed challenges.
+* Ultimate has separate standings for Randomizer, Boss Rush and the weekly challenge.
+  Randomizer characters still sit out timed challenges.
 
 ## Combat and shops
 * A red bar shows each enemy's current and maximum HP. Turn it off under Options > Players > Enemy HP.

@@ -327,6 +327,14 @@ void TextCtlManager::layout_line(Engine& engine, Line& target, bool keep) {
         static const bool trace = std::getenv("DW4_TRACE_TEXT") != nullptr;
         if (trace) engine.log("option " + std::string(option->label) + " = " + std::string(answer) +
                               " width " + std::to_string(target.max_width));
+    } else if (target.laid_align == 3 && target.layer == "CHRSELFONT08") {
+        // The save-name field leaves the right quarter of the box for a portrait.
+        // The four difficulty labels use the full box, including that space.
+        const bool translate = engine.display_text() && display_font != display_fonts_.end();
+        const auto& face = translate ? *display_font->second : font;
+        float squeeze = 1.0f;
+        const auto shown = translate ? display_text(engine, target, value, face, squeeze) : value;
+        geometry = std::make_shared<GeometryData>(layout_text(face, shown, 2, target.max_width * 4.0f / 3.0f, squeeze));
     } else if (!engine.display_text() || display_font == display_fonts_.end()) {
         // The original path (no translation): bit for bit as it always was,
         // but for the disc's few wrong texts.
@@ -681,7 +689,7 @@ bool TextCtlManager::command(Engine& engine, Ram& ram, std::string_view command,
     if (command == "ALIGN") {
         // 802FAF38: the mode string through the alignment enum (804D2048) into [9].
         const auto mode = packet.string(2);
-        const int align = mode == "CENTER" ? 2 : mode == "RIGHT" ? 1 : 0;
+        const int align = mode == "CENTER" ? 2 : mode == "RIGHT" ? 1 : mode == "BOXCENTER" ? 3 : 0;
         for (auto& line : lines_) if (matches(line)) line.align = align;
         return true;
     }

@@ -14,7 +14,7 @@ constexpr bool is_ultimate(int difficulty) { return difficulty == kUltimate; }
 // Retail scripts, generator lists and reward grades stop at Very Hard.
 // Story storage uses the actual difficulty, including Ultimate.
 constexpr int content_difficulty(int difficulty) { return is_ultimate(difficulty) ? 2 : difficulty; }
-constexpr bool ultimate_available(bool cleared_very_hard, bool randomizer) { return cleared_very_hard && !randomizer; }
+constexpr bool ultimate_available(bool cleared_very_hard) { return cleared_very_hard; }
 // Only the five primary attributes. Level-limited guest builds and timed
 // challenges keep the original limit, even with a stronger home build.
 constexpr int attribute_limit(int difficulty, int level_cap = 0, bool timed = false) {

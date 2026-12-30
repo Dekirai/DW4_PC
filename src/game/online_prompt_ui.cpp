@@ -39,7 +39,7 @@ const char* state_word(w::RowState s) {
     case w::RowState::other_quest: return "Plays apart (quest)"; // (a friend's; the story label names the quest, 19.8.8)
     case w::RowState::story_not_here: return "Story not here yet";
     case w::RowState::too_long: return "Too long to catch up";
-    case w::RowState::ultimate_randomizer: return "No Randomizer on Ultimate.";
+    case w::RowState::ultimate_randomizer: return "Server blocked this Randomizer run.";
     case w::RowState::ultimate_level: return "Reach level 85 first.";
     }
     return "";

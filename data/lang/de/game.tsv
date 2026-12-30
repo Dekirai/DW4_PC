@@ -4793,6 +4793,7 @@ id	english_hash	translation	flags
 	c26cae0b827d45d3	Normal Lv #. Noch #h #m
 	35e49e773ff5d3a0	Hart Lv #. Noch #h #m
 	3ef06972836387ab	Sehr hart Lv #. Noch #h #m
+	13c369d98c74f27c	Ultimate Lv #. Noch #h #m
 	018e0cde7ccf67c3	Boss Rush solo
 	763f2d419aa7624f	Boss Rush im Team
 	1c50f86501f18e1d	Alle Bosse solo
@@ -4807,7 +4808,6 @@ id	english_hash	translation	flags
 	82696f8db42606a0	Ein Leben. Keine Beute.
 	03f8c26226768096	Nur EXP. Keine Beute.
 	9fd63217ba7f58f3	Spiele die Story einmal durch.
-	6b9524839240f1fa	Auf Ultimate noch gesperrt.
 	3d56f9005cacd772	Nur EXP. Disks werden verbraucht.
 	2b9f498d8cf20e96	Alle Storybosse
 	ac84c9cf9e4b7d76	Das Finale
@@ -4831,6 +4831,7 @@ id	english_hash	translation	flags
 	0e7a22e5d9f273cc	Normal. Max. Lv #
 	1280d41cfd72f655	Hart. Max. Lv #
 	f70d96c40b82c6b2	Sehr hart. Max. Lv #
+	6269c908c2f772aa	Ultimate. Max. Lv #
 	4d1fd8a033ef1124	Abbruch  #%
 	b4f42e05208fbf69	K. o.  #
 	151813a7d163cc1d	# Spieler

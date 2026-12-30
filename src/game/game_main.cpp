@@ -3987,7 +3987,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (The classic menu shows these buttons by the same two questions.)
         f1.randomizer_can_unbind = [&] { return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_bound->active(); };
         f1.randomizer_can_bind = [&] {
-            if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && dw4::engine::is_ultimate(sys->difficulty)) return false;
+            if (engine.timed_run().active() || engine.timed_run().summary()) return false;
             return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_settings().active() &&
                    !(*randomizer_bound == randomizer_settings());
         };
@@ -4003,7 +4003,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.randomizer_bind = [&] {
             if (offline_blocked()) return;
-            if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && dw4::engine::is_ultimate(sys->difficulty)) return;
+            if (engine.timed_run().active() || engine.timed_run().summary()) return;
             const auto choice = randomizer_settings();
             if (!save_bond(choice)) return;
             randomizer_bound = choice;

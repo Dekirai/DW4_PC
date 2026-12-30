@@ -121,7 +121,7 @@ Problem problem_of(const HttpResponse& response) {
 
 int unlocked_difficulty(const CharacterInfo& character) {
     if (!character.exists) return 0;
-    if (engine::ultimate_available((character.clears & 4) != 0, character.randomizer)) return engine::kUltimate;
+    if (engine::ultimate_available((character.clears & 4) != 0)) return engine::kUltimate;
     if (character.clears & 2) return 2;
     if (character.clears & 1) return 1;
     return 0;

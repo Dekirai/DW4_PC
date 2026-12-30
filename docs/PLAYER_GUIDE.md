@@ -1312,9 +1312,9 @@ only outside online sessions; your online character is separate from it.
 ## Ultimate difficulty
 
 Finish **Very Hard** in your own story. A previous clear counts too. At
-**Game Start**, select that character and choose **Very Hard**. A second
-window lets you choose **Very Hard** or **Ultimate**. B takes you back to
-the first window. Randomizer characters stay on the original three difficulties.
+**Game Start**, select that character and choose **Ultimate** directly
+as the fourth difficulty. This also works for a Randomizer character
+who has finished Very Hard.
 
 Ultimate starts its own story. Open the areas again and collect their keys.
 Your character keeps its levels, equipment and permanent boosts. Switching
@@ -1355,8 +1355,8 @@ characters cannot enter timed challenges.
 all thirteen story bosses. Daemon's three phases count as one boss.
 Play alone, in local co-op, over LAN or in an online party. On LAN, player
 one opens the menu. Your difficulty sets the level limit for the whole
-team, including the leader. The limits are 26 on Normal, 55 on Hard and 90
-on Very Hard. Ultimate has no Boss Rush. You start each arena with full HP
+team, including the leader. The limits are 26 on Normal, 55 on Hard, 90
+on Very Hard and 125 on Ultimate. You start each arena with full HP
 and MP and have eight seconds between fights to change your loadout.
 
 **Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
@@ -1365,12 +1365,15 @@ first approved finish each week earns your account 3,000 Bits and 10
 X-Data on the character you used. Repeat the run to improve your time.
 In Forbidden Shrine and Captive Dungeon one fall ends the run.
 
+To play either challenge on Ultimate, clear Very Hard first. Offline and
+on LAN the host needs this clear. Online every participant needs it.
+
 For the five fastest public times, open **Online > Chat > Challenge times**
 in the controller menu. Choose solo or party for this week. For Boss Rush,
 choose the course, difficulty and group size. The reply is private and leaves
 your draft message intact. On PC or Android you can type `/weekly party`, `/weekly solo` or
 `/rush all hard 2`. The last example shows All Story Bosses on Hard in pairs.
-Use `finals` for The Finals, `normal` or `vh` for the other difficulties and
+Use `finals` for The Finals, `normal`, `vh` or `ultimate` for the other difficulties and
 1 to 4 for the number of players. Only listed teammates appear by name.
 
 **Playing together.** Online, the leader chooses a solo or party start.

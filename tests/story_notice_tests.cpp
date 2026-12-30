@@ -1,7 +1,7 @@
 // The way to the Dread Note (story_notice.hpp). Three IDs in the Folder do not
 // open it: Gekomon in the Mangrove Forest (stag0302) has to see them, and his
 // talk sets flag 333. Without data: when the notice comes and when it does
-// not. With the game data, on Normal, Hard and Very Hard: two IDs and a talk
+// not. With the game data, on every difficulty: two IDs and a talk
 // leave the wall, three IDs without the talk leave it too (the notice says
 // what is missing), the talk takes it away for good; and online a guest can
 // be the one who talks.
@@ -55,7 +55,9 @@ void rules() {
         if (run == 2) ++step.character;
         check(!notices.observe(step), "wait for control");
         step.ready = true;
-        check(notices.observe(step).has_value() == (run == 0), "the first clear in this story only");
+        const auto unlock = notices.observe(step);
+        check(unlock.has_value() == (run == 0), "the first clear in this story only");
+        if (unlock) check(unlock->text == "Choose Ultimate at Game Start.", "the fourth difficulty is directly selectable");
         check(!notices.observe(step), "the unlock notice once");
     }
 }
@@ -121,7 +123,7 @@ struct Forest : Rig {
 };
 
 void alone(const std::filesystem::path& data, int difficulty) {
-    const std::string name = std::array{"Normal", "Hard", "Very Hard"}[std::size_t(difficulty)];
+    const std::string name = std::array{"Normal", "Hard", "Very Hard", "Ultimate"}[std::size_t(difficulty)];
     Forest forest(data, difficulty);
     if (!check(forest.enter("stag0302", 4), name + ": the forest")) return;
     StoryNotices notices;
@@ -165,7 +167,7 @@ void guest(const std::filesystem::path& data) {
 int main(int argc, char** argv) {
     rules();
     if (const auto data = test_data(argc, argv); !data.empty()) {
-        for (int difficulty = 0; difficulty < 3; ++difficulty) alone(data, difficulty);
+        for (int difficulty = 0; difficulty < 4; ++difficulty) alone(data, difficulty);
         guest(data);
     } else {
         std::cout << "story_notice: no game data, the forest is skipped\n";

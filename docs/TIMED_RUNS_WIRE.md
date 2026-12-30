@@ -36,8 +36,8 @@ Each weekly floor has its own visit and load-end STATE. Dungeons 1, 3 and 4 begi
 | run | u32 | Run ID, 0 for information |
 | week | u32 | Monday YYYYMMDD UTC, 0 for Boss Rush |
 | course | u8 | 1 Finals, 2 All Story Bosses, weekly dungeon 1, 3, 4, 7 or 8 |
-| difficulty | u8 | 0 Normal, 1 Hard, 2 Very Hard |
-| cap | u8 | Maximum effective level |
+| difficulty | u8 | 0 Normal, 1 Hard, 2 Very Hard, 3 Ultimate |
+| cap | u8 | Boss Rush uses 26, 55, 90 or 125 respectively. Weekly maximum is 99, or 125 for Ultimate. |
 | seed, enemySeed | u32 each | Run seed and enemy shuffle seed, 0 disables the shuffle |
 | players | u8 | Participants |
 | milliseconds | u32 | Time remaining for information and invitations, elapsed time for results |
@@ -46,6 +46,8 @@ Each weekly floor has its own visit and load-end STATE. Dungeons 1, 3 and 4 begi
 Wait for **go** before leaving the lobby. Keep the player's own story, quest values and capsules outside the shared simulation. Submit the first normal BARRIER with the clean challenge context. The Finals visits stagbs01 through stagbs06. Every participant follows the same course. At the end restore the personal values when returning to the lobby, including on cancellation. Ordinary BARRIER and STORY frames keep their layout.
 
 Both Boss Rush courses use context 0. All Story Bosses visits dng101b2, dng102b3, stagbs01, dng204b2, dng205b3, stagbs02, dng307b2, dng308b3, dng309b4, stagbs03, dng411b3, dng412b4, stagbs04, stagbs05 and stagbs06. Daemon's three visits have separate marks and count as one boss in the result.
+
+Ultimate uses the same stage suffix as Very Hard (`v`) with difficulty 3 on the wire. Each online participant must have cleared Very Hard before entering an Ultimate challenge.
 
 | Weekly course | Stages in order (e/h/v by difficulty) | Entry context | Goal context |
 |---|---|---|---|

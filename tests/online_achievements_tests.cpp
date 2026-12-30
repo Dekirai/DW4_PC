@@ -353,7 +353,7 @@ void server_unlocks() {
     check(notices.size() == 1 && notices[0].text == "Online achievement: First Contact", "the standard list needs no mark");
 }
 
-void ultimate_retry() {
+void ultimate_retry(bool randomizer) {
     OnlineAchievementConfig config;
     config.max_in_flight = 32;
     Harness h(config);
@@ -367,27 +367,28 @@ void ultimate_retry() {
     for (int n = 0; n < 3; ++n) {
         ++visit.stage_serial;
         visit.story_owner = n != 0;
-        again.sync->observe(visit, daemon, AchievementGate::open, false, 1, 1);
-        again.sync->observe(visit, daemon, AchievementGate::open, false, 1, 1);
+        again.sync->observe(visit, daemon, AchievementGate::open, randomizer, 1, 1);
+        again.sync->observe(visit, daemon, AchievementGate::open, randomizer, 1, 1);
         int count = 0;
         for (const auto& p : again.take("/achievements/unlock")) {
             const auto payload = body(p);
             check(payload["code"].str() != "clear_veryhard", "a fourth clear is not a third clear");
             if (payload["code"].str() != "ultimate_daemon") continue;
+            check(payload["context"]["randomizer"].flag() == randomizer, "the story's own leaderboard");
             check((payload["evidence"]["igtMs"].i64().value_or(0) > 0) == visit.story_owner, "only the owner's Ultimate time");
             ++count;
         }
         check(count == 1, "one Ultimate entry per visit, including after a guest clear");
     }
-    h.sync->observe(step, daemon, AchievementGate::open, false, 1, 1);
+    h.sync->observe(step, daemon, AchievementGate::open, randomizer, 1, 1);
     h.sync->pass(1);
     const auto reports = [&] {
         int daemon_reports = 0;
         for (const auto& post : h.take("/achievements/unlock")) {
             const auto payload = body(post);
             if (payload["code"].str() == "ultimate_daemon") {
-                check(payload["context"]["difficulty"].i64() == 3 && payload["evidence"]["stage"].str() == "stagbs06",
-                      "Ultimate retains the difficulty and stage of the victory");
+                check(payload["context"]["difficulty"].i64() == 3 && payload["evidence"]["stage"].str() == "stagbs06" &&
+                          payload["context"]["randomizer"].flag() == randomizer, "the victory keeps its difficulty, stage and rules");
                 ++daemon_reports;
             }
             h.reply(post.id, 503, "");
@@ -395,7 +396,8 @@ void ultimate_retry() {
         check(daemon_reports == 1, "one Ultimate victory report");
         const auto batch = h.take("/stats");
         check(batch.size() == 1 && body(batch[0])["deltas"]["ultimate_bosses"].i64() == 1 &&
-                  body(batch[0])["context"]["difficulty"].i64() == 3, "Ultimate boss batch retains its difficulty");
+                  body(batch[0])["context"]["difficulty"].i64() == 3 && body(batch[0])["context"]["randomizer"].flag() == randomizer,
+              "Ultimate boss batch retains its difficulty and rules");
         h.reply(batch[0].id, 503, "");
     };
     reports();
@@ -403,7 +405,7 @@ void ultimate_retry() {
     step.difficulty = 2;
     ++step.stage_serial;
     step.stage = "stagml11";
-    h.sync->observe(step, {}, AchievementGate::open, false, 3, 3);
+    h.sync->observe(step, {}, AchievementGate::open, !randomizer, 3, 3);
     check(h.sync->report_context().difficulty == 2, "subsequent play on Very Hard");
     h.sync->pass(12);
     reports();
@@ -536,7 +538,8 @@ int main() {
         boss_batches();
         server_unlocks();
         lexicon_kinds_batches();
-        ultimate_retry();
+        ultimate_retry(false);
+        ultimate_retry(true);
         retries_and_pending();
         std::cout << checks << " online achievement checks passed\n";
         return 0;

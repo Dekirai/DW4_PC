@@ -1,5 +1,6 @@
 #include "wire.hpp"
 #include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/timed_run.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -344,7 +345,6 @@ Settings read_settings(Reader& r) {
     s.fast = r.u8();
     s.run = read_run(r, false);
     if (s.difficulty > engine::kMaxDifficulty || s.camera > 1 || s.light > 1 || s.fast > 1) throw WireError("settings out of range");
-    if (engine::is_ultimate(s.difficulty) && s.run.active()) throw WireError("Ultimate is unavailable in the Randomizer");
     s.fast = 1;
     return s;
 }
@@ -2201,7 +2201,9 @@ RunState decode_run_state(std::span<const std::uint8_t> b) {
         m.course == 1 || m.course == 3 || m.course == 4 || m.course == 7 || m.course == 8;
     if (m.state > 6 || m.kind < 1 || m.kind > 2 || m.players > 4 ||
         (m.state >= 1 && m.state <= 3 && !m.id) ||
-        (m.state == 3 && (!m.players || !m.cap || m.difficulty > 2 || !course))) throw WireError("RUN_STATE");
+        (m.state == 3 && (!m.players || !m.cap || m.difficulty >= engine::timed::caps.size() || !course ||
+                          (m.kind == 1 ? m.cap != engine::timed::caps[m.difficulty] : m.cap > engine::timed::weekly_max(m.difficulty)))))
+        throw WireError("RUN_STATE");
     return m;
 }
 

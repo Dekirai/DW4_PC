@@ -60,6 +60,46 @@ void reports_name_their_character() {
     check(h.sync->pending().empty() && folder.pending().empty(), "and dropped when that one is gone");
 }
 
+// Two Ultimate visits before the batch goes out. Each boss and the matching
+// total stay on the original list, even after changing boxes and restarting.
+void ultimate_batches(bool switch_box) {
+    const Folder folder;
+    const auto kim = playing(folder, 1, kKim);
+    const auto lee = playing(folder, 2, kLee);
+    {
+        Harness h(kim);
+        auto step = room_step(1, false);
+        step.difficulty = 3;
+        step.stage = "stagbs06";
+        const PortEvent daemon[] = {{Kind::boss_defeated, -1, 3, 0, "devl3"}};
+        for (const bool random : {true, false}) {
+            ++step.stage_serial;
+            h.sync->observe(step, daemon, AchievementGate::open, random, 1, 1);
+        }
+        check(h.sync->save(), "the two victories saved");
+    }
+    if (switch_box) {
+        Harness moved(lee);
+        check(moved.sync->old_stats().size() == 2 && moved.sync->save(), "the two previous batches are separate");
+    }
+    Harness h(switch_box ? lee : kim);
+    h.sync->pass(0);
+    h.sync->pass(61);
+    for (const bool random : {false, true}) {
+        const auto batch = h.take("/stats");
+        check(batch.size() == 1, "one batch for each list");
+        const auto payload = body(batch.front());
+        check(payload["character"].i64() == kKim && payload["context"]["difficulty"].i64() == 3 &&
+                  payload["context"]["randomizer"].flag() == random, "original character and rules");
+        check(payload["deltas"]["ultimate_bosses"].i64() == 1 && payload["deltas"]["bosses_defeated"].i64() == 1 &&
+                  !payload["deltas"].find("online_random_ultimate"), "each Ultimate boss counts once");
+        h.reply(batch.front().id, 200, R"({"totals":{},"unlocked":[]})");
+        h.sync->pass(random ? 63 : 62);
+    }
+    h.sync->pass(130);
+    check(h.take("/stats").empty(), "both lists acknowledged");
+}
+
 // A normal guest visits a randomizer world, then a normal world before the
 // first answer. Both lists can earn the same event. Only one request fits.
 void mixed_world_retries() {
@@ -344,6 +384,8 @@ void special_numemon() {
 int main() {
     try {
         reports_name_their_character();
+        ultimate_batches(false);
+        ultimate_batches(true);
         mixed_world_retries();
         pending_lists();
         mixed_world_counters();

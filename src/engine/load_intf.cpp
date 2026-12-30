@@ -310,7 +310,6 @@ std::optional<LoadIntf2Manager::PanelView> LoadIntf2Manager::panel(int index) co
         v.diff_step = ram->difficulty.step();
         v.diff_cursor = ram->difficulty.selection();
         v.diff_count = ram->difficulty.count();
-        v.diff_first = ram->difficulty.first();
         v.diff_done = ram->difficulty.done();
         return v;
     }

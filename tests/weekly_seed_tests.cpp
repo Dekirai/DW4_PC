@@ -6,6 +6,7 @@
 // game's hit scripts, then exercises the boss or exit and its goal script.
 // It requests each floor directly. It does not test walking every corridor.
 #include "comfort_rig.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/randomizer.hpp"
 
@@ -26,7 +27,7 @@ struct Trial {
 };
 
 // Pin the observed model order, including the floor and the original family.
-// A change of generator, enemy pool or draw needs a new check on all three
+// A change of generator, enemy pool or draw needs a new check on all four
 // difficulties before updating the planner's data/online/timed_runs.json.
 constexpr std::array<std::uint64_t, 3> same(std::uint64_t mix) { return {mix, mix, mix}; }
 constexpr Trial trials[]{
@@ -125,7 +126,7 @@ struct Probe {
         : rig(data, ("weekly_seed_" + std::to_string(test.course) + "_" + std::to_string(test.seed) +
                      "_" + std::to_string(difficulty)).c_str()),
           e(*rig.engine), trial(test),
-          rules{t::Kind::weekly, test.course, difficulty, 20, 1, 42, 20270104, 123456, test.seed} {}
+          rules{t::Kind::weekly, test.course, difficulty, std::uint8_t(difficulty == 3 ? 125 : 20), 1, 42, 20270104, 123456, test.seed} {}
 
     template<class F> void wait(F done, const std::string& what) {
         for (int step = 0; step < 4000 && !done(); ++step) rig.step();
@@ -288,7 +289,7 @@ struct Probe {
             for (int i = 0; i < 1800 && !e.timed_run().cleared && !e.pending_stage(); ++i)
                 rig.step(i % 45 < 3 ? b::a : 0u);
         } else if (trial.course == 8) {
-            for (int n = 0; n <= rules.difficulty; ++n) {
+            for (int n = 0; n <= eng::content_difficulty(rules.difficulty); ++n) {
                 const std::string wave = "GENE-" + std::to_string(22 + n);
                 std::string trigger;
                 e.for_each_script([&](std::string_view name, std::string_view chunk) {
@@ -296,7 +297,7 @@ struct Probe {
                         trigger = name.substr(0, name.find('.'));
                 });
                 stand(rig, e.get<eng::MatCtrlManager>()->mat_centre(trigger).value());
-                const int flag = n == rules.difficulty ? 0 : n ? 250 : 208;
+                const int flag = n == eng::content_difficulty(rules.difficulty) ? 0 : n ? 250 : 208;
                 boss(wave, flag);
                 if (flag) {
                     require(!e.timed_run().cleared, "intermediate door ended the run");
@@ -314,6 +315,7 @@ struct Probe {
     void run() {
         for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
         require(rig.enter("stagml11", 1), "enter own lobby");
+        if (rules.difficulty == 3) e.flags()[408] = 1;
         door.rules.enabled = true;
         door.rules.present = 1;
         e.set_online(door.rules);
@@ -328,7 +330,7 @@ struct Probe {
         load(floor);
         waves();
         if (trial.course == 8) {
-            load(std::string("dngq8b3") + "ehv"[rules.difficulty]);
+            load(std::string("dngq8b3") + "ehvv"[rules.difficulty]);
             waves();
         }
         if (trial.seed) require(changed > 0, "no changed waves in this run");
@@ -342,7 +344,7 @@ struct Probe {
         require(!e.enemy_run().active(), "enemy mix escaped into the lobby");
         std::cout << "  cleared " << total << " shuffled waves, " << changed << " changes, "
                   << bosses << " bosses, mix " << mix << std::endl;
-        const auto expected = trial.mixes[rules.difficulty];
+        const auto expected = trial.mixes[eng::content_difficulty(rules.difficulty)];
         require(!expected || mix == expected, "the approved enemy mix changed");
     }
 };
@@ -366,7 +368,7 @@ int main(int argc, char** argv) {
         const auto course = argc >= 3 ? number(argv[2]) : 0;
         const auto seed = argc >= 4 ? number(argv[3]) : 0;
         const auto diff = argc >= 5 ? number(argv[4]) : 0;
-        require(seed <= rnd::kSeedLast && diff <= 2, "seed or difficulty out of range");
+        require(seed <= rnd::kSeedLast && diff < t::caps.size(), "seed or difficulty out of range");
         require(course != 4 || argc >= 4, "Captive Dungeon has no approved seed. Supply DATA 4 <seed> or DATA 4 0.");
         bool found = false;
         for (auto trial : trials) {
@@ -377,7 +379,7 @@ int main(int argc, char** argv) {
                 trial.mixes = {};
             }
             found = true;
-            for (std::uint8_t d = 0; d < 3; ++d) {
+            for (std::uint8_t d = 0; d < t::caps.size(); ++d) {
                 if (argc >= 5 && diff != d) continue;
                 const auto label = std::to_string(trial.course) + " seed " + std::to_string(trial.seed) + " difficulty " +
                                    std::to_string(d);

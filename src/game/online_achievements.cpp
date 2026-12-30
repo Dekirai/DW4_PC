@@ -19,6 +19,8 @@ namespace {
 constexpr const char* kSentPrefix = "sent."; // profile stats: what the server already has of each counter
 constexpr const char* kCounting = "online_character"; // profile stat: whose counters the unsent ones are (its number, 0: box 1's of 0.3.2)
 constexpr const char* kBosses = "bosses_defeated";
+constexpr const char* kUltimateBosses = "ultimate_bosses";
+constexpr const char* kRandomUltimate = "online_random_ultimate"; // local subset, never a server counter
 constexpr double kSaveSeconds = 120.0;
 
 // The wait before an unanswered report goes out again: 10 s, doubling, at most 5 minutes.
@@ -31,6 +33,22 @@ std::filesystem::path pending_file(const std::filesystem::path& profile) {
 }
 
 bool is_clear(std::string_view code) { return code == "clear_normal" || code == "clear_hard" || code == "clear_veryhard" || code == "ultimate_daemon"; }
+
+// A standard character can visit both kinds of world before the server
+// answers. A batch has one ruleset. Hold back the Randomizer subset and
+// its matching boss count if both have to be sent.
+bool ultimate_batch(const AchievementProfile& profile, std::map<std::string, std::int64_t>& deltas, std::int64_t& deferred) {
+    const auto it = deltas.find(kUltimateBosses);
+    if (it == deltas.end()) return false;
+    const auto random = profile.stat(kRandomUltimate) - profile.stat("sent.online_random_ultimate");
+    if (random >= it->second) return true;
+    if (random > 0 && deltas.contains(kBosses) && deltas.at(kBosses) >= it->second) {
+        deferred = random;
+        it->second -= random;
+        deltas[kBosses] -= random;
+    }
+    return false;
+}
 } // namespace
 
 OnlineAchievements::OnlineAchievements(std::unique_ptr<api::RequestQueue> queue, OnlineAchievementConfig config)
@@ -54,7 +72,11 @@ void OnlineAchievements::begin_character() {
     const auto last = tracker_.profile().stat(kCounting);
     if (last != config_.character && !(last == 0 && config_.box == 1)) {
         if (auto deltas = unsent(); !deltas.empty()) {
-            old_stats_.push_back({last, std::move(deltas)});
+            std::int64_t deferred = 0;
+            const bool random = ultimate_batch(profile, deltas, deferred);
+            old_stats_.push_back({last, std::move(deltas), random});
+            if (deferred) old_stats_.push_back({last, {{kBosses, deferred}, {kUltimateBosses, deferred}}, true});
+            if (random || deferred) stats["sent.online_random_ultimate"] = profile.stat(kRandomUltimate);
             for (const auto& [key, value] : counters()) stats[std::string(kSentPrefix) + key] = value;
         }
     }
@@ -94,7 +116,10 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     difficulty_ = step.difficulty;
     randomizer_ = randomizer; // live rules include a guest's own run and the host's world
     const auto bosses = tracker_.profile().stat("bosses");
+    const auto ultimate = tracker_.profile().stat(kUltimateBosses);
     auto unlocks = tracker_.observe(step, events, gate, randomizer, now_unix);
+    const auto defeated = tracker_.profile().stat(kUltimateBosses) - ultimate;
+    if (randomizer && defeated > 0) tracker_.profile().stats[kRandomUltimate] += defeated;
     if (tracker_.profile().stat("bosses") > bosses) next_stats_ = now; // (while this machine still is where the boss fell)
     const int own = std::clamp(step.own_slot, 0, 3);
     const auto& me = step.players[std::size_t(own)];
@@ -125,12 +150,12 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     }
     // A prior guest victory or another character may already have earned
     // the achievement. The tracker counts only the first defeat per visit.
-    if (!reported_daemon && step.story_owner && !randomizer && engine::is_ultimate(step.difficulty) &&
-        step.stage.starts_with("stagbs06") && tracker_.profile().stat("bosses") > bosses &&
+    if (!reported_daemon && step.story_owner && engine::is_ultimate(step.difficulty) &&
+        step.stage.starts_with("stagbs06") && defeated > 0 &&
         std::any_of(events.begin(), events.end(), [](const auto& e) {
             return e.kind == engine::PortEvent::Kind::boss_defeated && e.value == engine::kUltimate && e.text == "devl3";
         }))
-        queue_event("ultimate_daemon", false);
+        queue_event("ultimate_daemon", randomizer);
     submit_unlocks(now);
     return unlocks;
 }
@@ -167,13 +192,20 @@ std::map<std::string, std::int64_t> OnlineAchievements::unsent() const {
 
 void OnlineAchievements::send_stats(double) {
     if (stats_in_flight_) return;
-    const auto deltas = unsent();
+    auto deltas = unsent();
     if (deltas.empty()) return;
     stats_sending_ = counters();
     kinds_sending_ = lexicon_report(tracker_.profile()); // (never alone: the server takes no empty batch)
     old_in_flight_ = false;
     auto context = report_context();
-    if (deltas.contains("ultimate_bosses")) context.difficulty = engine::kUltimate;
+    if (deltas.contains(kUltimateBosses)) {
+        context.difficulty = engine::kUltimate;
+        std::int64_t deferred = 0;
+        context.randomizer = ultimate_batch(tracker_.profile(), deltas, deferred);
+        if (context.randomizer) stats_sending_[kRandomUltimate] = tracker_.profile().stat(kRandomUltimate);
+        stats_sending_[kBosses] -= deferred;
+        stats_sending_[kUltimateBosses] -= deferred;
+    }
     stats_in_flight_ = queue_->submit(api::stats_request(deltas, context, lexicon_report_json(kinds_sending_), config_.character));
 }
 
@@ -181,7 +213,10 @@ void OnlineAchievements::send_old_stats(double now) {
     if (stats_in_flight_ || old_stats_.empty() || old_stats_.front().not_before > now) return;
     old_in_flight_ = true;
     auto context = report_context();
-    if (old_stats_.front().deltas.contains("ultimate_bosses")) context.difficulty = engine::kUltimate;
+    if (old_stats_.front().deltas.contains(kUltimateBosses)) {
+        context.difficulty = engine::kUltimate;
+        context.randomizer = old_stats_.front().randomizer;
+    }
     stats_in_flight_ = queue_->submit(api::stats_request(old_stats_.front().deltas, context, {}, old_stats_.front().character));
 }
 
@@ -213,6 +248,7 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
         if (!old) {
             stats_attempts_ = 0;
             for (const auto& [key, value] : stats_sending_) tracker_.profile().stats[std::string(kSentPrefix) + key] = value;
+            if (tracker_.profile().stat(kUltimateBosses) > tracker_.profile().stat("sent.ultimate_bosses")) next_stats_ = now;
         }
         if (outcome == api::Outcome::refused) {
             notices_.push_back({"Online counters refused: " + api::problem_code(response) + " (HTTP " + std::to_string(response.status) + ")"});
@@ -323,10 +359,14 @@ void OnlineAchievements::load_pending() {
         std::int64_t igt = -1, character = 0;
         int level = -1;
         if (line.starts_with("stats ")) {
-            // "stats NUMBER key=value ...": another character's counters.
+            // "stats NUMBER [randomizer] key=value ...": another character's counters.
             OldStats batch;
             fields >> kind >> batch.character;
             for (std::string field; fields && fields >> field;) {
+                if (field == "randomizer") {
+                    batch.randomizer = true;
+                    continue;
+                }
                 const auto eq = field.find('=');
                 std::int64_t value = 0;
                 if (eq == std::string::npos || std::from_chars(field.data() + eq + 1, field.data() + field.size(), value).ec != std::errc{} || value <= 0) continue;
@@ -373,6 +413,7 @@ bool OnlineAchievements::save_pending() const {
     for (const auto& [id, p] : unlocks_in_flight_) line(p);
     for (const auto& batch : old_stats_) {
         out << "stats " << batch.character;
+        if (batch.randomizer) out << " randomizer";
         for (const auto& [key, value] : batch.deltas) out << ' ' << key << '=' << value;
         out << '\n';
     }

@@ -120,7 +120,9 @@ void api_calls() {
     hard.clears = 7;
     check(unlocked_difficulty(hard) == 3, "a Very Hard clear unlocks Ultimate retroactively");
     hard.randomizer = true;
-    check(unlocked_difficulty(hard) == 2, "the randomizer stops at Very Hard");
+    check(unlocked_difficulty(hard) == 3, "a Randomizer character can play Ultimate after Very Hard");
+    hard.clears = 3;
+    check(unlocked_difficulty(hard) == 2, "a Randomizer run cannot skip the Very Hard clear");
 
     const auto rooms = parse_rooms(answer(200, rooms_json()));
     check(rooms && rooms->size() == 3, "room list");

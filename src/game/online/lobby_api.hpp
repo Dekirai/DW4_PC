@@ -60,7 +60,7 @@ struct CharacterInfo {
     bool randomizer = false;
 };
 // The highest difficulty a room of this character's owner may use: Hard
-// after Normal, Very Hard after Hard, Ultimate after Very Hard outside the randomizer.
+// after Normal, Very Hard after Hard, Ultimate after Very Hard on this character.
 int unlocked_difficulty(const CharacterInfo& character);
 
 // One open room of GET /rooms.

@@ -48,7 +48,7 @@ inline StoryStep story_step(engine::Engine& engine, std::uint64_t visit, bool re
     };
     if (const auto* sys = engine.get<engine::GameSystem>()) {
         step.ids = on(sys->flag_folder, 6) && on(sys->flag_folder, 7) && on(sys->flag_folder, 8);
-        if (owner && !engine.creation_run().active() && !engine.cheats().randomizer.active()) {
+        if (owner) {
             step.character = sys->players[0].unique;
             step.very_hard = sys->difficulty == 2;
             step.ultimate = engine.flag_on(408) || engine.flag_on(81);
@@ -72,7 +72,7 @@ public:
         if (step.stage == "stagbs06" && step.very_hard && !step.ultimate) candidate_ = step.character;
         if (candidate_ && step.stage == "stagml11" && step.ready) {
             candidate_ = 0;
-            if (step.ultimate) return StoryNotice{"Ultimate unlocked", "Choose Very Hard at Game Start, then Ultimate."};
+            if (step.ultimate) return StoryNotice{"Ultimate unlocked", "Choose Ultimate at Game Start."};
         }
         const bool closed = step.ids && !step.passed;
         if (step.visit != visit_) {

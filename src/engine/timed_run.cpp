@@ -1,8 +1,10 @@
 #include "dw4/engine/timed_run.hpp"
 
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/lobby_travel.hpp"
+#include "dw4/engine/online_story.hpp"
 #include "dw4/host_alloc.hpp"
 
 #include <algorithm>
@@ -30,10 +32,28 @@ const char* title(Kind kind, int course) {
     return "Challenges";
 }
 
+bool ultimate_unlocked(const Engine& engine) {
+    return engine.flag_on(408) || engine.flag_on(81);
+}
+
+bool weekly_unlocked(const Engine& engine, int difficulty) {
+    if (difficulty < 0 || difficulty >= int(caps.size())) return false;
+    if (is_ultimate(difficulty)) return ultimate_unlocked(engine);
+    return !difficulty || engine.flag_on(405 + difficulty);
+}
+
 bool Rules::valid() const {
     if (difficulty >= caps.size() || !players || players > 4 || !cap) return false;
     if (kind == Kind::finals) return (course == 1 || course == 2) && cap == caps[difficulty] && !enemies;
-    return kind == Kind::weekly && week && id && (course == 1 || course == 3 || course == 4 || course == 7 || course == 8);
+    return kind == Kind::weekly && week && id && cap <= weekly_max(difficulty) &&
+           (course == 1 || course == 3 || course == 4 || course == 7 || course == 8);
+}
+
+int Rules::goal_flag() const {
+    if (course < 7) return 383 + course;
+    // The reused Very Hard scripts write through the same map in LuaHost.
+    const int flag = 447 + 2 * content_difficulty(difficulty) + course - 7;
+    return is_ultimate(difficulty) ? dw4::engine::story::ultimate_script_flag(flag) : flag;
 }
 
 std::string_view Rules::first() const {
@@ -41,15 +61,15 @@ std::string_view Rules::first() const {
     if (kind == Kind::finals) return arena(0).stage;
     if (course == 7) return "dngq7b1e";
     if (course == 8) return "dngq8b1e";
-    return course == 1 ? "dngq1b1e" : course == 3 ? "dngq3b1e" : captive1[difficulty];
+    return course == 1 ? "dngq1b1e" : course == 3 ? "dngq3b1e" : captive1[content_difficulty(difficulty)];
 }
 
 bool Rules::goal(std::string_view stage) const {
     if (!valid()) return false;
     if (kind == Kind::finals) return stage == story.back().stage;
     if (course == 7) return stage == "dngq7b2e";
-    if (course == 8) return stage == cursed3[difficulty];
-    return stage == (course == 1 ? "dngq1b2e" : course == 3 ? "dngq3b1e" : captive2[difficulty]);
+    if (course == 8) return stage == cursed3[content_difficulty(difficulty)];
+    return stage == (course == 1 ? "dngq1b2e" : course == 3 ? "dngq3b1e" : captive2[content_difficulty(difficulty)]);
 }
 
 bool Rules::accepts(std::string_view stage) const {
@@ -78,10 +98,10 @@ int solo_retry(const Engine& e) {
     if (r.rules.kind == Kind::weekly) {
         const auto& w = lobby.weekly;
         if (w.week != r.rules.week || w.course != r.rules.course || w.difficulty != r.rules.difficulty ||
-            w.cap != r.rules.cap || w.enemies != r.rules.enemies || (w.difficulty && !e.flag_on(405 + w.difficulty))) return -1;
+            w.cap != r.rules.cap || w.enemies != r.rules.enemies || !weekly_unlocked(e, w.difficulty)) return -1;
         return kFirstChoice + 2;
     }
-    if (!e.flag_on(406) || sys->difficulty != r.rules.difficulty) return -1;
+    if (!e.flag_on(406) || sys->difficulty != r.rules.difficulty || (is_ultimate(sys->difficulty) && !ultimate_unlocked(e))) return -1;
     return kFirstChoice + (r.rules.course == 2 ? 7 : 0);
 }
 } // namespace timed
@@ -119,7 +139,8 @@ void Engine::timed_choice(int choice) {
     const int row = choice - timed::kFirstChoice;
     if (!sys || (row != 5 && cheats_.randomizer.active())) return;
     const bool boss = row < 2 || row >= 7;
-    if (boss && (!flag_on(406) || sys->difficulty < 0 || sys->difficulty >= int(timed::caps.size()))) return;
+    if (boss && (!flag_on(406) || sys->difficulty < 0 || sys->difficulty >= int(timed::caps.size()) ||
+                 (is_ultimate(sys->difficulty) && !timed::ultimate_unlocked(*this)))) return;
     if (!online_.enabled) {
         if (row != 0 && row != 7) return;
         const auto count = std::count_if(sys->players.begin(), sys->players.end(), [](const auto& p) { return p.joined; });
@@ -129,6 +150,8 @@ void Engine::timed_choice(int choice) {
     }
     constexpr std::array<std::uint8_t, 9> operations{1, 2, 1, 2, 3, 4, 6, 1, 2};
     auto& l = timed_lobby_;
+    if ((row == 2 || row == 3) && !timed::weekly_unlocked(*this, l.weekly.difficulty)) return;
+    if ((row == 4 || row == 6) && is_ultimate(l.offer.difficulty) && !timed::ultimate_unlocked(*this)) return;
     // Both the host and a ready guest receive state 2. A guest has no
     // authority to start early. An expired invitation is not a new run.
     if ((row == 4 || row == 5) != (l.notice == 1) || (row == 6) != (l.notice == 2) ||
@@ -165,6 +188,7 @@ bool Engine::begin_timed_run(const timed::Rules& rules, timed::Home* private_hom
     auto* sys = get<GameSystem>();
     if (!sys || timed_run_.active() || !rules.valid() || !main_lobby() || !pending_stage_.empty() ||
         cheats_.randomizer.active() || online_.enabled != (private_home != nullptr) || online_.enabled != (rules.id != 0)) return false;
+    if (is_ultimate(rules.difficulty) && !timed::ultimate_unlocked(*this)) return false;
     if (!online_.enabled && (!flag_on(406) || sys->difficulty != rules.difficulty)) return false;
     timed_run_ = {};
     const auto capture = [&](timed::Home& home) {
@@ -254,7 +278,12 @@ void Engine::timed_boss(int record, std::string_view model) {
     auto& run = timed_run_;
     if (!run.finals() || run.phase != timed::Phase::fight) return;
     const auto& arena = run.rules.arena(run.index);
-    if ((arena.record ? arena.record == record : arena.model == model) && run.defeats < arena.count) ++run.defeats;
+    // The six final arenas store the Normal enemy record. The first
+    // three bosses have three rows per grade, Daemon has one per phase
+    // and grade. Helpers in the same room also award EXP.
+    const int grade = content_difficulty(run.rules.difficulty);
+    const int expected = arena.record + grade * (arena.record < 360 ? 3 : 1);
+    if ((arena.record ? expected == record : arena.model == model) && run.defeats < arena.count) ++run.defeats;
 }
 
 void Engine::timed_step(const std::array<PadSample, 4>& samples) {

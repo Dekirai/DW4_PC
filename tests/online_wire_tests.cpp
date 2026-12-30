@@ -14,6 +14,7 @@
 #include "online/pad_wire.hpp"
 #include "online/wire.hpp"
 #include "online/prompt_wire.hpp"
+#include "dw4/engine/timed_run.hpp"
 
 #include "online/lobby_api.hpp"
 #include "online/room_settings.hpp"
@@ -329,7 +330,19 @@ void travel_messages() {
     const auto randomizer = golden("OPTIONS Ultimate randomizer", w::encode(locked));
     const auto refused = w::decode_options(randomizer).rows.front();
     check(refused == locked.rows.front() && !w::choosable(refused.state) && !w::travel_choosable(refused.travel),
-          "Randomizer guest cannot join or travel to Ultimate");
+          "an explicit legacy server denial still blocks both actions");
+    auto& host = locked.rows.front();
+    host.settings = w::OptionRow::randomizer;
+    host.state = w::RowState::joinable;
+    host.travel = w::TravelState::now;
+    host.rules = 2;
+    host.options = 25;
+    const auto allowed = w::decode_options(w::encode(locked)).rows.front();
+    check(allowed == host && w::choosable(allowed.state) && w::travel_choosable(allowed.travel),
+          "the relay can offer an Ultimate Randomizer world for walk-in and travel");
+    host.rules = 255;
+    check(throws([&] { (void)w::decode_options(w::encode(locked)); }), "Ultimate still rejects unknown world rules");
+    host.rules = 2;
     locked.rows.front().difficulty = 4;
     check(throws([&] { (void)w::decode_options(w::encode(locked)); }), "unknown difficulty refused in OPTIONS");
     auto cut = bytes;
@@ -483,7 +496,10 @@ void world_messages() {
         check(w::read_settings(level).difficulty == 3, "the settings byte carries Ultimate");
         auto bad = wr.out;
         bad[0] = 3;
-        check(throws([&] { w::Reader rb{bad}; (void)w::read_settings(rb); }), "no Ultimate with a Randomizer run");
+        w::Reader run{bad};
+        auto expected = settings;
+        expected.difficulty = 3;
+        check(w::read_settings(run) == expected, "Ultimate keeps the host's Randomizer rules");
         bad[0] = 4;
         check(throws([&] { w::Reader rb{bad}; (void)w::read_settings(rb); }), "a difficulty above 3 is refused");
     }
@@ -1814,6 +1830,10 @@ int main(int argc, char** argv) {
         contract.load(read_text(file), write);
         const auto timed = json::parse(read_text(std::filesystem::path(DW4_SOURCE_DIR) / "data/online/timed_runs.json"));
         check(timed && (*timed)["protocol"].u64() == 65, "timed runs contract");
+        const auto& caps = (*timed)["rushCaps"].items;
+        check(caps.size() == dw4::engine::timed::caps.size(), "one Boss Rush cap per difficulty");
+        for (std::size_t i = 0; i < caps.size(); ++i)
+            check(caps[i].u64() == std::uint64_t(dw4::engine::timed::caps.at(i)), "Boss Rush caps match relay");
         const auto packet = [&](const char* name) { return unhex((*timed)[name].str().value_or("")); };
         check(w::encode_frame(w::Type::run_op, golden("RUN_OP", w::encode(w::RunOp{1, 2, 20270104}))) == packet("runOp"), "RUN_OP frame");
         const w::RunMark run_mark{42, 7, 9, 1245, 2, 2, 1, 0x0123456789abcdefull};
@@ -1825,6 +1845,24 @@ int main(int argc, char** argv) {
         check(state.state == 3 && state.kind == 2 && state.id == 42 && state.week == 20270104 && state.course == 4 &&
               state.difficulty == 1 && state.cap == 50 && state.seed == 123456 && state.enemies == 0 &&
               state.players == 3 && state.milliseconds == 0 && state.text == "Go", "RUN_STATE payload");
+        auto ultimate = packet("runStateUltimate");
+        check(ultimate.size() == frame.size() && ultimate.front() == std::uint8_t(w::Type::run_state), "Ultimate RUN_STATE header");
+        const auto decode_ultimate = [&] { return w::decode_run_state(std::span(ultimate).subspan(5)); };
+        const auto weekly = decode_ultimate();
+        check(weekly.difficulty == 3 && weekly.cap == 125 && weekly.kind == 2 && weekly.course == 4 && weekly.players == 3,
+              "Ultimate weekly start");
+        constexpr std::size_t kind_byte = 6, course_byte = 15, difficulty_byte = 16, cap_byte = 17;
+        ultimate[cap_byte] = 126;
+        check(throws(decode_ultimate), "Ultimate weekly cap over 125");
+        ultimate[cap_byte] = 125;
+        ultimate[difficulty_byte] = 4;
+        check(throws(decode_ultimate), "unknown weekly difficulty");
+        ultimate[difficulty_byte] = 3;
+        ultimate[kind_byte] = 1;
+        ultimate[course_byte] = 2;
+        check(decode_ultimate().kind == 1, "Ultimate All Story Bosses start");
+        ultimate[cap_byte] = 90;
+        check(throws(decode_ultimate), "Very Hard cap on Ultimate Boss Rush");
         for (std::size_t n = 0; n < payload.size(); ++n)
             check(throws([&] { (void)w::decode_run_state(payload.first(n)); }), "RUN_STATE truncated");
         check(!w::encode(w::RunMark{42, 7, 9, 1, 14, 2, 0, 0}).empty(), "last All Story Bosses arena");

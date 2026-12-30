@@ -251,14 +251,14 @@ void level_sync() {
 }
 
 void story_runs() {
-    for (int attempt = 0; attempt < 8; ++attempt) {
+    for (int attempt = 0; attempt < 9; ++attempt) {
         AchievementTracker tracker;
         auto step = live_step();
         dw4::engine::timed::State run;
         run.phase = dw4::engine::timed::Phase::summary;
         run.rules.kind = dw4::engine::timed::Kind::finals;
         run.rules.course = attempt == 4 ? 2 : 1;
-        run.rules.difficulty = attempt == 1 ? 1 : 2;
+        run.rules.difficulty = attempt == 8 ? 3 : attempt == 1 ? 1 : 2;
         run.falls = attempt == 2 ? 1 : 0;
         run.cleared = attempt != 5;
         run.wait = 599;
@@ -266,40 +266,45 @@ void story_runs() {
         step.shared_story = attempt == 7;
         observe_finals(step, run, attempt == 6);
         const auto got = see(tracker, step);
-        check(has(got, "rush_finals") == (attempt < 3), "unassisted local Finals only");
+        check(has(got, "rush_finals") == (attempt < 3 || attempt == 8), "unassisted local Finals only");
         check(has(got, "rush_veryhard") == (attempt == 0 || attempt == 2), "Finals on Very Hard");
-        check(has(got, "rush_no_fall") == (attempt == 0 || attempt == 1), "Finals without falls");
+        check(has(got, "rush_no_fall") == (attempt == 0 || attempt == 1 || attempt == 8), "Finals without falls");
         check(!has(got, "weekly_first") && !has(got, "weekly_ten"), "weeks belong to the server");
     }
     // Daemon can already have fallen on Very Hard. The two Ultimate challenges
     // need the entire fight, even after healing or a guest leaving mid-fight.
-    for (int attempt = 0; attempt < 4; ++attempt) {
+    for (int run = 0; run < 10; ++run) {
+        const int attempt = run % 5;
+        const bool randomizer = run >= 5;
         AchievementTracker tracker;
         auto step = live_step();
         step.difficulty = 3;
         if (attempt != 3) {
             step.stage = "stagbs04";
-            see(tracker, step);
+            see(tracker, step, {}, randomizer);
             if (attempt == 1) --step.players[0].hp;
             if (attempt == 2) step.online_players = 2;
-            see(tracker, step);
+            see(tracker, step, {}, randomizer);
             step.players[0].hp = 100;
             step.online_players = 1;
             ++step.stage_serial;
             step.stage = "stagbs05";
-            see(tracker, step);
+            see(tracker, step, {}, attempt == 4 ? !randomizer : randomizer);
         }
         ++step.stage_serial;
         step.stage = "stagbs06";
-        see(tracker, step);
-        const auto got = see(tracker, step, {boss("devl3", 3, 1), boss("devl3", 3, 1)});
-        check(has(got, "ultimate_daemon") && !has(got, "clear_veryhard"), "Ultimate rematch");
+        see(tracker, step, {}, randomizer);
+        const auto got = see(tracker, step, {boss("devl3", 3), boss("devl3", 3, 1), {Kind::story_flag, -1, 408, 1, {}}}, randomizer);
+        check(has(got, "ultimate_daemon") && tracker.unlocked("ultimate_daemon", randomizer) &&
+                  !tracker.unlocked("ultimate_daemon", !randomizer), "Ultimate victory in its own list");
+        check(!has(got, "clear_veryhard") && !has(got, "nodmg_daemon_vh") && !has(got, "solo_veryhard") &&
+                  !tracker.profile().characters.at(0x1234).coop_very_hard, "Ultimate never affects the Very Hard challenges");
         check(has(got, "ultimate_no_damage") == (attempt == 0 || attempt == 2), "damage across all phases");
         check(has(got, "ultimate_solo") == (attempt == 0 || attempt == 1), "party across all phases");
         check(tracker.profile().stat("ultimate_bosses") == 1, "one final blow");
         ++step.stage_serial;
         step.stage = "stag0101";
-        see(tracker, step, {boss("apocaly", 3, 1)});
+        see(tracker, step, {boss("apocaly", 3, 1)}, randomizer);
         check(tracker.profile().stat("ultimate_bosses") == 1, "out-of-stage bosses excluded");
     }
     // A new character (level 1, no EXP) through a clean run.
@@ -841,6 +846,9 @@ void counters_and_state() {
     check(tracker.unlocked("quest_all"), "all eight quests");
     step.stage = "dngq8b3v";
     const PortEvent vh[] = {{Kind::quest_done, -1, 8, 2, {}}};
+    step.difficulty = 3;
+    check(!has(tracker.observe(step, vh, AchievementGate::open, false, 4), "quest_veryhard"), "same dungeon in Ultimate");
+    step.difficulty = 2;
     check(has(tracker.observe(step, vh, AchievementGate::open, false, 4), "quest_veryhard"), "a Very Hard quest dungeon");
     const PortEvent misc[] = {{Kind::technique, 0, 44, 4, {}}, {Kind::card, 0, 9, 2, {}}, {Kind::form_reached, 0, 15, 0, {}},
                               {Kind::critical_hit, 0, 0, 0, {}}};

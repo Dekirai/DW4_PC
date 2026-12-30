@@ -2,11 +2,10 @@
 
 ## Choosing the difficulty
 
-At Game Start, load a character who cleared Very Hard and choose Very Hard.
-The game's two-line selector then offers Very Hard and Ultimate. B returns
-to the Very Hard row of the previous selector. The options use the same
-controller input on desktop and handheld. Randomizer runs stay on Normal,
-Hard or Very Hard.
+At Game Start, load a character who cleared Very Hard and choose Ultimate
+directly as the fourth difficulty. Standard and Randomizer characters each
+use their own clear. The options use the same controller input on desktop
+and handheld.
 
 A character with either flag 408 or 81 can choose Ultimate, including one
 who cleared Very Hard in an earlier release. Online the relay checks the

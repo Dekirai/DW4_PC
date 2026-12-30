@@ -90,8 +90,13 @@ void rules() {
     auto ultimate = result_of("dng101", 700'000, 3);
     ultimate.rules = kRunRules;
     check(keep_best_time(*profile, ultimate) && best_time(*profile, modern) == 91'000, "Ultimate keeps its own time");
+    auto shuffled = ultimate;
+    shuffled.randomizer = true;
+    shuffled.milliseconds = 600'000;
+    check(keep_best_time(*profile, shuffled) && best_time(*profile, shuffled) == 600'000 && best_time(*profile, ultimate) == 700'000,
+          "an Ultimate Randomizer time cannot replace the standard one");
     const auto expanded = best_times(*profile);
-    check(expanded.size() == 4 && best_times_line_text(expanded[1]) == "Ultimate" && expanded[1].times[0] == 700'000,
+    check(expanded.size() == 5 && best_times_line_text(expanded[1]) == "Ultimate" && expanded[1].times[0] == 700'000,
           "Ultimate appears after Normal for the active fight rules");
     AchievementProfile broken;
     broken.stats["run.dng101.0.1.v3"] = 1000;

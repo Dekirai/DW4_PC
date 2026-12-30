@@ -1290,91 +1290,73 @@ void DiffSelect::open(int kind, int player, bool cleared) {
     cursor_ = 0;
     player_ = player;
     kind_ = kind;
-    cleared_ = cleared;
-    returning_ = false;
     done_ = cancelled_ = false;
     phase_ = step_ = 0;
-    count_ = kind == 1 ? 3 : 2;
+    count_ = cleared ? 4 : kind == 1 ? 3 : 2;
 }
 
 bool DiffSelect::update(Engine& engine, CommonModelControl& models, MessageWindow& message, const Vec3f& position,
                         bool input) {
     if (done_) return true;
     const Pad in = input ? read_pad(engine, player_) : Pad{};
-    const std::string window = kind_ == 1 ? "j_linewin03" : "j_linewin02";
+    const bool grid = count_ == 4;
+    const char* window = grid ? "j_saveareacursorr" : kind_ == 1 ? "j_linewin03" : "j_linewin02";
     const int choices = (player_ << 16) | (kind_ == 1 ? 0x403 : 0x402);
     if (phase_ == 0) {
         if (step_ == 0) {
+            if (grid)
+                for (const char* box : kBoxModels) models.open_at(engine, player_, box, "SQ_NOOPEN", position, true);
             models.open_at(engine, player_, window, "SQ_OPEN", position, true);
             step_ = 1;
         } else if (models.sequences_done()) {
-            if (kind_ == 2) {
-                // Match the preceding difficulty list. The red lower rim
-                // extends into the centre of the second line.
-                text_set_text(engine, "CHRSELFONT02", player_, 0, "Very Hard", 0, false);
-                text_set_text(engine, "CHRSELFONT02", player_, 1, "Ultimate", 0, false);
+            if (grid) {
+                constexpr const char* names[] = {"Normal", "Hard", "Very Hard", "Ultimate"};
+                for (int i = 0; i < 4; ++i) text_set_text(engine, "CHRSELFONT08", player_, i, names[i], 3, false);
             } else {
                 text_order_show(engine, choices);
             }
-            message.show((player_ << 16) | 0x404); // Select Difficulty
+            message.show((player_ << 16) | 0x404);
             phase_ = 1;
-            step_ = returning_ ? 1 : 0;
+            step_ = 0;
         }
     } else if (phase_ == 1) {
-        if (returning_) {
-            // Return to the row that opened the second window. Let its
-            // original two movement sequences finish before accepting input.
+        if (step_ == 1) {
             if (models.sequences_done()) {
-                if (cursor_ < 2) {
-                    ++cursor_;
-                    models.set(engine, player_, window, cursor_ == 2 ? "SQ_LINEDW02" : "SQ_LINEDW01", true);
-                } else {
-                    returning_ = false;
-                    step_ = 0;
-                }
+                if (grid) models.set(engine, player_, window, kBoxCursor[cursor_], false);
+                step_ = 0;
             }
-        } else if (step_ == 1) {
-            if (models.sequences_done()) step_ = 0;
-        } else if (in.up) {
-            if (--cursor_ >= 0) {
-                models.set(engine, player_, window, kind_ == 1 && cursor_ ? "SQ_LINEUP01" : "SQ_LINEUP00", true);
-                step_ = 1;
-            } else {
-                cursor_ = 0;
-            }
-        } else if (in.down) {
-            if (++cursor_ <= count_ - 1) {
-                models.set(engine, player_, window, kind_ == 1 && cursor_ == 2 ? "SQ_LINEDW02" : "SQ_LINEDW01", true);
-                step_ = 1;
-            } else {
-                cursor_ = count_ - 1;
-            }
-        } else if (in.trigger & dw4::pad_button::a) {
+        } else if (in.trigger & (dw4::pad_button::a | dw4::pad_button::b)) {
+            cancelled_ = (in.trigger & dw4::pad_button::a) == 0;
             phase_ = 2;
             step_ = 0;
-        } else if (in.trigger & dw4::pad_button::b) {
-            cancelled_ = true;
-            phase_ = 2;
-            step_ = 0;
+        } else {
+            const int old = cursor_;
+            if (grid) {
+                if (in.up) cursor_ &= 1;
+                else if (in.down) cursor_ |= 2;
+                else if (in.left) cursor_ &= 2;
+                else if (in.right) cursor_ |= 1;
+            } else if (in.up && cursor_ > 0) --cursor_;
+            else if (in.down && cursor_ + 1 < count_) ++cursor_;
+            if (cursor_ != old) {
+                if (grid) models.set(engine, player_, window, "SQ_MOVE", false);
+                else if (cursor_ < old) models.set(engine, player_, window, cursor_ ? "SQ_LINEUP01" : "SQ_LINEUP00", true);
+                else models.set(engine, player_, window, cursor_ == 2 ? "SQ_LINEDW02" : "SQ_LINEDW01", true);
+                step_ = 1;
+            }
         }
     } else if (phase_ == 2) {
         if (step_ == 0) {
-            text_order_clear(engine, choices);
-            static const char* kPicks[3] = {"SQ_LINEON00", "SQ_LINEON01", "SQ_LINEON02"};
-            models.close(engine, player_, window, cancelled_ ? "SQ_CANCEL" : kPicks[std::clamp(cursor_, 0, 2)], true);
+            if (grid) {
+                for (int i = 0; i < 4; ++i) {
+                    text_line_clear(engine, "CHRSELFONT08", player_, i);
+                    models.close(engine, player_, kBoxModels[i], "SQ_CLOSE", true);
+                }
+            } else text_order_clear(engine, choices);
+            models.close(engine, player_, window, cancelled_ ? "SQ_CANCEL" : kBoxPick[cursor_], true);
             step_ = 1;
         } else if (models.closes_done()) {
-            // A called save's randomizer bond is known only after the load
-            // step. Check again at confirmation if F1 changed the bond.
-            const bool allowed = ultimate_available(cleared_, engine.cheats().randomizer.active() || engine.creation_run().active());
-            if (kind_ == 1 && !cancelled_ && cursor_ == 2 && allowed) {
-                open(2, player_, true);
-            } else if (kind_ == 2 && (cancelled_ || !allowed)) {
-                open(1, player_, true);
-                returning_ = true;
-            } else {
-                done_ = true;
-            }
+            done_ = true;
         }
     }
     return done_;

@@ -185,7 +185,7 @@ void text_set_literal(Engine& engine, std::string_view layer, int player, int in
 void text_set_text(Engine& engine, std::string_view layer, int player, int index, std::string_view text, int align,
                    bool cancel_color) {
     const auto font = player_font(player, index);
-    text_command(engine, "ALIGN", {layer, font, align == 1 ? "CENTER" : align == 2 ? "RIGHT" : "LEFT"});
+    text_command(engine, "ALIGN", {layer, font, align == 1 ? "CENTER" : align == 2 ? "RIGHT" : align == 3 ? "BOXCENTER" : "LEFT"});
     text_command(engine, "TEXTSET", {layer, font, text});
     text_command(engine, "SWITCH", {layer, font, "SET"});
     text_command(engine, cancel_color ? "CANCELCOLOR" : "DEFAULTCOLOR", {layer, font});

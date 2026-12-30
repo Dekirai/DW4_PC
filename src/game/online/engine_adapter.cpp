@@ -791,7 +791,6 @@ bool GameEngineLink::after_live_step() {
     // Online > Settings.
     DW4_ENGINE_WRITE(engine);
     if (forced_difficulty_) sys->difficulty = std::clamp(*forced_difficulty_, 0, engine::kMaxDifficulty);
-    if (settings_.run.active()) sys->difficulty = engine::content_difficulty(sys->difficulty);
     settings_.difficulty = std::clamp(sys->difficulty, 0, engine::kMaxDifficulty);
     sys->camera_mode = settings_.camera_mode;
     sys->light_mode = settings_.light_mode;

@@ -1,4 +1,5 @@
 #include "comfort_rig.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "../src/game/timed_hud.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/state_archive.hpp"
@@ -35,7 +36,7 @@ auto write(t::State r) {
 void rules() {
     check(write({}) == std::vector<std::uint8_t>(4), "ordinary snapshot keeps the zero extension");
     check(t::milliseconds(60000) == 1001000, "NTSC clock");
-    for (std::uint8_t d = 0; d < 3; ++d) {
+    for (std::uint8_t d = 0; d < t::caps.size(); ++d) {
         const t::Rules finals{t::Kind::finals, 1, d, std::uint8_t(t::caps[d]), 4};
         check(finals.valid() && finals.first() == "stagbs01" && finals.goal("stagbs06"), "finals order");
         check(!finals.accepts("stagis20") && !finals.accepts("stagml11"), "neither credits nor lobby is an arena");
@@ -46,14 +47,14 @@ void rules() {
         }
         for (int course : {1, 3, 4, 7, 8}) {
             t::Rules w{t::Kind::weekly, std::uint8_t(course), d, 50, 2, 42, 20270104, 123456, 0};
-            const auto entrance = "dngq" + std::to_string(course) + "b1" + (course == 4 ? "ehv"[d] : 'e');
+            const auto entrance = "dngq" + std::to_string(course) + "b1" + (course == 4 ? "ehvv"[d] : 'e');
             auto other = entrance;
             other[6] = '2';
             auto end = course == 3 ? entrance : other;
-            if (course == 8) end = std::string("dngq8b3") + "ehv"[d];
+            if (course == 8) end = std::string("dngq8b3") + "ehvv"[d];
             check(w.first() == entrance && w.accepts(other) && w.accepts(end) && w.goal(end), "all floors and correct goal");
             check(w.one_life() == (course == 3 || course == 4), "one-life courses");
-            if (course >= 7) check(w.goal_flag() == (course == 7 ? 447 : 448) + 2 * d, "side dungeon goal");
+            if (course >= 7) check(w.goal_flag() == (d == 3 ? 883 : 447 + 2 * d) + course - 7, "side dungeon goal");
             check(!w.accepts("dngq5b1e") && !w.accepts("stag0101"), "no exit into another quest");
             t::State r;
             r.rules = w;
@@ -64,7 +65,11 @@ void rules() {
             check(restored.rules == w && restored.total() == 123 && !restored.home, "online clock without private values");
         }
     }
-    check(!t::Rules{t::Kind::finals, 1, 3, 90, 1}.valid(), "no unmeasured Ultimate cap");
+    check(t::Rules{t::Kind::finals, 1, 3, 125, 1}.valid(), "Ultimate Boss Rush cap");
+    check(!t::Rules{t::Kind::finals, 1, 3, 90, 1}.valid(), "no Very Hard cap on Ultimate");
+    check(!t::Rules{t::Kind::finals, 1, 4, 125, 1}.valid(), "no fifth difficulty");
+    check(!t::Rules{t::Kind::weekly, 8, 2, 100, 1, 42, 20270104}.valid(), "weekly limit remains 99 below Ultimate");
+    check(!t::Rules{t::Kind::weekly, 8, 3, 126, 1, 42, 20270104}.valid(), "weekly limit on Ultimate");
     t::State r;
     r.phase = t::Phase::fight;
     r.rules = {t::Kind::finals, 1, 1, 55, 1};
@@ -150,7 +155,14 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
     online.present = 1;
     e.set_online(online);
     t::Home home;
-    const t::Rules rules{t::Kind::weekly, course, difficulty, 20, 1, 42, 20270104, 123456, 0};
+    const t::Rules rules{t::Kind::weekly, course, difficulty, std::uint8_t(difficulty == 3 ? 125 : 20), 1, 42, 20270104, 123456, 0};
+    if (difficulty == 3) {
+        e.flags().erase(408);
+        e.flags().erase(81);
+        check(!t::weekly_unlocked(e, difficulty) && !e.begin_timed_run(rules, &home), "Ultimate weekly needs own Very Hard clear");
+        e.flags()[81] = 1;
+        check(t::weekly_unlocked(e, difficulty), "Very Hard story fallback unlocks the Ultimate weekly");
+    }
     if (!check(e.begin_timed_run(rules, &home), "start a weekly challenge")) return;
     const auto context = course < 7 ? 2u * course : 0u;
     check(e.session_context_hash() == context && home.counters[2] == 902 && home.flags[385],
@@ -190,7 +202,7 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
         if (!check(load(rules.first()), "the Shrine returns to floor one")) return;
     }
     if (course == 8) {
-        next = std::string("dngq8b3") + "ehv"[difficulty];
+        next = std::string("dngq8b3") + "ehvv"[difficulty];
         e.request_stage(next);
         if (!check(load(next), "the Cursed Dungeon reaches its final floor")) return;
     }
@@ -210,7 +222,7 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
         // A separate LordKnightmon behind each door. On Hard and Very
         // Hard the first death opens the second room, not the exit.
         rig.idle(240);
-        for (int n = 0; n <= difficulty; ++n) {
+        for (int n = 0; n <= eng::content_difficulty(difficulty); ++n) {
             std::string trigger;
             const auto wave = "GENE-" + std::to_string(22 + n);
             e.for_each_script([&](std::string_view name, std::string_view chunk) {
@@ -225,7 +237,7 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
             m(3, 0) = where->x;
             m(3, 1) = where->y;
             m(3, 2) = where->z;
-            const int door_flag = n == difficulty ? 0 : n ? 250 : 208;
+            const int door_flag = n == eng::content_difficulty(difficulty) ? 0 : n ? 250 : 208;
             if (!check(fight(rig, door_flag), "Cursed Dungeon script completes " + step)) return;
             if (door_flag) {
                 check(!e.timed_run().cleared, "the fight is not over at an intermediate door");
@@ -331,11 +343,19 @@ bool fight(Rig& rig, int intermediate) {
 // Check the native menu, stage loaders, control, rest and return home.
 // The long solo run drives the hit scripts. Other runs inject EXP callbacks
 // so the four-player test also checks the remaining stages on a slow host.
-void stages(const std::filesystem::path& data, int players, bool all = false) {
+void stages(const std::filesystem::path& data, int players, bool all = false, int difficulty = 0) {
     Rig rig(data, "timed_finals", players);
     auto& e = *rig.engine;
     for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
     if (!check(rig.enter("stagml11", 1), "enter lobby")) return;
+    rig.sys().difficulty = difficulty;
+    if (difficulty == 3) {
+        e.flags().erase(408);
+        e.flags().erase(81);
+        e.timed_choice(t::kFirstChoice);
+        check(!e.timed_run().active(), "Ultimate Boss Rush needs the host's Very Hard clear");
+        e.flags()[408] = 1;
+    }
     e.counters()[2] = 902;
     e.flags()[377] = e.flags()[385] = 1;
     rig.sys().flag_folder[11] = 1;
@@ -352,6 +372,8 @@ void stages(const std::filesystem::path& data, int players, bool all = false) {
         if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "control in arena " + std::to_string(i + 1))) return;
         const auto& r = e.timed_run();
         const auto& arena = r.rules.arena(i);
+        check(r.rules.difficulty == difficulty && r.rules.cap == t::caps[difficulty] && rig.sys().difficulty == difficulty,
+              "course keeps the actual difficulty and level cap");
         check(r.index == i && e.stage_name() == arena.stage && r.rules.course == (all ? 2 : 1), "correct arena");
         if (!arena.mat.empty()) check(r.placed, "entered the arena through its own mat");
         check(!e.flag_on(377) && !e.flag_on(406) && rig.sys().bit_chips[0].stage.empty(), "clean fight");
@@ -373,7 +395,12 @@ void stages(const std::filesystem::path& data, int players, bool all = false) {
             for (int n = 0; n < arena.count; ++n) {
                 if (n) rig.step();
                 check(r.phase == t::Phase::fight, "all members of the wave must fall");
-                e.timed_boss(arena.record, arena.model);
+                constexpr std::array<int, 6> very_hard{112, 211, 304, 362, 365, 368};
+                if (difficulty == 3 && !all) {
+                    e.timed_boss(arena.record, arena.model);
+                    check(r.defeats == 0, "a Normal record cannot end an Ultimate arena");
+                    e.timed_boss(very_hard.at(i), arena.model);
+                } else e.timed_boss(arena.record, arena.model);
             }
             rig.step();
         }
@@ -539,6 +566,10 @@ int main(int argc, char** argv) {
             stages(data, 4);
             stages(data, 1, true);
             stages(data, 4, true);
+            stages(data, 1, true, 1);
+            stages(data, 1, true, 2);
+            stages(data, 1, true, 3);
+            stages(data, 4, false, 3);
             leave(data, false);
             leave(data, true);
             rescue(data);
@@ -554,6 +585,7 @@ int main(int argc, char** argv) {
             weekly(data, 8, 0);
             weekly(data, 8, 1);
             weekly(data, 8, 2);
+            for (int course : {1, 3, 4, 7, 8}) weekly(data, std::uint8_t(course), 3);
         }
     } catch (const std::exception& e) {
         comfort::check(false, e.what());

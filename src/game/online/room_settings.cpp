@@ -57,7 +57,6 @@ std::optional<RoomSettings> settings_from_json(const json::Value& v) {
         }
         s.rand_drops = r["drops"].flag().value_or(false);
     }
-    if (engine::is_ultimate(s.difficulty) && s.randomizer()) return std::nullopt;
     return s;
 }
 

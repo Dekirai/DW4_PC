@@ -509,7 +509,8 @@ void test_shipped() {
                                    "Waiting for leader", "20 s left.", "2 ready. 18 s left.", "Normal Lv 26 max. 6h 42m left",
                                    "Hard Lv 55 max. 167h 59m left", "Very Hard Lv 99 max. 0h 1m left",
                                    "All bosses", "All bosses solo", "All bosses party", "Weekly solo", "Weekly party", "Ultimate",
-                                   "Not on Ultimate yet.", "EXP only. Disks are spent.", "One life. No loot.", "Hold Down 2 s to leave.",
+                                   "Ultimate Lv 125 max. 167h 59m left", "Ultimate Lv 125 max", "Open this difficulty first.",
+                                   "EXP only. Disks are spent.", "One life. No loot.", "Hold Down 2 s to leave.",
                                    "Hold Down 2 s to leave", "The Finals. Lv 26 max", "Normal Lv 20 max", "Hard Lv 50 max", "Very Hard Lv 99 max",
                                    "Level 8 at most.", "Device best", "1 player", "4 players", "Falls  1", "Leave  75%", "Finished", "Not finished",
                                    "Returning home", "Battle won"})

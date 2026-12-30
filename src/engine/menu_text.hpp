@@ -31,6 +31,7 @@ void text_line_clear(Engine& engine, std::string_view layer, int player, int ind
 void text_set_literal(Engine& engine, std::string_view layer, int player, int index, std::string_view text);
 // 80362598: a game-text (Shift-JIS) literal on one player line with the
 // alignment and colour of text_set_string.
+// Alignment 3 centres a chooser label across a whole box without a portrait.
 void text_set_text(Engine& engine, std::string_view layer, int player, int index, std::string_view text, int align,
                    bool cancel_color);
 // 803628AC: a UTF-16 string on one player line; align 0 left, 1 centre,

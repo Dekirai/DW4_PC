@@ -496,17 +496,18 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
         std::array<dw4::PadSample, 4> pads{};
         pads[0].connected = true;
         const auto view = read_title(engine);
-        if (!out.ultimate_layout && view.panel && view.panel->diff_first == 2 &&
+        if (!out.ultimate_layout && view.panel && view.panel->diff_count == 4 &&
             view.panel->diff_phase == 1 && view.panel->diff_step == 0) {
             const auto* text = engine.get<dw4::engine::TextCtlManager>();
             const auto row = [&](const char* name, const char16_t* expected) {
-                const auto* node = text->line_node("CHRSELFONT02", name);
+                const auto* node = text->line_node("CHRSELFONT08", name);
                 const auto* geometry = title_geometry(node);
                 if (!geometry || geometry->positions.empty() || !title_visible(engine.global_root(), node)) return false;
                 const auto line = text->line_of(geometry);
-                return line && line->align == 0 && line->text && *line->text == expected;
+                return line && line->align == 3 && line->text && *line->text == expected;
             };
-            out.ultimate_layout = row("font000", u"Very Hard") && row("font001", u"Ultimate");
+            out.ultimate_layout = row("font000", u"Normal") && row("font001", u"Hard") &&
+                                  row("font002", u"Very Hard") && row("font003", u"Ultimate");
         }
         if (i == idle) driver.start({found, difficulty, 5400});
         if (i >= idle) {
@@ -666,29 +667,26 @@ void with_data(const std::filesystem::path& data) {
     for (const int flag : {408, 81}) {
         const auto r = drive(data, 1, 0, 3, true, nullptr, Extra::none, flag);
         check(r.reached && r.dialog && r.difficulty == 3 && r.unique == 4243u, "Ultimate from flag " + std::to_string(flag));
-        check(r.ultimate_layout, "both visible difficulty rows align beside the native cursor");
+        check(r.ultimate_layout, "all four difficulties are visible together");
     }
     {
         const auto r = drive(data, 1, 0, 2, true, nullptr, Extra::none, 408);
         check(r.reached && r.dialog && r.difficulty == 2, "Very Hard is still reachable on a completed save");
     }
     {
-        bool back = false, returned = false;
+        int confirms = 0;
         const auto player = [&](const TitleView& view, int step) -> std::uint32_t {
             if (!view.panel || view.panel->diff_phase != 1 || view.panel->diff_step != 0 || step % 12 != 0) return 0;
             const auto& panel = *view.panel;
-            if (panel.diff_first == 2 && !back) {
-                back = true;
-                return button::b;
-            }
-            if (panel.diff_first == 0 && back) {
-                check(panel.diff_cursor == 2, "B restores the Very Hard row");
-                returned = true;
-            }
-            return panel.diff_cursor < panel.diff_first + panel.diff_count - 1 ? button::down : button::a;
+            check(panel.diff_count == 4, "no intermediate difficulty screen");
+            if (panel.diff_cursor == 0) return button::down;
+            if (panel.diff_cursor == 2) return button::right;
+            check(panel.diff_cursor == 3, "the fourth option is Ultimate");
+            ++confirms;
+            return button::a;
         };
         const auto r = drive(data, 1, 0, std::nullopt, true, player, Extra::none, 408);
-        check(r.reached && returned && r.difficulty == 3, "the player's B and second visit to Ultimate");
+        check(r.reached && confirms == 1 && r.difficulty == 3, "choose Ultimate with a single confirmation");
     }
     // The difficulty dialog of a box with the story's end: a test run's
     // answer (Hard), and the player's (down, A) while the loading screen

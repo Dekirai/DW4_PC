@@ -480,8 +480,6 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     if (has_system) {
         system = a.reading() ? std::make_shared<GameSystem>() : std::make_shared<GameSystem>(*static_cast<const GameSystem*>(s.system.get()));
         serialize_system(a, *system, s.extra_forms_enabled, !a.reading() && s.online.enabled);
-        if (a.reading() && is_ultimate(system->difficulty) && s.cheats.randomizer.active())
-            throw std::runtime_error("invalid randomizer in Ultimate save state");
         if (a.reading()) s.system = system;
     }
     SoundManager::serialize_persistent(a, s.sound, form == SnapshotForm::canonical);
@@ -510,7 +508,7 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     else s.classic_xdata = true;
     if (version >= 46) serialize_permissions(a, s.online);
     else s.online.equip_any = s.online.kuzuhamon = 0;
-    if (s.timed_run.active() && (s.online.enabled != bool(s.timed_run.rules.id) ||
+    if (s.timed_run.active() && (s.cheats.randomizer.active() || s.online.enabled != bool(s.timed_run.rules.id) ||
         !s.timed_run.rules.accepts(s.stage))) throw std::runtime_error("invalid challenge snapshot");
     if (s.online.enabled) {
         const auto& run = s.cheats.randomizer;

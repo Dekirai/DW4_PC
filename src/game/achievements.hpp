@@ -278,7 +278,7 @@ private:
     // Daemon spans three visits. Only a continuous run from Zone X's
     // entrance can prove a solo or no-damage win.
     int ultimate_part_{};
-    bool ultimate_solo_{}, ultimate_clean_{};
+    bool ultimate_solo_{}, ultimate_clean_{}, ultimate_randomizer_{};
     std::uint32_t ultimate_player_{};
     // The bosses that fell in it: one hit again while it falls is no second one.
     std::vector<std::string> stage_bosses_;

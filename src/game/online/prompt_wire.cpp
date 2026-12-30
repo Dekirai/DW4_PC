@@ -119,7 +119,7 @@ Options decode_options(std::span<const std::uint8_t> b) {
         row.same_story_point = r.u8();
         row.difficulty = r.u8();
         row.settings = r.u8();
-        if (row.difficulty > engine::kMaxDifficulty || (engine::is_ultimate(row.difficulty) && (row.settings & OptionRow::randomizer)))
+        if (row.difficulty > engine::kMaxDifficulty)
             throw WireError("invalid instance difficulty");
         if (row.settings & OptionRow::randomizer) {
             row.rules = r.u8();

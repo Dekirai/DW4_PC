@@ -47,7 +47,7 @@ const char* travel_word(w::TravelState state) noexcept {
     case w::TravelState::other_quest: return "other quest";
     case w::TravelState::too_long: return "too far to catch up";
     case w::TravelState::hub: return "saving";
-    case w::TravelState::ultimate_randomizer: return "no Randomizer on Ultimate";
+    case w::TravelState::ultimate_randomizer: return "server blocked this Randomizer run";
     case w::TravelState::ultimate_level: return "reach level 85 first";
     }
     return "not possible";

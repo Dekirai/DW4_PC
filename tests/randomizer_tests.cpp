@@ -120,11 +120,19 @@ void cheats() {
     }
     snapshot.cheats.randomizer = full.world();
     check(decode_snapshot(encode_snapshot(snapshot)).cheats.randomizer == full.world(), "the world restores without character options");
-    snapshot.online = {};
     auto system = std::make_shared<GameSystem>();
     system->difficulty = 3;
     snapshot.system = system;
-    check(refused(encode_snapshot(snapshot), "invalid randomizer in Ultimate save state"), "no mixed Ultimate and randomizer state");
+    const auto world = decode_snapshot(encode_snapshot(snapshot));
+    check(world.cheats.randomizer == full.world() && static_cast<const GameSystem*>(world.system.get())->difficulty == 3,
+          "the Ultimate host's world restores online");
+    snapshot.cheats.randomizer = full;
+    check(refused(encode_snapshot(snapshot), "invalid randomizer world in online snapshot"),
+          "private character rules still cannot enter an Ultimate checkpoint");
+    snapshot.online = {};
+    const auto own = decode_snapshot(encode_snapshot(snapshot));
+    check(own.cheats.randomizer == full && static_cast<const GameSystem*>(own.system.get())->difficulty == 3,
+          "the complete Ultimate Randomizer run restores offline");
     snapshot.cheats.randomizer = {};
     check(static_cast<const GameSystem*>(decode_snapshot(encode_snapshot(snapshot)).system.get())->difficulty == 3, "Ultimate state round trip");
     system->difficulty = 4;

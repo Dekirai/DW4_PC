@@ -33,7 +33,7 @@ void check(bool ok, const std::string& reason) {
 }
 
 void rules() {
-    check(ultimate_available(true, false) && !ultimate_available(false, false) && !ultimate_available(true, true), "unlock");
+    check(ultimate_available(true) && !ultimate_available(false), "every character needs its own Very Hard clear");
     check(content_difficulty(3) == 2 && content_difficulty(4) == 4 && story::key_copy(3) != story::key_copy(2), "story index");
     for (int d = 0; d < 3; ++d)
         check(content_difficulty(d) == d && enemy_factors(d, "stagbs06") == EnemyFactors{} && attribute_limit(d) == 9999, "legacy mode");

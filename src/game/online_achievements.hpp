@@ -126,6 +126,7 @@ public:
     struct OldStats {
         std::int64_t character = 0;
         std::map<std::string, std::int64_t> deltas;
+        bool randomizer = false;
         double not_before = 0;
         int attempts = 0;
     };

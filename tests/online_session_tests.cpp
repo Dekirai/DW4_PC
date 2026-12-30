@@ -91,7 +91,7 @@ std::function<std::uint32_t(const fake::Client&)> press_in(std::map<std::string,
     };
 }
 
-void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false) {
+void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false, std::uint8_t difficulty = 0) {
     namespace t = dw4::engine::timed;
     World world;
     auto& hub = world.hub;
@@ -109,7 +109,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     const auto notice = [&](std::uint8_t state, bool rollover = false) {
         w::Writer out;
         out.u8(state); out.u8(kind); out.u32(state ? 42u : 0u); out.u32(rollover ? 20270111u : week);
-        out.u8(course); out.u8(0); out.u8(26); out.u32(123); out.u32(0);
+        out.u8(course); out.u8(difficulty); out.u8(std::uint8_t(t::caps.at(difficulty))); out.u32(123); out.u32(0);
         out.u8(1); out.u32(state == 0 ? 3660000u : state == 1 ? 20000u : 0u); out.str8("Go");
         hub.send(1, w::Type::run_state, out.out, world.now);
     };
@@ -135,6 +135,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     notice(3);
     check(world.run_until(8, [&] { return run.active() && a.engine.stage() == run.rules.first() && a.session->mode() == Mode::solo; }),
           "GO leads directly to a regular barrier");
+    check(run.rules.difficulty == difficulty && run.rules.cap == t::caps.at(difficulty), "GO preserves difficulty and cap");
     const auto context = weekly && course < 7 ? std::uint64_t(2u * course) : 0ull;
     const auto& door = hub.barriers.back().second;
     check(door.stage == run.rules.first() && door.context == context && !door.plan, "clean challenge route without a join plan");
@@ -7304,6 +7305,9 @@ int main(int argc, char** argv) {
         challenge_session(true, 3);
         challenge_session(true, 3, true);
         challenge_session(true, 8);
+        challenge_session(false, 1, false, 3);
+        challenge_session(false, 2, false, 3);
+        challenge_session(true, 8, false, 3);
         presence_tracks();
         presence2_tracks();
         presence2_session();

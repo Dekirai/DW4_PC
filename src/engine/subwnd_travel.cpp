@@ -1,4 +1,5 @@
 #include "subwnd_travel.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/security_hole.hpp"
 
 #include "dw4/i18n/game_text.hpp"
@@ -61,17 +62,19 @@ struct TravelWindow : Window {
         const auto* sys = engine.get<GameSystem>();
         const auto& l = engine.timed_lobby();
         const bool regular = !engine.cheats().randomizer.active();
-        const bool allowed = sys && regular && engine.flag_on(406) && sys->difficulty >= 0 && sys->difficulty < 3;
+        const bool allowed = sys && regular && engine.flag_on(406) && sys->difficulty >= 0 &&
+            sys->difficulty < int(timed::caps.size()) && (!is_ultimate(sys->difficulty) || timed::ultimate_unlocked(engine));
+        const bool eligible = regular && (!is_ultimate(l.offer.difficulty) || timed::ultimate_unlocked(engine));
         const auto add = [&](std::string name, bool on, int row) {
             list.push_back({std::move(name), on, on ? timed::kFirstChoice + row : -1});
         };
         if (retry) list.push_back({"Retry solo", timed::solo_retry(engine) >= 0, timed::kRetrySolo});
         if (engine.online().enabled && l.notice == 1) {
-            add("Accept invitation", regular, 4);
+            add("Accept invitation", eligible, 4);
             add("Decline", true, 5);
             return list;
         } else if (engine.online().enabled && l.notice == 2) {
-            if (l.leading) add("Start now", true, 6);
+            if (l.leading) add("Start now", eligible, 6);
             else list.push_back({"Waiting for leader", false, timed::kFirstChoice + 6});
             return list;
         }
@@ -81,8 +84,7 @@ struct TravelWindow : Window {
         if (engine.online().enabled) {
             add("All bosses party", allowed, 8);
             const auto& w = l.weekly;
-            const bool available = regular && w.week && w.cap && w.difficulty < 3 &&
-                (!w.difficulty || engine.flag_on(405 + w.difficulty));
+            const bool available = regular && w.week && w.cap && timed::weekly_unlocked(engine, w.difficulty);
             add("Weekly solo", available, 2);
             add("Weekly party", available, 3);
         }
@@ -101,14 +103,15 @@ struct TravelWindow : Window {
         }
         if (row.choice == timed::kFirstChoice + 5) return "Stay in the lobby.";
         if (engine.cheats().randomizer.active()) return "Not with Randomizer.";
-        const char* const difficulties[] = {"Normal", "Hard", "Very Hard"};
-        if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6 && l.offer.difficulty < 3)
+        constexpr std::array difficulties{"Normal", "Hard", "Very Hard", "Ultimate"};
+        static_assert(difficulties.size() == timed::caps.size());
+        if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6 && l.offer.difficulty < difficulties.size())
             return std::string(timed::title(l.offer.kind, l.offer.course)) + "\n" + difficulties[l.offer.difficulty] +
                 " Lv " + std::to_string(l.offer.cap) + " max\n" +
                 (l.leading ? std::to_string(l.offer.players) + " ready. " : "") + std::to_string(l.offer_seconds) + " s left.";
         if (row.text.starts_with("Weekly")) {
             const auto& w = l.weekly;
-            if (!w.week || !w.cap || w.difficulty > 2) return "No challenge this week.";
+            if (!w.week || !w.cap || w.difficulty >= difficulties.size()) return "No challenge this week.";
             const auto details = std::string(timed::title(w.kind, w.course)) + "\n" + difficulties[w.difficulty] +
                 " Lv " + std::to_string(w.cap) + " max. " + std::to_string(l.week_minutes / 60) +
                 "h " + std::to_string(l.week_minutes % 60) + "m left\n";
@@ -116,7 +119,7 @@ struct TravelWindow : Window {
             return details + (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
         }
         if (!engine.flag_on(406)) return "Finish the story once first.";
-        if (!sys || !row.enabled) return "Not on Ultimate yet.";
+        if (!sys || !row.enabled) return "Open this difficulty first.";
         return std::string(row.choice >= timed::kFirstChoice + 7 ? "13 bosses. Lv " : "The Finals. Lv ") + std::to_string(timed::caps[sys->difficulty]) +
             " max\nEXP only. Disks are spent.\nHold Down 2 s to leave.";
     }

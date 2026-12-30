@@ -86,7 +86,16 @@ void settings() {
     check(settings_from_json(*json::parse(settings_json(ultimate))) == ultimate && from_wire(to_wire(ultimate)) == ultimate,
           "Ultimate survives both settings formats");
     check(settings_hash(ultimate, 65, 123) != settings_hash(RoomSettings{2}, 65, 123), "Ultimate is a distinct world");
-    for (const char* bad : {R"({"difficulty":4})", R"({"difficulty":3,"randomizer":{"enabled":true,"seed":5,"drops":true}})",
+    auto legacy = s;
+    legacy.difficulty = 3;
+    check(settings_from_json(*json::parse(settings_json(legacy))) == legacy && !online_settings(legacy).randomizer() &&
+              online_settings(legacy).difficulty == 3,
+          "legacy Ultimate preferences parse without selecting an online character's rules");
+    auto mixed = ultimate;
+    mixed.run = {4242, 2, 25};
+    check(from_wire(to_wire(mixed)) == mixed && settings_hash(mixed, 65, 123) != settings_hash(ultimate, 65, 123),
+          "Ultimate Randomizer and standard worlds carry distinct rules");
+    for (const char* bad : {R"({"difficulty":4})",
                             R"({"cameraMode":2})", R"({"randomizer":{"enabled":true,"seed":-1}})",
                             R"({"randomizer":{"enabled":true,"seed":1,"zones":5}})", "[1]"})
         check(!settings_from_json(*json::parse(bad)), std::string("out of range: ") + bad);

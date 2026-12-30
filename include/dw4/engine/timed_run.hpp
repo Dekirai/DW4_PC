@@ -51,7 +51,10 @@ inline constexpr std::array<Arena, 15> story{{
     {"stagbs06", "Daemon", "f_devl3", {}, 0, 366},
 }};
 inline constexpr std::array<int, 6> finals{2, 5, 9, 12, 13, 14};
-inline constexpr std::array<int, 3> caps{26, 55, 90};
+inline constexpr std::array<int, 4> caps{26, 55, 90, 125};
+constexpr int weekly_max(int difficulty) { return difficulty == 3 ? caps.back() : 99; }
+bool ultimate_unlocked(const Engine& engine);
+bool weekly_unlocked(const Engine& engine, int difficulty);
 inline constexpr int kFirstChoice = 800; // separate from arrival points and the Players page
 inline constexpr int kRetrySolo = kFirstChoice + 9; // local Fast Travel command, never sent on the wire
 int solo_retry(const Engine& engine); // the matching normal solo entry, or -1
@@ -69,7 +72,7 @@ struct Rules {
     int bosses() const { return kind == Kind::weekly ? 0 : int(visits()) - 2; }
     const Arena& arena(std::size_t i) const { return story.at(course == 2 ? i : std::size_t(finals.at(i))); }
     bool one_life() const { return kind == Kind::weekly && (course == 3 || course == 4); }
-    int goal_flag() const { return course < 7 ? 383 + course : 447 + 2 * difficulty + course - 7; }
+    int goal_flag() const;
     std::string_view first() const;
     bool accepts(std::string_view stage) const;
     bool goal(std::string_view stage) const;

@@ -2682,12 +2682,12 @@ void online_challenge_times(Builder& b) {
     b.section("Boss Rush");
     b.choice("times.course", "Course", {"The Finals", "All bosses"}, st.rush_board_course,
              [&st](int i) { if (i == 0 || i == 1) st.rush_board_course = i; });
-    b.choice("times.grade", "Difficulty", {"Normal", "Hard", "Very Hard"}, st.rush_board_grade,
-             [&st](int i) { if (i >= 0 && i < 3) st.rush_board_grade = i; });
+    b.choice("times.grade", "Difficulty", {"Normal", "Hard", "Very Hard", "Ultimate"}, st.rush_board_grade,
+             [&st](int i) { if (i >= 0 && i < 4) st.rush_board_grade = i; });
     b.choice("times.players", "Players", {"1", "2", "3", "4"}, st.rush_board_size,
              [&st](int i) { if (i >= 0 && i < 4) st.rush_board_size = i; });
     b.action("times.rush", "Show best times", [request, &st] {
-        constexpr const char* grades[] = {"normal", "hard", "vh"};
+        constexpr const char* grades[] = {"normal", "hard", "vh", "ultimate"};
         request(std::string(st.rush_board_course ? "/rush all " : "/rush finals ") +
                 grades[st.rush_board_grade] + " " + std::to_string(st.rush_board_size + 1));
     });
