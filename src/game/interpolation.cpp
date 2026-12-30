@@ -20,10 +20,16 @@ float row_length(const engine::Mat4& m, int row) {
 
 // Two placements close enough to blend: no warp (translation) and no sudden
 // turn or rescale (the 3x3 part).
-bool close(const engine::Mat4& a, const engine::Mat4& b, float max_move) {
-    for (int i = 0; i < 3; ++i)
+bool close(const engine::Mat4& a, const engine::Mat4& b, float max_move, bool imported_skin = false) {
+    for (int i = 0; i < 3; ++i) {
+        // The extra form's skin includes the conversion from model units
+        // (axes about 75 long). An absolute .5 would mark even a one-degree
+        // turn as a snap. Use the smaller scale so a part scaling out still
+        // cuts. Translations are already in game units for both rigs.
+        const float scale = imported_skin ? std::max(1.f, std::min(row_length(a, i), row_length(b, i))) : 1.f;
         for (int j = 0; j < 3; ++j)
-            if (std::abs(a(i, j) - b(i, j)) > 0.5f) return false;
+            if (std::abs(a(i, j) - b(i, j)) > 0.5f * scale) return false;
+    }
     const float dx = a(3, 0) - b(3, 0), dy = a(3, 1) - b(3, 1), dz = a(3, 2) - b(3, 2);
     return dx * dx + dy * dy + dz * dz <= max_move * max_move;
 }
@@ -215,7 +221,7 @@ void MotionInterpolator::apply(const Map& previous, std::vector<engine::DrawItem
             auto blended = std::make_shared<std::vector<engine::Mat4>>(*item.palette);
             int kept = 0;
             for (std::size_t i = 0; i < blended->size(); ++i) {
-                if (close((*before.palette)[i], (*blended)[i], 40.0f))
+                if (close((*before.palette)[i], (*blended)[i], 40.0f, item.state.form_image != nullptr))
                     (*blended)[i] = blend_matrix((*before.palette)[i], (*blended)[i], alpha);
                 else
                     ++kept;

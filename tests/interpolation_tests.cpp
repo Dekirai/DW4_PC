@@ -201,6 +201,46 @@ void test_palette_bones() {
     check(report.palettes_blended == 1 && report.palettes_far == 1, "The partial palette is reported");
 }
 
+// At 120 Hz a small turn of the imported rig must reach the same
+// halfway pose on the body and its caster, despite the large bind scale.
+void test_imported_palette() {
+    engine::Node node;
+    engine::GeometryData geometry;
+    engine::FormImage image;
+    auto before = item_at(&node, &geometry, 0.f);
+    before.state.form_image = &image;
+    auto after = before;
+    after.model = engine::translation(2, 0, 0);
+    const auto rig = engine::scaling(74.76f, 74.76f, 74.76f);
+    const auto arm = rig * turn_y(.08f);
+    const auto snap = rig * turn_y(1.f);
+    const auto far = rig * engine::translation(41, 0, 0);
+    using Bones = std::vector<engine::Mat4>;
+    before.palette = std::make_shared<Bones>(4, rig);
+    after.palette = std::make_shared<Bones>(Bones{arm, snap, far, engine::scaling(0, 0, 0)});
+    engine::FrameCamera camera;
+    engine::ShadowFrame shadow;
+    game::MotionInterpolator interpolator;
+    shadow.casters = {before};
+    interpolator.capture({before}, camera, shadow);
+    interpolator.advance();
+    shadow.casters = {after};
+    std::vector<engine::DrawItem> items{after};
+    interpolator.capture(items, camera, shadow);
+    interpolator.blend(items, camera, shadow, .5f);
+    const auto& pose = *items.front().palette;
+    check(near(pose[0](0, 2), -74.76f * std::sin(.04f)), "A small turn blends at the imported rig's scale");
+    check(pose[0].m == shadow.casters.front().palette->front().m && near(shadow.casters.front().model(3, 0), 1.f),
+          "The caster follows the blended skin and placement");
+    check(pose[1].m == snap.m && pose[2].m == far.m && pose[3].m == after.palette->back().m,
+          "A large turn, a displaced joint and a vanishing part stay at the new pose");
+    auto warped = after;
+    warped.model = engine::translation(500, 0, 0);
+    check(step({before}, {warped}, .5f).front().palette == warped.palette, "No imported skin blend through a warp");
+    before.state.form_image = after.state.form_image = nullptr;
+    check(step({before}, {after}, .5f).front().palette->front().m == arm.m, "Retail bones retain the absolute cutoff");
+}
+
 // A turn blended element by element shrinks the item by cos(angle / 2)
 // halfway; the blend keeps each axis's length.
 void test_turns_keep_their_size() {
@@ -408,6 +448,7 @@ int main() {
         test_phase_jumps();
         test_texture_matrices();
         test_palette_bones();
+        test_imported_palette();
         test_turns_keep_their_size();
         test_previous_view();
         test_blend_report();
