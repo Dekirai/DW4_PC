@@ -81,19 +81,37 @@ void Engine::picture_hidden_roots(std::vector<const Node*>& out) {
     if (!online_shared()) return;
     const int picture = picture_slot();
     const int view = view_slot_;
+    // Only a private START menu can run alongside another player's quick
+    // panel. Keep that panel running and visible on the other screens.
+    const auto* windows = get<SubWindowManager>();
+    const bool own_status = windows && windows->own_status_open(view);
     if (auto* text = get<TextCtlManager>()) {
-        static constexpr const char* kItemLines[4] = {"font00", "font01", "font02", "font03"};
+        static constexpr const char* kLines[] = {"font00", "font01", "font02", "font03", "font04", "font05", "font06", "font07",
+                                                "font08", "font09", "font10", "font11", "font12", "font13", "font14", "font15"};
         for (int line = 0; line < 4; ++line)
             if (line != picture)
-                if (const Node* node = text->line_node("ITNAMEFONT", kItemLines[line])) out.push_back(node);
+                if (const Node* node = text->line_node("ITNAMEFONT", kLines[line])) out.push_back(node);
         if (exit_view_.active && exit_view_.asking != view)
             if (const Node* node = text->line_node("STCHGFONT00", "font00")) out.push_back(node);
+        if (own_status) {
+            // PanelManager::display uses four rows per player but just one MP line.
+            for (int slot = 0; slot < 4; ++slot) {
+                if (slot == view) continue;
+                if (const Node* node = text->line_node("WZMPFONT", kLines[slot])) out.push_back(node);
+                for (int row = 0; row < 4; ++row)
+                    for (const char* layer : {"WZSELFONT", "WZXFONT"})
+                        if (const Node* node = text->line_node(layer, kLines[4 * slot + row])) out.push_back(node);
+            }
+        }
     }
     if (auto* models = get<ModelCtrlManager>()) {
         for (int slot = 0; slot < 4; ++slot) {
             if (slot == view) continue;
             for (const char* name : {"i_zzstchgwb", "i_zzstchgwn"})
                 if (const auto* ram = models->find(name, slot); ram && ram->node) out.push_back(ram->node);
+            if (own_status)
+                for (const char* name : {"i_wzslbase00", "i_wzslcursel"})
+                    if (const auto* ram = models->find(name, slot); ram && ram->node) out.push_back(ram->node);
         }
         if (exit_view_.active && !(exit_view_.sees_fade & (1u << view)))
             if (const auto* ram = models->find("i_fadewn01", 0); ram && ram->node) out.push_back(ram->node);

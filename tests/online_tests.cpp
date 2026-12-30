@@ -4620,6 +4620,81 @@ void solo_status_yields(const std::filesystem::path& data) {
     check(longest > 30, "menu yield: some page took more than one press");
 }
 
+// A teammate opens Disks and then Techniques during our START menu. The
+// quick panel belongs to the shared HUD. Only the paused picture hides it.
+void quick_panels_in_status(const std::filesystem::path& data) {
+    Scenario sc;
+    sc.name = "dng101b1 quick panels during private START";
+    sc.stage = "dng101b1";
+    sc.players = 2;
+    sc.species = {"p_agumon", "p_weregaru"};
+    sc.steps = 1940;
+    sc.edit = [](Engine& engine, std::uint64_t frame) {
+        if (frame == 0) {
+            auto rules = engine.online();
+            rules.player_cameras = rules.present;
+            rules.leash_off = true;
+            engine.set_online(rules);
+        }
+        if (frame != 1440) return;
+        auto* sys = engine.get<GameSystem>();
+        auto& user = sys->players[1];
+        user.stats.level = 200;
+        user.stats.skill.fill(900);
+        sys->prepare_player(engine, 1);
+        user.mp = user.max_mp;
+        user.disk_count(0) = 4;
+    };
+    sc.shape = [](std::uint64_t frame, std::array<PadSample, 4>& pads) {
+        pads = {};
+        pads[0].connected = pads[1].connected = true;
+        if (frame == 1500) pads[0].buttons = dw4::pad_button::start;
+        if (frame == 1600) pads[1].buttons = dw4::pad_button::l;
+        if (frame == 1700) pads[1].buttons = dw4::pad_button::r;
+        if (frame == 1800) pads[0].buttons = dw4::pad_button::b;
+    };
+    int samples = 0;
+    sc.listen = [&](Engine& engine) {
+        const auto frame = engine.frame();
+        if (frame != 1660 && frame != 1760 && frame != 1920) return;
+        ++samples;
+        const auto at = "quick panel, view " + std::to_string(engine.view_slot()) + ", frame " + std::to_string(frame) + ": ";
+        const bool pause = frame < 1800, disk = frame == 1660;
+        const bool hidden = pause && engine.view_slot() == 0;
+        check(engine.own_window_open(0) == pause && !engine.own_window_open(1), at + "only player one pauses");
+        const auto* panels = engine.get<PanelManager>();
+        auto* models = engine.get<ModelCtrlManager>();
+        const auto* text = engine.get<TextCtlManager>();
+        check(panels && models && text && models->player(1) && models->player(1)->panel_open &&
+                  panels->disk_under_cursor(1).has_value() == disk,
+              at + "player two switches from Disks to Techniques");
+        for (const char* name : {"i_wzslbase00", "i_wzslcursel"}) {
+            const auto* model = models->find(name, 1);
+            check(model && model->node && model->generated && picture_leaves_out(engine, model->node) == hidden, at + name);
+        }
+        const auto before = engine.net_fingerprint();
+        std::vector<DrawItem> items;
+        FrameCamera camera;
+        Vec4f clear;
+        engine.render(items, camera, clear, nullptr);
+        bool names = false, counts = false, mp = false;
+        for (const auto& item : items) {
+            if (!item.geometry) continue;
+            const auto line = text->line_of(item.geometry);
+            if (!line || !line->text || line->text->empty()) continue;
+            names |= line->layer == "WZSELFONT";
+            counts |= line->layer == "WZXFONT";
+            mp |= line->layer == "WZMPFONT";
+        }
+        check(names == !hidden && counts == (disk && !hidden) && mp == (!disk && !hidden),
+              at + "visible names, disk counts and MP costs match the picture");
+        check(engine.net_fingerprint() == before, at + "rendering leaves both panels alone");
+    };
+    const auto a = run_scenario(data, sc, nullptr, 0);
+    const auto b = run_scenario(data, sc, &a.applied, 1);
+    check(samples == 6 && compare(a, b, sc.name) == sc.steps, "quick panels: both views agree at every step");
+}
+
 // A hit still reaches a member in the START menu. When the capsule comes
 // out its screen follows the survivor, with the dungeon behind the players.
 void defeat_in_status(const std::filesystem::path& data) {
@@ -4952,6 +5027,9 @@ void data_scenarios(const std::filesystem::path& data) {
     } else if (only && std::string_view(only) == "yield") {
         solo_status_yields(data);
         return;
+    } else if (only && std::string_view(only) == "panels") {
+        quick_panels_in_status(data);
+        return;
     } else if (only && std::string_view(only) == "defeat") {
         crowned_enemy(data);
         solo_status(data);
@@ -4970,6 +5048,7 @@ void data_scenarios(const std::filesystem::path& data) {
     crowned_enemy(data);
     solo_status(data);
     solo_status_yields(data);
+    quick_panels_in_status(data);
     defeat_in_status(data);
     own_weapon_rows(data);
     undead_yard(data);

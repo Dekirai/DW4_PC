@@ -2372,6 +2372,9 @@ public:
     // in the simulation with that member's pads, pauses nothing (only the
     // member's player stops taking its pad) and several can be open at once.
     bool own_window_open(int slot) const { return slot >= 0 && slot < 4 && own_[std::size_t(slot)].running; }
+    // The member's START menu, including its opening and closing animation.
+    // The Security Hole also uses an own window, but leaves the HUD in view.
+    bool own_status_open(int slot) const { return own_window_open(slot) && own_[std::size_t(slot)].program == 0; }
     // StatusCtrl00 covers the world after its background opens. The HUD
     // layers WN00 and WN01 have their own switches, also used by talks.
     static constexpr const char* status_layers[] = {"BG01", "BG02", "BG03", "GM01", "GM03"};
