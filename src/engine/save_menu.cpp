@@ -1309,8 +1309,10 @@ bool DiffSelect::update(Engine& engine, CommonModelControl& models, MessageWindo
             step_ = 1;
         } else if (models.sequences_done()) {
             if (kind_ == 2) {
-                text_set_literal(engine, "CHRSELFONT02", player_, 0, "Very Hard");
-                text_set_literal(engine, "CHRSELFONT02", player_, 1, "Ultimate");
+                // Match the preceding difficulty list. The red lower rim
+                // extends into the centre of the second line.
+                text_set_text(engine, "CHRSELFONT02", player_, 0, "Very Hard", 0, false);
+                text_set_text(engine, "CHRSELFONT02", player_, 1, "Ultimate", 0, false);
             } else {
                 text_order_show(engine, choices);
             }

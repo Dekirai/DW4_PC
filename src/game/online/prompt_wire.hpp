@@ -45,7 +45,7 @@ struct Plan {
 // fight, loading, arriving now: choosable, the join waits) and the greyed.
 enum class RowState : std::uint8_t {
     joinable = 0, boss_fight = 1, loading = 2, host_away = 3, full = 4, arriving = 5, other_quest = 6, story_not_here = 7, too_long = 8,
-    ultimate_level = 9
+    ultimate_level = 9, ultimate_randomizer = 10
 };
 bool choosable(RowState state) noexcept;
 
@@ -53,7 +53,8 @@ bool choosable(RowState state) noexcept;
 // 1.4): possible now, waiting (the choice is taken and the JOIN waits) or not
 // possible (the line says why; the row's walk-in stays).
 enum class TravelState : std::uint8_t {
-    now = 0, boss_fight = 1, reconnecting = 2, busy = 3, other_quest = 4, too_long = 5, hub = 6, ultimate_level = 7
+    now = 0, boss_fight = 1, reconnecting = 2, busy = 3, other_quest = 4, too_long = 5, hub = 6, ultimate_level = 7,
+    ultimate_randomizer = 8
 };
 bool travel_choosable(TravelState state) noexcept;
 

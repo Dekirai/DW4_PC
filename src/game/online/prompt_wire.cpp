@@ -127,7 +127,7 @@ Options decode_options(std::span<const std::uint8_t> b) {
             if (!valid_run({1, row.rules, row.options}, false)) throw WireError("unknown instance rules");
         } else if (row.settings & OptionRow::ask_rules) throw WireError("rules without randomizer");
         const auto state = r.u8();
-        if (state > std::uint8_t(RowState::ultimate_level)) throw WireError("unknown row state");
+        if (state > std::uint8_t(RowState::ultimate_randomizer)) throw WireError("unknown row state");
         row.state = RowState(state);
         row.visibility = r.u8();
         row.ping = r.u16();
@@ -141,7 +141,7 @@ Options decode_options(std::span<const std::uint8_t> b) {
             row.members.push_back(std::move(x));
         }
         const auto travel = r.u8();
-        if (travel > std::uint8_t(TravelState::ultimate_level)) throw WireError("unknown travel state");
+        if (travel > std::uint8_t(TravelState::ultimate_randomizer)) throw WireError("unknown travel state");
         row.travel = TravelState(travel);
         if (row.wid == 0 || row.players > 4 || row.here > 4) throw WireError("OPTIONS row out of range");
         m.rows.push_back(std::move(row));

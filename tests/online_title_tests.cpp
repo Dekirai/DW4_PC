@@ -414,7 +414,7 @@ struct Drive {
     int frames = 0, presses = 0, difficulty = -1, player_steps = 0;
     std::uint32_t unique = 0;
     std::string phase, note;
-    bool dialog = false;
+    bool dialog = false, ultimate_layout = false;
     int species = -1;
 };
 
@@ -493,6 +493,18 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
         std::array<dw4::PadSample, 4> pads{};
         pads[0].connected = true;
         const auto view = read_title(engine);
+        if (!out.ultimate_layout && view.panel && view.panel->diff_first == 2 &&
+            view.panel->diff_phase == 1 && view.panel->diff_step == 0) {
+            const auto* text = engine.get<dw4::engine::TextCtlManager>();
+            const auto row = [&](const char* name, const char16_t* expected) {
+                const auto* node = text->line_node("CHRSELFONT02", name);
+                const auto* geometry = title_geometry(node);
+                if (!geometry || geometry->positions.empty() || !title_visible(engine.global_root(), node)) return false;
+                const auto line = text->line_of(geometry);
+                return line && line->align == 0 && line->text && *line->text == expected;
+            };
+            out.ultimate_layout = row("font000", u"Very Hard") && row("font001", u"Ultimate");
+        }
         if (i == idle) driver.start({found, difficulty, 5400});
         if (i >= idle) {
             pads[0].buttons = driver.step(view);
@@ -645,6 +657,7 @@ void with_data(const std::filesystem::path& data) {
     for (const int flag : {408, 81}) {
         const auto r = drive(data, 1, 0, 3, true, nullptr, Extra::none, flag);
         check(r.reached && r.dialog && r.difficulty == 3 && r.unique == 4243u, "Ultimate from flag " + std::to_string(flag));
+        check(r.ultimate_layout, "both visible difficulty rows align beside the native cursor");
     }
     {
         const auto r = drive(data, 1, 0, 2, true, nullptr, Extra::none, 408);

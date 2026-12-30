@@ -41,7 +41,7 @@ ServerEndpoint release_endpoint() {
     // A missing override or an invalid local address cannot select a public
     // server. Without a local pin the transport refuses to connect.
     e.host = "127.0.0.1";
-    e.port = 39751;
+    e.port = 39761;
     e.base_path = "/api/v1";
     e.development = true;
 #elif defined(DW4_ONLINE_USE_DOMAIN)
@@ -114,7 +114,7 @@ ServerEndpoint server_endpoint() {
 
 std::string public_website() {
 #ifdef DW4_LOCAL_TEST_ONLY
-    return "http://127.0.0.1:39750";
+    return "http://127.0.0.1:39760";
 #else
     return std::string("https://") + kPublicHost + "/dw4online";
 #endif

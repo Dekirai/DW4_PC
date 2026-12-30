@@ -310,20 +310,26 @@ void travel_messages() {
     const auto bytes = w::encode(o);
     golden("OPTIONS with travel", bytes);
     check(w::decode_options(bytes).rows[0] == row, "OPTIONS travel round trip");
-    for (int k = 0; k <= 6; ++k) {
+    for (int k = 0; k <= 8; ++k) {
         auto t = bytes;
         t.back() = std::uint8_t(k);
         check(w::decode_options(t).rows[0].travel == w::TravelState(k), "travel " + std::to_string(k) + " reads");
     }
     auto invalid_travel = bytes;
-    invalid_travel.back() = 8;
-    check(throws([&] { (void)w::decode_options(invalid_travel); }), "travel 8 is refused");
+    invalid_travel.back() = 9;
+    check(throws([&] { (void)w::decode_options(invalid_travel); }), "travel 9 is refused");
     auto locked = o;
     locked.rows.front().difficulty = 3;
     locked.rows.front().state = w::RowState::ultimate_level;
     locked.rows.front().travel = w::TravelState::ultimate_level;
     const auto back = w::decode_options(w::encode(locked)).rows.front();
     check(back == locked.rows.front() && !w::choosable(back.state) && !w::travel_choosable(back.travel), "Ultimate level gate on both actions");
+    locked.rows.front().state = w::RowState::ultimate_randomizer;
+    locked.rows.front().travel = w::TravelState::ultimate_randomizer;
+    const auto randomizer = golden("OPTIONS Ultimate randomizer", w::encode(locked));
+    const auto refused = w::decode_options(randomizer).rows.front();
+    check(refused == locked.rows.front() && !w::choosable(refused.state) && !w::travel_choosable(refused.travel),
+          "Randomizer guest cannot join or travel to Ultimate");
     locked.rows.front().difficulty = 4;
     check(throws([&] { (void)w::decode_options(w::encode(locked)); }), "unknown difficulty refused in OPTIONS");
     auto cut = bytes;

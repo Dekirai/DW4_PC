@@ -20,7 +20,7 @@ std::string& note() {
 std::string site_base(const ServerEndpoint& endpoint) {
 
 #ifdef DW4_LOCAL_TEST_ONLY
-    if (endpoint.development && endpoint.host == "127.0.0.1" && endpoint.port == 39751) return public_website();
+    if (endpoint.development && endpoint.host == "127.0.0.1" && endpoint.port == 39761) return public_website();
 #endif
     std::string text = "https://" + endpoint.host;
     if (endpoint.port != 443) text += ":" + std::to_string(endpoint.port);
