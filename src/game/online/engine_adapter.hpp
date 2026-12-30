@@ -105,6 +105,10 @@ public:
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
     void expect_world(const wire::BarrierOk& ok) override {
+        // FallbackHome: the relay detached us while joining. The solo
+        // fallback still has the old host's story and settings until DISSOLVE.
+        if (expected_difficulty_ && !ok.wid && ok.decision == wire::Decision::new_instance && ok.story_mode == wire::StoryMode::merge)
+            return;
         const bool visiting = ok.wid && ok.decision != wire::Decision::dissolve;
         expected_run_ = visiting ? ok.settings.run : settings_.run.world();
         if (visiting) expected_difficulty_ = ok.settings.difficulty;

@@ -1636,7 +1636,7 @@ void world_paths_without_data() {
         o::GameEngineLink wrong(hooks, own);
         check(!wrong.restore(bytes) && !holder, "a different world is refused before replacing the engine");
         own.run = {777, 2, 265};
-        o::GameEngineLink link(hooks, own);
+        o::GameEngineLink link(hooks, {});
         w::BarrierOk selected;
         selected.wid = 7;
         selected.decision = w::Decision::join;
@@ -1654,6 +1654,17 @@ void world_paths_without_data() {
         check(holder->cheats().fast_loading, "a restore into an online world loads fast");
         link.start_online(1, 0b0011);
         check(holder->cheats().randomizer.seed == 777 && holder->cheats().fast_loading, "also after the session's start_online");
+        holder->set_online(OnlineRules{});
+        w::BarrierOk detached;
+        detached.decision = w::Decision::new_instance;
+        detached.story_mode = w::StoryMode::merge;
+        link.expect_world(detached);
+        const o::VisitRules fallback;
+        check(link.restore(bytes, &fallback) && holder->get<GameSystem>()->difficulty == 3 && holder->cheats().randomizer.seed == 777,
+              "a failed join keeps the guest's local load of the former host world until DISSOLVE");
+        detached.decision = w::Decision::dissolve;
+        link.expect_world(detached);
+        check(!link.restore(bytes), "after DISSOLVE the former host's randomizer is no longer accepted");
         holder->set_online(OnlineRules{});
     }
     {

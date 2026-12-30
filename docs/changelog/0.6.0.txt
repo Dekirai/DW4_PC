@@ -41,6 +41,8 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 * Rollback on Windows can use a smaller lead when your PC is busy and recover sooner when it catches up.
   The connection display now separates measured input delay from the group's buffer.
 * Other players' Tech and Disk menus stay behind your pause menu.
+* Open Wiki on the website for a visual guide to digivolutions and a personalised MP technique
+  planner. Pick a form and enter your level and skills to see each rank, MP cost and next goal.
 * Website profiles show your favourite Digimon closer to your name. The old Randomizer section is gone.
 * Admins and moderators can use the Booster cosmetics and gestures, plus two staff choices in each
   category. The Bits and X-Data rewards still require an active Discord boost.

@@ -380,10 +380,10 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
         if (snapshot.cheats.randomizer != expected_run_) return false;
         if (snapshot.timed_run.active() != timed_home_.has_value() ||
             (timed_home_ && snapshot.timed_run.rules != e().timed_run().rules)) return false;
-        // A guest can arrive from a different difficulty. Validate remote
-        // loads against the accepted visit (or its timed challenge), never
-        // the guest's own settings. The local fallback predates the decision.
-        if (!rules && (timed_home_ || expected_difficulty_)) {
+        // A guest can arrive from a different difficulty. Validate both
+        // the remote load and its local fallback against the accepted
+        // visit or timed challenge, never the guest's previous settings.
+        if (timed_home_ || expected_difficulty_) {
             const auto* system = static_cast<const engine::GameSystem*>(snapshot.system.get());
             const int expected = timed_home_ ? snapshot.timed_run.rules.difficulty : *expected_difficulty_;
             if (!system || system->difficulty != expected) return false;
