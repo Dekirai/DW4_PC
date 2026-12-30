@@ -25,6 +25,7 @@ void Session::on_run_state(const w::RunState& m) {
             return;
         }
         timed_id_ = m.id;
+        timed_leave_sent_ = false;
         timed_index_ = timed_phase_ = 0;
         departure_plan_ = 0;
         chosen_join_ = chosen_travel_ = false;
@@ -51,8 +52,18 @@ void Session::timed_after_step(std::uint32_t executed) {
         return;
     }
     if (hub_ || !timed_id_ || r->rules.id != timed_id_) return;
-    if (slot_ >= 0 && slot_ < 4 && r->leave[std::size_t(slot_)] == t::kLeave)
-        send(w::Type::run_op, w::encode(w::RunOp{5, std::uint8_t(r->rules.kind), timed_id_}));
+    // Catch-up can cross the threshold without a live after_step. A
+    // continuing hold saturates at kLeave + 1. Act once on this machine's
+    // first confirmed observation, never during prediction or replay.
+    if (slot_ >= 0 && slot_ < 4) {
+        const auto held = r->leave[std::size_t(slot_)];
+        if (held < t::kLeave) timed_leave_sent_ = false;
+        else if (!timed_leave_sent_ && held <= t::kLeave + 1 && r->phase != t::Phase::departing &&
+                 r->phase != t::Phase::returning && connected()) {
+            send(w::Type::run_op, w::encode(w::RunOp{5, std::uint8_t(r->rules.kind), timed_id_}));
+            timed_leave_sent_ = connected();
+        }
+    }
 
     // This is the committed frontier, before the next BARRIER. A predicted
     // kill or a load-state replay must never generate a mark.

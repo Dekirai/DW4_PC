@@ -2,13 +2,13 @@
 
 ## Playing a challenge
 
-In the Home Server lobby press D-pad Down for Fast Travel. Turn to **Challenges** with Left or Right. The details below the list explain unavailable entries. A Randomizer character cannot enter.
+In the Home Server lobby press D-pad Down for Fast Travel. Turn to **Challenges** with Left or Right. Enable *Lobby fast travel* for offline and online play, including the solo retry shortcut. The details below the list explain unavailable entries. A Randomizer character cannot enter.
 
 * **Boss Rush** runs The Finals. Fight Apokarimon, MaloMyotismon, Lucemon and Daemon in order. All three of Daemon's forms count towards his split.
 * **All bosses** runs All Story Bosses. This adds nine dungeon battles in story order. The group starts at the entrance to each boss fight.
 * **Weekly** uses the online server's choice of dungeon, difficulty, level limit and seed. The weekly event has its own quest items and objective. Finish the dungeon's objective to end the attempt. In Forbidden Shrine and Captive Dungeon, even a single fall ends the run. In other courses a team can continue while one player survives.
 
-For Boss Rush, clear Normal once first. Your current difficulty sets the level limit. It is 26 on Normal, 55 on Hard and 90 on Very Hard. Ultimate is unavailable. The cap applies to everybody including the leader. A lower-level character stays at their own level. Each arena starts with full HP and MP. After a fight you have eight seconds to change weapons. The clock pauses during the entrance and after a victory. Opening a menu does not stop the clock.
+For Boss Rush, clear Normal once first. Your current difficulty sets the level limit. It is 26 on Normal, 55 on Hard and 90 on Very Hard. Ultimate is unavailable. The cap applies to everybody including the leader. A lower-level character stays at their own level. Each arena starts with full HP and MP. Between fights you have eight seconds to change weapons. The clock pauses during the entrance and after a victory. The clock keeps running in the in-game menu. Offline, F1 pauses the game by default.
 
 Offline and LAN players start Boss Rush together. On LAN, player one opens Fast Travel. Online, choose the solo or party row. A party leader sends an invitation and can start early. In the lobby, a member opens Challenges to accept or decline. Wait for the relay to approve the group before departure. Once the group has left, nobody else can join. At a staircase all surviving members must agree to change floors.
 

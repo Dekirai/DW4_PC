@@ -150,9 +150,9 @@ and 31. Both have power 130. The actual choice of attack can differ.
 | Dry Land | 120 | 5,752 | 31 | 55 | 23 | 9.0 | 7.4 |
 | Venom Jungle | 150 | 7,538 | 31 | 62 | 33 | 10.8 | 9.1 |
 | Machine Pit | 160 | 9,620 | 32 | 81 | 37 | 8.5 | 7.6 |
-| Apocalymon | 85 | 17,083 | 168 | 252 | 148 | 3.7 | 4.0 |
-| Apocalymon | 160 | 17,083 | 103 | 154 | 84 | 16.5 | 13.0 |
-| Belphemon | 160 | 24,311 | 123 | 216 | 113 | 12.4 | 10.6 |
+| Apokarimon | 85 | 17,083 | 168 | 252 | 148 | 3.7 | 4.0 |
+| Apokarimon | 160 | 17,083 | 103 | 154 | 84 | 16.5 | 13.0 |
+| MaloMyotismon | 160 | 24,311 | 123 | 216 | 113 | 12.4 | 10.6 |
 | Lucemon | 160 | 33,432 | 155 | 310 | 169 | 9.2 | 9.0 |
 | Daemon I | 200 | 53,240 | 225 | 450 | 251 | 10.3 | 9.2 |
 | Daemon II | 200 | 44,486 | 191 | 382 | 216 | 9.8 | 9.2 |
@@ -176,19 +176,19 @@ The last column counts uses from a full MP bar, with no recovery.
 | Goburimon | 35 | 121 | 97 | 97 | 72 | 42 | 96 | 118 |
 | Goburimon | 55 | 62 | 49 | 52 | 45 | 30 | 216 | 52 |
 | Goburimon | 70 | 54 | 43 | 44 | 41 | 24 | 384 | 29 |
-| Apocalymon | 35 | 804 | 641 | 630 | 415 | 291 | 96 | 118 |
-| Apocalymon | 55 | 456 | 360 | 378 | 279 | 208 | 216 | 52 |
-| Apocalymon | 70 | 350 | 279 | 286 | 241 | 167 | 384 | 29 |
+| Apokarimon | 35 | 804 | 641 | 630 | 415 | 291 | 96 | 118 |
+| Apokarimon | 55 | 456 | 360 | 378 | 279 | 208 | 216 | 52 |
+| Apokarimon | 70 | 350 | 279 | 286 | 241 | 167 | 384 | 29 |
 
 The starter pistol with one Skill point takes about 150 close shots for
-Goburimon and 896 for Apocalymon. This suggests upgrading before joining.
+Goburimon and 896 for Apokarimon. This suggests upgrading before joining.
 At 55% Skill, all 17 forms take about 58–75 melee attempts for Goburimon
-and 424–553 for Apocalymon. Apocalymon's reference attack takes about
+and 424–553 for Apokarimon. Apokarimon's reference attack takes about
 2.7–4.3 physical contacts or 2.6–5.8 magic contacts to defeat them. No
 single physical contact in those samples emptied a full HP bar.
 
 Element choice matters on both difficulties. Guilmon's Dark and Gallantmon
-Crimson Mode's Fire do very little direct damage to Apocalymon. At level
+Crimson Mode's Fire do very little direct damage to Apokarimon. At level
 200 with 55% Skill, Beelzemon and Imperialdramon PM do no direct Tech damage
 to Daemon III with the attacks learned in these builds, even on Very Hard.
 The test excludes damage over time. Switch to a weapon against strong

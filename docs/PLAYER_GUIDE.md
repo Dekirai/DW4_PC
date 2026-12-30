@@ -600,10 +600,11 @@ there, B closes. Places the story has not opened yet are not listed. A place in
 another area loads that area first. In couch co-op any player can open the
 window and everybody travels along; it is refused while someone is in the air
 or in a scene. Fast travel is not available in the Commander Room, in the
-corridor of the emergency consoles, in dungeons or in a LAN game. *Lobby fast
-travel* (F1 > Settings, on Android F1 > General; `[gameplay] lobby_travel`)
-turns it off, and *Open fast travel* beside it opens the window without the
-button (grey, with the reason, while it can't: with a shop open, for example).
+corridor of the emergency consoles or in dungeons. On LAN, only player one
+can open Fast Travel, using D-pad Down. The LAN menu stays available even
+if the local setting is off. Elsewhere, *Lobby fast travel* in F1 Settings
+(General on Android, `[gameplay] lobby_travel`) turns it off. *Open fast
+travel* beside it opens the window directly when available.
 
 Online the window has one more page, **Players**: your party and the friends who
 are in the same area of the lobby as you, up to twelve names. Press A on someone
@@ -808,7 +809,7 @@ to wrap to the first row. The same applies when scrolling up.
 ## Camera
 
 For one local player, F3 switches between the original camera and a third-person
-view behind your Digimon. Open **F1 > Display > View** or **Display > Camera**
+view behind your Digimon. Open **F1 > Settings > Display > View** on PC or **Display > Camera**
 on the controller to change the field of view, height, distance, sensitivity,
 or vertical direction. Look around with the right stick. When playing on
 the keyboard, move the mouse without holding a button. The pointer stays
@@ -1325,7 +1326,8 @@ Stay connected until the award appears.
 ## Boss Rush and the weekly challenge
 
 In the Home Server lobby press **D-pad Down** to open Fast Travel, then Left
-or Right to reach **Challenges**. Use a standard character. Randomizer
+or Right to reach **Challenges**. Enable *Lobby fast travel* first for
+local or online play. This also enables the solo retry shortcut. Randomizer
 characters cannot enter timed challenges.
 
 **Boss Rush.** Clear Normal to lead a run. Pick the four final bosses or
@@ -1334,7 +1336,7 @@ Play alone, in local co-op, over LAN or in an online party. On LAN, player
 one opens the menu. Your difficulty sets the level limit for the whole
 team, including the leader. The limits are 26 on Normal, 55 on Hard and 90
 on Very Hard. Ultimate has no Boss Rush. You start each arena with full HP
-and MP and have eight seconds after each victory to change your loadout.
+and MP and have eight seconds between fights to change your loadout.
 
 **Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
 and rules for the week. See the online standings on the website. Your
@@ -1342,18 +1344,19 @@ first approved finish each week earns your account 3,000 Bits and 10
 X-Data on the character you used. Repeat the run to improve your time.
 In Forbidden Shrine and Captive Dungeon one fall ends the run.
 
-For the five fastest public times, open **Online > Chat > Challenge times** while
-playing online. Choose solo or party for this week. For Boss Rush, choose the
-course, difficulty and group size. The reply is private and leaves your draft
-message intact. You can also type `/weekly party`, `/weekly solo` or
+For the five fastest public times, open **Online > Chat > Challenge times**
+in the controller menu. Choose solo or party for this week. For Boss Rush,
+choose the course, difficulty and group size. The reply is private and leaves
+your draft message intact. On PC or Android you can type `/weekly party`, `/weekly solo` or
 `/rush all hard 2`. The last example shows All Story Bosses on Hard in pairs.
 Use `finals` for The Finals, `normal` or `vh` for the other difficulties and
 1 to 4 for the number of players. Only listed teammates appear by name.
 
 **Playing together.** Online, the leader chooses a solo or party start.
 Open Challenges within 20 seconds to accept the invitation. Nobody can
-join after departure. Opening a menu does not stop the clock. Hold D-pad
-Down outside a menu for two seconds to leave. If the leader leaves, the
+join after departure. The clock keeps running in the in-game menu. Offline,
+F1 pauses the game by default. Hold D-pad Down outside a menu for two
+seconds to leave. If the leader leaves, the
 attempt ends for everyone. Your own story returns when you leave. You keep
 EXP and skill gains. Disks you used stay spent. There is no ordinary loot
 or event bonus in a timed run.
@@ -1667,8 +1670,8 @@ same mark without an arrow. The mark of a defeated member pulses and leads to
 the capsule. The marks keep clear of the panels, the map, the chat and the
 messages; without enough room only the arrow stays, or nothing. Size and
 numbers follow the name tags' settings, and the marks also work with the name
-tags off. Offline and on LAN there are none: there one camera keeps everybody
-in the picture.
+tags off. These arrows appear only online. On LAN the original camera
+keeps the group in view. The third-person camera follows your own Digimon.
 
 ## Discord Rich Presence
 

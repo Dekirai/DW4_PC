@@ -91,7 +91,7 @@ std::function<std::uint32_t(const fake::Client&)> press_in(std::map<std::string,
     };
 }
 
-void challenge_session(bool weekly, std::uint8_t course) {
+void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false) {
     namespace t = dw4::engine::timed;
     World world;
     auto& hub = world.hub;
@@ -147,6 +147,28 @@ void challenge_session(bool weekly, std::uint8_t course) {
     if (weekly) check(menu.weekly.week == 20270111u && run.rules.week == week && run.active(),
                       "a new week while away refreshes the lobby but keeps this run in its original week");
     check(hub.challenge_ops.size() == 1 && hub.challenge_marks.size() == (weekly ? 0u : 1u), "one control mark for each boss only");
+    if (withdrawal) {
+        // This fake reports the state seen after catch-up. Do not send
+        // commands from the replay itself. The fake relay only records them.
+        const auto leave = w::encode(w::RunOp{5, kind, 42});
+        run.leave[1] = t::kLeave;
+        run.leave[0] = t::kLeave - 1;
+        world.run(0.25);
+        check(hub.challenge_ops.size() == 1, "other slot and short hold cannot withdraw this player");
+        run.leave[0] = t::kLeave + 1;
+        world.run(0.5);
+        check(hub.challenge_ops.size() == 2 && hub.challenge_ops.back() == leave,
+              "first live observation after the threshold withdraws once");
+        run.leave[0] = 0;
+        world.run(0.25);
+        run.leave[0] = t::kLeave;
+        world.run(0.25);
+        run.leave[0] = t::kLeave + 1;
+        world.run(0.5);
+        check(hub.challenge_ops.size() == 3 && hub.challenge_ops.back() == leave,
+              "a fresh hold still fires at the exact threshold without repeats");
+        return;
+    }
     const auto tick = a.session->tick();
     const auto inst = a.session->inst();
     const auto visit = a.session->visit();
@@ -7280,6 +7302,7 @@ int main(int argc, char** argv) {
         challenge_session(false, 1);
         challenge_session(false, 2);
         challenge_session(true, 3);
+        challenge_session(true, 3, true);
         challenge_session(true, 8);
         presence_tracks();
         presence2_tracks();
