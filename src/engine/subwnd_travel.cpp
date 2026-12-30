@@ -62,8 +62,8 @@ struct TravelWindow : Window {
         const auto* sys = engine.get<GameSystem>();
         const auto& l = engine.timed_lobby();
         const bool regular = !engine.cheats().randomizer.active();
-        const bool allowed = sys && regular && engine.flag_on(406) && sys->difficulty >= 0 &&
-            sys->difficulty < int(timed::caps.size()) && (!is_ultimate(sys->difficulty) || timed::ultimate_unlocked(engine));
+        const bool allowed = sys && regular && sys->difficulty >= 0 && sys->difficulty < int(timed::caps.size()) &&
+            (is_ultimate(sys->difficulty) ? timed::ultimate_unlocked(engine) : engine.flag_on(406));
         const bool eligible = regular && (!is_ultimate(l.offer.difficulty) || timed::ultimate_unlocked(engine));
         const auto add = [&](std::string name, bool on, int row) {
             list.push_back({std::move(name), on, on ? timed::kFirstChoice + row : -1});
@@ -118,7 +118,7 @@ struct TravelWindow : Window {
             if (!row.enabled) return details + "Open this difficulty first.";
             return details + (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
         }
-        if (!engine.flag_on(406)) return "Finish the story once first.";
+        if (sys && !is_ultimate(sys->difficulty) && !engine.flag_on(406)) return "Finish the story once first.";
         if (!sys || !row.enabled) return "Open this difficulty first.";
         return std::string(row.choice >= timed::kFirstChoice + 7 ? "13 bosses. Lv " : "The Finals. Lv ") + std::to_string(timed::caps[sys->difficulty]) +
             " max\nEXP only. Disks are spent.\nHold Down 2 s to leave.";

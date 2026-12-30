@@ -1538,7 +1538,7 @@ void world_paths_without_data() {
         host.counters[7] = 5;
         host.revision = 9;
         o::RoomSettings hs;
-        hs.difficulty = 2;
+        hs.difficulty = 3;
         hs.camera_mode = 1;
         hs.light_mode = 0;
         hs.run = {4242, 2, 281};
@@ -1558,8 +1558,8 @@ void world_paths_without_data() {
         ok.settings.fast = 0; // (a relay that would pass an old preference on)
         engine.request_stage("stag0201");
         link.set_barrier(ok);
-        check(sys->difficulty == 2 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().randomizer.seed == 4242,
-              "the host's modes and cheats at BARRIER_OK, before the module reload");
+        check(sys->difficulty == 3 && sys->camera_mode == 1 && sys->light_mode == 0 && engine.cheats().randomizer.seed == 4242,
+              "a Normal guest takes the host's Ultimate randomizer at BARRIER_OK, before the module reload");
         check(engine.cheats().fast_loading, "a guest's load is a fast one, whatever the settings block says");
         // The host's own engine runs with its own settings, whatever it chose
         // for the item drops; the guest's with those of the BARRIER_OK, also
@@ -1614,6 +1614,7 @@ void world_paths_without_data() {
             rules.present = 1;
             host.set_online(rules);
             host.cheats().randomizer = {777, 2, 9};
+            host.get<GameSystem>()->difficulty = 3;
             host.cheats().fast_loading = false;
             host.request_stage("stagxx01");
             for (int i = 0; i < 40 && !host.stage_snapshot(); ++i) host.step(pads);
@@ -1636,7 +1637,18 @@ void world_paths_without_data() {
         check(!wrong.restore(bytes) && !holder, "a different world is refused before replacing the engine");
         own.run = {777, 2, 265};
         o::GameEngineLink link(hooks, own);
-        check(!bytes.empty() && link.restore(bytes), "the snapshot restores");
+        w::BarrierOk selected;
+        selected.wid = 7;
+        selected.decision = w::Decision::join;
+        selected.settings = o::to_wire(own);
+        selected.settings.difficulty = 2;
+        link.expect_world(selected);
+        check(!link.restore(bytes) && !holder, "Ultimate state refused in Very Hard with the same randomizer");
+        selected.settings.difficulty = 3;
+        link.expect_world(selected);
+        holder.emplace(dw4::MountedResources{});
+        check(!bytes.empty() && link.restore(bytes) && holder->get<GameSystem>()->difficulty == 3,
+              "the guest can restore the selected Ultimate world from Normal");
         check(holder->cheats().randomizer.seed == 777 && holder->cheats().randomizer.enemies() == 2 && holder->cheats().randomizer.places(),
               "a restore keeps the snapshot's cheats (M1)");
         check(holder->cheats().fast_loading, "a restore into an online world loads fast");

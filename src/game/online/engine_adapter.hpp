@@ -105,7 +105,10 @@ public:
     void set_split_identity(int slot) override;
     void set_fork_sides(std::span<const wire::Fork> forks) override;
     void expect_world(const wire::BarrierOk& ok) override {
-        expected_run_ = ok.wid && ok.decision != wire::Decision::dissolve ? ok.settings.run : settings_.run.world();
+        const bool visiting = ok.wid && ok.decision != wire::Decision::dissolve;
+        expected_run_ = visiting ? ok.settings.run : settings_.run.world();
+        if (visiting) expected_difficulty_ = ok.settings.difficulty;
+        else expected_difficulty_.reset();
     }
     void set_barrier(const wire::BarrierOk& decision, bool join_redirect = false) override;
     bool join_player(int slot, std::span<const std::uint8_t> carry, int entrance_point, int spawn, bool kuzuhamon = false) override;
@@ -193,6 +196,7 @@ private:
     EngineHooks hooks_;
     RoomSettings settings_;
     engine::randomizer::Run expected_run_{};
+    std::optional<int> expected_difficulty_;
     bool restored_ = false; // the engine came from a restore since its construction: the snapshot's cheats stay (M1)
     std::optional<int> forced_difficulty_;
     std::optional<engine::RoomStory> room_story_;

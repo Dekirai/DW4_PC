@@ -1351,7 +1351,8 @@ or Right to reach **Challenges**. Enable *Lobby fast travel* first for
 local or online play. This also enables the solo retry shortcut. Randomizer
 characters cannot enter timed challenges.
 
-**Boss Rush.** Clear Normal to lead a run. Pick the four final bosses or
+**Boss Rush.** Clear Normal to lead a run on the first three difficulties.
+For Ultimate you need a Very Hard clear. Pick the four final bosses or
 all thirteen story bosses. Daemon's three phases count as one boss.
 Play alone, in local co-op, over LAN or in an online party. On LAN, player
 one opens the menu. Your difficulty sets the level limit for the whole

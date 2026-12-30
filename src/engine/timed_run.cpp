@@ -36,6 +36,12 @@ bool ultimate_unlocked(const Engine& engine) {
     return engine.flag_on(408) || engine.flag_on(81);
 }
 
+// Older saves can have the last Very Hard boss copy without the Normal clear.
+static bool rush_unlocked(const Engine& engine, int difficulty) {
+    if (difficulty < 0 || difficulty >= int(caps.size())) return false;
+    return is_ultimate(difficulty) ? ultimate_unlocked(engine) : engine.flag_on(406);
+}
+
 bool weekly_unlocked(const Engine& engine, int difficulty) {
     if (difficulty < 0 || difficulty >= int(caps.size())) return false;
     if (is_ultimate(difficulty)) return ultimate_unlocked(engine);
@@ -101,7 +107,7 @@ int solo_retry(const Engine& e) {
             w.cap != r.rules.cap || w.enemies != r.rules.enemies || !weekly_unlocked(e, w.difficulty)) return -1;
         return kFirstChoice + 2;
     }
-    if (!e.flag_on(406) || sys->difficulty != r.rules.difficulty || (is_ultimate(sys->difficulty) && !ultimate_unlocked(e))) return -1;
+    if (sys->difficulty != r.rules.difficulty || !rush_unlocked(e, sys->difficulty)) return -1;
     return kFirstChoice + (r.rules.course == 2 ? 7 : 0);
 }
 } // namespace timed
@@ -139,8 +145,7 @@ void Engine::timed_choice(int choice) {
     const int row = choice - timed::kFirstChoice;
     if (!sys || (row != 5 && cheats_.randomizer.active())) return;
     const bool boss = row < 2 || row >= 7;
-    if (boss && (!flag_on(406) || sys->difficulty < 0 || sys->difficulty >= int(timed::caps.size()) ||
-                 (is_ultimate(sys->difficulty) && !timed::ultimate_unlocked(*this)))) return;
+    if (boss && !timed::rush_unlocked(*this, sys->difficulty)) return;
     if (!online_.enabled) {
         if (row != 0 && row != 7) return;
         const auto count = std::count_if(sys->players.begin(), sys->players.end(), [](const auto& p) { return p.joined; });
@@ -189,7 +194,7 @@ bool Engine::begin_timed_run(const timed::Rules& rules, timed::Home* private_hom
     if (!sys || timed_run_.active() || !rules.valid() || !main_lobby() || !pending_stage_.empty() ||
         cheats_.randomizer.active() || online_.enabled != (private_home != nullptr) || online_.enabled != (rules.id != 0)) return false;
     if (is_ultimate(rules.difficulty) && !timed::ultimate_unlocked(*this)) return false;
-    if (!online_.enabled && (!flag_on(406) || sys->difficulty != rules.difficulty)) return false;
+    if (!online_.enabled && (sys->difficulty != rules.difficulty || !timed::rush_unlocked(*this, rules.difficulty))) return false;
     timed_run_ = {};
     const auto capture = [&](timed::Home& home) {
         home.flags = flags_;

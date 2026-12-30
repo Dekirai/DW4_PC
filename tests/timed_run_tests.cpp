@@ -354,7 +354,10 @@ void stages(const std::filesystem::path& data, int players, bool all = false, in
         e.flags().erase(81);
         e.timed_choice(t::kFirstChoice);
         check(!e.timed_run().active(), "Ultimate Boss Rush needs the host's Very Hard clear");
-        e.flags()[408] = 1;
+        // A legacy save may have only the last boss copy. Exercise native
+        // selection, arena admission and the solo retry without flag 406.
+        e.flags().erase(406);
+        e.flags()[players == 1 ? 81 : 408] = 1;
     }
     e.counters()[2] = 902;
     e.flags()[377] = e.flags()[385] = 1;
@@ -411,7 +414,8 @@ void stages(const std::filesystem::path& data, int players, bool all = false, in
     }
     if (!check(wait(rig, [&] { return e.timed_run().summary(); }), "automatic return")) return;
     check(e.timed_run().cleared && e.stage_name() == "stagml11", "no credits");
-    check(e.flag_on(377) && e.flag_on(385) && e.flag_on(406) && e.flag_on(610) && e.counter(2) == 902 &&
+    if (difficulty == 3) check(!e.flag_on(406) && e.flag_on(players == 1 ? 81 : 408), "preserve the original clear flags");
+    check(e.flag_on(377) && e.flag_on(385) && e.flag_on(406) == (difficulty != 3) && e.flag_on(610) && e.counter(2) == 902 &&
           rig.sys().flag_folder[11] && rig.sys().bit_chips[0].bits == 1234, "story, quest and capsule restored");
     if (players == 1) {
         if (!check(rig.settle(), "wait for lobby control before retry")) return;

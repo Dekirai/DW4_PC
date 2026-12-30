@@ -974,6 +974,15 @@ void shuffled_wave_after_join(const std::filesystem::path& data) {
         }
         check(refused && guest.cheats().randomizer == full.world() && guest.creation_run() == randomizer::Run{}, what + "invalid world rejected");
     }
+    // A valid state for the same randomizer cannot cross a difficulty boundary.
+    guest.get<GameSystem>()->difficulty = 3;
+    bool wrong_difficulty = false;
+    try {
+        guest.apply_tick_state(state);
+    } catch (const TickStateError& error) {
+        wrong_difficulty = error.section() == "system";
+    }
+    check(wrong_difficulty && guest.get<GameSystem>()->difficulty == 3, what + "checkpoint cannot downgrade Ultimate");
     guest.set_online(OnlineRules{});
     std::cout << "shuffled wave after a join (stag0001):" << host_enemies << "; " << equal << " of " << prints.size() << " steps equal; "
               << ms_since(t0) / 1000.0 << " s\n";

@@ -505,7 +505,8 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     timed::State incoming_run;
     timed::archive(a, a.reading() ? incoming_run : timed_run_);
     if (a.reading()) {
-        if (online_.enabled && (incoming_run.rules != timed_run_.rules || incoming_run.home))
+        if ((incoming_run.active() && incoming_cheats.randomizer.active()) ||
+            (online_.enabled && (incoming_run.rules != timed_run_.rules || incoming_run.home)))
             throw TickStateError("engine", "unapproved challenge");
         timed_run_ = std::move(incoming_run);
     }
@@ -1126,6 +1127,10 @@ void Engine::apply_tick_state(std::span<const std::uint8_t> bytes, std::optional
         auto incoming = *sys;
         a.io(incoming.registered_);
         serialize_system(a, incoming, extra_forms_enabled(), online_.enabled);
+        // A checkpoint follows its visit's load. Only a new load can
+        // change the difficulty, including on entry to a guest world.
+        if (online_.enabled && incoming.difficulty != sys->difficulty)
+            throw TickStateError("system", "unapproved difficulty");
         if (!playable_forms::admissible(incoming, online_.kuzuhamon))
             throw TickStateError("system", "unapproved extra Digimon progression");
         *sys = std::move(incoming);
