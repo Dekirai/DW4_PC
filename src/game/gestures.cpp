@@ -550,8 +550,7 @@ void Gestures::clear() {
     }
     d.outgoing.clear();
     d.note.reset();
-    d.key.reset();
-    d.picture = {};
+    drop_picture();
 }
 
 const engine::PictureOverrides* Gestures::overrides(engine::Engine& engine) {
@@ -587,7 +586,13 @@ std::array<GestureSpot, 4> Gestures::extra_poses() const {
 void Gestures::drop_picture() {
     auto& d = *impl_;
     d.key.reset();
-    d.picture = {};
+    // Reset in place. Assigning a temporary also copies the inactive camera's
+    // storage on MSVC, including old engine addresses from the stack. The
+    // vectors must give up their buffers before the next arena restore.
+    d.picture.poses.fill(nullptr);
+    release_list(d.picture.hidden);
+    d.picture.camera.reset();
+    release_list(d.picture.eye_hidden);
     // The local matrices are our own. A change of gesture blends from them.
     for (auto& slot : d.slots) slot.picture.pose.skeleton = nullptr;
 }

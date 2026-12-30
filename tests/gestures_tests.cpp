@@ -1367,6 +1367,12 @@ void picture(const std::string& data, GhostFigures& figures) {
     if (const auto* weapons = engine.get<WeaponManager>()) weapons->picture_parts(0, unarmed.hidden);
     check(!unarmed.hidden.empty(), "the player holds a weapon");
     check(poses && poses->hidden == unarmed.hidden, "Wave hides its parts");
+    gestures.drop_picture();
+    check(!poses->any() && !poses->hidden.capacity() && !poses->eye_hidden.capacity(),
+          "dropping a picture releases every engine reference before restore");
+    poses = gestures.overrides(engine);
+    check(poses && poses->poses[0] && poses->hidden == unarmed.hidden && !poses->camera,
+          "rebuild the current gesture without a camera or a stale weapon after restore");
     const auto armed = shoot(engine, contents, &nothing), without = shoot(engine, contents, &unarmed), waving = shoot(engine, contents, poses);
     check(without.items.size() < armed.items.size(), "the weapon is part of the usual picture");
     check(placements(waving.items) == placements(without.items), "while Wave shows, the weapon is missing in the picture and nothing else");
