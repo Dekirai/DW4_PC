@@ -868,7 +868,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         picture.view.previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
-    picture.at_eye = overrides && overrides->camera && !overrides->hidden.empty();
+    picture.at_eye = overrides && overrides->camera && !overrides->eye_hidden.empty();
     view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
     dev_hide(view.dev, picture.items, picture.shadow);
@@ -1838,11 +1838,15 @@ void settings_display_section(HostView& view, bool network) {
     {
         auto cfg = settings.camera;
         int mode = int(cfg.view);
-        if (settings_choice("View (F3)", mode, kCameraViews, int(std::size(kCameraViews)))) cfg.view = CameraView(mode);
-        settings_help("For one local player, including LAN and online. F3 switches views unless already assigned.");
+        const bool on_android = menu_platform(view) == MenuPlatform::android;
+        if (settings_choice(on_android ? "View" : "View (F3)", mode, kCameraViews, int(std::size(kCameraViews)))) cfg.view = CameraView(mode);
+        settings_help(on_android ? "For one local player, including LAN and online."
+                                 : "For one local player, including LAN and online. F3 switches views unless already assigned.");
         if (cfg.view != CameraView::original) {
-            ImGui::TextWrapped("Look with the right stick or move the mouse. Middle-click to center. F1 releases the pointer.");
+            ImGui::TextWrapped(on_android ? "Look with the right stick."
+                                          : "Look with the right stick or move the mouse. Middle-click to center. F1 releases the pointer.");
             for (const auto& slider : kCameraSliders) {
+                if (on_android && slider.value == &CameraSettings::mouse) continue;
                 settings_slider(slider.label, cfg.*slider.value, slider.low, slider.high,
                                 slider.value == &CameraSettings::fov ? "%d deg" : "%d%%");
             }

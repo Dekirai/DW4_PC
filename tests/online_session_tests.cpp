@@ -106,17 +106,25 @@ void challenge_session(bool weekly, std::uint8_t course) {
     const auto key = weekly ? week : course == 2 ? 2u : 0u;
     auto& menu = a.engine.challenge_menu;
     auto& run = a.engine.challenge;
-    const auto notice = [&](std::uint8_t state) {
+    const auto notice = [&](std::uint8_t state, bool rollover = false) {
         w::Writer out;
-        out.u8(state); out.u8(kind); out.u32(state ? 42u : 0u); out.u32(week);
+        out.u8(state); out.u8(kind); out.u32(state ? 42u : 0u); out.u32(rollover ? 20270111u : week);
         out.u8(course); out.u8(0); out.u8(26); out.u32(123); out.u32(0);
-        out.u8(1); out.u32(0); out.str8("Go");
+        out.u8(1); out.u32(state == 0 ? 3660000u : state == 1 ? 20000u : 0u); out.str8("Go");
         hub.send(1, w::Type::run_state, out.out, world.now);
     };
     if (weekly) {
+        notice(1);
         notice(0);
         world.run(0.25);
         check(menu.weekly.week == week && menu.weekly.course == course, "weekly offer in the private lobby");
+        check(menu.notice == 1 && menu.offer_seconds == 20 && menu.week_minutes == 61,
+              "weekly refresh keeps the invitation and its separate countdown");
+        world.run(1.1);
+        check(menu.offer_seconds == 19, "invitation counts down in the lobby");
+        notice(4);
+        world.run(0.25);
+        check(menu.offer_seconds == 0 && menu.week_minutes == 61, "invitation closed without losing the weekly clock");
     }
     menu.action = 1;
     menu.kind = t::Kind(kind);
@@ -134,7 +142,10 @@ void challenge_session(bool weekly, std::uint8_t course) {
     a.engine.story.flags[19] = 1;
     run.phase = t::Phase::fight;
     notice(3); // delivery repeated after the stage transition
+    if (weekly) notice(0, true);
     world.run(0.75);
+    if (weekly) check(menu.weekly.week == 20270111u && run.rules.week == week && run.active(),
+                      "a new week while away refreshes the lobby but keeps this run in its original week");
     check(hub.challenge_ops.size() == 1 && hub.challenge_marks.size() == (weekly ? 0u : 1u), "one control mark for each boss only");
     const auto tick = a.session->tick();
     const auto inst = a.session->inst();

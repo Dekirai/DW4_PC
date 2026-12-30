@@ -212,8 +212,12 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
         std::vector<const Node*> hidden;
         if (online_.player_cameras || (online_.enabled && scoped_picture_filter())) picture_hidden_roots(hidden);
         if (overrides) hidden.insert(hidden.end(), overrides->hidden.begin(), overrides->hidden.end());
+        const auto shadow_hidden = hidden.size();
+        if (overrides) hidden.insert(hidden.end(), overrides->eye_hidden.begin(), overrides->eye_hidden.end());
         if (!hidden.empty()) context.picture_hidden = &hidden;
         traverse(&global_root_, context);
+        // Keep private layers and gesturing weapons out of both passes.
+        hidden.resize(shadow_hidden);
         std::stable_partition(out.begin(), out.end(), [](const DrawItem& item) { return !item.state.blend_enabled; });
         if (shadow) {
             shadow->active = false;

@@ -2216,6 +2216,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // Interactive free camera (F2): position + yaw/pitch.
     bool free_camera = false;
     dw4::game::FollowCamera follow;
+    dw4::game::camera_detail::LookPointer look_pointer;
     dw4::engine::Vec3f free_eye{0, 60, 200};
     float free_yaw = 3.14159265f, free_pitch = -0.2f;
 
@@ -4422,6 +4423,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
             if (!online) idle.start(steady_seconds());
             engine_home.before_events();
+            dw4::PadStick mouse_motion{};
+            bool pad_event = false, recenter = false;
             while (SDL_PollEvent(&event)) {
                 if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
@@ -4446,11 +4449,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         state_message = std::string("Camera: ") + dw4::game::kCameraViews[next];
                         message_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                     }
-                    if (event.type == SDL_EVENT_MOUSE_MOTION && view.wheel_mouse && view.window &&
-                        event.motion.windowID == SDL_GetWindowID(view.window) && event.motion.which != SDL_TOUCH_MOUSEID &&
-                        SDL_GetWindowRelativeMouseMode(view.window))
-                        follow.mouse(event.motion.xrel, event.motion.yrel);
-                    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE) follow.center();
+                    if (dw4::game::real_input(event) == dw4::game::InputKind::pad && !view.pads.pads().empty()) {
+                        const auto id = event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN ? event.gbutton.which : event.gaxis.which;
+                        if (id == view.pads.pads().front().id) pad_event = true;
+                    }
+                    if (event.type == SDL_EVENT_MOUSE_MOTION && view.window && event.motion.windowID == SDL_GetWindowID(view.window) &&
+                        event.motion.which != SDL_TOUCH_MOUSEID && event.motion.which != SDL_PEN_MOUSEID) {
+                        if (view.wheel_mouse || (!event.motion.state && SDL_GetMouseFocus() == view.window)) {
+                            mouse_motion.x += event.motion.xrel;
+                            mouse_motion.y += event.motion.yrel;
+                        }
+                    }
+                    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE && view.window &&
+                        event.button.windowID == SDL_GetWindowID(view.window)) recenter = true;
                 }
                 if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2) {
                     free_camera = !free_camera;
@@ -4624,12 +4635,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 gesture_wheel.update(wheel_input); // (every pass: it closes when nobody may have it open)
                 gesture_wheel.filter(live);
-                // Use the last real device, independent of the selected button art.
-                // The wheel and camera share SDL's relative mode. A menu, chat or
-                // loss of focus releases it without accepting desktop motion.
-                const bool look = camera_control && !view.unfocused && !gesture_wheel.open() && !view.results.open() &&
-                                  settings.camera.view == dw4::game::CameraView::follow && follow.active() &&
-                                  view.pads.player_family(0) == dw4::game::PadFamily::keyboard;
+                // The gesture wheel owns its own capture. Leave the pointer free
+                // for interactive panels drawn over the game on the main screen.
+                const bool panels = settings.screen2_overlay &&
+                                    !(settings.screen2_mode == dw4::game::Screen2Mode::automatic && dw4::game::screen2_display().surface);
+                const bool can_look = camera_control && !view.unfocused && !gesture_wheel.open() && !view.results.open() &&
+                                      settings.camera.view == dw4::game::CameraView::follow && follow.active() && !panels &&
+                                      !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
+                const bool keyboard = view.pads.player_family(0) == dw4::game::PadFamily::keyboard;
+                const bool look = look_pointer.capture(gesture_now, can_look, keyboard, pad_event, live[0], mouse_motion);
+                if (can_look && recenter) follow.center();
+                if (look && view.wheel_mouse && view.window && SDL_GetWindowRelativeMouseMode(view.window))
+                    follow.mouse(mouse_motion.x, mouse_motion.y);
                 dw4::game::hold_gesture_mouse(view, gesture_wheel.mouse() || look);
                 if (menu_script.active() && gesture_wheel_logged != gesture_wheel.open()) {
                     gesture_wheel_logged = gesture_wheel.open();

@@ -86,10 +86,17 @@ int solo_retry(const Engine& e) {
 }
 } // namespace timed
 
+void Engine::timed_clock(std::uint32_t minutes, std::uint32_t seconds) {
+    DW4_ENGINE_ENTRY(write);
+    timed_lobby_.week_minutes = minutes;
+    timed_lobby_.offer_seconds = seconds;
+}
+
 void Engine::timed_notice(const timed::Rules& rules, std::uint8_t notice) {
     DW4_ENGINE_ENTRY(write);
     if (!notice) timed_lobby_.weekly = rules;
     else {
+        if (notice != 2) timed_lobby_.leading = false;
         timed_lobby_.notice = notice;
         timed_lobby_.offer = rules;
     }
@@ -122,7 +129,12 @@ void Engine::timed_choice(int choice) {
     }
     constexpr std::array<std::uint8_t, 9> operations{1, 2, 1, 2, 3, 4, 6, 1, 2};
     auto& l = timed_lobby_;
+    // Both the host and a ready guest receive state 2. A guest has no
+    // authority to start early. An expired invitation is not a new run.
+    if ((row == 4 || row == 5) != (l.notice == 1) || (row == 6) != (l.notice == 2) ||
+        (row == 6 && !l.leading)) return;
     l.action = operations[row];
+    if (l.action == 2) l.leading = true;
     l.kind = boss ? timed::Kind::finals : row < 4 ? timed::Kind::weekly : l.offer.kind;
     l.id = boss ? (row < 2 ? 0u : 2u) : row < 4 ? l.weekly.week : l.offer.id;
 }

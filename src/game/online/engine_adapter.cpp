@@ -125,6 +125,11 @@ void GameEngineLink::timed_notice(const engine::timed::Rules& rules, std::uint8_
     e().timed_notice(rules, notice);
 }
 
+void GameEngineLink::timed_clock(std::uint32_t minutes, std::uint32_t seconds) {
+    const auto& menu = e().timed_lobby();
+    if (menu.week_minutes != minutes || menu.offer_seconds != seconds) e().timed_clock(minutes, seconds);
+}
+
 bool GameEngineLink::timed_start(const engine::timed::Rules& rules) {
     if (timed_run() || timed_home_) return false;
     if (e().begin_timed_run(rules, &timed_home_.emplace())) return true;

@@ -983,6 +983,21 @@ std::string difference(const Shot& a, const Shot& b) {
 }
 
 void camera_controls() {
+    camera_detail::LookPointer pointer;
+    dw4::HostPadInput pad1{};
+    pad1.c_stick = {.08f, -.04f};
+    check(!pointer.capture(0, true, false, false, pad1, {1, 0}), "a tiny mouse twitch leaves the pad in charge");
+    check(pointer.capture(.1, true, false, false, pad1, {2, 0}), "slow mouse movement takes over from an idle pad");
+    check(pointer.capture(.2, true, false, false, pad1, {}), "stick drift does not release the mouse");
+    check(!pointer.capture(.3, true, false, true, pad1, {4, 0}), "player one's pad takes back control");
+    check(!pointer.capture(.31, true, false, false, pad1, {200, 80}), "restoring the cursor cannot recapture it");
+    pad1.stick.x = .8f;
+    check(!pointer.capture(.6, true, false, false, pad1, {4, 0}), "a steady held stick keeps control");
+    pad1 = {};
+    check(pointer.capture(.9, true, false, false, pad1, {0, 3}), "moving the mouse takes it back");
+    check(!pointer.capture(1, false, true, false, pad1, {4, 4}), "the UI releases the pointer even on the keyboard");
+    check(pointer.capture(1.1, true, true, false, pad1, {}), "keyboard play resumes without a click");
+
     CameraSettings cfg;
     cfg.view = CameraView::follow;
     camera_detail::Orbit orbit;
@@ -1171,7 +1186,7 @@ Track play(const std::string& data, GhostFigures& figures, const Scene& scene, M
                 local.sample(engine, cfg, slot, scene.online, sample, true);
                 if (local.picture(engine, cfg, slot, scene.online, own)) {
                     check(own.camera.has_value(), "a local camera replaces the picture");
-                    if (own.hidden.empty()) ++track.visible;
+                    if (own.hidden.empty() && own.eye_hidden.empty()) ++track.visible;
                     if (n < kCycle) {
                         check(std::abs(own.camera->projection(1, 1) - 1.f) < 1e-4f, "90 degrees of vertical view");
                         ++track.wide;
@@ -1359,6 +1374,20 @@ void picture(const std::string& data, GhostFigures& figures) {
     check(placements(waving.shadow.casters) == placements(without.shadow.casters), "and in the shadow");
     check(moved(without.items, waving.items) > 0, "the body waves");
     check(moved(without.shadow.casters, waving.shadow.casters) > 0, "and its shadow with it");
+    // A wall pushed the camera into the actor. A wave still hides the weapon
+    // from the light, but hiding the actor at the eye leaves its shadow alone.
+    auto close = *poses;
+    close.camera = waving.camera;
+    close.eye_hidden.push_back(engine.get<ModelCtrlManager>()->player(0)->node);
+    const auto near_wall = shoot(engine, contents, &close);
+    check(near_wall.items.size() < waving.items.size(), "the body is hidden from the close camera");
+    check(placements(near_wall.shadow.casters) == placements(waving.shadow.casters), "the waving body's shadow remains at a wall");
+    close = {};
+    close.camera = armed.camera;
+    close.eye_hidden = unarmed.hidden;
+    const auto near_weapon = shoot(engine, contents, &close);
+    check(placements(near_weapon.items) == placements(without.items), "weapons disappear at the eye");
+    check(placements(near_weapon.shadow.casters) == placements(armed.shadow.casters), "the equipped weapons still cast shadows");
     std::cout << "  the weapon: " << armed.items.size() - without.items.size() << " items, " << armed.shadow.casters.size() - without.shadow.casters.size()
               << " shadow casters\n";
     // A walk: six frames into it, the weapon in the hand from the first on.

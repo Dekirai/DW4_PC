@@ -69,8 +69,11 @@ struct TravelWindow : Window {
         if (engine.online().enabled && l.notice == 1) {
             add("Accept invitation", regular, 4);
             add("Decline", true, 5);
+            return list;
         } else if (engine.online().enabled && l.notice == 2) {
-            add("Start now", true, 6);
+            if (l.leading) add("Start now", true, 6);
+            else list.push_back({"Waiting for leader", false, timed::kFirstChoice + 6});
+            return list;
         }
         add(engine.online().enabled ? "Boss Rush solo" : "Boss Rush", allowed, 0);
         if (engine.online().enabled) add("Boss Rush party", allowed, 1);
@@ -98,16 +101,19 @@ struct TravelWindow : Window {
         }
         if (row.choice == timed::kFirstChoice + 5) return "Stay in the lobby.";
         if (engine.cheats().randomizer.active()) return "Not with Randomizer.";
-        if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6)
-            return std::string(timed::title(l.offer.kind, l.offer.course)) + "\nLevel " + std::to_string(l.offer.cap) + " at most.";
+        const char* const difficulties[] = {"Normal", "Hard", "Very Hard"};
+        if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6 && l.offer.difficulty < 3)
+            return std::string(timed::title(l.offer.kind, l.offer.course)) + "\n" + difficulties[l.offer.difficulty] +
+                " Lv " + std::to_string(l.offer.cap) + " max\n" +
+                (l.leading ? std::to_string(l.offer.players) + " ready. " : "") + std::to_string(l.offer_seconds) + " s left.";
         if (row.text.starts_with("Weekly")) {
             const auto& w = l.weekly;
             if (!w.week || !w.cap || w.difficulty > 2) return "No challenge this week.";
-            const char* const difficulties[] = {"Normal", "Hard", "Very Hard"};
-            const auto name = std::string(timed::title(w.kind, w.course)) + "\n" + difficulties[w.difficulty];
-            if (!row.enabled) return name + "\nOpen this difficulty first.";
-            return name + " Lv " + std::to_string(w.cap) + " max\n" +
-                (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
+            const auto details = std::string(timed::title(w.kind, w.course)) + "\n" + difficulties[w.difficulty] +
+                " Lv " + std::to_string(w.cap) + " max. " + std::to_string(l.week_minutes / 60) +
+                "h " + std::to_string(l.week_minutes % 60) + "m left\n";
+            if (!row.enabled) return details + "Open this difficulty first.";
+            return details + (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
         }
         if (!engine.flag_on(406)) return "Finish the story once first.";
         if (!sys || !row.enabled) return "Not on Ultimate yet.";

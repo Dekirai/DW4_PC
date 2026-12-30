@@ -544,7 +544,8 @@ struct PictureOverrides {
     std::array<const ActorPose*, 4> poses{}; // a player slot's pose (its skeleton is the slot's model's); nullptr: the engine's
     std::vector<const Node*> hidden;         // subtrees this picture leaves out, their shadows too (WeaponManager::picture_parts)
     std::optional<FrameCamera> camera;       // local view and cull, only after the step's original traversal
-    bool any() const { return camera || poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty(); }
+    std::vector<const Node*> eye_hidden;     // too close to the eye, still visible to the light
+    bool any() const { return camera || poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty() || !eye_hidden.empty(); }
 };
 
 // What the host asks of one picture (Engine::render). Presentation only.
@@ -643,6 +644,7 @@ public:
     }
     const timed::Lobby& timed_lobby() const { return timed_lobby_; }
     void timed_notice(const timed::Rules& rules, std::uint8_t notice);
+    void timed_clock(std::uint32_t minutes, std::uint32_t seconds);
     void timed_choice(int choice);
     timed::Lobby take_timed_choice();
     bool begin_timed_run(const timed::Rules& rules, timed::Home* private_home = nullptr);

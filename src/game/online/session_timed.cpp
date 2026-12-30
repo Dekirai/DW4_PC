@@ -1,5 +1,7 @@
 #include "session.hpp"
 
+#include <cmath>
+
 namespace dw4::game::online {
 namespace t = dw4::engine::timed;
 namespace w = wire;
@@ -7,6 +9,10 @@ namespace w = wire;
 void Session::on_run_state(const w::RunState& m) {
     const t::Rules rules{t::Kind(m.kind), m.course, m.difficulty, m.cap, m.players,
                          m.id, m.week, m.seed, m.enemies};
+    // The next week's offer and an outstanding party invitation are
+    // independent. Neither adjusts the rules of an active visit.
+    if (m.state == 0) timed_week_end_ = m.week ? now_ + m.milliseconds / 1000.0 : 0;
+    else timed_offer_end_ = m.state == 1 || m.state == 2 ? now_ + m.milliseconds / 1000.0 : 0;
     if (!m.text.empty()) chat_system(m.text, now_, m.state != 0);
     if (m.state == 1) chat_system("D-pad Down in the lobby, then Challenges to answer.", now_, true);
     if (m.state == 3) {
@@ -33,6 +39,12 @@ void Session::timed_after_step(std::uint32_t executed) {
     if (!r) {
         if (hub_ && mode_ == Mode::solo) {
             timed_id_ = 0;
+            // Only the private menu sees these rounded, monotonic countdowns.
+            // The server alone decides whether to accept a request.
+            const auto left = [&](double until, double unit) {
+                return until > now_ ? std::uint32_t(std::ceil((until - now_) / unit)) : 0u;
+            };
+            engine_.timed_clock(left(timed_week_end_, 60), left(timed_offer_end_, 1));
             const auto pick = engine_.timed_choice();
             if (pick.action) send(w::Type::run_op, w::encode(w::RunOp{pick.action, std::uint8_t(pick.kind), pick.id}));
         }

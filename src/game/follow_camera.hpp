@@ -34,6 +34,33 @@ inline PadStick stage_stick(PadStick stick, float yaw, const engine::FrameCamera
     return {x / limit, y / limit};
 }
 
+// Mouse look can take over from an idle pad without changing button prompts.
+// Ignore the cursor motion SDL generates when returning the desktop pointer.
+struct LookPointer {
+    bool active{};
+    double after{}, since{};
+    PadStick travel{};
+
+    bool capture(double now, bool allowed, bool keyboard, bool pad_event, const HostPadInput& pad, PadStick motion) {
+        const auto held = [](PadStick s) { return std::abs(s.x) > .5f || std::abs(s.y) > .5f; };
+        if (!allowed || (!keyboard && (pad_event || pad.buttons || held(pad.stick) || held(pad.c_stick)))) {
+            active = false;
+            after = now + .15;
+            travel = {};
+        } else if (keyboard) active = true;
+        else if (!active && now >= after) {
+            if (travel == PadStick{} || now - since > .25) {
+                since = now;
+                travel = {};
+            }
+            travel.x += motion.x;
+            travel.y += motion.y;
+            active = std::hypot(travel.x, travel.y) >= 3.f;
+        }
+        return active;
+    }
+};
+
 struct Orbit {
     float yaw{}, pitch{}, dx{}, dy{};
     bool recenter{}, neutral{};
@@ -202,8 +229,8 @@ public:
         radius_ = std::min(reach(focus, arm), std::lerp(radius_, length, 1.f - std::pow(.87f, elapsed)));
         const auto eye = focus + arm * (radius_ / length);
         if (radius_ < .6f * height_) {
-            out.hidden.push_back(node);
-            if (const auto* weapons = game.get<engine::WeaponManager>()) weapons->picture_parts(slot, out.hidden);
+            out.eye_hidden.push_back(node);
+            if (const auto* weapons = game.get<engine::WeaponManager>()) weapons->picture_parts(slot, out.eye_hidden);
         }
         out.camera.emplace();
         out.camera->view = engine::look_at(eye, eye - back, {0, 1, 0});

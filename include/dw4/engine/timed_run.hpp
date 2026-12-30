@@ -109,6 +109,8 @@ struct Lobby {
     std::uint8_t notice{}, action{};
     Kind kind{};
     std::uint32_t id{};
+    bool leading{}; // only the machine that requested a party start
+    std::uint32_t week_minutes{}, offer_seconds{}; // display only, supplied by the session
 };
 
 void archive(StateArchive& a, State& run);

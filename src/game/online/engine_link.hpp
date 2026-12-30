@@ -114,6 +114,7 @@ public:
     virtual const engine::timed::State* timed_run() const { return nullptr; }
     virtual engine::timed::Lobby timed_choice() { return {}; }
     virtual void timed_notice(const engine::timed::Rules&, std::uint8_t) {}
+    virtual void timed_clock(std::uint32_t, std::uint32_t) {}
     virtual bool timed_start(const engine::timed::Rules&) { return false; }
     virtual bool membership_safe() const = 0;
     virtual bool joinable(wire::NotJoinable& reason) const = 0;

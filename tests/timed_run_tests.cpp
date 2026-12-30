@@ -264,6 +264,20 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
         e.timed_notice(rules, 1);
         e.timed_choice(t::kRetrySolo);
         check(!e.take_timed_choice().action, "an invitation cannot turn retry into a group action");
+        e.timed_choice(t::kFirstChoice + 4);
+        check(e.take_timed_choice().action == 3, "guest can accept the invitation");
+        e.timed_notice(rules, 2);
+        e.timed_choice(t::kFirstChoice + 6);
+        check(!e.timed_lobby().leading && !e.take_timed_choice().action, "ready guest cannot start early");
+        e.timed_notice(rules, 4);
+        e.timed_choice(t::kFirstChoice + 3);
+        check(e.take_timed_choice().action == 2, "leader requests the weekly party");
+        e.timed_notice(rules, 2);
+        e.timed_notice(next, 0);
+        e.timed_choice(t::kFirstChoice + 6);
+        const auto early = e.take_timed_choice();
+        check(early.leading && early.action == 6 && early.id == rules.id, "only the leader can start the pending group");
+        e.timed_notice(rules, 0);
         e.timed_notice(rules, 5);
         e.timed_choice(t::kRetrySolo);
         const auto request = e.take_timed_choice();
@@ -328,13 +342,12 @@ void stages(const std::filesystem::path& data, int players, bool all = false) {
     rig.sys().bit_chips[0].stage = "stag0101";
     rig.sys().bit_chips[0].bits = 1234;
     const auto before = rig.sys().make_record(e, 0);
-    if (players == 1) {
-        rig.press(b::down, 60, true);
-        if (!check(rig.window(), "native fast travel")) return;
-        for (int i = 0; i < 3; ++i) rig.press(b::right, 30);
-        if (all) rig.press(b::down, 30);
-        rig.press(b::a, 0);
-    } else e.timed_choice(t::kFirstChoice + (all ? 7 : 0));
+    // Player one opens the native menu for the whole couch group.
+    rig.press(b::down, 60, true);
+    if (!check(rig.window(), players == 1 ? "native fast travel" : "native fast travel with four local players")) return;
+    for (int i = 0; i < 3; ++i) rig.press(b::right, 30);
+    if (all) rig.press(b::down, 30);
+    rig.press(b::a, 0);
     for (std::size_t i = 0; i < (all ? 15u : 6u); ++i) {
         if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "control in arena " + std::to_string(i + 1))) return;
         const auto& r = e.timed_run();

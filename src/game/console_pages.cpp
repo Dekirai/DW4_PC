@@ -689,7 +689,8 @@ void display_camera(Builder& b) {
                           });
     mode.desc = "One local player, including LAN and online. Scenes and couch co-op keep the original camera.";
     if (cfg.view == CameraView::original) return;
-    b.info("Look with the right stick or move the mouse. Middle-click to center.");
+    b.info(b.st.platform == MenuPlatform::android ? "Look with the right stick."
+                                                 : "Look with the right stick or move the mouse. Middle-click to center.");
     for (const auto& slider : kCameraSliders) {
         if (slider.value == &CameraSettings::mouse && b.st.platform == MenuPlatform::android) continue;
         b.values(RowKind::stepper, std::string("camera.") + slider.key, slider.label, menu::grid(slider.low, slider.high, slider.step),

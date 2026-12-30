@@ -69,6 +69,7 @@ public:
     const engine::timed::State* timed_run() const override;
     engine::timed::Lobby timed_choice() override;
     void timed_notice(const engine::timed::Rules&, std::uint8_t) override;
+    void timed_clock(std::uint32_t, std::uint32_t) override;
     bool timed_start(const engine::timed::Rules&) override;
     bool state_safe() const override;
     bool load_ended() const override;

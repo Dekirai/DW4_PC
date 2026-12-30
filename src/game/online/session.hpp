@@ -797,6 +797,7 @@ private:
     void on_run_state(const wire::RunState& m);
     void timed_after_step(std::uint32_t executed);
     std::uint32_t timed_id_{};
+    double timed_week_end_{}, timed_offer_end_{};
     std::uint8_t timed_index_{}, timed_phase_{};
     void tell_gesture(GestureOp op, int id, std::uint32_t tick);
     void gestures_after_resume();

@@ -4785,6 +4785,12 @@ id	english_hash	translation	flags
 	7e17aadc3039da77	Annehmen
 	a2d285b352873457	Ablehnen
 	9ff3a615582ec81c	Jetzt starten
+	fc9cbca141a9e545	Warten auf Leitung
+	4d4f4b836eadac39	Noch # s.
+	938e05a0ca18a991	# bereit. Noch # s.
+	c26cae0b827d45d3	Normal Lv #. Noch #h #m
+	35e49e773ff5d3a0	Hart Lv #. Noch #h #m
+	3ef06972836387ab	Sehr hart Lv #. Noch #h #m
 	018e0cde7ccf67c3	Boss Rush solo
 	763f2d419aa7624f	Boss Rush im Team
 	1c50f86501f18e1d	Alle Bosse solo

@@ -249,8 +249,14 @@ public:
     }
     void timed_notice(const dw4::engine::timed::Rules& rules, std::uint8_t notice) override {
         if (!notice) challenge_menu.weekly = rules;
-        else challenge_menu.offer = rules;
-        challenge_menu.notice = notice;
+        else {
+            challenge_menu.offer = rules;
+            challenge_menu.notice = notice;
+        }
+    }
+    void timed_clock(std::uint32_t minutes, std::uint32_t seconds) override {
+        challenge_menu.week_minutes = minutes;
+        challenge_menu.offer_seconds = seconds;
     }
     bool timed_start(const dw4::engine::timed::Rules& rules) override {
         if (stage_ != "stagml11" || challenge.active()) return false;
