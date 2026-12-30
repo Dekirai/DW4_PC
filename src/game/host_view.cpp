@@ -1987,13 +1987,13 @@ void settings_graphics_section(HostView& view, const TexturePackPanel& panel) {
     }
     {
         static const char* names[] = {shadow_quality_label(ShadowQuality::original), shadow_quality_label(ShadowQuality::high),
-                                      shadow_quality_label(ShadowQuality::ultra)};
+                                      shadow_quality_label(ShadowQuality::ultra), shadow_quality_label(ShadowQuality::soft)};
         int value = int(g.shadow_quality);
-        if (settings_choice("Shadow quality", value, names, 3)) {
+        if (settings_choice("Shadow quality", value, names, int(std::size(names)))) {
             g.shadow_quality = ShadowQuality(value);
             changed = true;
         }
-        settings_help("The resolution of character shadows. Original uses 128 x 128.");
+        settings_help("Original uses a 128 x 128 shadow map. Soft smooths the edges of character shadows at Ultra resolution.");
     }
     {
         const auto& sizes = menu::kTextureMemoryValues;

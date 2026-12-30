@@ -447,6 +447,8 @@ Settings Settings::parse(IniFile document) {
             const bool modernized = settings.widescreen && settings.smooth_motion && settings.msaa >= 4 && settings.skip_intro &&
                                     settings.fast_loading;
             if (original || modernized) g = preset_graphics(modernized, g);
+            // Only applying Modernized again opts an old installation into Soft.
+            if (modernized) g.shadow_quality = ShadowQuality::high;
         }
     }
     // F1 > General > Play: the first start of 0.4.0 finds no key and takes the

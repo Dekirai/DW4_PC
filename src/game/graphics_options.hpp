@@ -2,7 +2,7 @@
 
 // The F1 menu's Graphics options (settings.ini [graphics], docs/TEXTURES.md):
 // how textures are chosen and sampled, the sharpening pass and the shadow
-// map size. Presentation only: none of them reaches the simulation, the tick
+// map size and filtering. Presentation only: none reaches the simulation, the tick
 // state, saves, snapshots or the online wire, so online partners can use
 // different values. GL-free (the renderer applies them, settings.cpp stores
 // them, the tests check both).
@@ -24,8 +24,8 @@ enum class TextureFilter : std::uint8_t { bilinear, trilinear, aniso2, aniso4, a
 // A contrast adaptive sharpening pass over the game picture.
 enum class Sharpening : std::uint8_t { off, low, high };
 // The projected shadow's map: the game's own size (128 x 128 for every
-// stage), 4x or 8x as many texels per side.
-enum class ShadowQuality : std::uint8_t { original, high, ultra };
+// stage), 4x or 8x as many texels per side. Soft filters the 8x map.
+enum class ShadowQuality : std::uint8_t { original, high, ultra, soft };
 
 struct GraphicsOptions {
     TextureQuality texture_quality = TextureQuality::ultra;
@@ -44,7 +44,7 @@ struct GraphicsOptions {
 
 // The settings.ini / environment spelling of each value ("ultra",
 // "anisotropic16", "low" ...) and its reading (case-insensitive; the
-// numbers "0".."2" / "0".."5" too); nullopt for anything else.
+// zero-based choice numbers too); nullopt for anything else.
 const char* texture_quality_name(TextureQuality value);
 const char* texture_filter_name(TextureFilter value);
 const char* sharpening_name(Sharpening value);
@@ -59,7 +59,7 @@ std::optional<float> parse_lod_bias(std::string_view text);
 const char* texture_quality_label(TextureQuality value); // "Ultra (4x)"
 const char* texture_filter_label(TextureFilter value);   // "Anisotropic 16x"
 const char* sharpening_label(Sharpening value);
-const char* shadow_quality_label(ShadowQuality value);   // "High (512 x 512)"
+const char* shadow_quality_label(ShadowQuality value);   // "Soft (8x)"
 
 // The pack level a quality draws (its scale over the original texture):
 // 0 for none, 2 or 4.
@@ -75,8 +75,8 @@ int shadow_scale(ShadowQuality value);
 
 // The F1 presets' Graphics options: Original is the GameCube's look (no
 // pack, bilinear filtering, no LOD bias, no sharpening, the game's shadow
-// map), Modernized a pack's 4x level, 16x anisotropic filtering and a 4x
-// shadow map with no LOD bias (sharpening, a matter of taste, and the
+// map), Modernized a pack's 4x level, 16x anisotropic filtering and soft
+// shadows with no LOD bias (sharpening, a matter of taste, and the
 // memory budget stay as they are). preset_graphics applies one to `base`;
 // the tests say whether options show as that preset (Modernized: Ultra,
 // 16x and any shadow map but the game's own).

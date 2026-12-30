@@ -388,6 +388,24 @@ uniform float u_alpha_ref;
 uniform int u_id_mode;
 uniform vec4 u_id;
 out vec4 o_color;
+
+// Soft receivers filter the current picture's projected grey mask. Pair
+// weights 4 and 1 in a single linear read at 1 + 1/5 texels on either
+// side. At texel centres this is [1 4 6 4 1] / 16 along each axis, with
+// nine reads for the whole kernel. Use the allocated size (also on GL
+// fallback), keeping the footprint well inside the white border.
+float shadow_row(vec2 uv, vec2 dx) {
+    float sides = texture(u_shadow_tex, uv - dx).r + texture(u_shadow_tex, uv + dx).r;
+    return (5.0 * sides + 6.0 * texture(u_shadow_tex, uv).r) / 16.0;
+}
+float soft_shadow(vec2 uv) {
+    vec2 delta = 1.2 / vec2(textureSize(u_shadow_tex, 0));
+    vec2 dx = vec2(delta.x, 0.0);
+    vec2 dy = vec2(0.0, delta.y);
+    float sides = shadow_row(uv - dy, dx) + shadow_row(uv + dy, dx);
+    return (5.0 * sides + 6.0 * shadow_row(uv, dx)) / 16.0;
+}
+
 void main() {
     // Receiver pass (801FE190): the light's map is the multiplier (white
     // where lit, _shadowFactor inside a shadow), MODULATE with white.
@@ -395,6 +413,10 @@ void main() {
     // clamped lookup lands on the map's white border (GX has no range test).
     if (u_shadow_pass == 2) {
         o_color = vec4(vec3(texture(u_shadow_tex, v_shadow.xy / v_shadow.w).r), 1.0);
+        return;
+    }
+    if (u_shadow_pass == 3) {
+        o_color = vec4(vec3(soft_shadow(v_shadow.xy / v_shadow.w)), 1.0);
         return;
     }
     vec4 c = v_color;
@@ -2583,7 +2605,7 @@ void GlRenderer::render_shadow_receivers(const engine::FrameCamera& camera) {
     gl.ActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, shadow_texture_);
     gl.ActiveTexture(GL_TEXTURE0);
-    gl.Uniform1i(gl.u_shadow_pass, 2);
+    gl.Uniform1i(gl.u_shadow_pass, graphics_.shadow_quality == ShadowQuality::soft ? 3 : 2);
     gl.Uniform1i(gl.u_skinned, 0);
     glEnable(GL_BLEND);
     gl.BlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);

@@ -31,7 +31,7 @@ GraphicsOptions GraphicsOptions::clamped() const {
     if (out.texture_quality > TextureQuality::ultra) out.texture_quality = TextureQuality::ultra;
     if (out.texture_filter > TextureFilter::aniso16) out.texture_filter = TextureFilter::aniso16;
     if (out.sharpening > Sharpening::high) out.sharpening = Sharpening::high;
-    if (out.shadow_quality > ShadowQuality::ultra) out.shadow_quality = ShadowQuality::ultra;
+    if (out.shadow_quality > ShadowQuality::soft) out.shadow_quality = ShadowQuality::soft;
     return out;
 }
 
@@ -70,6 +70,7 @@ const char* shadow_quality_name(ShadowQuality value) {
     case ShadowQuality::original: return "original";
     case ShadowQuality::high: return "high";
     case ShadowQuality::ultra: return "ultra";
+    case ShadowQuality::soft: return "soft";
     }
     return "original";
 }
@@ -109,7 +110,8 @@ std::optional<ShadowQuality> parse_shadow_quality(std::string_view text) {
     if (t == "original") return ShadowQuality::original;
     if (t == "high") return ShadowQuality::high;
     if (t == "ultra") return ShadowQuality::ultra;
-    if (const auto n = small_number(t); n && *n <= 2) return ShadowQuality(*n);
+    if (t == "soft") return ShadowQuality::soft;
+    if (const auto n = small_number(t); n && *n <= int(ShadowQuality::soft)) return ShadowQuality(*n);
     return std::nullopt;
 }
 
@@ -157,6 +159,7 @@ const char* shadow_quality_label(ShadowQuality value) {
     case ShadowQuality::original: return "Original";
     case ShadowQuality::high: return "High (4x)";
     case ShadowQuality::ultra: return "Ultra (8x)";
+    case ShadowQuality::soft: return "Soft (8x)";
     }
     return "Original";
 }
@@ -180,13 +183,14 @@ float sharpness(Sharpening value) {
 }
 
 int shadow_scale(ShadowQuality value) {
-    return value == ShadowQuality::ultra ? 8 : value == ShadowQuality::high ? 4 : 1;
+    if (value == ShadowQuality::soft || value == ShadowQuality::ultra) return 8;
+    return value == ShadowQuality::high ? 4 : 1;
 }
 
 GraphicsOptions preset_graphics(bool modernized, GraphicsOptions base) {
     base.texture_quality = modernized ? TextureQuality::ultra : TextureQuality::original;
     base.texture_filter = modernized ? TextureFilter::aniso16 : TextureFilter::bilinear;
-    base.shadow_quality = modernized ? ShadowQuality::high : ShadowQuality::original;
+    base.shadow_quality = modernized ? ShadowQuality::soft : ShadowQuality::original;
     base.lod_bias = 0.0f;
     if (!modernized) base.sharpening = Sharpening::off;
     return base.clamped();

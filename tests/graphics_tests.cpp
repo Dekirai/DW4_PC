@@ -748,8 +748,15 @@ void option_tests() {
     for (int i = 0; i < 3; ++i) {
         check(parse_texture_quality(texture_quality_name(TextureQuality(i))) == TextureQuality(i), "quality name round trip");
         check(parse_sharpening(sharpening_name(Sharpening(i))) == Sharpening(i), "sharpening name round trip");
-        check(parse_shadow_quality(shadow_quality_name(ShadowQuality(i))) == ShadowQuality(i), "shadow name round trip");
     }
+    for (int i = 0; i < 4; ++i) {
+        const auto quality = ShadowQuality(i);
+        check(parse_shadow_quality(shadow_quality_name(quality)) == quality && parse_shadow_quality(std::to_string(i)) == quality,
+              "shadow names and their existing choice numbers round trip");
+    }
+    check(parse_shadow_quality("Soft") == ShadowQuality::soft && !parse_shadow_quality("4") &&
+              std::string(shadow_quality_label(ShadowQuality::soft)) == "Soft (8x)",
+          "the fourth shadow quality is Soft");
     for (int i = 0; i < 6; ++i) check(parse_texture_filter(texture_filter_name(TextureFilter(i))) == TextureFilter(i), "filter name round trip");
     check(parse_texture_filter("ANISO16") == TextureFilter::aniso16 && parse_texture_filter("2x") == TextureFilter::aniso2 &&
               parse_texture_filter("1") == TextureFilter::trilinear && !parse_texture_filter("32x") && !parse_texture_filter(""),
@@ -761,19 +768,25 @@ void option_tests() {
     check(target_scale(TextureQuality::original) == 0 && target_scale(TextureQuality::high) == 2 && target_scale(TextureQuality::ultra) == 4,
           "target scales");
     check(anisotropy(TextureFilter::trilinear) == 1 && anisotropy(TextureFilter::aniso16) == 16 && shadow_scale(ShadowQuality::high) == 4 &&
-              shadow_scale(ShadowQuality::ultra) == 8 && sharpness(Sharpening::off) == 0.0f,
+              shadow_scale(ShadowQuality::ultra) == 8 && shadow_scale(ShadowQuality::soft) == 8 && sharpness(Sharpening::off) == 0.0f,
           "derived values");
     GraphicsOptions wild;
     wild.lod_bias = 7.0f;
     wild.texture_memory_mb = 1;
     wild.texture_filter = TextureFilter(42);
+    wild.shadow_quality = ShadowQuality(42);
     const auto tame = wild.clamped();
+    check(tame.shadow_quality == ShadowQuality::soft, "clamp beyond the last shadow option");
     check(tame.lod_bias == 2.0f && tame.texture_memory_mb == GraphicsOptions::kMemoryMinMb && tame.texture_filter == TextureFilter::aniso16, "clamped");
     // Test runs: the environment over the defaults; junk keeps them.
     const auto env = graphics_from_env({}, fake);
     check(env.texture_quality == TextureQuality::high && env.texture_filter == TextureFilter::aniso8 && env.lod_bias == -0.5f &&
               env.sharpening == Sharpening::low && env.shadow_quality == ShadowQuality::ultra && env.texture_memory_mb == 2048,
           "environment read");
+    const auto soft_env = graphics_from_env(env, [](const char* name) {
+        return std::string_view(name) == "DW4_SHADOW_QUALITY" ? "soft" : nullptr;
+    });
+    check(soft_env.shadow_quality == ShadowQuality::soft, "Soft shadows override Ultra for a test run");
     check(graphics_from_env({}, junk) == GraphicsOptions{}, "malformed environment values keep the defaults");
     check(graphics_from_env({}, nullptr) == GraphicsOptions{}, "no environment");
     // settings.ini [graphics]: defaults, a round trip, malformed values.
@@ -787,6 +800,11 @@ void option_tests() {
           "stored as names");
     const auto again = Settings::parse(IniFile::parse(text));
     check(again.graphics == env, "settings.ini round trip");
+    settings.graphics.shadow_quality = ShadowQuality::soft;
+    settings.store();
+    const std::string soft = settings.ini().text();
+    check(soft.find("shadow_quality=soft") != std::string::npos && Settings::parse(IniFile::parse(soft)).graphics == settings.graphics,
+          "Soft shadows persist by name");
     const auto broken = Settings::parse(IniFile::parse("[graphics]\ntexture_quality=extreme\ntexture_filter=bilinear\nlod_bias=x\n"
                                                        "sharpening=high\nshadow_quality=9\ntexture_memory=99999\n"));
     GraphicsOptions expected;
@@ -800,10 +818,10 @@ void option_tests() {
     mine.texture_memory_mb = 2048;
     const auto modern = preset_graphics(true, mine);
     check(modern.texture_quality == TextureQuality::ultra && modern.texture_filter == TextureFilter::aniso16 &&
-              modern.shadow_quality == ShadowQuality::high && modern.lod_bias == 0.0f && modern.sharpening == Sharpening::low &&
+              modern.shadow_quality == ShadowQuality::soft && modern.lod_bias == 0.0f && modern.sharpening == Sharpening::low &&
               modern.texture_memory_mb == 2048 && is_modernized_graphics(modern) && !is_original_graphics(modern),
-          "Modernized: 4x, 16x, the 4x shadow map; sharpening and memory kept");
-    const auto old = preset_graphics(false, mine);
+          "Modernized uses Soft shadows and keeps sharpening and memory");
+    const auto old = preset_graphics(false, modern);
     check(old.texture_quality == TextureQuality::original && old.texture_filter == TextureFilter::bilinear &&
               old.sharpening == Sharpening::off && old.texture_memory_mb == 2048 && is_original_graphics(old) && !is_modernized_graphics(old),
           "Original: the GameCube's look");
@@ -822,7 +840,8 @@ void option_tests() {
     check(is_original_graphics(from_original.graphics), "an Original settings.ini: the game's own textures");
     const auto from_modern = Settings::parse(IniFile::parse(
         "[window]\nwidth=1920\nwidescreen=true\nsmooth_motion=true\nmsaa=8\n[preferences]\nskip_intro=true\n[gameplay]\nloading=fast\n"));
-    check(is_modernized_graphics(from_modern.graphics), "a Modernized settings.ini: the modern graphics");
+    check(is_modernized_graphics(from_modern.graphics) && from_modern.graphics.shadow_quality == ShadowQuality::high,
+          "a legacy Modernized settings.ini keeps its High shadows");
     const auto custom = Settings::parse(IniFile::parse("[window]\nwidth=1280\nwidescreen=true\nsmooth_motion=false\nmsaa=0\n"));
     check(custom.graphics == GraphicsOptions{}, "a Custom settings.ini keeps the defaults");
     const auto chosen = Settings::parse(IniFile::parse("[window]\nwidth=1280\nwidescreen=false\nsmooth_motion=false\nmsaa=0\n"

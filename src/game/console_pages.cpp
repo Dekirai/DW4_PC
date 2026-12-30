@@ -455,7 +455,7 @@ void general_system(Builder& b) {
             auto c = confirm("Apply " + name + "?",
                              network ? "This changes graphics, the intro and available Play options. Locked settings are kept." :
                              modern ? "Modernized: widescreen, smooth motion, 4x anti-aliasing, a texture pack's 4x textures, 16x anisotropic filtering, "
-                                      "a 4x shadow map, straight to the title, fast loading and the new choices under Play. Anti-aliasing and the "
+                                      "soft shadows, straight to the title, fast loading and the new choices under Play. Anti-aliasing and the "
                                       "intro apply at the next start."
                                     : "Original: 4:3, 60 fps motion, no anti-aliasing, the game's own textures and shadows, the intro, GameCube load "
                                       "times, the original EXP and damage rates, the randomizer off, and everything under Play as on the GameCube.",
@@ -793,7 +793,8 @@ void graphics_root(Builder& b) {
                  set(o);
              });
     b.choice("graphics.shadow_quality", "Shadow quality",
-             {shadow_quality_label(ShadowQuality::original), shadow_quality_label(ShadowQuality::high), shadow_quality_label(ShadowQuality::ultra)},
+             {shadow_quality_label(ShadowQuality::original), shadow_quality_label(ShadowQuality::high),
+              shadow_quality_label(ShadowQuality::ultra), shadow_quality_label(ShadowQuality::soft)},
              int(g.shadow_quality), [&g, set](int i) {
                  GraphicsOptions o = g;
                  o.shadow_quality = ShadowQuality(i);

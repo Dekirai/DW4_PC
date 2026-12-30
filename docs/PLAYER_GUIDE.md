@@ -276,7 +276,7 @@ original EXP and damage rates, and the randomizer off for new games.
 A save that already has a seed keeps its settings. *Modernized* sets
 widescreen, smooth motion, 4x anti-aliasing, skip intro, fast loading and the
 Modernized graphics (a texture pack's 4x textures, 16x anisotropic filtering,
-the High shadow map). Anything else shows as *Custom*.
+Soft shadows). Anything else shows as *Custom*.
 
 **Language.** F1 > Settings > General > *Language* lists English and every language pack
 found in `lang\<code>\` next to the program, each in its own language. The
@@ -457,15 +457,17 @@ differ):
 - *Mip LOD bias* (-2 .. 2) for mipmapped textures.
 - *Sharpening*: Off, Low or High, a contrast adaptive sharpening pass over the
   game picture (not the menus).
-- *Shadow quality*: Original (the game's 128 x 128 shadow map), High (4x) or
-  Ultra (8x the texels per side: sharper character shadows).
+- *Shadow quality* controls character shadows. Original uses the game's
+  128 x 128 shadow map. High (4x) and Ultra (8x) increase the resolution
+  to 512 x 512 and 1024 x 1024. Soft (8x) smooths the edges at Ultra
+  resolution. Switch back to Ultra for crisp edges or High for a smaller map.
 - *Texture memory*: 512 MiB to 4 GiB for textures; past it the least recently
   drawn ones make room.
 
-The *Original* preset sets all of them to the GameCube's look; *Modernized*
-picks Ultra, Anisotropic 16x and the High shadow map. A settings.ini from
-before these options keeps the preset it showed (Original or Modernized
-graphics).
+The *Original* preset restores the GameCube's look. Applying *Modernized*
+chooses Ultra textures, Anisotropic 16x and Soft shadows. Updating the game
+keeps your current shadow quality. You can also select Soft on its own
+under *Graphics*.
 
 ### When the graphics driver resets
 
@@ -2737,7 +2739,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[preferences]` | `skip_intro` (boot straight to the title), `language` (`en` or a language pack's code) |
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops` (loot per place), `start_weapon`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
-| `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`), `texture_memory` (MiB) |
+| `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`, `soft`), `texture_memory` (MiB) |
 | `[hud]` | `other_looks` (show other players' [booster looks](#discord-booster-looks), default `true`), `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `item_values` (sell price in descriptions, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |

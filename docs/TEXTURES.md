@@ -359,7 +359,7 @@ environment variables.
 | Texture filtering | `bilinear` (default), `trilinear`, `anisotropic2` .. `anisotropic16` | `DW4_TEXTURE_FILTER` (also `2x` .. `16x`) | Bilinear samples the game's textures as GX does (full size only; pack textures blend their mipmaps). Trilinear gives the game's textures a mip chain (made on upload: colours by alpha, cut-outs keep a binary alpha, so they keep their coverage at a distance). Anisotropic adds `GL_TEXTURE_MAX_ANISOTROPY` (the levels the GPU offers). Sampler objects: no texture is uploaded again for a change of the anisotropy. |
 | Mip LOD bias | `lod_bias`, -2.00 .. 2.00 (0) | `DW4_LOD_BIAS` | Added to the level choice of mipmapped textures (the shader's `texture()` bias; 0 for textures without mip levels). |
 | Sharpening | `off` (default), `low`, `high` | `DW4_SHARPEN` | Contrast adaptive sharpening of the game picture (after the published description of AMD FidelityFX CAS): the picture is copied after the scene and drawn again through a 3x3 filter; the menus are not sharpened. |
-| Shadow quality | `original` (default), `high`, `ultra` | `DW4_SHADOW_QUALITY` | The projected shadow's map at the game's size (128 x 128), 4x or 8x the texels per side; the light box maps to the same part of it. |
+| Shadow quality | `original` (default), `high`, `ultra`, `soft` | `DW4_SHADOW_QUALITY` | Original uses 128 x 128 texels. High uses 4x as many per side, Ultra and Soft 8x. Soft filters the projected shadow for smoother edges. The light box covers the same area at every setting. |
 | Texture memory | `texture_memory`, MiB (1024; F1: 512 MiB .. 4 GiB; settings.ini 32 .. 8192, another value shows as itself) | `DW4_TEXTURE_MEMORY` | The cache's budget (above). |
 | Texture pack folder | `[mods] textures` | `DW4_TEXTURE_PACK` | Reload reads it again on a thread of its own (the menu says *Reading the texture pack folder* meanwhile); the game keeps running and the stage switches to the new pack once it is read. |
 
@@ -367,13 +367,12 @@ Every option applies to the running stage, the texture quality too (from
 Original to High or Ultra the pack's textures come in as their documents
 are scanned and their files read, a few frames).
 
-The presets: *Original* sets Texture quality Original, Bilinear, LOD bias 0,
-no sharpening and the game's shadow map; *Modernized* Ultra, Anisotropic
-16x and a 4x shadow map (sharpening stays as it is: a matter of taste).
-A settings.ini written before the Graphics options (no `[graphics]` key)
-keeps showing the preset it was set to: one that matched Original gets the
-Original graphics, one that matched Modernized the Modernized graphics;
-any other keeps the defaults.
+*Original* sets Texture quality Original, Bilinear, LOD bias 0,
+no sharpening and the game's shadow map. Applying *Modernized* selects
+Ultra textures, Anisotropic 16x and Soft shadows and keeps your sharpening
+setting. An older settings.ini without `[graphics]` keeps its preset.
+Original retains the GameCube look, Modernized retains High shadows and
+other configurations keep the defaults.
 
 ## Exporting every texture (dw4_texpack)
 

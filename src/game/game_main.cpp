@@ -3859,7 +3859,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (!settings.play.area_at_once) exit_answer.cancel_press();
             // Graphics: Original is the GameCube's look (no pack, bilinear,
             // the game's shadow map); Modernized a pack's 4x textures, 16x
-            // anisotropic filtering and a 4x shadow map (sharpening is left
+            // anisotropic filtering and soft shadows (sharpening is left
             // as it is: a matter of taste). graphics_options.hpp
             // preset_graphics.
             settings.graphics = dw4::game::preset_graphics(modern, settings.graphics);
