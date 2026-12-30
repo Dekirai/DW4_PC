@@ -1,4 +1,5 @@
 #include "comfort_rig.hpp"
+#include "../src/game/timed_hud.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/state_archive.hpp"
 #include "dw4/save_data.hpp"
@@ -88,6 +89,40 @@ void rules() {
     check(rejected(bytes), "bogus difficulty");
     bytes[3] = 1;
     check(rejected(bytes), "oversized extension");
+}
+
+void display() {
+    using namespace dw4::game;
+    check(timed_delta(60001, 0) == "--", "first finish has no invented difference");
+    check(timed_delta(60001, 60009) == "0:00.00", "same displayed hundredth");
+    check(timed_delta(59005, 60015) == "-0:01.01" && timed_delta(60015, 59005) == "+0:01.01", "signed time differences");
+    check(timed_text(60000010) == "1000:00.01", "long runs keep all minute digits");
+    TimedBest best;
+    best.total = 90000;
+    best.bosses[3] = 5400;
+    t::State r;
+    r.rules = {t::Kind::finals, 1, 0, 26, 1};
+    r.phase = t::Phase::fight;
+    r.ticks[0] = 400;
+    r.ticks[3] = r.ticks[4] = r.ticks[5] = 100;
+    r.won = r.index = 5;
+    auto info = timed_display(r, best);
+    check(info.rows == 4 && info.done == 3 && !info.splits[3].done && info.splits[3].elapsed == 5005,
+          "all three Daemon visits form a single running split");
+    r.phase = t::Phase::summary;
+    check(timed_display(r, best).rows == 3, "a partial Daemon fight is not a result");
+    r.won = 6;
+    r.cleared = true;
+    const auto copy = write(r);
+    info = timed_display(r, best);
+    check(info.finished && info.rows == info.done && info.done == 4 && info.best == 90000 &&
+          info.splits[3].best == 5400 && info.splits[3].name == "Daemon", "show pre-finish bests");
+    check(copy == write(r), "the panel never modifies a run");
+    r.rules = {t::Kind::weekly, 3, 0, 20, 1, 42, 20270104, 123456, 0};
+    r.won = 1;
+    r.index = 0;
+    info = timed_display(r, best);
+    check(info.rows == 0 && info.done == 0 && info.finished && info.title == "Forbidden Shrine", "weekly result has no boss table");
 }
 
 template<class F> bool wait(Rig& rig, F done, int limit = 4000) {
@@ -218,6 +253,23 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
     check(rig.sys().difficulty == home.difficulty && e.flag_on(385) && e.counter(2) == 902 &&
           !e.flag_on(rules.goal_flag()) && rig.sys().flag_folder[5] == 1 && !rig.sys().flag_folder.contains(11) &&
           rig.sys().bit_chips[0].bits == 4321, "return with own difficulty, quest, folder and capsule");
+    if (course == 1) {
+        if (!check(rig.settle(), "ready after weekly return")) return;
+        auto next = rules;
+        ++next.week;
+        e.timed_notice(next, 0);
+        e.timed_choice(t::kRetrySolo);
+        check(!e.take_timed_choice().action, "a new week requires a new selection");
+        e.timed_notice(rules, 0);
+        e.timed_notice(rules, 1);
+        e.timed_choice(t::kRetrySolo);
+        check(!e.take_timed_choice().action, "an invitation cannot turn retry into a group action");
+        e.timed_notice(rules, 5);
+        e.timed_choice(t::kRetrySolo);
+        const auto request = e.take_timed_choice();
+        check(request.action == 1 && request.kind == t::Kind::weekly && request.id == rules.week &&
+              e.timed_run().summary() && !e.pending_stage(), "weekly retry waits for a new solo approval");
+    }
 }
 
 // As in boss_counts_tests, drive the ordinary hit scripts at each enemy's
@@ -321,6 +373,19 @@ void stages(const std::filesystem::path& data, int players, bool all = false) {
     check(e.timed_run().cleared && e.stage_name() == "stagml11", "no credits");
     check(e.flag_on(377) && e.flag_on(385) && e.flag_on(406) && e.flag_on(610) && e.counter(2) == 902 &&
           rig.sys().flag_folder[11] && rig.sys().bit_chips[0].bits == 1234, "story, quest and capsule restored");
+    if (players == 1) {
+        if (!check(rig.settle(), "wait for lobby control before retry")) return;
+        check(t::solo_retry(e) == t::kFirstChoice + (all ? 7 : 0), "retry selects the completed course");
+        rig.press(b::down, 60, true);
+        if (!check(rig.window() && e.timed_run().summary(), "retry asks before leaving")) return;
+        rig.press(b::a, 0);
+        if (!check(wait(rig, [&] { return e.timed_run().active(); }), "confirmed solo retry starts")) return;
+        check(e.timed_run().rules.course == (all ? 2 : 1) && e.timed_run().rules.players == 1 &&
+              e.timed_run().total() == 0 && !e.timed_run().won, "retry starts at zero with the same course");
+    } else {
+        e.timed_choice(t::kRetrySolo);
+        check(t::solo_retry(e) < 0 && !e.timed_run().active(), "never restart a group");
+    }
 }
 void rescue(const std::filesystem::path& data) {
     Rig rig(data, "timed_rescue", 2);
@@ -400,6 +465,7 @@ void leave(const std::filesystem::path& data, bool wipe) {
 int main(int argc, char** argv) {
     try {
         rules();
+        display();
         const auto data = comfort::test_data(argc, argv);
         if (!data.empty()) {
             stages(data, 1);

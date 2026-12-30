@@ -3,7 +3,7 @@
     python tools/android/check_apk.py DW4_PC-<release>-android-arm64-unsigned.apk DW4_PC-<release>-android-arm64.apk
 
 The first file is GitHub's, built from the public code of the release's tag. The second is the one players install: the
-same files, the model of Kuzuhamon Maid Mode (whose SHA-256 stands in src/game/form_file.hpp) and the owner's signature.
+same files, the Kuzuhamon MM model (whose SHA-256 stands in src/game/form_file.hpp) and the owner's signature.
 Prints every difference and ends with exit code 1 when there is another one.
 
 scripts/release.ps1 -FromGitHub uses this file too: `--add MODEL UNSIGNED OUT` writes OUT, UNSIGNED with the model as an

@@ -48,6 +48,7 @@ struct TravelWindow : Window {
     int release{};
     bool dimmed{};          // the stage's layers are off
     bool asked{};           // a pick said `wait`
+    bool retry{};           // reserve this row until this window closes, even if the offer expires
     std::vector<Line> rows; // the page as drawn
     std::string message;
 
@@ -64,6 +65,7 @@ struct TravelWindow : Window {
         const auto add = [&](std::string name, bool on, int row) {
             list.push_back({std::move(name), on, on ? timed::kFirstChoice + row : -1});
         };
+        if (retry) list.push_back({"Retry solo", timed::solo_retry(engine) >= 0, timed::kRetrySolo});
         if (engine.online().enabled && l.notice == 1) {
             add("Accept invitation", regular, 4);
             add("Decline", true, 5);
@@ -89,6 +91,11 @@ struct TravelWindow : Window {
         const auto& row = rows[std::size_t(line)];
         const auto& l = engine.timed_lobby();
         const auto* sys = engine.get<GameSystem>();
+        if (row.choice == timed::kRetrySolo) {
+            if (!row.enabled) return "Retry unavailable.";
+            const auto& last = engine.timed_run().rules;
+            return std::string(timed::title(last.kind, last.course)) + "\nLevel " + std::to_string(last.cap) + " at most.\nRetry solo";
+        }
         if (row.choice == timed::kFirstChoice + 5) return "Stay in the lobby.";
         if (engine.cheats().randomizer.active()) return "Not with Randomizer.";
         if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6)
@@ -190,6 +197,8 @@ struct TravelWindow : Window {
             const auto part = travel::part_of(engine.stage_name());
             page = part ? int(*part) : 0;
             known = pages(engine);
+            retry = timed::solo_retry(engine) >= 0;
+            if (retry) page = known - 1;
             open_model(engine, "i_sttitle", 0, "SQ_OPEN", "SQ_CLOSE");
             open_model(engine, "i_stfolder", 0, "SQ_AWINONOPEN", "SQ_CLOSE");
             open_model(engine, "i_stcursorleft", 0, page > 0 ? "SQ_SELECT" : "SQ_HIDE", "SQ_CLOSE", kArrowLeft);

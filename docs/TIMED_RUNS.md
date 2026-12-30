@@ -14,6 +14,10 @@ Offline and LAN players start Boss Rush together. On LAN, player one opens Fast 
 
 Hold D-pad Down for two seconds outside menus to leave. Locally, player one controls the return. Online, the relay decides which players go home. After returning, the summary shows elapsed time, falls and personal best on this device. The relay determines the online result.
 
+On the second screen, open **Status** to see your current time and the previous best on this device. On a PC you can use the second screen overlay. The newest fight comes first. Scroll down for earlier fights. Daemon's three forms have a single combined time. Each completed boss shows the difference from the previous best for that fight, including on the main screen. Minus means faster, plus means slower and two dashes mean there is no previous time.
+
+To try a solo course again, tap D-pad Down in the lobby while the result is showing and confirm **Retry solo** with A. B closes the window. This uses Fast Travel and never invites a party. A new week, an invitation or an expired result can make the shortcut unavailable. Online, the relay must approve each new attempt.
+
 Characters keep earned EXP and skill gains. Disks used in the run stay spent. Challenge loot, event bonuses, ordinary quest completion and story progression are disabled. Defeats in the weekly dungeons still count towards enemy and boss totals. On courses that allow revivals, a teammate can target the fallen player's temporary capsule with Raise. A fall costs no Bits or EXP. The character's own story, dungeon counters, quest items, gate and dropped capsules return with them to the lobby.
 
 ## Implementation and checks
@@ -23,3 +27,4 @@ Characters keep earned EXP and skill gains. Disks used in the run stay spent. Ch
 * The session emits marks from confirmed steps. The weekly goal's STATE goes first even on an immediate exit. See [the protocol](TIMED_RUNS_WIRE.md) for course order, weekly contexts and messages.
 * Run `dw4_timed_run_tests` without arguments for the rules and archive checks. Pass the extracted game root for stage and save checks. The integration cases drive real loads with private test characters. The solo long course uses synthetic hit locations with the ordinary damage scripts. The four-player test injects defeat callbacks. Weekly cases request floor changes, supply the Shrine offering and timer, and drive the boss scripts or final mat. These checks cover the goal and return paths. They do not measure difficulty or verify an unassisted playthrough.
 * `dw4_online_session_tests` exercises the client with an in-process relay. `dw4_online_wire_tests` checks the message fixtures. Include a separate end-to-end pass with two real accounts against an isolated server before release. On each account compare pre-run quest flags, inventory, dropped capsules and difficulty with the returned character after a finish, early exit and reconnect.
+* `dw4_chat_window_tests` exercises the read-only Status panel at two screen widths. `dw4_timed_run_tests` also checks split timing, signed differences, the solo retry confirmation, stale weeks and party exclusions.

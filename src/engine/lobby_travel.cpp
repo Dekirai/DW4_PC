@@ -436,7 +436,7 @@ Answer would_open(Engine& engine, int slot) {
 void leave(Engine& engine, int slot, int choice) {
     const auto part = part_of(engine.stage_name());
     const auto* place = place_of(choice);
-    const bool challenge = choice >= timed::kFirstChoice && choice <= timed::kFirstChoice + 8;
+    const bool challenge = choice >= timed::kFirstChoice && choice <= timed::kRetrySolo;
     if (!part || (!challenge && !place && choice < kFigure)) return;
     // (What closed the window may lead away already: the Gate Disk, a move
     // the server ordered.)

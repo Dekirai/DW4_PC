@@ -68,7 +68,7 @@ void rules() {
           "the names of the lines");
     check(profile_rule(best_time_key("dng206", 2, 4, true)) == ProfileRule::lowest, "the profile keeps the lowest of them");
     const std::string file = "DW4PROFILE 1\nstat kills 5\nstat run.dng101.0.1.v1 292300\nstat run.dng101.0.1.v1.random 400000\nstat run.dng101.0.1.v2 100000\n"
-                             "stat run.dng101.3.1.v1 700000\nstat run.dng999.0.1.v1 700000\nstat run.later.kind 7\nstat rush.first.0.1 8\nend\n";
+                             "stat run.dng101.4.1.v1 700000\nstat run.dng999.0.1.v1 700000\nstat run.later.kind 7\nstat rush.first.0.1 8\nend\n";
     auto profile = AchievementProfile::parse(file);
     check(profile && profile->serialize() == file, "a file with lines this version does not show comes back as it was");
     const auto lines = best_times(*profile);
@@ -87,6 +87,12 @@ void rules() {
           "only the right list highlights the new time, including in the original mode");
     check(std::string(best_times_group(kOriginalRunRules)) == "Original rules" && std::string(best_times_group(kRunRules)) == "New fight rules",
           "each group names the rules");
+    auto ultimate = result_of("dng101", 700'000, 3);
+    ultimate.rules = kRunRules;
+    check(keep_best_time(*profile, ultimate) && best_time(*profile, modern) == 91'000, "Ultimate keeps its own time");
+    const auto expanded = best_times(*profile);
+    check(expanded.size() == 4 && best_times_line_text(expanded[1]) == "Ultimate" && expanded[1].times[0] == 700'000,
+          "Ultimate appears after Normal for the active fight rules");
     AchievementProfile broken;
     broken.stats["run.dng101.0.1.v3"] = 1000;
     for (const char* key : {"run.", "run.dng101", "run.dng101.0.1", "run.dng101.0.1.1", "run.dng101.0.1.v", "run.dng101.0.1.v1x", "run.dng101.x.1.v1",

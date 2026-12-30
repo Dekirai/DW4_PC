@@ -2902,6 +2902,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
         bool timed_assisted = false;
+        dw4::game::TimedBest timed_previous;
         dw4::game::RunTotalsLink run_totals; // (online: every member's own row of the result)
         // DW4_TEST_BEST_TIMES=1 in a development build's test run: a scripted
         // walk with cheats may set a best time.
@@ -3101,7 +3102,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const bool state_loaded = state_loaded_stage && *state_loaded_stage == dw4::game::SerialMark{step.stage_serial, step.stage_undone};
             if (!engine.timed_run().active() && !engine.timed_run().summary()) timed_assisted = false;
             else timed_assisted |= state_loaded || last_gate != dw4::game::AchievementGate::open;
-            if (dw4::game::record_timed_result(engine, achievements.profile(), timed_assisted)) {
+            if (dw4::game::record_timed_result(engine, achievements.profile(), timed_assisted, timed_previous)) {
                 achievements.touch();
                 save_profile();
             }
@@ -6936,7 +6937,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // Overhead name tags over the picture, under the menus, and
                 // the arrows to team mates clear of every overlay.
                 dw4::game::draw_tags(view, scene);
-                dw4::game::draw_timed_hud(engine, own_slot(), achievements.profile());
+                const auto timed_view = dw4::game::draw_timed_hud(engine, own_slot(), achievements.profile(), timed_previous,
+                    view.comfort(&dw4::game::ComfortOptions::lobby_travel));
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open());
                 view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
                 // (Not beside an online question in the middle of the screen.)
@@ -6957,6 +6959,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         online ? online->session().own_slot() : net.active() ? net.local_slot() : 0,
                         view.comfort(&dw4::game::ComfortOptions::technique_values));
                     screen2_facts.gestures = &gesture_ui;
+                    screen2_facts.challenge = &timed_view;
                     screen2_net.lobby = lobby.get();
                     screen2_net.live = online ? &room_live : nullptr;
                     screen2_net.chat = &online_ui;

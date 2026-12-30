@@ -7,6 +7,7 @@
 #include "host_view.hpp"
 #include "online_ui.hpp"
 #include "screen2.hpp"
+#include "timed_hud.hpp"
 #include "settings.hpp"
 
 #include <imgui.h>
@@ -389,6 +390,33 @@ void both() {
     s.toggle();
     check(!s.typing() && !ImGui::GetIO().WantCaptureKeyboard, "F1 closed: the panels did not take the keyboard");
 }
+void lower_challenge() {
+    Screen s;
+    Screen2Menu menu;
+    Screen2Status status;
+    status.game = true;
+    s.settings.screen2_tab = Screen2Tab::status;
+    TimedDisplay run;
+    run.title = "All Story Bosses";
+    run.elapsed = 6000010;
+    run.best = 6000000;
+    run.rows = 13;
+    run.done = 12;
+    for (int i = 0; i < run.rows; ++i) run.splits[i] = {"MaloMyotismon", 58425, 60215, i < run.done};
+    status.challenge = &run;
+    for (float width : {320.0f, 960.0f}) {
+        ImGui::GetIO().DisplaySize = ImVec2(width, 260); // force scrolling on both layouts
+        for (int i = 0; i < 4; ++i) {
+            ImGui::NewFrame();
+            draw_screen2_screen(s.settings, s.changed, status, {}, menu);
+            ImGui::Render();
+        }
+        const auto* panel = Screen::window("##panel");
+        check(panel && panel->ScrollMax.x <= 1 && panel->ScrollMax.y > 0, "all splits fit horizontally and scroll vertically");
+        check(s.settings.screen2_tab == Screen2Tab::status && menu.ask == Screen2Menu::Ask::none, "challenge panel is read only");
+    }
+}
+
 // A visit can start at a gate while the lower screen shows Status.
 // No detour through F1 or Chat, and no lost tab when the question goes away.
 void lower_rules() {
@@ -436,6 +464,7 @@ int main() {
         panels();
         whisper();
         both();
+        lower_challenge();
         lower_rules();
     } catch (const std::exception& error) {
         std::cerr << "chat_window: " << error.what() << '\n';

@@ -282,6 +282,7 @@ struct State {
     // the Online page: the lobby's screen it showed last (a new screen puts the
     // focus on its first row, as the PC's screens do)
     int online_screen = -1;
+    int rush_board_course = 0, rush_board_grade = 0, rush_board_size = 0;
     bool online_leave_prompt = false; // the B + X + START question showed last pass (its Go offline row takes the focus once)
     bool online_focus_set = false;    // this build's screen put the focus on a row of its own (the go-along box, the visibility)
     int lan_phase = -1;               // the LAN page's phase it showed last (a new one puts the focus on its first button)

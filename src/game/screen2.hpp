@@ -43,6 +43,7 @@ namespace dw4::game {
 
 class OverheadLabels;
 struct GestureUi;
+struct TimedDisplay;
 
 // ---- What the panels show (the host fills it every frame)
 
@@ -69,6 +70,7 @@ struct Screen2Status {
     // The Gestures tab's buttons (gesture_ui.hpp), offline too; the tab shows
     // while this is set. A tap sets GestureUi::play.
     GestureUi* gestures = nullptr;
+    const TimedDisplay* challenge = nullptr; // frame-local copy shared with the upper HUD
 };
 // The joined local players (GameSystem::players) and the online members the
 // name tags know in this stage (OverheadLabels::remote_players). `own_slot`:

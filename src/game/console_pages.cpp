@@ -2660,6 +2660,36 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
     };
     b.link("chat.phrases", "Quick phrases", "phrases", "16 short lines, one press sends one.");
     b.link("chat.emotes", "Emotes", "emotes", "Send one face into the selected channel.");
+    b.link("chat.times", "Challenge times", "times", "Check public times in a private chat reply.");
+}
+
+void online_challenge_times(Builder& b) {
+    auto* ui = b.a.online_ui;
+    if (!ui || !ui->chat.active) {
+        b.page.valid = false;
+        return;
+    }
+    State& st = b.st;
+    const auto request = [&st, ui](std::string line) {
+        ui->chat_ask.send.push_back(std::move(line));
+        back_to_write(st, "challenge times");
+    };
+    b.section("Weekly Challenge");
+    b.action("times.solo", "Solo", [request] { request("/weekly solo"); });
+    b.action("times.party", "Party", [request] { request("/weekly party"); });
+    b.section("Boss Rush");
+    b.choice("times.course", "Course", {"The Finals", "All bosses"}, st.rush_board_course,
+             [&st](int i) { if (i == 0 || i == 1) st.rush_board_course = i; });
+    b.choice("times.grade", "Difficulty", {"Normal", "Hard", "Very Hard"}, st.rush_board_grade,
+             [&st](int i) { if (i >= 0 && i < 3) st.rush_board_grade = i; });
+    b.choice("times.players", "Players", {"1", "2", "3", "4"}, st.rush_board_size,
+             [&st](int i) { if (i >= 0 && i < 4) st.rush_board_size = i; });
+    b.action("times.rush", "Show best times", [request, &st] {
+        constexpr const char* grades[] = {"normal", "hard", "vh"};
+        request(std::string(st.rush_board_course ? "/rush all " : "/rush finals ") +
+                grades[st.rush_board_grade] + " " + std::to_string(st.rush_board_size + 1));
+    });
+    b.info("Only you see the top five in chat. The website has the full standings.");
 }
 
 void online_chat_phrases(Builder& b, bool emotes) {
@@ -3003,6 +3033,7 @@ void build_page(State& st, HostView& view, Page& page) {
         if (sub.empty()) online_root(b);
         else if (sub == "connection") online_connection(b);
         else if (sub == "chat" && sub2.empty()) online_chat(b);
+        else if (sub == "chat" && sub2 == "times") online_challenge_times(b);
         else if (sub == "chat" && (sub2 == "phrases" || sub2 == "emotes")) online_chat_phrases(b, sub2 == "emotes");
         else if (sub == "chat" && sub2 == "card") online_chat_card(b, stack.size() > 3 && stack[3] == "report");
         else if (sub == "gestures") gestures_page(b);

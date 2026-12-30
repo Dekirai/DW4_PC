@@ -16,8 +16,8 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.58.0). It sets the APK's versionName
-and versionCode (580000 for build 0), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.59.0). It sets the APK's versionName
+and versionCode (590000 for build 0), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
 late, and it stayed 0.56.1). A client release that keeps both protocols
@@ -32,7 +32,8 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 0.2.3 and 4 since 0.3.0), giving 47003 for 0.2.9, 48004 for 0.3.0
 and 49004 for release 0.4.0 (snapshot 49, `Cheats::play_rules`).
 Release 0.5.0 uses snapshot 50 and starts a new tick series at layout 1,
-giving tick state 50001.
+giving tick state 50001. Release 0.6.0 keeps these numbers and uses the
+space reserved for timed runs. Load Ultimate and challenge states with 0.6.0.
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -53,13 +54,18 @@ giving tick state 50001.
 | 0.4.0 | 0.57.0 | 63 | 53 | Windows zip and Android APK. Four online characters, gestures, results, new combat and menu options and Security Hole services. All players must update. |
 | 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Randomizer characters, Discord booster looks and more monsters for `/spawn`. Everyone playing online or on LAN must update. |
 | 0.5.1 | 0.58.1 | 64 | 54 | Windows zip and Android APK. Optional Windows x64 rollback. Both play with 0.5.0. |
+| 0.6.0 | 0.59.0 | 65 | 55 | Windows zip and Android APK. Ultimate, Boss Rush and weekly challenges. Everyone playing online or on LAN must update. |
 
-**For 0.5.1** use the published 0.5.0 game manifest and its Windows zip.
-Build the matching server package for the updated staff command checks.
-Keep the online protocol at 64 and continue to admit clients from 0.58.0. Keep both rollback options off in
-the Android release. The Windows build offers the switch and starts with
-it off. Test the update from 0.5.0 on both platforms with the existing save
-and settings. After publication check that `releases/latest` names `v0.5.1`.
+**For 0.6.0** build the Windows zip and Android APK locally from the same
+clean game commit. Supply the published 0.5.1 game manifest to `-PreviousManifest`
+and its `DW4_PC-0.5.1-windows-x64.zip` to `-CompareWith`. Confirm that
+the release report shows online protocol 65 and LAN protocol 55. Keep both
+rollback options off on Android. On Windows x64 the player can opt in after
+installation. Test the upgrade from 0.5.1 on both platforms with existing
+saves and settings. Check the update prompt on the older online client,
+then verify [timed challenges](TIMED_RUNS.md) and [Ultimate](ULTIMATE.md)
+with the matching server. Keep the game release in draft until the server
+is ready. After publication check that `releases/latest` names `v0.6.0`.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she

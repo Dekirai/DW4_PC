@@ -40,6 +40,7 @@ in [Android](#android-ayn-thor)); every later release installs over it.
 - [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
 - [Ultimate difficulty](#ultimate-difficulty)
+- [Boss Rush and the weekly challenge](#boss-rush-and-the-weekly-challenge)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Results after a boss](#results-after-a-boss)
 - [Achievements](#achievements)
@@ -1134,7 +1135,7 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Releases 0.5.0 and 0.5.1 play together online and on LAN.
+**Playing together.** Everyone needs release 0.6.0 to play together online or on LAN.
 Older releases can still play offline.
 
 ## The X-Data shop: raising values
@@ -1263,7 +1264,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.5.0 or 0.5.1 for new save states. A state remembers the Randomizer settings
+Use 0.6.0 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -1318,7 +1319,50 @@ Online, level 85 lets you join an Ultimate group even before you finish
 Very Hard yourself. To host one you need your own clear. Defeating Daemon
 on Ultimate earns **Beyond Very Hard**. For **Flawless Zone X**, avoid
 losing HP through all three parts of the fight. For **One Against Daemon**,
-play all three parts alone.
+keep all other seats empty from entry into Zone X until Daemon falls.
+Stay connected until the award appears.
+
+## Boss Rush and the weekly challenge
+
+In the Home Server lobby press **D-pad Down** to open Fast Travel, then Left
+or Right to reach **Challenges**. Use a standard character. Randomizer
+characters cannot enter timed challenges.
+
+**Boss Rush.** Clear Normal to lead a run. Pick the four final bosses or
+all thirteen story bosses. Daemon's three phases count as one boss.
+Play alone, in local co-op, over LAN or in an online party. On LAN, player
+one opens the menu. Your difficulty sets the level limit for the whole
+team, including the leader. The limits are 26 on Normal, 55 on Hard and 90
+on Very Hard. Ultimate has no Boss Rush. You start each arena with full HP
+and MP and have eight seconds after each victory to change your loadout.
+
+**Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
+and rules for the week. See the online standings on the website. Your
+first approved finish each week earns your account 3,000 Bits and 10
+X-Data on the character you used. Repeat the run to improve your time.
+In Forbidden Shrine and Captive Dungeon one fall ends the run.
+
+For the five fastest public times, open **Online > Chat > Challenge times** while
+playing online. Choose solo or party for this week. For Boss Rush, choose the
+course, difficulty and group size. The reply is private and leaves your draft
+message intact. You can also type `/weekly party`, `/weekly solo` or
+`/rush all hard 2`. The last example shows All Story Bosses on Hard in pairs.
+Use `finals` for The Finals, `normal` or `vh` for the other difficulties and
+1 to 4 for the number of players. Only listed teammates appear by name.
+
+**Playing together.** Online, the leader chooses a solo or party start.
+Open Challenges within 20 seconds to accept the invitation. Nobody can
+join after departure. Opening a menu does not stop the clock. Hold D-pad
+Down outside a menu for two seconds to leave. If the leader leaves, the
+attempt ends for everyone. Your own story returns when you leave. You keep
+EXP and skill gains. Disks you used stay spent. There is no ordinary loot
+or event bonus in a timed run.
+
+**Checking your pace.** The Status tab on a second screen shows your
+current time and your previous best on this device. A minus sign means
+you beat a previous split. After a solo attempt, tap D-pad Down in the
+lobby while the result is visible. Confirm *Retry solo* with A for
+another attempt. A new week or a party invitation can close this shortcut.
 
 ## Randomizer, rebalancing and cheats
 
@@ -1829,7 +1873,7 @@ rerolls your gear.
 **Times and achievements.** When you or your host play a Randomizer
 character, your run counts for the Randomizer lists. Each achievement
 gives points once across the lists. The website's *Rules* column shows the
-host's mode. Look for *Randomizer before 0.5.0* for older results.
+host's mode.
 Level, skills, collection and Bits use shared boards. The
 [player trade](#player-trade) on the website requires two Normal characters.
 
@@ -2475,7 +2519,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.5.1 uses client version 0.58.1 and the same online protocol (64) as 0.5.0.
+- Release 0.6.0 uses client version 0.59.0 and online protocol 65.
   If you see "Update required", update the game before connecting again.
   The Android version
   plays online, LAN and the cloud backup with the same rules and the same
@@ -2605,10 +2649,10 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Releases 0.5.0 and 0.5.1 both use LAN version 54.
-  If the host still has 0.4.0, your game says "The host's game is older than
-  yours: the host needs an update to play together (LAN version 54, the
-  host's 53)."
+- Release 0.6.0 uses LAN version 55.
+  If the host still has 0.5.1, your game says "The host's game is older than
+  yours: the host needs an update to play together (LAN version 55, the
+  host's 54)."
 
 ## Content mods
 

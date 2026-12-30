@@ -7,6 +7,7 @@
 #include "menu_ops.hpp"
 #include "overhead_labels.hpp"
 #include "presence_data.hpp"
+#include "timed_hud.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -147,6 +148,56 @@ void skill_progress(const Screen2Player& player) {
     }
 }
 
+void challenge_panel(const TimedDisplay& run) {
+    ImGui::SeparatorText(run.title.data());
+    const auto blue = ImVec4(0.56f, 0.87f, 1.0f, 1.0f);
+    const auto gold = ImVec4(1, 0.88f, 0.55f, 1);
+    ImGui::TextColored(gold, "Time  %s", timed_text(run.elapsed).c_str());
+    const auto difference = [&](std::int64_t elapsed, std::int64_t best) {
+        const auto color = best <= 0 || elapsed / 10 == best / 10 ? blue :
+            elapsed < best ? ImVec4(0.52f, 0.95f, 0.67f, 1) : ImVec4(1, 0.69f, 0.60f, 1);
+        ImGui::TextColored(color, "%s", timed_delta(elapsed, best).c_str());
+    };
+    if (run.best) {
+        ImGui::Text("Previous best  %s", timed_text(run.best).c_str());
+        if (run.finished) difference(run.elapsed, run.best);
+    } else ImGui::TextDisabled("No previous device best");
+    if (!run.rows) return;
+
+    // A wide lower screen fits four columns. A phone or a narrow desktop
+    // overlay gets stacked lines. Show the newest fight first in either case.
+    const auto number = ImGui::CalcTextSize("+0000:00.00").x + 2 * ImGui::GetStyle().CellPadding.x;
+    const bool wide = ImGui::GetContentRegionAvail().x > ImGui::CalcTextSize("MaloMyotismon  ").x + 3 * number;
+    if (wide) {
+        if (!ImGui::BeginTable("challenge_splits", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
+        ImGui::TableSetupColumn("Fight", ImGuiTableColumnFlags_WidthStretch);
+        for (const char* title : {"Time", "Best", "Difference"})
+            ImGui::TableSetupColumn(title, ImGuiTableColumnFlags_WidthFixed, number);
+        ImGui::TableHeadersRow();
+    }
+    for (int i = run.rows - 1; i >= 0; --i) {
+        const auto& row = run.splits[i];
+        const auto best = row.best ? timed_text(row.best) : "--";
+        if (wide) {
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+        } else ImGui::Spacing();
+        ImGui::TextColored(row.done ? blue : gold, "%.*s", int(row.name.size()), row.name.data());
+        if (wide) {
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(timed_text(row.elapsed).c_str());
+            ImGui::TableNextColumn();
+            ImGui::TextUnformatted(best.c_str());
+            ImGui::TableNextColumn();
+        } else {
+            ImGui::TextWrapped("Time  %s    Best  %s", timed_text(row.elapsed).c_str(), best.c_str());
+        }
+        if (row.done) difference(row.elapsed, row.best);
+        else ImGui::TextDisabled("In progress");
+    }
+    if (wide) ImGui::EndTable();
+}
+
 void status_panel(const Screen2Status& status, const RoomLive* live) {
     ImGui::PushTextWrapPos(0.0f);
     if (!status.game) {
@@ -155,6 +206,7 @@ void status_panel(const Screen2Status& status, const RoomLive* live) {
         ImGui::PopTextWrapPos();
         return;
     }
+    if (status.challenge && !status.challenge->title.empty()) challenge_panel(*status.challenge);
     ImGui::TextUnformatted(status.loading ? "Loading..." : status.area.empty() ? "In the game" : status.area.c_str());
     if (!status.difficulty.empty()) ImGui::TextDisabled("Difficulty: %s", status.difficulty.c_str());
     ImGui::Spacing();

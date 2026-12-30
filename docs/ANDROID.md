@@ -160,6 +160,16 @@ and [Discord booster looks](PLAYER_GUIDE.md#discord-booster-looks) work
 on Android too. The [console menu](CONSOLE_MENU.md#randomizer-settings)
 has the same offline presets as the PC menu.
 
+**Release 0.6.0** uses game 0.59.0, versionCode 590000, arm64-v8a, online
+protocol 65 and LAN protocol 55. Update the server and every device for
+online play, and every device in a LAN game. The updater looks for the
+release tag `v0.6.0`. Android shows the game version `0.59.0` in App info.
+
+For one local player, open **Display > Camera** on the controller and choose
+**Third person** to look around with the right stick. Adjust the field of
+view, distance, height and stick sensitivity there. **Original** remains
+the default. See [Camera](PLAYER_GUIDE.md#camera) for details.
+
 ## Decisions this port follows
 
 - The Thor's lower screen shows online panels (instance list, friends, lobby

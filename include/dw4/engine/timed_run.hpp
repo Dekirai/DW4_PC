@@ -11,6 +11,7 @@
 #include <string_view>
 
 namespace dw4::engine {
+class Engine;
 class StateArchive;
 
 struct BitCapsule {
@@ -52,6 +53,8 @@ inline constexpr std::array<Arena, 15> story{{
 inline constexpr std::array<int, 6> finals{2, 5, 9, 12, 13, 14};
 inline constexpr std::array<int, 3> caps{26, 55, 90};
 inline constexpr int kFirstChoice = 800; // separate from arrival points and the Players page
+inline constexpr int kRetrySolo = kFirstChoice + 9; // local Fast Travel command, never sent on the wire
+int solo_retry(const Engine& engine); // the matching normal solo entry, or -1
 inline constexpr std::uint16_t kRest = 480, kLeave = 120;
 constexpr std::uint64_t milliseconds(std::uint32_t ticks) { return (std::uint64_t(ticks) * 1001 + 30) / 60; }
 const char* title(Kind, int course);

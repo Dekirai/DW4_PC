@@ -78,8 +78,9 @@ installs it when you quit. Your saves and settings stay. If you still have
 same page and open it on the device. Never uninstall the app to update it: that
 deletes your saves. [More about Android](docs/PLAYER_GUIDE.md#android-ayn-thor)
 
-**Updating to 0.5.1.** This is an optional update. You can play with people
-using 0.5.0 online and on LAN. On Windows x64 you can try **Rollback
+**Updating to 0.6.0.** Everyone playing online or on LAN needs this update.
+Install it on every device before starting a group. See [timed challenges](docs/TIMED_RUNS.md)
+and [Ultimate](docs/ULTIMATE.md) for the new modes. On Windows x64 you can try **Rollback
 (experimental)** under **F1 > Settings > Players > Online**. Restart the
 game after changing it. The option starts off.
 

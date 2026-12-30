@@ -64,6 +64,26 @@ bool Rules::accepts(std::string_view stage) const {
 }
 
 std::uint32_t State::total() const { return std::accumulate(ticks.begin(), ticks.end(), std::uint32_t{}); }
+
+int solo_retry(const Engine& e) {
+    const auto& r = e.timed_run();
+    if (!r.summary() || !r.wait || r.invalid || r.rules.players != 1 || !r.rules.valid() ||
+        e.lan_session() || e.online_shared() || e.pending_stage() || e.cheats().randomizer.active() ||
+        !travel::part_of(e.stage_name()) || e.online().enabled != bool(r.rules.id)) return -1;
+    const auto* sys = e.get<GameSystem>();
+    if (!sys || !sys->players.front().joined ||
+        std::any_of(sys->players.begin() + 1, sys->players.end(), [](const auto& p) { return p.joined; })) return -1;
+    const auto& lobby = e.timed_lobby();
+    if (e.online().enabled && (lobby.notice == 1 || lobby.notice == 2 || lobby.action)) return -1;
+    if (r.rules.kind == Kind::weekly) {
+        const auto& w = lobby.weekly;
+        if (w.week != r.rules.week || w.course != r.rules.course || w.difficulty != r.rules.difficulty ||
+            w.cap != r.rules.cap || w.enemies != r.rules.enemies || (w.difficulty && !e.flag_on(405 + w.difficulty))) return -1;
+        return kFirstChoice + 2;
+    }
+    if (!e.flag_on(406) || sys->difficulty != r.rules.difficulty) return -1;
+    return kFirstChoice + (r.rules.course == 2 ? 7 : 0);
+}
 } // namespace timed
 
 void Engine::timed_notice(const timed::Rules& rules, std::uint8_t notice) {
@@ -84,6 +104,9 @@ timed::Lobby Engine::take_timed_choice() {
 
 void Engine::timed_choice(int choice) {
     DW4_ENGINE_ENTRY(write);
+    // The local summary may expire or a party may arrive while the window
+    // is closing. Resolve again here and only ever select a solo action.
+    if (choice == timed::kRetrySolo) choice = timed::solo_retry(*this);
     if (choice < timed::kFirstChoice || choice > timed::kFirstChoice + 8 || !main_lobby() || timed_run_.active()) return;
     const auto* sys = get<GameSystem>();
     const int row = choice - timed::kFirstChoice;

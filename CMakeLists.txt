@@ -1017,11 +1017,12 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
-    foreach(mode ultimate timed_run)
+    foreach(mode ultimate timed_run weekly_seed)
       add_executable(dw4_${mode}_tests tests/${mode}_tests.cpp)
       target_link_libraries(dw4_${mode}_tests PRIVATE dw4_engine)
       add_test(NAME ${mode} COMMAND dw4_${mode}_tests "${DW4_TEST_DATA}")
     endforeach()
+    set_tests_properties(weekly_seed PROPERTIES SKIP_RETURN_CODE 77)
     # The lobby fast travel (0.3.2): its numbers; with DW4_TEST_DATA every
     # place in every story state, the arrivals, the button and the window by
     # pad, save states and couch co-op (one test per section: "places" and
