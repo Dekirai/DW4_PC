@@ -36,7 +36,8 @@ PartnerMotion::Positions feet(engine::Engine& engine, const online::Session& ses
         const auto* ram = models->player(i);
         if (!member || !ram || !ram->node || !ram->generated || ram->hp <= 0 || engine.own_scene_running(i)) continue;
         const auto& m = ram->node->matrix;
-        out[std::size_t(i)] = PartnerMotion::Sample{{m(3, 0), m(3, 1), m(3, 2)}, *member, ram->life};
+        const bool walking = !ram->ride && (ram->seq_name == "SQ_WALK" || ram->seq_name == "SQ_WAIT");
+        out[std::size_t(i)] = PartnerMotion::Sample{{m(3, 0), m(3, 1), m(3, 2)}, *member, ram->life, walking};
     }
     return out;
 }
@@ -102,7 +103,8 @@ bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed,
     cost.commit(std::max(0.0, committed - home_.diagnostic_ms()));
 
     std::string failure;
-    PartnerMotion::Positions replayed{};
+    PartnerMotion::Positions replayed{}, first{};
+    bool first_step = true;
     try {
         for (;;) {
             const auto tick = session.rollback_shown();
@@ -118,6 +120,8 @@ bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed,
             engine.step(*pads);
             if (!engine.held()) engine.traverse_scene();
             display_.effects.predict(engine, tick);
+            if (draw && first_step) first = feet(engine, session);
+            first_step = false;
             const double step = ms(start);
             cost.step(step);
             work_ms += step;
@@ -137,7 +141,7 @@ bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed,
     const auto shown = session.rollback_shown();
     const bool moved = display_.shown != shown;
     if (draw && failure.empty() && session.rollback_active())
-        display_.partners.update(shown, session.visits(), replayed, feet(engine, session));
+        display_.partners.update(shown, session.visits(), replayed, feet(engine, session), first);
     else
         display_.partners = {};
     display_.shown = shown;

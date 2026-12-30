@@ -214,6 +214,23 @@ void test_partner_motion() {
     check(motion.offsets()[1].x == 0, "warp without sliding through the map");
     motion.update(124, 2, {}, one(110, 4, 10));
     check(motion.offsets()[1].x == 0, "no matching replay after a hold");
+
+    auto walking = [&](float x) {
+        auto out = one(x);
+        out[1]->walking = true;
+        return out;
+    };
+    for (int lead : {1, 5, 14, 20}) {
+        const float ahead = float(lead);
+        motion.update(100, 5, {}, walking(ahead), walking(1));
+        check(near(ahead + motion.offsets()[1].x, 1.f), "one guessed walking step regardless of network delay");
+        motion.update(101, 5, walking(1 - ahead + 1), walking(1 - ahead), walking(0));
+        check(std::abs(1 - ahead + motion.offsets()[1].x) < 1.f, "a reversal remains near the first walking step");
+        motion.update(102, 5, walking(0), walking(0), walking(0));
+        check(std::abs(motion.offsets()[1].x) < 1.f, "the partner does not slide backwards on stopping");
+        motion.update(103, 5, one(0), one(8), walking(0));
+        check(motion.offsets()[1].x == 0, "a lunge follows the predicted action");
+    }
 }
 
 // A bone that jumps is drawn as it is; the others still blend.
