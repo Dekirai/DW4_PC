@@ -1395,13 +1395,19 @@ void SubWindowManager::fill_stocks(Engine& engine) {
     }
 }
 
-void SubWindowManager::clear_stage(Engine&) {
+void SubWindowManager::clear_stage(Engine& engine) {
     for (auto& stock : stocks_) stock.clear();
     junk_counter_ = 0; // (written with the junk shop's stock, which goes here; round I1b's integration, the tick state)
     rams_.clear();
-    // (The original program's player and kept values outlive the stage.)
-    main_.window.reset();
-    main_.running = false;
+    // A co-arrival reconstructs the visit on a fresh engine. Do not
+    // carry the leader's previous window or preview values into a shared
+    // checkpoint. Offline, the original program keeps them across stages.
+    if (engine.online().enabled) {
+        main_ = Program{};
+    } else {
+        main_.window.reset();
+        main_.running = false;
+    }
     for (auto& own : own_) own = Program{};
 }
 

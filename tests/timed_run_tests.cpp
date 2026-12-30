@@ -400,6 +400,60 @@ void stages(const std::filesystem::path& data, int players, bool all = false) {
         check(t::solo_retry(e) < 0 && !e.timed_run().active(), "never restart a group");
     }
 }
+// Only the leader's engine survives the lobby. A co-arrival receives the
+// arena's stage snapshot and replays the same inputs on a fresh engine.
+// NETFP can agree even if the previous menu left private checkpoint values.
+void menu_checkpoint(const std::filesystem::path& data) {
+    Rig rig(data, "timed_menu_checkpoint");
+    auto& e = *rig.engine;
+    // Match the common bank order on a normal boot and a restored load.
+    if (auto* sound = e.get<eng::SoundManager>()) (void)sound->missing_cues(e, {});
+    for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "checkpoint test lobby")) return;
+    eng::BarrierResult door;
+    door.rules.enabled = true;
+    door.rules.present = 1;
+    e.set_online(door.rules);
+    e.set_split_identity(0);
+
+    // Take the native Challenges > Boss Rush party row. Calling
+    // begin_timed_run directly would skip the state that caused the mismatch.
+    rig.press(b::down, 60, true);
+    if (!check(rig.window(), "checkpoint leader opens fast travel")) return;
+    for (std::size_t i = 0; i < eng::travel::kParts; ++i) rig.press(b::right, 30);
+    rig.press(b::down, 30);
+    rig.press(b::a, 0);
+    if (!check(wait(rig, [&] { return !rig.window() && e.timed_lobby().action; }, 240),
+               "checkpoint leader chooses a party through the menu")) return;
+    const auto pick = e.take_timed_choice();
+    if (!check(pick.action == 2 && pick.kind == t::Kind::finals && pick.id == 0, "the party chose The Finals")) return;
+
+    t::Home home;
+    const t::Rules rules{t::Kind::finals, 1, 0, 26, 2, 42};
+    if (!check(e.begin_timed_run(rules, &home), "checkpoint party starts")) return;
+    if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "reach checkpoint barrier")) return;
+    auto guest = e.carry_player(0);
+    ++guest.slot.unique;
+    door.co_arrivals.emplace_back(1, guest);
+    door.rules.present = 3;
+    e.set_barrier(door);
+    rig.players = 2;
+    rig.keep_prints = true;
+    if (!check(wait(rig, [&] {
+            return e.timed_run().phase == t::Phase::fight && e.state_safe();
+        }), "first safe fight checkpoint")) return;
+    if (!check(e.stage_name() == rules.first() && rig.player(1).joined, "both players reached the first arena")) return;
+    const auto expected = e.save_tick_state(eng::TickForm::canonical);
+    const auto snapshot = eng::decode_snapshot(e.snapshot_bytes(eng::SnapshotForm::raw));
+    const auto steps = rig.log;
+    const bool drawn = rig.load_drawn;
+    rig.engine.reset(); // one online engine per process
+    check(rig.replay_differences(snapshot, steps, drawn) == 0, "co-arrival matches the leader's fingerprints");
+    if (!check(rig.engine->state_safe(), "co-arrival can checkpoint on the same tick")) return;
+    check(rig.engine->save_tick_state(eng::TickForm::canonical) == expected,
+          "co-arrival matches the whole checkpoint after the leader used Challenges");
+}
+
 void rescue(const std::filesystem::path& data) {
     Rig rig(data, "timed_rescue", 2);
     auto& e = *rig.engine;
@@ -488,6 +542,7 @@ int main(int argc, char** argv) {
             leave(data, false);
             leave(data, true);
             rescue(data);
+            menu_checkpoint(data);
             weekly(data, 1, 0);
             weekly(data, 3, 0);
             weekly(data, 4, 0);
