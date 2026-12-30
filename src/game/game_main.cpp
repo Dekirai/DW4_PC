@@ -6341,7 +6341,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 replace_picture = !picture_steps && changed;
                 if (picture_steps && draw) interpolator.advance();
                 if ((picture_steps || replace_picture) && (label_rule().mode != dw4::game::LabelMode::off || trace_labels || view.arrows_on()))
-                    labels.capture(engine, own_slot());
+                    labels.capture(engine, own_slot(), &rollback_display.partners.offsets(), replace_picture);
             }
             const dw4::engine::PictureOverrides* gesture_poses = engine.held() ? nullptr : gestures.overrides(engine);
             dw4::engine::PictureOverrides local_picture;

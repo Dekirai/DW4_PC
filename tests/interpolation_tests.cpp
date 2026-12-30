@@ -1,4 +1,5 @@
 #include "../src/game/interpolation.hpp"
+#include "../src/game/partner_motion.hpp"
 
 #include <cmath>
 #include <cstdint>
@@ -180,6 +181,39 @@ void test_texture_matrices() {
     after.phase = 0;
     blended = step({before}, {after}, 0.5f);
     check(near((*blended[0].state.texture_matrix)(3, 0), 0.11f), "(with its model blended the scroll blends)");
+}
+
+void test_partner_motion() {
+    using Motion = game::PartnerMotion;
+    auto one = [](float x, unsigned member = 3, unsigned life = 9) {
+        Motion::Positions out{};
+        out[1] = Motion::Sample{{x, 0, 0}, member, life};
+        return out;
+    };
+    Motion motion;
+    motion.update(100, 1, {}, one(0));
+    motion.update(101, 1, one(0), one(1));
+    check(motion.offsets()[1].x == 0, "ordinary motion is never filtered");
+    motion.update(101, 1, one(-19), one(-19));
+    check(near(motion.offsets()[1].x, 20), "a late reversal on the same displayed tick keeps the last position");
+    motion.update(101, 1, one(-19), one(-19));
+    check(near(motion.offsets()[1].x, 20), "a second refresh cannot pay the same correction twice");
+    motion.update(102, 1, one(-19), one(-20));
+    check(near(motion.offsets()[1].x, 18.6f), "the new movement and a bounded correction on the next step");
+    for (unsigned tick = 103; tick <= 118; ++tick) motion.update(tick, 1, one(-20), one(-20));
+    check(motion.offsets()[1].x == 0, "the visible position catches up");
+    motion.update(119, 1, one(5), one(6));
+    check(motion.offsets()[1].x < 0 && motion.offsets()[0].x == 0, "a correction only on the affected partner");
+    motion.update(120, 1, one(-6), one(-7, 4));
+    check(motion.offsets()[1].x == 0, "slot reused by another member");
+    motion.update(121, 1, one(3, 4), one(4, 4, 10));
+    check(motion.offsets()[1].x == 0, "new life");
+    motion.update(122, 2, one(10, 4, 10), one(11, 4, 10));
+    check(motion.offsets()[1].x == 0, "a new visit is a cut");
+    motion.update(123, 2, one(100, 4, 10), one(101, 4, 10));
+    check(motion.offsets()[1].x == 0, "warp without sliding through the map");
+    motion.update(124, 2, {}, one(110, 4, 10));
+    check(motion.offsets()[1].x == 0, "no matching replay after a hold");
 }
 
 // A bone that jumps is drawn as it is; the others still blend.
@@ -448,6 +482,7 @@ int main() {
         test_phase_jumps();
         test_texture_matrices();
         test_palette_bones();
+        test_partner_motion();
         test_imported_palette();
         test_turns_keep_their_size();
         test_previous_view();

@@ -6,6 +6,7 @@
 #include "dw4/engine/effect_lane.hpp"
 #include "engine_home.hpp"
 #include "online/session.hpp"
+#include "partner_motion.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -15,12 +16,15 @@ namespace dw4::game {
 
 struct RollbackDisplay {
     engine::EffectLane effects;
+    PartnerMotion partners;
+    void place_partners(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow) const;
     std::optional<std::uint32_t> shown;
     double restore_ms{}, restore_checks{};
     PadSample scripted{};
 
     void reset() {
         effects.reset();
+        partners = {};
         shown.reset();
         restore_ms = restore_checks = 0;
         scripted = {};
