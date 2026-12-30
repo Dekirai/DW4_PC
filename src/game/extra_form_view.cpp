@@ -171,9 +171,15 @@ void bind_grip(GeometryData& mesh, bool paired) {
         // The wrist rim stays on its original joint. Turn the knuckles
         // and fingers with the handle, blending over the base of the palm.
         const float turn = std::clamp((std::abs(mesh.positions[i].x) - .0676f) / .004f, 0.f, 1.f);
-        mesh.weights[2 * i] = 1.f - turn;
-        mesh.weights[2 * i + 1] = turn;
-        mesh.blend_indices[2 * i + 1] = std::uint8_t(kBones + (bone == kLeft));
+        // The GL skinning loop ends at the first zero weight and takes
+        // the normal from the first joint. Keep the stronger one first,
+        // especially at the fingertips where the old joint has no weight.
+        const auto grip = std::uint8_t(kBones + (bone == kLeft));
+        const bool closed = turn >= .5f;
+        mesh.weights[2 * i] = closed ? turn : 1.f - turn;
+        mesh.weights[2 * i + 1] = closed ? 1.f - turn : turn;
+        mesh.blend_indices[2 * i] = closed ? grip : bone;
+        mesh.blend_indices[2 * i + 1] = closed ? bone : grip;
     }
 }
 } // namespace

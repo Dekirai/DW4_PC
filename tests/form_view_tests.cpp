@@ -197,6 +197,44 @@ void hub_figures(Engine& engine, const ExtraFormView& view) {
     run(view);
 }
 
+// Use the actual imported mesh. A correctly placed socket alone will not
+// catch fingers that GL collapses to the origin at a leading zero weight.
+void grip_weights(const Engine& engine, const ExtraFormView& view) {
+    Node actor, right, left;
+    right.name = "RArm04";
+    left.name = "LArm04";
+    GeometryData handle;
+    for (bool paired : {false, true}) {
+        std::vector<DrawItem> items(paired ? 3 : 2);
+        for (auto& item : items) item.owner = &actor;
+        items[0].palette = std::make_shared<std::vector<Mat4>>();
+        items[1].geometry = &handle;
+        items[1].attachment = &right;
+        if (paired) {
+            items[2].geometry = &handle;
+            items[2].attachment = &left;
+        }
+        view.ghost_playback(engine)(&actor, "waitG", "w_common04", 0, {}, items);
+        unsigned tips = 0, wrists = 0;
+        for (const auto& item : items) {
+            if (!item.state.form_image || !item.palette) continue;
+            const auto& g = *item.geometry;
+            for (std::size_t k = 0; k < g.weights.size(); k += 2) {
+                const auto a = g.blend_indices[k], b = g.blend_indices[k + 1];
+                if (a < 61 && b < 61) continue;
+                check(a < item.palette->size() && b < item.palette->size(), "both grip joints are present");
+                const auto first = g.weights[k], second = g.weights[k + 1];
+                check(first >= second && std::abs(first + second - 1.f) < .0001f,
+                      "the strongest grip joint comes first for the normal and GL's zero terminator");
+                const auto side = a == 62 || b == 62 ? 2u : 1u;
+                if (first == 1.f && a >= 61) tips |= side;
+                if (first < 1.f && second > 0) wrists |= side;
+            }
+        }
+        check(tips == (paired ? 3u : 1u) && wrists == tips, "every armed hand has solid fingers and a blended wrist");
+    }
+}
+
 void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<const std::uint8_t> pack) {
     auto game = std::make_unique<Engine>(data);
     auto& engine = *game;
@@ -353,6 +391,7 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
         using namespace dw4::game;
         ExtraFormView actual;
         check(actual.load(pack), "the supplied pack loads for the pose checks");
+        grip_weights(engine, actual);
         const auto* actor = engine.get<ModelCtrlManager>()->player(0);
         auto captured = [&](int id = 0, double frame = 0.) {
             std::vector<DrawItem> draws;
