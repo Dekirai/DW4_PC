@@ -857,10 +857,11 @@ void gestures() {
     const auto out = field();
     const chat::Current say;
     const auto played = [](const chat::Parsed& p) { return p.action == A::gesture ? p.gesture : 0; };
-    int rows = 0;
+    int common = 0, booster = 0, staff = 0;
     for (const auto& row : dw4::game::gesture_table()) {
-
-        ++rows;
+        if (row.staff_only) ++staff;
+        else if (row.extra()) ++booster;
+        else ++common;
         for (const std::string code : {row.rookie.code, row.digivolution.code}) {
             std::string upper = code;
             for (char& c : upper) c = char(c - 'a' + 'A');
@@ -872,7 +873,10 @@ void gestures() {
             }
         }
     }
-    check(rows == 15, "three extra commands, with eligibility checked when the gesture starts");
+    check(common == 12 && booster == 3 && staff == 2, "public, booster and staff commands are parsed before access is checked");
+    check(played(chat::parse("/gesture Royal Salute", home, say)) == 131 &&
+              played(chat::parse("/gesture Thunder Strike", home, say)) == 132,
+          "staff gestures accept the labels shown on the wheel");
     check(played(chat::parse("/wave", home, say)) == 2 && played(chat::parse("/helpme", home, say)) == 8, "/wave and /helpme");
     check(played(chat::parse("/breakdance", home, say)) == 6 && played(chat::parse("/somersault", home, say)) == 6, "both words of the pair, whatever the form");
     check(played(chat::parse("/gesture Shadow Box", home, say)) == 5 && played(chat::parse("/gesture fist up", home, say)) == 7, "the name as the wheel shows it");
