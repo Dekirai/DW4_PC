@@ -2599,8 +2599,11 @@ void online_root(Builder& b) {
         b.info("This run has no online screens.");
     }
     if (room) b.link("online.connection", "Connection", "connection");
-    // Keep the existing paths to Chat, Gestures and LAN in the same order.
-    if (rollback_available() && b.st.platform == MenuPlatform::pc) {
+    // Keep global settings out of lobby subpages. When the last friend
+    // request disappears the next focusable row inherits focus. A global
+    // toggle there would route B to the sidebar instead of back to Home.
+    const bool root = !lobby || lobby->screen() == Screen::welcome || lobby->screen() == Screen::home || lobby->screen() == Screen::playing;
+    if (root && rollback_available() && b.st.platform == MenuPlatform::pc) {
         Row& r = b.toggle("online.rollback", ops::kRollbackLabel, view.settings.rollback,
                           [&view](bool on) { ops::set_rollback(host_ops(view), on); });
         r.badge = "Next start";
