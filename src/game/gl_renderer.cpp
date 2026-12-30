@@ -389,21 +389,30 @@ uniform int u_id_mode;
 uniform vec4 u_id;
 out vec4 o_color;
 
-// Soft receivers filter the current picture's projected grey mask. Pair
-// weights 4 and 1 in a single linear read at 1 + 1/5 texels on either
-// side. At texel centres this is [1 4 6 4 1] / 16 along each axis, with
-// nine reads for the whole kernel. Use the allocated size (also on GL
-// fallback), keeping the footprint well inside the white border.
-float shadow_row(vec2 uv, vec2 dx) {
-    float sides = texture(u_shadow_tex, uv - dx).r + texture(u_shadow_tex, uv + dx).r;
-    return (5.0 * sides + 6.0 * texture(u_shadow_tex, uv).r) / 16.0;
+// Soft receivers sample the current grey mask as if it had first been
+// filtered with [1 4 6 4 1] / 16 in both directions. Blend neighbouring
+// kernels by the fractional texel before pairing the six weights into
+// three linear reads per axis. This keeps fine edges smooth as the light
+// moves between texels, without another target or a history buffer.
+vec3 shadow_axis(float uv, float size, out vec3 weights) {
+    float p = uv * size - 0.5;
+    float f = fract(p);
+    vec3 pair = vec3(5.0 - 4.0 * f, 10.0, 1.0 + 4.0 * f);
+    weights = pair / 16.0;
+    vec3 offset = vec3(4.0 - 3.0 * f, 4.0 + 2.0 * f, f) / pair;
+    return (floor(p) + vec3(-1.5, 0.5, 2.5) + offset) / size;
+}
+float shadow_row(vec3 x, float y, vec3 weights) {
+    return dot(weights, vec3(textureLod(u_shadow_tex, vec2(x.x, y), 0.0).r,
+                             textureLod(u_shadow_tex, vec2(x.y, y), 0.0).r,
+                             textureLod(u_shadow_tex, vec2(x.z, y), 0.0).r));
 }
 float soft_shadow(vec2 uv) {
-    vec2 delta = 1.2 / vec2(textureSize(u_shadow_tex, 0));
-    vec2 dx = vec2(delta.x, 0.0);
-    vec2 dy = vec2(0.0, delta.y);
-    float sides = shadow_row(uv - dy, dx) + shadow_row(uv + dy, dx);
-    return (5.0 * sides + 6.0 * shadow_row(uv, dx)) / 16.0;
+    vec2 size = vec2(textureSize(u_shadow_tex, 0));
+    vec3 wx, wy;
+    vec3 x = shadow_axis(uv.x, size.x, wx);
+    vec3 y = shadow_axis(uv.y, size.y, wy);
+    return dot(wy, vec3(shadow_row(x, y.x, wx), shadow_row(x, y.y, wx), shadow_row(x, y.z, wx)));
 }
 
 void main() {
