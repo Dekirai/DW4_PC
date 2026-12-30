@@ -984,34 +984,44 @@ std::string difference(const Shot& a, const Shot& b) {
 
 void camera_controls() {
     CameraSettings cfg;
-    cfg.view = CameraView::first_person;
+    cfg.view = CameraView::follow;
     camera_detail::Orbit orbit;
-    orbit.center(0.f, cfg.view);
+    orbit.center(0.f);
     const float start = orbit.pitch;
     PadSample pad{true, {0, 1}, {.7f, .4f}, button::a};
-    orbit.sample(pad, cfg, true, false, false, 0);
+    orbit.sample(pad, cfg, true, false, 0);
     check(orbit.yaw < 0 && orbit.pitch < start && pad.right == dw4::PadStick{} && pad.left.y == 1 && pad.buttons == button::a,
           "right stick turns and tilts, no spurious panel press");
     const float yaw = orbit.yaw;
     pad.right.x = .75f;
-    orbit.sample(pad, cfg, false, false, false, 0);
+    orbit.sample(pad, cfg, false, false, 0);
     check(orbit.yaw == yaw, "a second picture in the same tick does not turn twice");
     pad.right.x = .75f;
-    orbit.sample(pad, cfg, true, true, false, 0);
+    orbit.sample(pad, cfg, true, true, 0);
     check(pad.right.x == .75f && orbit.yaw == yaw, "a panel owns its right stick");
-    orbit.sample(pad, cfg, true, false, false, 0);
+    orbit.sample(pad, cfg, true, false, 0);
     check(orbit.yaw == yaw && pad.right.x == 0.f, "held panel stick waits for release");
-    orbit.sample(pad, cfg, true, false, false, 0);
+    orbit.sample(pad, cfg, true, false, 0);
     pad.right.x = .7f;
-    orbit.sample(pad, cfg, true, false, false, 0);
+    orbit.sample(pad, cfg, true, false, 0);
     check(orbit.yaw < yaw, "turning resumes after release");
     orbit.recenter = true;
-    orbit.sample(pad, cfg, true, false, false, 0);
+    orbit.sample(pad, cfg, true, false, 0);
     check(orbit.yaw == 0 && orbit.pitch == start, "centering restores facing and initial pitch");
     cfg.invert_y = true;
     orbit.dy = 48;
-    orbit.sample(pad, cfg, false, false, false, 0);
+    orbit.sample(pad, cfg, false, false, 0);
     check(orbit.pitch < start && orbit.dy == 0, "an inverted mouse displacement is consumed once");
+    pad = {};
+    orbit.dx = 60;
+    orbit.sample(pad, cfg, true, false, 1.4f);
+    const auto fixed = orbit;
+    check(fixed.yaw < 0 && fixed.dx == 0, "mouse turns without buttons");
+    for (int tick = 0; tick < 1800; ++tick) {
+        pad.left.x = tick < 500 ? 1.f : 0.f;
+        orbit.sample(pad, cfg, true, tick == 750, 1.4f);
+    }
+    check(orbit.yaw == fixed.yaw && orbit.pitch == fixed.pitch, "strafing, menus and idle never auto-turn");
     FrameCamera stage;
     stage.view = look_at({0, 1, 0}, {0, 1, -1}, {0, 1, 0});
     const auto forward = camera_detail::stage_stick({0, 1}, 90.f * camera_detail::degree, stage);
@@ -1041,7 +1051,7 @@ struct Track {
     int falls = 0;      // defeats that ended one
     std::set<int> shown;
     int compared = 0, particles = 0;
-    int eyes = 0, follow = 0;
+    int wide = 0, follow = 0, visible = 0;
 };
 
 void set_up(Engine& engine, const Scene& scene) {
@@ -1154,18 +1164,17 @@ Track play(const std::string& data, GhostFigures& figures, const Scene& scene, M
                 if (overrides) own = *overrides;
                 const int slot = scene.online ? scene.players - 1 : 0;
                 CameraSettings cfg;
-                cfg.view = n < kCycle ? CameraView::first_person : CameraView::follow;
+                cfg.view = CameraView::follow;
+                cfg.distance = n < kCycle ? 240 : 460;
                 cfg.fov = n < kCycle ? 90 : 52;
                 PadSample sample{true, {0, .7f}, {-.45f, .1f}, 0};
                 local.sample(engine, cfg, slot, scene.online, sample, true);
                 if (local.picture(engine, cfg, slot, scene.online, own)) {
                     check(own.camera.has_value(), "a local camera replaces the picture");
-                    if (cfg.view == CameraView::first_person) {
-                        const auto* actor = engine.get<ModelCtrlManager>()->player(slot);
-                        check(actor && std::find(own.hidden.begin(), own.hidden.end(), actor->node) != own.hidden.end(),
-                              "first person hides only the local figure");
+                    if (own.hidden.empty()) ++track.visible;
+                    if (n < kCycle) {
                         check(std::abs(own.camera->projection(1, 1) - 1.f) < 1e-4f, "90 degrees of vertical view");
-                        ++track.eyes;
+                        ++track.wide;
                     } else {
                         ++track.follow;
                     }
@@ -1249,9 +1258,9 @@ void unchanged(const std::string& data, GhostFigures& figures, const std::string
         if (!Engine::hub_stage(scene.stage)) {
             const auto local = play(data, figures, scene, Mode::camera);
             if (!scene.online && scene.players > 1)
-                check(!local.eyes && !local.follow, "multiple local players retain the shared camera");
+                check(!local.wide && !local.follow, "multiple local players retain the shared camera");
             else
-                check(local.eyes > 0 && local.follow > 0, scene.name + ": first-person and follow views both appeared");
+                check(local.wide > 0 && local.follow > 0 && local.visible > 0, scene.name + ": third person shows the actor at adjustable FOV");
             equal_runs(scene.name + ", camera and gestures", plain, local);
         }
         const auto twice = play(data, figures, scene, Mode::twice);

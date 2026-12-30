@@ -502,6 +502,13 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     // even if the caller inspects it after a checkpoint was rejected.
     auto incoming_cheats = cheats_;
     a.io(incoming_cheats);
+    timed::State incoming_run;
+    timed::archive(a, a.reading() ? incoming_run : timed_run_);
+    if (a.reading()) {
+        if (online_.enabled && (incoming_run.rules != timed_run_.rules || incoming_run.home))
+            throw TickStateError("engine", "unapproved challenge");
+        timed_run_ = std::move(incoming_run);
+    }
     a.io(flags_);
     a.io(counters_);
     a.io(common_queue_);

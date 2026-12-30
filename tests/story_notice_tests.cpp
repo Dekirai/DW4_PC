@@ -41,6 +41,23 @@ void rules() {
     check(!notices.observe(at("stagml11", 7, true, true)), "nor later in the lobby");
     // Home again from a host's story with the own one: the three IDs, no talk.
     check(notices.observe(at("stagml11", 8, true)).has_value(), "another story in which it is missing");
+    for (int run = 0; run < 3; ++run) {
+        auto step = at("stagbs06", 9, false);
+        step.very_hard = true;
+        step.character = 100;
+        step.ultimate = run == 1;
+        check(!notices.observe(step), "no notice in battle");
+        step.stage = "stagis20";
+        step.ultimate = true;
+        check(!notices.observe(step), "no notice during credits");
+        step.stage = "stagml11";
+        step.ready = false;
+        if (run == 2) ++step.character;
+        check(!notices.observe(step), "wait for control");
+        step.ready = true;
+        check(notices.observe(step).has_value() == (run == 0), "the first clear in this story only");
+        check(!notices.observe(step), "the unlock notice once");
+    }
 }
 
 constexpr const char* kWall = "hitgekoaz03";

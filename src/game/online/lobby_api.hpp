@@ -57,9 +57,10 @@ struct CharacterInfo {
     int level = 0, clears = 0; // clears: bit 0 Normal, 1 Hard, 2 Very Hard (flags 406-408)
     std::int64_t play_seconds = 0;
     std::uint32_t revision = 0;
+    bool randomizer = false;
 };
 // The highest difficulty a room of this character's owner may use: Hard
-// after a Normal clear, Very Hard after a Hard clear (as the title's select).
+// after Normal, Very Hard after Hard, Ultimate after Very Hard outside the randomizer.
 int unlocked_difficulty(const CharacterInfo& character);
 
 // One open room of GET /rooms.

@@ -4652,7 +4652,6 @@ id	english_hash	translation	flags
 	9951e59dbe51e6bd	Nicht von Anfang an	
 	3fc1cf3f75255be0	Du kamst später dazu: nur deine Zahlen sind vollständig.	
 	52637ca075648dca	Kuzuhamon MM
-	845c801a8d817ba2	Kuzuhamon Maid Mode{BR}MP-Skills: Eis, Blitz, ↓Klinge,{BR}↑Heil-Aura, Kur-Aura, Beleber
 	a424e33d90931d1e	Gesperrt
 	e64550e4541cf576	Pack fehlt
 	4345f6de15605c50	Neue Bestzeit
@@ -4782,3 +4781,46 @@ id	english_hash	translation	flags
 	fc6e4a408d56be96	Liegen
 	28d03596d24eeb4e	Aus
 	436e61016e26fcb7	An
+	40b9c8f444870eff	Zeitläufe
+	7e17aadc3039da77	Annehmen
+	a2d285b352873457	Ablehnen
+	9ff3a615582ec81c	Jetzt starten
+	018e0cde7ccf67c3	Boss Rush solo
+	763f2d419aa7624f	Boss Rush im Team
+	1c50f86501f18e1d	Alle Bosse solo
+	1fa9c51eab290329	Alle Bosse im Team
+	3e08c998459062b8	Alle Bosse
+	a387c774298dc3b7	Wochenlauf solo
+	f2b8f23321728841	Wochenlauf im Team
+	d0dfcb889e9647e2	In der Lobby bleiben.
+	41285d9cf16d933b	Im Randomizer gesperrt.
+	a48995970ead76a2	Diese Woche kein Lauf.
+	8e1227071f5a0946	Erst diesen Modus freischalten.
+	82696f8db42606a0	Ein Leben. Keine Beute.
+	03f8c26226768096	Nur EXP. Keine Beute.
+	9fd63217ba7f58f3	Spiele die Story einmal durch.
+	6b9524839240f1fa	Auf Ultimate noch gesperrt.
+	3d56f9005cacd772	Nur EXP. Disks werden verbraucht.
+	2b9f498d8cf20e96	Alle Storybosse
+	ac84c9cf9e4b7d76	Das Finale
+	b621bb5610d17361	Abgebrochen
+	71776e7a767d431d	Lokale Bestzeit
+	7804f7a79a9eee32	Geschafft
+	977c48062a1c585f	Kampf gewonnen
+	5d46d527deeb32d7	Zurück zur Lobby
+	2acd1c87d97635f0	Ultimate
+	a7248eeb45eb1ce2	Normal
+	7bfde14c75e3ad14	Forbidden Shrine
+	fd4d3faf05b04f34	Boss Rush
+	152f1f8f2acdeec4	Zum Abbruch # s unten halten.
+	fd8ca287ffde6acd	Abbruch: # s unten halten
+	91d374ee9f911fcd	Höchstens Level #.
+	28b583a1e7605074	Das Finale. Max. Lv #
+	3cc7b73aeedfe09b	# Bosse. Max. Lv #
+	0e7a22e5d9f273cc	Normal. Max. Lv #
+	1280d41cfd72f655	Hart. Max. Lv #
+	f70d96c40b82c6b2	Sehr hart. Max. Lv #
+	4d1fd8a033ef1124	Abbruch  #%
+	b4f42e05208fbf69	K. o.  #
+	151813a7d163cc1d	# Spieler
+	aeba53cdb9e569f4	# Spieler

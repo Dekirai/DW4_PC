@@ -239,6 +239,28 @@ public:
     }
     bool boss_locked{};
     bool boss_lock() const override { return boss_locked; }
+    dw4::engine::timed::State challenge;
+    dw4::engine::timed::Lobby challenge_menu;
+    const dw4::engine::timed::State* timed_run() const override { return challenge.active() ? &challenge : nullptr; }
+    dw4::engine::timed::Lobby timed_choice() override {
+        const auto choice = challenge_menu;
+        challenge_menu.action = 0;
+        return choice;
+    }
+    void timed_notice(const dw4::engine::timed::Rules& rules, std::uint8_t notice) override {
+        if (!notice) challenge_menu.weekly = rules;
+        else challenge_menu.offer = rules;
+        challenge_menu.notice = notice;
+    }
+    bool timed_start(const dw4::engine::timed::Rules& rules) override {
+        if (stage_ != "stagml11" || challenge.active()) return false;
+        challenge.rules = rules;
+        challenge.phase = dw4::engine::timed::Phase::departing;
+        context = rules.kind == dw4::engine::timed::Kind::weekly && rules.course < 7 ? 2 * rules.course : 0;
+        go_stage_ = rules.first();
+        go_at_ = frame_ + 3;
+        return true;
+    }
     std::uint64_t context = 0x1234;
     std::uint64_t session_context_hash() const override { return context; }
     std::uint8_t alive_mask() const override { return std::uint8_t(present_ & ~dead); }
@@ -1150,6 +1172,8 @@ public:
     // RUN_TOTALS, as DW4Online.Relay/World/Gestures.cs passes it on: to the
     // others of the stage group whose game knows it. All that came: run_totals.
     std::vector<std::pair<std::string, w::RunTotals>> run_totals;
+    std::vector<std::vector<std::uint8_t>> challenge_ops, challenge_marks;
+    std::vector<w::Type> challenge_order;
     std::set<std::uint32_t> no_run_totals; // members with an older game
     void on_run_totals(Member& m, w::RunTotals row, double now) {
         run_totals.emplace_back(m.name, row);
@@ -2030,6 +2054,7 @@ public:
             break;
         }
         case w::Type::barrier: {
+            challenge_order.push_back(f.type);
             const auto b = w::decode_barrier(f.payload);
             if (const auto until = joining_until.find(id); until != joining_until.end() && now < until->second) {
                 ++barriers_while_joining;
@@ -2376,7 +2401,10 @@ public:
             break;
         }
         case w::Type::story: on_story(m, w::decode_story(f.payload), now); break;
-        case w::Type::state: states.emplace_back(m.name, w::decode_state(f.payload)); break;
+        case w::Type::state:
+            challenge_order.push_back(f.type);
+            states.emplace_back(m.name, w::decode_state(f.payload));
+            break;
         case w::Type::heading: headings.emplace_back(m.name, w::decode_heading(f.payload)); break;
         case w::Type::intent: {
             const auto in = w::decode_intent(f.payload);
@@ -2401,6 +2429,11 @@ public:
         case w::Type::party_op: party_ops.emplace_back(id, w::decode_party_op(f.payload)); break;
         case w::Type::gesture: on_gesture(m, w::decode_gesture(f.payload), now); break;
         case w::Type::run_totals: on_run_totals(m, w::decode_run_totals(f.payload), now); break;
+        case w::Type::run_op: challenge_ops.push_back(f.payload); break;
+        case w::Type::run_mark:
+            challenge_order.push_back(f.type);
+            challenge_marks.push_back(f.payload);
+            break;
         case w::Type::statehash: statehashes.emplace_back(m.name, w::decode_statehash(f.payload)); break;
         case w::Type::checkpoint: {
             const auto c = w::decode_checkpoint(f.payload);

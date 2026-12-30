@@ -503,6 +503,15 @@ void test_shipped() {
     // The panel after a boss is one picture in the game's font: a text without a row would stand in it in English.
     for (const std::string line : {"Time", "Damage", "Defeated", "Best hit", "Since you joined", "New best time", "joined later"})
         check(fan.catalog->resolve(std::u16string(line.begin(), line.end())).has_value(), "The fan translation has every text of the results panel: " + line);
+    for (const std::string line : {"Challenges", "Accept invitation", "Decline", "Start now", "Boss Rush", "Boss Rush solo", "Boss Rush party",
+                                   "All bosses", "All bosses solo", "All bosses party", "Weekly solo", "Weekly party", "Ultimate",
+                                   "Not on Ultimate yet.", "EXP only. Disks are spent.", "One life. No loot.", "Hold Down 2 s to leave.",
+                                   "Hold Down 2 s to leave", "The Finals. Lv 26 max", "Normal Lv 20 max", "Hard Lv 50 max", "Very Hard Lv 99 max",
+                                   "Level 8 at most.", "Device best", "1 player", "4 players", "Falls  1", "Leave  75%", "Finished", "Not finished",
+                                   "Returning home", "Battle won"})
+        check(fan.catalog->resolve(std::u16string(line.begin(), line.end())).has_value(), "The fan translation has the challenge line: " + line);
+    const auto all = fan.catalog->resolve(u"13 bosses. Lv 37 max");
+    check(all && all->text == u"13 Bosse. Max. Lv 37", "A custom cap keeps both numbers in their original order");
 #endif
 }
 

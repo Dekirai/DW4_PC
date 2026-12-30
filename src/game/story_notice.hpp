@@ -35,17 +35,25 @@ struct StoryStep {
     bool ids{};            // all three IDs are in the Folder
     bool passed{};         // Gekomon has let them through (333), or the story is past the Dread Note (phase 6)
     bool ready{};          // an own player has control, no window, talk or scene
+    bool very_hard{}, ultimate{};
+    std::uint32_t character{};
 };
 
-inline StoryStep story_step(engine::Engine& engine, std::uint64_t visit, bool ready) {
+inline StoryStep story_step(engine::Engine& engine, std::uint64_t visit, bool ready, bool owner = true) {
     StoryStep step{std::string(engine.stage_name()), visit, false, false, ready};
     // (find, not operator[]: a read must not add entries.)
     const auto on = [](const auto& values, std::int32_t index) {
         const auto found = values.find(index);
         return found != values.end() && found->second != 0;
     };
-    if (const auto* sys = engine.get<engine::GameSystem>())
+    if (const auto* sys = engine.get<engine::GameSystem>()) {
         step.ids = on(sys->flag_folder, 6) && on(sys->flag_folder, 7) && on(sys->flag_folder, 8);
+        if (owner && !engine.creation_run().active() && !engine.cheats().randomizer.active()) {
+            step.character = sys->players[0].unique;
+            step.very_hard = sys->difficulty == 2;
+            step.ultimate = engine.flag_on(408) || engine.flag_on(81);
+        }
+    }
     const auto& flags = engine.flags();
     step.passed = on(flags, 333) || on(flags, 6);
     return step;
@@ -57,6 +65,15 @@ public:
 
     // Once a step, in stages only (not in the title or while one loads).
     std::optional<StoryNotice> observe(const StoryStep& step) {
+        // Arm before the last blow and wait for control after the staff roll.
+        // A guest's host, a different character and a repeat clear cannot
+        // grant an unlock notice for this save.
+        if (step.character != candidate_) candidate_ = 0;
+        if (step.stage == "stagbs06" && step.very_hard && !step.ultimate) candidate_ = step.character;
+        if (candidate_ && step.stage == "stagml11" && step.ready) {
+            candidate_ = 0;
+            if (step.ultimate) return StoryNotice{"Ultimate unlocked", "Choose Very Hard at Game Start, then Ultimate."};
+        }
         const bool closed = step.ids && !step.passed;
         if (step.visit != visit_) {
             visit_ = step.visit;
@@ -76,6 +93,7 @@ private:
 
     std::uint64_t visit_ = ~std::uint64_t{0};
     bool closed_ = false, due_ = false;
+    std::uint32_t candidate_{};
 };
 
 } // namespace dw4::game

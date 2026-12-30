@@ -362,7 +362,7 @@ const char* camera_mode_name(int mode);
 const char* light_mode_name(int mode);
 // The screens' words, shared with the console menu's Online page
 // (console_pages.cpp): "3 h 05 min", the story clears ("Normal, Hard" /
-// "none yet"), the difficulty (0 Normal, 1 Hard, 2 Very Hard), the
+// "none yet"), the difficulty (0 Normal, 1 Hard, 2 Very Hard, 3 Ultimate), the
 // visibility (0 Public, 1 Friends, 2 Private), the randomizer's enemy and
 // loading zone modes.
 std::string online_play_time(std::int64_t seconds);

@@ -1,4 +1,5 @@
 #include "online_prompt_ui.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "button_prompts.hpp"
 #include "look_draw.hpp"
@@ -38,6 +39,7 @@ const char* state_word(w::RowState s) {
     case w::RowState::other_quest: return "Plays apart (quest)"; // (a friend's; the story label names the quest, 19.8.8)
     case w::RowState::story_not_here: return "Story not here yet";
     case w::RowState::too_long: return "Too long to catch up";
+    case w::RowState::ultimate_level: return "Reach level 85 first.";
     }
     return "";
 }
@@ -60,6 +62,7 @@ std::uint32_t prompt_buttons(std::uint32_t buttons, std::uint32_t stick_directio
 std::string prompt_row_text(const w::OptionRow& row, std::string_view arrival_stage) {
     (void)arrival_stage;
     std::string text = row.host_name + "'s instance";
+    if (engine::is_ultimate(row.difficulty)) text += " (Ultimate)";
     if (row.relation & w::OptionRow::party) text += " (party)";
     else if (row.relation & (w::OptionRow::friend_host | w::OptionRow::friends_in)) text += " (friend)";
     return text;

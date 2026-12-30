@@ -1,8 +1,10 @@
 #include "achievements.hpp"
 
 #include "dw4/card_store.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/timed_run.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -59,6 +61,14 @@ constexpr AchievementDef kAchievements[] = {
     {"speed_fast", "Speed Demon", "Finish the story with a new character in under 4 hours of play.", C::challenge},
     {"rookie_clear", "Rookie Pride", "Finish the story with a new character that never used a form past the rookies.", C::challenge},
     {"quest_veryhard", "Quest Veteran", "Reach a quest's goal in a Very Hard quest dungeon.", C::challenge},
+    {"ultimate_daemon", "Beyond Very Hard", "Defeat Daemon on Ultimate.", C::challenge},
+    {"ultimate_no_damage", "Flawless Zone X", "Defeat Daemon on Ultimate without losing HP in any part of Zone X.", C::challenge},
+    {"ultimate_solo", "One Against Daemon", "Defeat Daemon on Ultimate alone through all three parts of Zone X.", C::challenge},
+    {"rush_finals", "The Final Bell", "Complete The Finals in Boss Rush.", C::challenge},
+    {"rush_veryhard", "Trial by Fire", "Complete The Finals on Very Hard.", C::challenge},
+    {"rush_no_fall", "Still Standing", "Complete The Finals without anyone falling.", C::challenge},
+    {"weekly_first", "Week One", "Complete a weekly challenge online.", C::challenge},
+    {"weekly_ten", "Ten Weeks Strong", "Complete weekly challenges in 10 different weeks.", C::challenge},
     // Levels.
     {"lv_10", "Getting Stronger", "Reach level 10.", C::growth, "best_level", 10},
     {"lv_50", "Seasoned", "Reach level 50.", C::growth, "best_level", 50},
@@ -196,6 +206,14 @@ constexpr AchievementOnline kOnline[] = {
     {"speed_fast", OK::event, 4 * 3600, nullptr, true},
     {"rookie_clear", OK::event, 0, nullptr, true},
     {"quest_veryhard", OK::event},
+    {"ultimate_daemon", OK::event},
+    {"ultimate_no_damage", OK::event},
+    {"ultimate_solo", OK::event},
+    {"rush_finals", OK::stat, 1, "rush_finals", false, true, true},
+    {"rush_veryhard", OK::stat, 1, "rush_veryhard", false, true, true},
+    {"rush_no_fall", OK::stat, 1, "rush_no_fall", false, true, true},
+    {"weekly_first", OK::stat, 1, "challenge_weeks", false, true},
+    {"weekly_ten", OK::stat, 10, "challenge_weeks", false, true},
     {"lv_10", OK::state, 10},
     {"lv_50", OK::state, 50},
     {"lv_99", OK::state, 99},
@@ -291,6 +309,7 @@ constexpr AchievementCounter kCounters[] = {
     {"bosses", "bosses_defeated"},   {"defeats", "defeats"},         {"play_fields", "play_seconds"},
     {"crowned_kills", "crowned_defeated"}, {"fusions", "weapons_fused"},
     {"special_numemon_kills", "special_numemon_defeated"}, // (among the numemon_defeated of the same batch)
+    {"ultimate_bosses", "ultimate_bosses"},
 };
 
 // The enemy records of the two special Numemon. They are Numemon like the others for every achievement; the online
@@ -715,6 +734,16 @@ AchievementProfile::Character& AchievementTracker::character(const AchievementPl
     return *entry;
 }
 
+void observe_finals(AchievementStep& step, const engine::timed::State& run, bool assisted) {
+    step.finals_difficulty = -1;
+    step.finals_no_fall = false;
+    if (!run.summary() || !run.cleared || run.invalid || assisted || run.wait != 599 ||
+        run.rules.kind != engine::timed::Kind::finals || run.rules.course != 1 || run.rules.difficulty > 2)
+        return;
+    step.finals_difficulty = run.rules.difficulty;
+    step.finals_no_fall = run.falls == 0;
+}
+
 std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep& step, std::span<const engine::PortEvent> events,
                                                            AchievementGate gate, bool randomizer, std::int64_t now) {
     std::vector<AchievementUnlock> out;
@@ -754,6 +783,28 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     for (int slot = 0; slot < 4; ++slot) last_hp_[std::size_t(slot)] = step.players[std::size_t(slot)].hp;
     have_last_ = true;
 
+    if (step.live) {
+        const int part = !engine::is_ultimate(step.difficulty) || randomizer ? 0
+                       : starts_with(step.stage, "stagbs04") ? 1
+                       : starts_with(step.stage, "stagbs05") ? 2
+                       : starts_with(step.stage, "stagbs06") ? 3 : 0;
+        if (part != ultimate_part_) {
+            if (part == 1) {
+                ultimate_player_ = p1.unique;
+                ultimate_solo_ = ultimate_clean_ = true;
+            } else if (!part || part != ultimate_part_ + 1) {
+                ultimate_solo_ = ultimate_clean_ = false;
+            }
+            ultimate_part_ = part;
+        }
+        if (part) {
+            if (!p1.joined || !p1.local || p1.unique != ultimate_player_ || gate != AchievementGate::open)
+                ultimate_solo_ = ultimate_clean_ = false;
+            if (joined != 1 || step.online_players > 1) ultimate_solo_ = false;
+            if (stage_damage_ || p1.hp <= 0) ultimate_clean_ = false;
+        }
+    }
+
     // The characters of this machine: a closed gate marks them assisted.
     if (gate == AchievementGate::disabled || gate == AchievementGate::test_run || gate == AchievementGate::replay ||
         gate == AchievementGate::bot)
@@ -771,13 +822,18 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             c.beyond_rookie = true;
             dirty_ = true;
         }
-        if (step.difficulty == 2 && (joined > 1 || step.online_players > 1) && !c.coop_very_hard) {
+        if (step.difficulty >= 2 && (joined > 1 || step.online_players > 1) && !c.coop_very_hard) {
             c.coop_very_hard = true;
             dirty_ = true;
         }
     }
     if (gate != AchievementGate::open) return out;
     auto give = [&](const char* id) { unlock(id, randomizer, now, out); };
+    if (!step.shared_story && !randomizer && step.finals_difficulty >= 0) {
+        give("rush_finals");
+        if (step.finals_difficulty == 2) give("rush_veryhard");
+        if (step.finals_no_fall) give("rush_no_fall");
+    }
 
     // In-game time: the profile's minutes.
     if (step.live) {
@@ -802,7 +858,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         if (!story_character->beyond_rookie) give("rookie_clear");
         if (story_character->play_frames < 8 * kFieldsPerHour) give("speed_normal");
         if (story_character->play_frames < 4 * kFieldsPerHour) give("speed_fast");
-        if (difficulty == 2 && !story_character->coop_very_hard) give("solo_veryhard");
+        if (difficulty >= 2 && !story_character->coop_very_hard) give("solo_veryhard");
     };
 
     bool numemon_rose = false; // a Numemon freed in this step (flags 89..98)
@@ -817,6 +873,12 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             stage_bosses_.push_back(e.text);
             add_stat("bosses", 1);
             give("boss_first");
+            const bool ultimate = engine::is_ultimate(step.difficulty) && e.value == step.difficulty && !randomizer;
+            if (ultimate && ((e.text == "apocaly" && starts_with(step.stage, "stagbs01")) ||
+                             (e.text == "belvam" && starts_with(step.stage, "stagbs02")) ||
+                             (e.text == "luce" && starts_with(step.stage, "stagbs03")) ||
+                             (e.text == "devl3" && starts_with(step.stage, "stagbs06"))))
+                add_stat("ultimate_bosses", 1);
             if (e.text == "apocaly") {
                 give("story_apocalymon");
                 if (p1.joined && p1.local && p1.level <= 12) give("lowlevel_apocalymon");
@@ -826,9 +888,14 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
                 give("story_lucemon");
             } else if (e.text == "devl3") {
                 give("story_daemon");
-                if (step.difficulty == 2 && !stage_damage_) give("nodmg_daemon_vh");
+                if (step.difficulty >= 2 && !stage_damage_) give("nodmg_daemon_vh");
+                if (ultimate && starts_with(step.stage, "stagbs06")) {
+                    give("ultimate_daemon");
+                    if (ultimate_part_ == 3 && ultimate_clean_ && !stage_damage_) give("ultimate_no_damage");
+                    if (ultimate_part_ == 3 && ultimate_solo_ && joined == 1 && step.online_players <= 1) give("ultimate_solo");
+                }
                 // (extra 1: fallen before in this story; that is no second finish.)
-                if (e.extra == 0) story_clear(std::clamp(e.value, 0, 2));
+                if (e.extra == 0) story_clear(engine::story_difficulty(e.value));
             }
             // (The quest dungeons' bosses have the dungeons' names, but the
             // game itself does not count them for the round of 13 either.)
@@ -908,7 +975,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             for (int q = 0; q < 8; ++q) count += (mask >> q) & 1;
             max_stat("quests", count);
             if (count >= 8) give("quest_all");
-            if (step.stage.size() >= 8 && (step.stage.back() == 'v' || step.stage.back() == 'V') && starts_with(step.stage, "dngq"))
+            if (step.stage.size() >= 8 && (step.stage.back() == 'v' || step.stage.back() == 'V' || engine::is_ultimate(step.difficulty)) &&
+                starts_with(step.stage, "dngq"))
                 give("quest_veryhard");
             dirty_ = true;
             break;

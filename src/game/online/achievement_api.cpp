@@ -1,4 +1,5 @@
 #include "achievement_api.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "json.hpp"
 
@@ -11,7 +12,7 @@ std::string context_json(const ReportContext& c) {
            ",\"roomPlayers\":" + std::to_string(std::clamp(c.room_players, 1, 10)) +
            ",\"randomizer\":" + (c.randomizer ? "true" : "false") + ",\"cheats\":" + (c.cheats ? "true" : "false") +
            ",\"rebalanced\":" + (c.rebalanced ? "true" : "false") + ",\"saveStateLoaded\":false,\"difficulty\":" +
-           std::to_string(std::clamp(c.difficulty, 0, 2)) +
+           std::to_string(std::clamp(c.difficulty, 0, engine::kMaxDifficulty)) +
            ",\"protocol\":" + std::to_string(c.protocol) + ",\"clientVersion\":" + json::quote(c.client_version) + "}";
 }
 

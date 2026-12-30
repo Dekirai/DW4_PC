@@ -8,6 +8,7 @@
 // net fingerprint. The queue, the staff-safe rule and the wait for a player
 // who stands are online_staff.cpp's, the spots spawn_spots' (online_travel.cpp).
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 
@@ -115,7 +116,7 @@ StageMonsters stage_monsters(const Engine& engine) {
     static constexpr int ordinary[4][3]{{13,17,21}, {115,119,123}, {214,218,222}, {307,310,313}};
     static constexpr int boss[4][3]{{97,100,103}, {196,199,202}, {289,292,295}, {348,351,354}};
     const auto* sys = engine.get<GameSystem>();
-    const int difficulty = sys ? std::clamp(int(sys->difficulty), 0, 2) : 0;
+    const int difficulty = sys ? std::clamp(story_difficulty(sys->difficulty), 0, 2) : 0;
     const int area = std::clamp(randomizer::stage_tier(stage), 1, 4) - 1;
     if (best < 0) best = ordinary[area][difficulty];
     for (std::size_t i = 0; i < kMonsters; ++i) {
@@ -239,12 +240,14 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
     const auto spots = spawn_spots(op.slot, model, models_left.front()->index, std::min({op.b, kSpawnMaxAlive - alive, int(models_left.size())}));
     if (spots.empty()) return done(StaffResult::no_space, 0);
     const int row = stage.row[std::size_t(op.a)];
+    const auto* sys = get<GameSystem>();
+    const int hp = enemy_value(db->number("enemy", row, "HPMAX").value_or(1), enemy_factors(sys ? sys->difficulty : 0, stage_name_).hp);
     for (std::size_t i = 0; i < spots.size(); ++i) {
         auto& ram = *models_left[i];
         Packet generate; // (as GeneraterManager::spawn, with the matrix a player's GENERATE takes)
         generate.matrices.push_back(spots[i]);
         generate.strings.emplace_back(entry_sequence(model));
-        generate.ints = {row, db->number("enemy", row, "HPMAX").value_or(1)};
+        generate.ints = {row, hp};
         {
             struct Generate {
                 bool& active;

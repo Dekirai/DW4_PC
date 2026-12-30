@@ -47,6 +47,7 @@ const char* travel_word(w::TravelState state) noexcept {
     case w::TravelState::other_quest: return "other quest";
     case w::TravelState::too_long: return "too far to catch up";
     case w::TravelState::hub: return "saving";
+    case w::TravelState::ultimate_level: return "reach level 85 first";
     }
     return "not possible";
 }
@@ -68,6 +69,7 @@ bool later_floor(std::string_view stage) noexcept {
 }
 
 bool row_openable(const w::OptionRow& row) noexcept {
+    if (row.state == w::RowState::ultimate_level || row.travel == w::TravelState::ultimate_level) return false;
     return w::choosable(row.state) || (row.state != w::RowState::full && w::travel_choosable(row.travel));
 }
 
@@ -90,6 +92,7 @@ const char* state_text(w::RowState s) {
     case w::RowState::other_quest: return "other_quest";
     case w::RowState::story_not_here: return "story_not_here";
     case w::RowState::too_long: return "too_long";
+    case w::RowState::ultimate_level: return "ultimate_level";
     }
     return "?";
 }

@@ -57,7 +57,7 @@ struct BoxSummary {
 };
 // What the menus say of a save with the additional form.
 inline constexpr const char* kExtraFormNote =
-    "Kuzuhamon Maid Mode is this port's own. On a GameCube, in Dolphin and in versions before 0.4.0 the character goes on as the strongest of "
+    "Kuzuhamon MM is this port's own. On a GameCube, in Dolphin and in versions before 0.4.0 the character goes on as the strongest of "
     "its original forms. Her progress stays in the save and is there again when it comes back.";
 // The four boxes of the first data copy that passes its check; none when
 // neither does. `gci`: entry + file.

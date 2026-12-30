@@ -7,6 +7,7 @@
 // `dw4_achievements_tests --export FILE` writes the catalogue file.
 #include "achievements.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/timed_run.hpp"
 
 #include <cstdlib>
 #include <filesystem>
@@ -63,7 +64,7 @@ std::vector<AchievementUnlock> see(AchievementTracker& tracker, const Achievemen
 
 void rule_list() {
     const auto list = achievement_list();
-    check(list.size() == 117, "117 achievements: " + std::to_string(list.size()));
+    check(list.size() == 125, "125 achievements: " + std::to_string(list.size()));
     std::set<std::string> ids, titles, hidden;
     for (const auto& def : list) {
         check(ids.insert(def.id).second, std::string("unique id ") + def.id);
@@ -250,6 +251,57 @@ void level_sync() {
 }
 
 void story_runs() {
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        AchievementTracker tracker;
+        auto step = live_step();
+        dw4::engine::timed::State run;
+        run.phase = dw4::engine::timed::Phase::summary;
+        run.rules.kind = dw4::engine::timed::Kind::finals;
+        run.rules.course = attempt == 4 ? 2 : 1;
+        run.rules.difficulty = attempt == 1 ? 1 : 2;
+        run.falls = attempt == 2 ? 1 : 0;
+        run.cleared = attempt != 5;
+        run.wait = 599;
+        run.invalid = attempt == 3;
+        step.shared_story = attempt == 7;
+        observe_finals(step, run, attempt == 6);
+        const auto got = see(tracker, step);
+        check(has(got, "rush_finals") == (attempt < 3), "unassisted local Finals only");
+        check(has(got, "rush_veryhard") == (attempt == 0 || attempt == 2), "Finals on Very Hard");
+        check(has(got, "rush_no_fall") == (attempt == 0 || attempt == 1), "Finals without falls");
+        check(!has(got, "weekly_first") && !has(got, "weekly_ten"), "weeks belong to the server");
+    }
+    // Daemon can already have fallen on Very Hard. The two Ultimate challenges
+    // need the entire fight, even after healing or a guest leaving mid-fight.
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        AchievementTracker tracker;
+        auto step = live_step();
+        step.difficulty = 3;
+        if (attempt != 3) {
+            step.stage = "stagbs04";
+            see(tracker, step);
+            if (attempt == 1) --step.players[0].hp;
+            if (attempt == 2) step.online_players = 2;
+            see(tracker, step);
+            step.players[0].hp = 100;
+            step.online_players = 1;
+            ++step.stage_serial;
+            step.stage = "stagbs05";
+            see(tracker, step);
+        }
+        ++step.stage_serial;
+        step.stage = "stagbs06";
+        see(tracker, step);
+        const auto got = see(tracker, step, {boss("devl3", 3, 1), boss("devl3", 3, 1)});
+        check(has(got, "ultimate_daemon") && !has(got, "clear_veryhard"), "Ultimate rematch");
+        check(has(got, "ultimate_no_damage") == (attempt == 0 || attempt == 2), "damage across all phases");
+        check(has(got, "ultimate_solo") == (attempt == 0 || attempt == 1), "party across all phases");
+        check(tracker.profile().stat("ultimate_bosses") == 1, "one final blow");
+        ++step.stage_serial;
+        step.stage = "stag0101";
+        see(tracker, step, {boss("apocaly", 3, 1)});
+        check(tracker.profile().stat("ultimate_bosses") == 1, "out-of-stage bosses excluded");
+    }
     // A new character (level 1, no EXP) through a clean run.
     {
         AchievementTracker tracker;
@@ -657,7 +709,7 @@ void online_only_entries() {
         ++only;
         check(!tracker.unlocked(o.id), std::string("only the server unlocks ") + o.id);
     }
-    check(only == 12, "12 entries need the online account");
+    check(only == 17, "17 entries with server-owned counters");
     check(tracker.unlocked("boss_1000") && tracker.unlocked("sig_all") && tracker.unlocked("form_four_100"), "the others are there");
 }
 
@@ -867,7 +919,7 @@ void counters_and_state() {
 void online_catalogue(const std::string& json_file) {
     const auto list = achievement_list();
     const auto online = achievement_online_list();
-    check(online.size() == list.size() && list.size() == 117, "117 achievements, each with its online form");
+    check(online.size() == list.size() && list.size() == 125, "125 achievements, each with its online form");
     std::set<std::string> server_stats, written_by_server;
     for (const auto& c : achievement_online_counters()) server_stats.insert(c.server_stat);
     check(server_stats.count("weapons_fused") == 1, "the fusions go to the server");
@@ -895,8 +947,8 @@ void online_catalogue(const std::string& json_file) {
         if (o.owner_only) check(o.kind == AchievementOnlineKind::event && def.category == AchievementCategory::challenge, "owner only: story challenges " + id);
         check(*achievement_category_key(def.category), "a server category: " + id);
     }
-    check(written_by_server == std::set<std::string>{"event_seconds", "follows_done", "friends_made", "full_bosses", "guest_bosses", "quest_streak",
-                                                     "quests_daily", "quests_weekly", "trades_done"},
+    check(written_by_server == std::set<std::string>{"challenge_weeks", "event_seconds", "follows_done", "friends_made", "full_bosses", "guest_bosses", "quest_streak",
+                                                     "quests_daily", "quests_weekly", "rush_finals", "rush_no_fall", "rush_veryhard", "trades_done"},
           "the server's own counters");
     check(find_achievement_online("weapon_yellow")->goal == 101 && find_achievement_online("set_green")->goal == 31, "the colours' first values");
     check(find_achievement_online("speed_normal")->goal == 8 * 3600 && find_achievement_online("speed_fast")->goal == 4 * 3600,

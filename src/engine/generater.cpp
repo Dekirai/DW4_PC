@@ -1,4 +1,5 @@
 #include "dw4/engine/boss_reward.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/randomizer_loot.hpp"
@@ -169,7 +170,7 @@ int GeneraterManager::spawn(Engine& engine, GeneRam& ram, int count) {
         // Minotarumon's only turns labels. Rules 1 keep SQ_ENTR.
         if (model != ram.enemy_name && !seq.empty())
             if (auto* models = engine.get<ModelCtrlManager>(); models && !models->enters_with(model, seq)) seq.clear();
-        if (ram.shuffled && model != ram.enemy_name && engine.cheats().randomizer.rules == randomizer::kRulesPlaces &&
+        if (ram.shuffled && model != ram.enemy_name && engine.enemy_run().rules == randomizer::kRulesPlaces &&
             (seq.empty() || seq == "SQ_ENTR")) seq = randomizer::entry_sequence(model);
         ram.watch.push_back({position.y, 0});
         Packet generate;
@@ -248,7 +249,7 @@ void GeneraterManager::prepare_shuffle(Engine& engine) {
     fixed_generators_.clear();
     fixed_families_.clear();
     own_families_.clear();
-    if (!engine.cheats().enemy_shuffle() || randomizer::fixed_stage(engine.stage_name())) return;
+    if (!engine.enemy_run().enemies() || randomizer::fixed_stage(engine.stage_name())) return;
     auto* models = engine.get<ModelCtrlManager>();
     if (!models) return;
     std::map<std::string, int, std::less<>> counts;
@@ -281,7 +282,7 @@ void GeneraterManager::prepare_shuffle(Engine& engine) {
         if (!engine.randomizer_donor(name)) own_families_.insert(name);
     // The pool the stage loader made (with the donor families it loaded),
     // else the stage's own families.
-    const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
+    const auto seed = randomizer::sub_seed(engine.enemy_run().seed, "enemies");
     const auto pool = !engine.randomizer_pool().empty() ? engine.randomizer_pool()
                                                          : randomizer::stage_pool(seed, engine.stage_name(), present, 0);
     for (const auto& name : pool)
@@ -323,7 +324,7 @@ void GeneraterManager::prepare_shuffle(Engine& engine) {
 }
 
 bool GeneraterManager::shuffle_generator(Engine& engine, const GeneRam& ram) const {
-    if (!engine.cheats().enemy_shuffle() || pool_.size() < 2 || !ram.data) return false;
+    if (!engine.enemy_run().enemies() || pool_.size() < 2 || !ram.data) return false;
     if (!ram.enemy_name.starts_with("e_") || fixed_families_.contains(ram.enemy_name)) return false;
     // A dormant generator (no RAM of its family that the stage loaded
     // itself) stays dormant, and a boss family's record never goes to a
@@ -335,8 +336,8 @@ bool GeneraterManager::shuffle_generator(Engine& engine, const GeneRam& ram) con
 // The family of the next enemy: one per wave (drawn when the wave starts) or
 // one per enemy, from the seed, the stage, the generator and its draw count.
 std::string GeneraterManager::draw_model(Engine& engine, GeneRam& ram) {
-    if (engine.cheats().randomizer.enemies() == 2 && !ram.wave_model.empty()) return ram.wave_model;
-    const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
+    if (engine.enemy_run().enemies() == 2 && !ram.wave_model.empty()) return ram.wave_model;
+    const auto seed = randomizer::sub_seed(engine.enemy_run().seed, "enemies");
     const std::string name = engine.stage_name() + "/" + std::string(ram.data.str(2));
     return pool_[std::size_t(randomizer::draw(seed, name, ram.draws++) % pool_.size())];
 }
@@ -395,6 +396,7 @@ ObjectView roll_drop(const std::vector<ObjectView>& entries, int percent) {
 } // namespace
 
 void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position, bool last) {
+    if (engine.timed_run().active()) return;
     const auto players = ram.data.list(14);
     if (players.empty()) return;
     const auto& counts = players[std::size_t(std::clamp(ram.player_count, 1, int(players.size())) - 1)];
@@ -403,7 +405,7 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
     const auto* sys = engine.get<GameSystem>();
     const int difficulty = sys ? sys->difficulty : 0;
     if (lists.empty()) return;
-    const auto& data = lists[std::size_t(std::clamp(difficulty, 0, int(lists.size()) - 1))];
+    const auto& data = lists[std::size_t(std::clamp(story_difficulty(difficulty), 0, int(lists.size()) - 1))];
     if (!data) return;
     const auto bonus = engine.online().enabled ? engine.online().bonus : BonusRates{};
     if (const auto one = roll_drop(data.list(3), bonus.drop)) {
@@ -431,12 +433,14 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
         engine.log("drop " + table + " #" + std::to_string(record) + " (" + model + ")");
         // Only the enemy generator grants these bonuses. Shops, staff
         // commands and other scripted GENERATEs use the same device roll.
-        if (bonus.bits == 100 && bonus.xdata == 100 && !bonus.colors() && !bonus.mods) return;
+        const bool ultimate = is_ultimate(difficulty) && table_id >= 3 && table_id <= 5 && port_enemy(ram.enemy_name);
+        if (!ultimate && bonus.bits == 100 && bonus.xdata == 100 && !bonus.colors() && !bonus.mods) return;
         auto* controller = engine.get<ModelCtrlManager>();
         auto* item = controller ? controller->find(model, find.ints[0]) : nullptr;
         if (!item || !item->generated || item->item_table != table_id || item->item_record != record) return;
         // insItem 0 is Bits, 1..3 X-Data, the rest status ups (no rate).
         if (table_id == 1 && record <= 3) item->item_bits_rate = record == 0 ? bonus.bits : bonus.xdata;
+        if (ultimate) add_ultimate_bonus(engine, item->item_device);
         if (table_id >= 3) add_event_bonus(engine, item->item_device, bonus);
     }
 }
@@ -507,6 +511,7 @@ Vec3f GeneraterManager::drop_place(Engine& engine, const Vec3f& position) {
 // runs after drop(), so the game's draws and its key item stay as they are and
 // an empty drop list does not matter.
 void GeneraterManager::boss_reward(Engine& engine, GeneRam& ram, const Vec3f& position, bool last) {
+    if (engine.timed_run().active()) return;
     const auto& rules = engine.online();
     if (!rules.enabled || rules.bonus.boss == 0) return;
     const auto* sys = engine.get<GameSystem>();
@@ -539,7 +544,7 @@ void GeneraterManager::boss_reward(Engine& engine, GeneRam& ram, const Vec3f& po
     if (row->trigger == BossTrigger::beside_player)
         if (const int slot = nearest_living(*models, *sys, position); slot >= 0)
             if (const auto spot = engine.place_next_to(-1, slot, true)) at = {(*spot)(3, 0), (*spot)(3, 1), (*spot)(3, 2)};
-    const int grade = row->grade[std::size_t(sys->difficulty)];
+    const int grade = row->grade[std::size_t(story_difficulty(sys->difficulty))];
     constexpr int table_id = 3; // weapon
     const std::string model = "g_000weapon";
     for (const auto& player : sys->players) {
@@ -817,10 +822,12 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
     if (auto* db = engine.get<DatabaseManager>()) {
         ram.enemy_name = db->text("enemy", ram.enemy_record, "MODEL");
         ram.enemy_max_hp = db->number("enemy", ram.enemy_record, "HPMAX").value_or(1);
+        if (const auto* sys = engine.get<GameSystem>(); sys && is_ultimate(sys->difficulty) && port_enemy(ram.enemy_name))
+            ram.enemy_max_hp = enemy_value(ram.enemy_max_hp, enemy_factors(sys->difficulty, engine.stage_name()).hp);
     }
     // Randomizer: whether this wave's enemies are swapped (and, one
     // family per wave, which one).
-    if (engine.cheats().enemy_shuffle()) {
+    if (engine.enemy_run().enemies()) {
         if (!shuffle_ready_) {
             prepare_shuffle(engine);
         } else if (!shuffle_lists_) {
@@ -832,8 +839,8 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
         }
         ram.shuffled = shuffle_generator(engine, ram);
         ram.wave_model.clear();
-        if (ram.shuffled && engine.cheats().randomizer.enemies() == 2) {
-            const auto seed = randomizer::sub_seed(engine.cheats().randomizer.seed, "enemies");
+        if (ram.shuffled && engine.enemy_run().enemies() == 2) {
+            const auto seed = randomizer::sub_seed(engine.enemy_run().seed, "enemies");
             const std::string name = engine.stage_name() + "/" + std::string(ram.data.str(2)) + "/wave";
             ram.wave_model = pool_[std::size_t(randomizer::draw(seed, name, std::uint64_t(ram.clears)) % pool_.size())];
         }
@@ -858,6 +865,11 @@ void GeneraterManager::update(Engine& engine) {
                 for (int slot = 0; slot < 4; ++slot) live_players += models->player(slot) ? 1 : 0;
             if (live_players == 0) continue;
             start_work(engine, ram, live_players);
+            if (engine.timed_run().active() && ram.enemy_name == "g_box") {
+                ram.started = ram.work = false;
+                ram.done = true;
+                continue;
+            }
         }
         if (ram.freeze || ram.system_freeze) {
             refresh(engine, ram);

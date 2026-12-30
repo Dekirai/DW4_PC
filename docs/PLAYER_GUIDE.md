@@ -39,6 +39,7 @@ in [Android](#android-ayn-thor)); every later release installs over it.
 - [The Appraisal Keeper: weapon fusion and loot boxes](#the-appraisal-keeper-weapon-fusion-and-loot-boxes)
 - [The X-Data shop: raising values](#the-x-data-shop-raising-values)
 - [Saves](#saves)
+- [Ultimate difficulty](#ultimate-difficulty)
 - [Randomizer, rebalancing and cheats](#randomizer-rebalancing-and-cheats)
 - [Results after a boss](#results-after-a-boss)
 - [Achievements](#achievements)
@@ -81,7 +82,7 @@ translation) replaces a `game.tsv` of your own there: copy yours elsewhere
 first. When the online server needs a newer version, the game says *Update
 required*.
 
-**Kuzuhamon Maid Mode's model** is included in the Windows and Android
+**Kuzuhamon MM's model** is included in the Windows and Android
 programs built locally for release. If a release instead lists
 `kuzuhamon.dw4form` among its *Assets*, the Windows game downloads that file
 once and keeps it beside `DW4_PC.exe`. If updates are off, download it from
@@ -263,7 +264,7 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 117 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
+| **Achievements** | The 125 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
 | **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
@@ -370,7 +371,7 @@ settings.ini):
   at the Appraisal Keeper, for a weapon upgrade and for what a loot box held.
   *Weapon* (the default) shows the weapon alone,
   *In hand* shows your Digimon with it (a weapon its form cannot hold still
-  appears alone, and so do the weapons of Kuzuhamon Maid Mode), *Off* shows no
+  appears alone, and so do the weapons of Kuzuhamon MM), *Off* shows no
   panel. On a Core, a Board, a chip or an empty
   socket the panel is empty, and on an unidentified weapon too: what it is you
   see once it is appraised. It is only this PC's picture and changes nothing in
@@ -805,12 +806,14 @@ to wrap to the first row. The same applies when scrolling up.
 
 ## Camera
 
-For one local player, F3 cycles through the original view, first person and
-a camera behind the player. Open **F1 > Display > View** or **Display > Camera**
+For one local player, F3 switches between the original camera and a third-person
+view behind your Digimon. Open **F1 > Display > View** or **Display > Camera**
 on the controller to change the field of view, height, distance, sensitivity,
-vertical direction or automatic centring. Aim the camera with the right stick
-or drag with the right mouse button. Middle-click to centre it. Scenes,
-vehicles and local groups use the original view.
+or vertical direction. Look around with the right stick. When playing on
+the keyboard, move the mouse without holding a button. The pointer stays
+hidden during play. F1 releases it. The view stays where you aimed it
+until you turn it or middle-click to centre it behind your Digimon.
+Scenes, vehicles and local groups use the original view.
 
 ## Gestures
 
@@ -848,7 +851,7 @@ rookies with fists or a gun, for example): their Fight Pose is their guard.
 
 **The wheel** holds eight gestures. [Discord boosters](#discord-booster-looks)
 can use Show-off, Power Up and Big Finish online. Moderators and administrators
-can also use these three, Royal Salute and Thunder Strike. Kuzuhamon Maid Mode
+can also use these three, Royal Salute and Thunder Strike. Kuzuhamon MM
 can perform the same gestures as the other forms.
 
 - **Controller:** hold **D-pad Up**, tilt the right stick to a gesture and let
@@ -1167,8 +1170,9 @@ back.
 than one point, the game asks how many: *+1*, *+10* or the most you can pay for,
 up to 100 at once, each with its full price ("+10 for 63 X-Data"). The next
 window shows the X-Data you would have left, then the game asks once more before
-you pay. B goes back to the list and costs nothing. A value still ends at 9,999,
-HP Max and MP Max at 99,999.
+you pay. B goes back to the list and costs nothing. Strength, Defense, Wisdom,
+Spirit and Speed each reach 9,999, or 99,999 on [Ultimate](#ultimate-difficulty).
+HP Max and MP Max each reach 99,999 on every difficulty.
 
 Ability chips keep their own prices, and HP and MP are still full when you
 leave. In local co-op and on LAN the player who talks to the keeper chooses,
@@ -1219,12 +1223,12 @@ the save lives.
 More about the files: [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md).
 
 <a id="kuzuhamon-maid-mode-in-your-own-saves"></a>
-**Kuzuhamon Maid Mode in combat.** Stab is her weapon specialty.
+**Kuzuhamon MM in combat.** Stab is her weapon specialty.
 Impact takes the place of Raise from level 23 and 661 Blast skill.
 The five ranks require 661, 961, 1291, 1691 and 2191 Blast skill.
 Other forms keep their techniques.
 
-**Kuzuhamon Maid Mode in your own saves** (from 0.4.0). A character whose story
+**Kuzuhamon MM in your own saves** (from 0.4.0). A character whose story
 has finished Normal finds her at the Digi-Lab: *Digivolve*, last page. That also
 holds for a save that finished Normal in an older release, and in its Hard and
 Very Hard stories. The game says so once. She starts at level 1 with EXP, weapon
@@ -1282,6 +1286,39 @@ with a preview of its boxes, download the latest or a kept revision into the
 local save (the current file is copied to the backups folder first) or make a
 kept revision the latest again. Every overwrite is asked for first. It works
 only outside online sessions; your online character is separate from it.
+
+## Ultimate difficulty
+
+Finish **Very Hard** in your own story. A previous clear counts too. At
+**Game Start**, select that character and choose **Very Hard**. A second
+window lets you choose **Very Hard** or **Ultimate**. B takes you back to
+the first window. Randomizer characters stay on the original three difficulties.
+
+Ultimate continues the completed Very Hard story. You keep the open areas,
+can fight the bosses again and can repeat quests. A first-clear reward stays
+claimed. You can choose Very Hard again the next time you start.
+
+Enemies have 50% more HP in Death Valley and 150% more in Machine Pit.
+Their blows and spells hit harder. Most enemies give 2.5 to 3.5 times their
+Very Hard EXP. Equipment they drop gets two rolls for its bonus and keeps
+the higher one. An extra roll can raise it to yellow from level 100, orange
+from level 500 or purple at level 999.
+
+Your five main attributes can reach **99,999** each, including gear and
+buffs. Permanent boosts stay on your save when you switch back. Lower
+difficulties and level limits can temporarily reduce the values you play with.
+The limits on HP, MP, resistances, skills and X-Data stay the same.
+
+At very high values, extra points give smaller gains in combat. This starts
+above 9,999 Strength or Wisdom for damage, 6,000 Defense or Spirit for
+protection, and 5,000 Speed for dodging physical attacks. Speed still helps
+your own attacks connect. Even at maximum Speed, enemies can still hit you.
+
+Online, level 85 lets you join an Ultimate group even before you finish
+Very Hard yourself. To host one you need your own clear. Defeating Daemon
+on Ultimate earns **Beyond Very Hard**. For **Flawless Zone X**, avoid
+losing HP through all three parts of the fight. For **One Against Daemon**,
+play all three parts alone.
 
 ## Randomizer, rebalancing and cheats
 
@@ -1428,7 +1465,7 @@ with the achievements or the panel switched off, too.
 
 ## Achievements
 
-There are 117 achievements in twelve groups (story, bosses, challenges,
+There are 125 achievements in twelve groups (story, bosses, challenges,
 levels, forms, techniques, collection, equipment, quests, combat, time,
 together). The F1 menu's Achievements tab and the controller menu's
 Achievements page list them with the date of each unlock and the progress of
@@ -1439,11 +1476,11 @@ reach. They are kept in `saves/profile.dat` next to the program (a `.bak` of
 the previous file stays) and belong to this PC. Online play also counts for
 your online account (see [Online play](#online-play)).
 
-- **Online account.** Twelve entries at the end of their groups say *Online
-  account*: daily and weekly quests, friends, trades, following your party,
+- **Online account.** Fourteen entries at the end of their groups say *Online
+  account*. They cover weekly challenges, daily and weekly quests, friends, trades, following your party,
   bosses in someone else's game or in a group of four, and server events. Only
   the server can count those, so they unlock on your account and not here, and
-  the totals above the list leave them out. All other 105 can be unlocked on
+  the totals above the list leave them out. All other 111 can be unlocked on
   this PC.
 - **Hidden.** Two entries show neither their name nor their goal until you
   have them (the website keeps five late ones of the story secret too).
@@ -1452,7 +1489,7 @@ your online account (see [Online play](#online-play)).
   time.
 - **Levels.** The highest level of any form you have reached counts, whichever
   one you play (from 0.3.2).
-- **Kuzuhamon Maid Mode** (from 0.3.2) counts like every other form where a
+- **Kuzuhamon MM** (from 0.3.2) counts like every other form where a
   number of forms, a level or a skill in any form is asked: *Halfway Evolved*,
   *Strong Foundation*, the level and the weapon skill entries. The two that ask
   for all sixteen forms (*Complete Evolution*, *Form Master*) mean the sixteen
@@ -1658,7 +1695,7 @@ The home screen then has:
   triggers an earlier check. Both checks wait for a safe moment with
   menus closed. In a group this includes your teammates' menus.
 - **Your characters**: see [below](#your-characters).
-- **Kuzuhamon Maid Mode**, a form of the online game beside the 16 of the
+- **Kuzuhamon MM**, a form of the online game beside the 16 of the
   original: once your account has finished the story on Normal online, you find
   her at the Digi-Lab from your next *Play* on, with every one of your
   [characters](#your-characters). She has a level, EXP, weapon skills and
@@ -2515,7 +2552,7 @@ top of the Online page).
   ask first: the game you are playing ends when the LAN game starts, and
   progress since your last save is lost, so save in the game first. Waiting
   for players pauses your game; *Cancel* lets it go on.
-- [Kuzuhamon Maid Mode](#kuzuhamon-maid-mode-in-your-own-saves) comes along
+- [Kuzuhamon MM](#kuzuhamon-maid-mode-in-your-own-saves) comes along
   with the save that has her, for that player only.
 - *Leave the LAN game* (it asks first) ends it for your machine: your game
   goes back to the title with your own save, which holds what you saved in

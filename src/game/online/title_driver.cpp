@@ -120,7 +120,7 @@ TitleDriver::Want TitleDriver::decide(const TitleView& v) const {
             if (p.sub == 0 && p.detail == 0 && p.detail2 == 1 && !p.diff_done) {
                 if (!config_.difficulty) return {Kind::player, 0, "the difficulty dialog"};
                 if (p.diff_phase != 1 || p.diff_step != 0) return wait;
-                const int target = std::clamp(*config_.difficulty, 0, std::max(p.diff_count - 1, 0));
+                const int target = std::clamp(*config_.difficulty, p.diff_first, p.diff_first + std::max(p.diff_count - 1, 0));
                 if (p.diff_cursor < target) return press(pad_button::down);
                 if (p.diff_cursor > target) return press(pad_button::up);
                 return press(pad_button::a);

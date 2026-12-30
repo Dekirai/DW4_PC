@@ -5,6 +5,7 @@
 #include "machine_words.hpp"
 
 #include "dw4/engine/extra_forms.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/save_import.hpp"
 
 #include <algorithm>
@@ -120,6 +121,7 @@ Problem problem_of(const HttpResponse& response) {
 
 int unlocked_difficulty(const CharacterInfo& character) {
     if (!character.exists) return 0;
+    if (engine::ultimate_available((character.clears & 4) != 0, character.randomizer)) return engine::kUltimate;
     if (character.clears & 2) return 2;
     if (character.clears & 1) return 1;
     return 0;
@@ -212,6 +214,7 @@ std::optional<CharacterInfo> parse_character(const HttpResponse& response) {
     c.digimon = save::form_label(text_of(s["digimon"]));
     c.level = int_of(s["level"]);
     c.clears = int_of(s["clears"]);
+    c.randomizer = flag_of((*v)["randomizer"]) || int_of((*v)["run"]["rules"]) != 0;
     // (It describes the original record. Whoever plays the extra form is that one, at its own level: DW4F's byte 7, and its bytes 12
     // to 15, big endian; character.cpp. Before the first Play of a login the server answers for a game that has not loaded the
     // form, so without it: then "activeForm" says what Play brings.)

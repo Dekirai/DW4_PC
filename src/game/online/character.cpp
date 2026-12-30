@@ -1,4 +1,5 @@
 #include "character.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "achievement_api.hpp"
 #include "api.hpp"
@@ -169,7 +170,7 @@ HttpRequest put_request(const CharacterRecord& record, int revision, std::int64_
     std::string ctx = "{\"players\":" + std::to_string(std::clamp(context.players, 1, 10)) + ",\"randomizer\":" +
                       (context.randomizer ? "true" : "false") + ",\"cheats\":" + (context.cheats ? "true" : "false") +
                       ",\"rebalanced\":" + (context.rebalanced ? "true" : "false") + ",\"saveStateLoaded\":false,\"difficulty\":" +
-                      std::to_string(std::clamp(context.difficulty, 0, 2)) + ",\"protocol\":" + std::to_string(context.protocol) +
+                      std::to_string(std::clamp(context.difficulty, 0, engine::kMaxDifficulty)) + ",\"protocol\":" + std::to_string(context.protocol) +
                       ",\"clientVersion\":" + json::quote(context.client_version);
     if (!context.room_code.empty()) ctx += ",\"roomCode\":" + json::quote(context.room_code);
     if (context.room_players > 0) ctx += ",\"roomPlayers\":" + std::to_string(std::clamp(context.room_players, 1, 10));

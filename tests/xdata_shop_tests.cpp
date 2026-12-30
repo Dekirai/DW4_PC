@@ -365,10 +365,11 @@ void give(Rig& rig, int slot, int xdata, std::initializer_list<std::pair<int, in
 // ---------------------------------------------------------------------------
 // The windows
 // ---------------------------------------------------------------------------
+int limit_of(Rig& rig, int v) { return rig.sys().difficulty == 3 ? 99999 : kValues[std::size_t(v)].limit; }
 int most_points(Rig& rig, int v) {
     auto& p = rig.p();
     return boost_payable(kValues[std::size_t(v)].stat, boosts_of(p, v), p.xdata,
-                         std::min(kBoostsAtOnce, kValues[std::size_t(v)].limit - value_of(p, v)));
+                         std::min(kBoostsAtOnce, limit_of(rig, v) - value_of(p, v)));
 }
 
 // The port's own lines: the shop's font has no slash, semicolon or percent
@@ -389,7 +390,7 @@ void expect_help(Rig& rig, int v, const std::string& what) {
     }
     own_line(rig, help);
     rig.expect(help.rfind("Boosts: " + grouped(boosts_of(p, v)) + ".", 0) == 0, what + ": the help bar counts the boosts: " + help);
-    if (value_of(p, v) < value.limit && boost_price(value.stat, boosts_of(p, v)) < kBoostPriceMost)
+    if (value_of(p, v) < limit_of(rig, v) && boost_price(value.stat, boosts_of(p, v)) < kBoostPriceMost)
         rig.expect(help.find("every " + std::to_string(boost_step(value.stat)) + ".") != std::string::npos, what + ": the help bar's rule: " + help);
 }
 
@@ -402,7 +403,7 @@ void expect_list(Rig& rig, int cursor, const std::string& what) {
     for (int v = 0; v < 7; ++v) {
         const auto& value = kValues[std::size_t(v)];
         const int price = old ? old_price(value_of(p, v)) : boost_price(value.stat, boosts_of(p, v));
-        const std::string wanted = value_of(p, v) >= value.limit ? "----" : std::to_string(price);
+        const std::string wanted = value_of(p, v) >= limit_of(rig, v) ? "----" : std::to_string(price);
         const std::string text = rig.line("STWINFONT19", v);
         rig.expect(text == wanted, what + ": " + value.name + " costs " + wanted + ", the list says " + text);
     }
@@ -715,6 +716,16 @@ void shop(const std::filesystem::path& data) {
                                             offline[i].first + " \"" + offline[i].second + "\"");
     rig.engine->set_online(OnlineRules{});
     std::cout << "  shop: the same " << offline.size() << " texts offline and online\n";
+    auto& p = rig.p(0);
+    rig.sys().difficulty = 3;
+    give(rig, 0, 9999, {});
+    boosts_of(p, kStrength) += 99996 - value_of(p, kStrength);
+    rig.sys().recalc_player(*rig.engine, 0);
+    open_list(rig, 0, "Ultimate");
+    buy(rig, kStrength, 3, 1200);
+    rig.expect(rig.line("STWINFONT06", 40) == "99999", "five digits in the status window");
+    refused(rig, kStrength, kAtLimit, "Ultimate Strength at its limit");
+    close_shop(rig, "Ultimate");
 }
 
 // ---------------------------------------------------------------------------

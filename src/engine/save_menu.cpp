@@ -1,6 +1,7 @@
 // The save room (docs/SAVES.md): SAVECTRL, the SAVEINTF_ALL panels and the
 // memory card helpers they share with the character select.
 #include "dw4/engine/save_menu.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "menu_text.hpp"
 
 #include <algorithm>
@@ -1285,10 +1286,12 @@ bool NameSelect::update(Engine& engine, CommonModelControl& models, int player, 
 
 // ---------------------------------------------------------------------------
 // DIFFSELECT
-void DiffSelect::open(int kind, int player) {
+void DiffSelect::open(int kind, int player, bool cleared) {
     cursor_ = 0;
     player_ = player;
     kind_ = kind;
+    cleared_ = cleared;
+    returning_ = false;
     done_ = cancelled_ = false;
     phase_ = step_ = 0;
     count_ = kind == 1 ? 3 : 2;
@@ -1305,13 +1308,30 @@ bool DiffSelect::update(Engine& engine, CommonModelControl& models, MessageWindo
             models.open_at(engine, player_, window, "SQ_OPEN", position, true);
             step_ = 1;
         } else if (models.sequences_done()) {
-            text_order_show(engine, choices);
+            if (kind_ == 2) {
+                text_set_literal(engine, "CHRSELFONT02", player_, 0, "Very Hard");
+                text_set_literal(engine, "CHRSELFONT02", player_, 1, "Ultimate");
+            } else {
+                text_order_show(engine, choices);
+            }
             message.show((player_ << 16) | 0x404); // Select Difficulty
             phase_ = 1;
-            step_ = 0;
+            step_ = returning_ ? 1 : 0;
         }
     } else if (phase_ == 1) {
-        if (step_ == 1) {
+        if (returning_) {
+            // Return to the row that opened the second window. Let its
+            // original two movement sequences finish before accepting input.
+            if (models.sequences_done()) {
+                if (cursor_ < 2) {
+                    ++cursor_;
+                    models.set(engine, player_, window, cursor_ == 2 ? "SQ_LINEDW02" : "SQ_LINEDW01", true);
+                } else {
+                    returning_ = false;
+                    step_ = 0;
+                }
+            }
+        } else if (step_ == 1) {
             if (models.sequences_done()) step_ = 0;
         } else if (in.up) {
             if (--cursor_ >= 0) {
@@ -1342,7 +1362,17 @@ bool DiffSelect::update(Engine& engine, CommonModelControl& models, MessageWindo
             models.close(engine, player_, window, cancelled_ ? "SQ_CANCEL" : kPicks[std::clamp(cursor_, 0, 2)], true);
             step_ = 1;
         } else if (models.closes_done()) {
-            done_ = true;
+            // A called save's randomizer bond is known only after the load
+            // step. Check again at confirmation if F1 changed the bond.
+            const bool allowed = ultimate_available(cleared_, engine.cheats().randomizer.active() || engine.creation_run().active());
+            if (kind_ == 1 && !cancelled_ && cursor_ == 2 && allowed) {
+                open(2, player_, true);
+            } else if (kind_ == 2 && (cancelled_ || !allowed)) {
+                open(1, player_, true);
+                returning_ = true;
+            } else {
+                done_ = true;
+            }
         }
     }
     return done_;

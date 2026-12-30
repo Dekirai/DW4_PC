@@ -436,7 +436,8 @@ Answer would_open(Engine& engine, int slot) {
 void leave(Engine& engine, int slot, int choice) {
     const auto part = part_of(engine.stage_name());
     const auto* place = place_of(choice);
-    if (!part || (!place && choice < kFigure)) return;
+    const bool challenge = choice >= timed::kFirstChoice && choice <= timed::kFirstChoice + 8;
+    if (!part || (!challenge && !place && choice < kFigure)) return;
     // (What closed the window may lead away already: the Gate Disk, a move
     // the server ordered.)
     if (under_way(engine) || engine.online_shared()) return;
@@ -448,6 +449,10 @@ void leave(Engine& engine, int slot, int choice) {
     // (Either way's records switch the pads off, but the first of them runs in
     // the next step, and the players come after the windows in this one: START
     // pressed right now would open the status window over the trip.)
+    if (challenge) {
+        engine.timed_choice(choice);
+        return;
+    }
     if (place && place->part != *part) {
         engine.set_pad_input_enabled(false);
         engine.lobby_depart(part_stage(place->part), choice);

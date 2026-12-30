@@ -1,0 +1,65 @@
+#include "session.hpp"
+
+namespace dw4::game::online {
+namespace t = dw4::engine::timed;
+namespace w = wire;
+
+void Session::on_run_state(const w::RunState& m) {
+    const t::Rules rules{t::Kind(m.kind), m.course, m.difficulty, m.cap, m.players,
+                         m.id, m.week, m.seed, m.enemies};
+    if (!m.text.empty()) chat_system(m.text, now_, m.state != 0);
+    if (m.state == 1) chat_system("D-pad Down in the lobby, then Challenges to answer.", now_, true);
+    if (m.state == 3) {
+        if (timed_id_ == m.id && engine_.timed_run()) return;
+        // GO is an order in our private lobby. It must not move a character
+        // in a shared instance or one already on the way out.
+        if (!hub_ || mode_ != Mode::solo || !rules.valid() || !engine_.timed_start(rules)) {
+            send(w::Type::run_op, w::encode(w::RunOp{5, m.kind, m.id}));
+            chat_system("Challenge could not start. Return to the lobby and try again.", now_, true);
+            return;
+        }
+        timed_id_ = m.id;
+        timed_index_ = timed_phase_ = 0;
+        departure_plan_ = 0;
+        chosen_join_ = chosen_travel_ = false;
+    }
+    // A finish/cancellation notice is informational. Only DISSOLVE can
+    // release the local story, after the final save and slot remap.
+    engine_.timed_notice(rules, m.state);
+}
+
+void Session::timed_after_step(std::uint32_t executed) {
+    const auto* r = engine_.timed_run();
+    if (!r) {
+        if (hub_ && mode_ == Mode::solo) {
+            timed_id_ = 0;
+            const auto pick = engine_.timed_choice();
+            if (pick.action) send(w::Type::run_op, w::encode(w::RunOp{pick.action, std::uint8_t(pick.kind), pick.id}));
+        }
+        return;
+    }
+    if (hub_ || !timed_id_ || r->rules.id != timed_id_) return;
+    if (slot_ >= 0 && slot_ < 4 && r->leave[std::size_t(slot_)] == t::kLeave)
+        send(w::Type::run_op, w::encode(w::RunOp{5, std::uint8_t(r->rules.kind), timed_id_}));
+
+    // This is the committed frontier, before the next BARRIER. A predicted
+    // kill or a load-state replay must never generate a mark.
+    if (timed_index_ != r->index) {
+        timed_index_ = r->index;
+        timed_phase_ = 0;
+    }
+    auto phase = t::Mark::none;
+    if (r->invalid) phase = t::Mark::invalid;
+    else if (r->phase == t::Phase::returning && !r->cleared) phase = t::Mark::failed;
+    else if (r->phase == t::Phase::won) phase = t::Mark::won;
+    else if (r->finals() && r->phase == t::Phase::fight) phase = t::Mark::control;
+    if (std::uint8_t(phase) <= timed_phase_) return;
+    timed_phase_ = std::uint8_t(phase);
+    // The Shrine may request a stage change in the very step that sets the
+    // goal. Report its context before both the mark and park(), which would
+    // otherwise suppress the ordinary end-of-step STATE.
+    if (phase == t::Mark::won && r->rules.kind == t::Kind::weekly) report_state(now_, true);
+    send(w::Type::run_mark, w::encode(w::RunMark{timed_id_, inst_, visit_, executed, r->index,
+                                                 timed_phase_, r->falls, engine_.net_fingerprint()}));
+}
+} // namespace dw4::game::online

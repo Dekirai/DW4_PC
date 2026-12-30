@@ -1,0 +1,25 @@
+# Timed challenges
+
+## Playing a challenge
+
+In the Home Server lobby press D-pad Down for Fast Travel. Turn to **Challenges** with Left or Right. The details below the list explain unavailable entries. A Randomizer character cannot enter.
+
+* **Boss Rush** runs The Finals. Fight Apokarimon, MaloMyotismon, Lucemon and Daemon in order. All three of Daemon's forms count towards his split.
+* **All bosses** runs All Story Bosses. This adds nine dungeon battles in story order. The group starts at the entrance to each boss fight.
+* **Weekly** uses the online server's choice of dungeon, difficulty, level limit and seed. The weekly event has its own quest items and objective. Finish the dungeon's objective to end the attempt. In Forbidden Shrine and Captive Dungeon, even a single fall ends the run. In other courses a team can continue while one player survives.
+
+For Boss Rush, clear Normal once first. Your current difficulty sets the level limit. It is 26 on Normal, 55 on Hard and 90 on Very Hard. Ultimate is unavailable. The cap applies to everybody including the leader. A lower-level character stays at their own level. Each arena starts with full HP and MP. After a fight you have eight seconds to change weapons. The clock pauses during the entrance and after a victory. Opening a menu does not stop the clock.
+
+Offline and LAN players start Boss Rush together. On LAN, player one opens Fast Travel. Online, choose the solo or party row. A party leader sends an invitation and can start early. In the lobby, a member opens Challenges to accept or decline. Wait for the relay to approve the group before departure. Once the group has left, nobody else can join. At a staircase all surviving members must agree to change floors.
+
+Hold D-pad Down for two seconds outside menus to leave. Locally, player one controls the return. Online, the relay decides which players go home. After returning, the summary shows elapsed time, falls and personal best on this device. The relay determines the online result.
+
+Characters keep earned EXP and skill gains. Disks used in the run stay spent. Challenge loot, event bonuses, ordinary quest completion and story progression are disabled. Defeats in the weekly dungeons still count towards enemy and boss totals. On courses that allow revivals, a teammate can target the fallen player's temporary capsule with Raise. A fall costs no Bits or EXP. The character's own story, dungeon counters, quest items, gate and dropped capsules return with them to the lobby.
+
+## Implementation and checks
+
+* The deterministic course state lives in `engine::timed::State`. The stage's own scripts handle each introduction. A dungeon boss starts through the floor's own trigger, and the final EXP callback for the required enemy ends the fight. All three Mecha Rogue 04 enemies must fall. Weekly dungeons finish through their own goal flags.
+* The private return values travel with an offline save state. Online they stay on the local engine link outside other players' checkpoints. They are restored on DISSOLVE after slot remapping. The character save path uses these private values during the run, including at a barrier. Lobby offers and menu requests are local.
+* The session emits marks from confirmed steps. The weekly goal's STATE goes first even on an immediate exit. See [the protocol](TIMED_RUNS_WIRE.md) for course order, weekly contexts and messages.
+* Run `dw4_timed_run_tests` without arguments for the rules and archive checks. Pass the extracted game root for stage and save checks. The integration cases drive real loads with private test characters. The solo long course uses synthetic hit locations with the ordinary damage scripts. The four-player test injects defeat callbacks. Weekly cases request floor changes, supply the Shrine offering and timer, and drive the boss scripts or final mat. These checks cover the goal and return paths. They do not measure difficulty or verify an unassisted playthrough.
+* `dw4_online_session_tests` exercises the client with an in-process relay. `dw4_online_wire_tests` checks the message fixtures. Include a separate end-to-end pass with two real accounts against an isolated server before release. On each account compare pre-run quest flags, inventory, dropped capsules and difficulty with the returned character after a finish, early exit and reconnect.

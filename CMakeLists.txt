@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.58.1 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.59.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.5.1")
+set(DW4_PC_RELEASE "0.6.0")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -70,7 +70,7 @@ target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_le
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 # The comfort update (0.3.2): the lobby fast travel with its window, and what
 # an item asks of a player (read only, for the picture).
-target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
+target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/timed_run.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
   src/engine/equipment_needs.cpp
   src/engine/text_fixes.cpp)
 # The play rules (0.4.0, Cheats::play_rules): the new fights, the game's
@@ -143,7 +143,8 @@ add_library(dw4_online STATIC
   src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/pad_stream.cpp src/game/online/wire.cpp
   src/game/online/pacing.cpp src/game/online/frontier.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/characters_api.cpp src/game/online/character_texts.cpp src/game/online/transport.cpp
-  src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
+  src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/session_timed.cpp
+  src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
   src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
   src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp src/game/online/chat.cpp src/game/online/chat_ui.cpp src/game/online/chat_page.cpp src/game/online/session_chat.cpp src/game/online/session_party.cpp src/game/online/session_follow.cpp
   src/game/online/session_gestures.cpp
@@ -932,7 +933,7 @@ if(DW4_BUILD_APP)
   # game's lines, the arrows to team mates, the travel window's players.
   target_sources(dw4_game PRIVATE src/game/hud_zones.cpp src/game/stat_art.cpp src/game/hud_panel_items.cpp
     src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/stat_icons.cpp src/game/item_needs.cpp
-    src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp)
+    src/game/team_arrows.cpp src/game/team_arrows_draw.cpp src/game/travel_players.cpp src/game/timed_hud.cpp)
   # The comfort of 0.4.0: values in lists and at icons, the controllers' own
   # buttons in the game's windows.
   target_sources(dw4_game PRIVATE src/game/hud_item_values.cpp src/game/hud_status_time.cpp src/game/hud_technique.cpp src/game/window_pads.cpp)
@@ -1016,6 +1017,11 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
+    foreach(mode ultimate timed_run)
+      add_executable(dw4_${mode}_tests tests/${mode}_tests.cpp)
+      target_link_libraries(dw4_${mode}_tests PRIVATE dw4_engine)
+      add_test(NAME ${mode} COMMAND dw4_${mode}_tests "${DW4_TEST_DATA}")
+    endforeach()
     # The lobby fast travel (0.3.2): its numbers; with DW4_TEST_DATA every
     # place in every story state, the arrivals, the button and the window by
     # pad, save states and couch co-op (one test per section: "places" and

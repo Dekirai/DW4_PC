@@ -1,5 +1,6 @@
 // Save state files: the stage snapshot (StageSnapshot) as bytes.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/state_archive.hpp"
@@ -221,12 +222,6 @@ void serialize(StateArchive& a, Cheats& v) {
     // 49 (0.4.0): the play rules; an older state was played with the original's.
     if (a.at_least(49)) a.io(v.play_rules);
     else if (a.reading()) v.play_rules = 0;
-    if (a.at_least(50)) {
-        // Space for a future timed run. No allocation from an unknown length.
-        std::uint32_t length = 0;
-        a.io(length);
-        if (length) throw std::runtime_error(kNewerState);
-    }
 }
 
 void serialize(StateArchive& a, OnlineRules& v) {
@@ -318,6 +313,60 @@ void serialize(StateArchive& a, PersonalSession& v) {
     a.io(v.gate_stage_no);
     a.io(v.flags);
 }
+// Reuse version 50's reserved block, keeping every ordinary snapshot and tick
+// byte identical. The older reader already rejects a non-empty extension.
+void timed::archive(StateArchive& a, State& run) {
+    if (!a.at_least(50)) {
+        if (!a.reading() && run.phase != Phase::idle) throw std::runtime_error(kNewerState);
+        if (a.reading()) run = {};
+        return;
+    }
+    const auto fields = [](StateArchive& s, State& r) {
+        std::uint8_t version = 1;
+        s.io(version);
+        if (version != 1) throw std::runtime_error(kNewerState);
+        auto& k = r.rules;
+        s.io(k.kind); s.io(k.course); s.io(k.difficulty); s.io(k.cap); s.io(k.players);
+        s.io(k.id); s.io(k.week); s.io(k.seed); s.io(k.enemies);
+        s.io(r.phase); s.io(r.index); s.io(r.won); s.io(r.fallen);
+        s.io(r.falls); s.io(r.wait); s.io(r.ticks); s.io(r.leave);
+        s.io(r.invalid); s.io(r.cleared); s.io(r.placed); s.io(r.defeats);
+        if (!k.valid() || r.phase <= Phase::idle || r.phase > Phase::summary ||
+            r.index >= k.visits() || r.won > k.visits() || r.defeats > 3 ||
+            (k.kind == Kind::weekly && (r.index != 0 || r.won > 1)) ||
+            (r.phase == Phase::rest && (!r.finals() || r.won >= k.visits())) ||
+            (r.phase == Phase::fight && r.won != r.index))
+            throw std::runtime_error("invalid challenge state");
+        if (!k.id && r.active()) {
+            auto& h = s.reading() ? r.home.emplace() : r.home.value();
+            s.io(h.flags); s.io(h.counters); s.io(h.folder);
+            s.io(h.capsules); s.io(h.personal); s.io(h.gate);
+            s.io(h.point); s.io(h.difficulty);
+            if (h.difficulty != k.difficulty) throw std::runtime_error("invalid challenge home");
+        }
+    };
+    std::vector<std::uint8_t> bytes;
+    if (!a.reading() && run.phase != Phase::idle) {
+        StateArchive out(bytes);
+        out.canonical_floats(true);
+        fields(out, run);
+    }
+    auto length = std::uint32_t(bytes.size());
+    a.io(length);
+    if (length > 65536) throw std::runtime_error(kNewerState);
+    if (a.reading()) bytes.resize(length);
+    for (auto& b : bytes) a.io(b);
+    if (a.reading()) {
+        State incoming;
+        if (length) {
+            StateArchive in{std::span<const std::uint8_t>(bytes)};
+            fields(in, incoming);
+            if (!in.at_end()) throw std::runtime_error(kNewerState);
+        }
+        run = std::move(incoming);
+    }
+}
+
 void serialize(StateArchive& a, DungeonState& v) {
     a.io(v.number);
     a.io(v.flags);
@@ -359,7 +408,7 @@ void serialize_system(StateArchive& a, GameSystem& v, bool extra, bool online) {
     a.io(v.bit_chips);
     for (auto& slot : v.players) serialize_slot(a, slot, online);
     a.io(v.difficulty);
-    if (a.reading() && v.difficulty > 2) throw std::runtime_error(kNewerState);
+    if (a.reading() && (v.difficulty < 0 || v.difficulty > kMaxDifficulty)) throw std::runtime_error(kNewerState);
     a.io(v.difficulty_max);
     a.io(v.camera_mode);
     a.io(v.light_mode);
@@ -414,6 +463,7 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     a.io(s.counters);
     a.io(s.pad_input_enabled);
     a.io(s.cheats);
+    timed::archive(a, s.timed_run);
     OriginalPads::States pads = s.pads.states();
     a.io(pads);
     if (a.reading()) s.pads.restore(pads);
@@ -430,6 +480,8 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     if (has_system) {
         system = a.reading() ? std::make_shared<GameSystem>() : std::make_shared<GameSystem>(*static_cast<const GameSystem*>(s.system.get()));
         serialize_system(a, *system, s.extra_forms_enabled, !a.reading() && s.online.enabled);
+        if (a.reading() && is_ultimate(system->difficulty) && s.cheats.randomizer.active())
+            throw std::runtime_error("invalid randomizer in Ultimate save state");
         if (a.reading()) s.system = system;
     }
     SoundManager::serialize_persistent(a, s.sound, form == SnapshotForm::canonical);
@@ -458,6 +510,8 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
     else s.classic_xdata = true;
     if (version >= 46) serialize_permissions(a, s.online);
     else s.online.equip_any = s.online.kuzuhamon = 0;
+    if (s.timed_run.active() && (s.online.enabled != bool(s.timed_run.rules.id) ||
+        !s.timed_run.rules.accepts(s.stage))) throw std::runtime_error("invalid challenge snapshot");
     if (s.online.enabled) {
         const auto& run = s.cheats.randomizer;
         if (a.reading() && version >= 50 && randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none)

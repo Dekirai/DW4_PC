@@ -57,7 +57,7 @@ struct Box {
     std::string digimon;          // the current form's model (p_agumon)
     int form = -1;                // 0 to 15
     int level = 0;
-    int extra_level = 0;          // it plays Kuzuhamon Maid Mode now, at this level (the fields above stay the regular record's); 0: it does not
+    int extra_level = 0;          // it plays Kuzuhamon MM now, at this level (the fields above stay the regular record's); 0: it does not
     int clears = 0;               // bit 0 Normal, 1 Hard, 2 Very Hard
     std::int64_t play_seconds = 0;
     int revision = 0;

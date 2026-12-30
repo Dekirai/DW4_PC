@@ -33,6 +33,9 @@ struct LatencyWindow {
     void add(const LatencyWindow& other);
     void add_present(double seconds);
     double exec_avg() const { return samples ? exec_sum / double(samples) : 0; }
+    // The relay needs pads ahead of their deadline. Local prediction can display
+    // those pads much earlier. Until the first sample, rate the known buffer.
+    int input_ticks(int buffer) const;
     double present_avg() const { return presented ? present_sum / double(presented) : 0; }
     double steps_avg() const { return samples ? steps_sum / double(samples) : 0; }
     double drop_rate() const { return samples ? double(dropped) / double(samples) : 0; }
@@ -81,6 +84,7 @@ public:
     const LatencyWindow& delayed_total() const { return delayed_total_; }
     const LatencyWindow& recent() const { return recent_view_; }
     void roll_recent(double now, double span = 3.0);
+    void clear_recent() { buckets_.clear(); recent_view_ = {}; }
 
 private:
     struct Sample {

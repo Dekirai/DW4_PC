@@ -91,8 +91,8 @@ void camera_setting() {
     const auto bad = Settings::parse(dw4::IniFile::parse("[camera]\nview=invalid\nfov=-999\ndistance=712\nheight=999\nstick=0\nmouse=999\n"));
     check(bad.camera.view == CameraView::original && bad.camera.fov == 40 && bad.camera.distance == 600 &&
           bad.camera.height == 125 && bad.camera.stick == 20 && bad.camera.mouse == 250, "clamp an edited camera section");
-    for (auto mode : {CameraView::first_person, CameraView::follow}) {
-        const CameraSettings wanted{mode, 81, 390, 95, 140, 80, true, false};
+    for (auto mode : {CameraView::original, CameraView::follow}) {
+        const CameraSettings wanted{mode, 81, 390, 95, 140, 80, true};
         same("camera", [wanted](ops::Target t) { ops::set_camera(t, wanted); }, [wanted](Settings& s) { s.camera = wanted; });
         Settings s;
         s.camera = wanted;

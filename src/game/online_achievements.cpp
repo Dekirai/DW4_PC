@@ -1,6 +1,7 @@
 #include "online_achievements.hpp"
 
 #include "achievement_view.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -134,6 +135,8 @@ void OnlineAchievements::submit_unlocks(double now) {
         }
         auto context = report_context();
         context.randomizer = it->randomizer;
+        // A retry can happen back in a lobby with a different difficulty.
+        if (it->code.starts_with("ultimate_")) context.difficulty = engine::kUltimate;
         const auto id = queue_->submit(api::unlock_request(it->code, context, it->evidence, it->character));
         unlocks_in_flight_[id] = std::move(*it);
         it = pending_.erase(it);
@@ -156,13 +159,17 @@ void OnlineAchievements::send_stats(double) {
     stats_sending_ = counters();
     kinds_sending_ = lexicon_report(tracker_.profile()); // (never alone: the server takes no empty batch)
     old_in_flight_ = false;
-    stats_in_flight_ = queue_->submit(api::stats_request(deltas, report_context(), lexicon_report_json(kinds_sending_), config_.character));
+    auto context = report_context();
+    if (deltas.contains("ultimate_bosses")) context.difficulty = engine::kUltimate;
+    stats_in_flight_ = queue_->submit(api::stats_request(deltas, context, lexicon_report_json(kinds_sending_), config_.character));
 }
 
 void OnlineAchievements::send_old_stats(double now) {
     if (stats_in_flight_ || old_stats_.empty() || old_stats_.front().not_before > now) return;
     old_in_flight_ = true;
-    stats_in_flight_ = queue_->submit(api::stats_request(old_stats_.front().deltas, report_context(), {}, old_stats_.front().character));
+    auto context = report_context();
+    if (old_stats_.front().deltas.contains("ultimate_bosses")) context.difficulty = engine::kUltimate;
+    stats_in_flight_ = queue_->submit(api::stats_request(old_stats_.front().deltas, context, {}, old_stats_.front().character));
 }
 
 void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& response, double now) {

@@ -142,7 +142,7 @@ void readers() {
     check(lexicon_apply(book, step) == std::vector<int>{2, 5}, "two kinds met");
     check(lexicon_apply(book, step).empty() && lexicon_entry(book, 2).kills == 2 && !book.stats.contains("kills"), "met once");
     const auto entry = lexicon_entry(book, 2);
-    check(entry.found() && entry.first == 100 && entry.places == std::array<std::uint64_t, 3>{2, 0, 0} && entry.met_places() == 2, "an entry");
+    check(entry.found() && entry.first == 100 && entry.places == std::array<std::uint64_t, 4>{2, 0, 0, 0} && entry.met_places() == 2, "an entry");
     book.record("lex.first.01", 50);
     book.record("lex.kills.01", 1);
     book.record("lex.before", 12300);
@@ -238,7 +238,7 @@ void places_met() {
     run.play({}, {4});
     auto entry = run.at(4);
     check(run.met == std::vector<int>{4} && entry.first == kNow && entry.kills == 0, "a look finds a kind");
-    check(entry.places == std::array<std::uint64_t, 3>{0, 0, std::uint64_t(1) << 5}, "its place on Very Hard");
+    check(entry.places == std::array<std::uint64_t, 4>{0, 0, std::uint64_t(1) << 5, 0}, "its place on Very Hard");
     check(run.play({}, {4}).empty() && run.play({}, {4, 5}).size() == 2, "once a visit, not with every look");
     run.enter("dng101b2");
     check(!run.play({}, {4}).empty() && run.met.empty() && run.at(4).first == kNow, "met before: the first date stays");
@@ -261,6 +261,10 @@ void places_met() {
     run.enter("dng204b1");
     run.play({}, {13});
     check(run.at(13).found() && run.at(13).met_places() == 0, "another difficulty: no place");
+    run.step.difficulty = 3;
+    run.enter("dng101b1");
+    run.play({}, {4});
+    check(run.at(4).places[3] == (std::uint64_t(1) << 5), "Ultimate remembers its own places");
 }
 
 void wins() {
@@ -432,6 +436,12 @@ void report(const std::string& file) {
     check(next.size() == 1 && next.contains(2) && next.at(2).kills == 4 && next.at(2).places[0] == 0 && next.at(2).first == 0, "only what is new");
     lexicon_confirm(book, next);
     check(lexicon_report(book).empty() && lexicon_report_json(lexicon_report(book)).empty(), "nothing left to say");
+    AchievementProfile ultimate;
+    ultimate.record("lex.at.34.u", 34359738368LL);
+    auto extra = lexicon_report(ultimate);
+    check(lexicon_report_json(extra) == R"({"34":{"u":34359738368}})", "an Ultimate sighting alone is reportable");
+    lexicon_confirm(ultimate, extra);
+    check(lexicon_report(ultimate).empty() && ultimate.stat("sent.lex.at.34.u") == 34359738368LL, "confirmed Ultimate sighting");
     // The two that are won at their defeat: one win a batch, the rest with the next ones.
     for (const int kind : {15, 33}) {
         AchievementProfile met;
@@ -447,7 +457,8 @@ void report(const std::string& file) {
     for (const auto& kind : lexicon_kinds()) { // the longest body a batch can have
         for (const auto stat : {LexiconStat::kills, LexiconStat::crowned, LexiconStat::wins, LexiconStat::fell, LexiconStat::first})
             book.record(lexicon_key(stat, kind.id), 1'999'999'999);
-        for (const auto stat : {LexiconStat::at_normal, LexiconStat::at_hard, LexiconStat::at_very_hard}) book.record(lexicon_key(stat, kind.id), kind.places);
+        for (const auto stat : {LexiconStat::at_normal, LexiconStat::at_hard, LexiconStat::at_very_hard, LexiconStat::at_ultimate})
+            book.record(lexicon_key(stat, kind.id), kind.places);
     }
     check(lexicon_report_json(lexicon_report(book)).size() < 16 * 1024, "a whole book fits a request many times");
 }

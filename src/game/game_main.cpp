@@ -72,6 +72,7 @@
 #include "exit_answer.hpp"
 #include "pad_helper.hpp"
 #include "travel_players.hpp"
+#include "timed_hud.hpp"
 #include "app_paths.hpp"
 #include "online/lobby.hpp"
 #include "online/title_driver.hpp"
@@ -99,6 +100,7 @@
 
 #include "dw4/engine/enemy_watch.hpp"
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/security_hole.hpp"
 #include "dw4/engine/managers.hpp"
@@ -1817,7 +1819,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     };
     apply_test_online(engine);
     // DW4_DIFFICULTY=n: the difficulty a test run plays (0 normal, 1 hard, 2
-    // very hard). The character select writes GAMERAM DIFFICULTY before the
+    // very hard, 3 ultimate). Character select writes GAMERAM DIFFICULTY before the
     // first stage (80368050 at 0x803687D4, then TITLE2 GAMESTART), so the first
     // stage's boot.lua (generatorN/H/V.igb), start.lua (GBOX-E/H/V), NPC
     // scripts and drop lists (802FCC44) all see it; a test character from
@@ -1825,7 +1827,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     if (const char* level = std::getenv("DW4_DIFFICULTY"))
         if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
             DW4_ENGINE_WRITE(engine);
-            sys->difficulty = std::clamp(std::atoi(level), 0, 2);
+            sys->difficulty = std::clamp(std::atoi(level), 0, dw4::engine::kMaxDifficulty);
         }
     if (options.stage_given)
         if (auto* sys = engine.get<dw4::engine::GameSystem>()) {
@@ -2899,6 +2901,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconTexts lexicon_texts;
         dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
+        bool timed_assisted = false;
         dw4::game::RunTotalsLink run_totals; // (online: every member's own row of the result)
         // DW4_TEST_BEST_TIMES=1 in a development build's test run: a scripted
         // walk with cheats may set a best time.
@@ -3095,6 +3098,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // one). Read only: nothing of it reaches the engine.
         auto observe_counts = [&](const dw4::game::AchievementStep& step, const std::vector<dw4::engine::PortEvent>& events) {
             if (engine.replay() || (online && !online->session().own_step())) return;
+            const bool state_loaded = state_loaded_stage && *state_loaded_stage == dw4::game::SerialMark{step.stage_serial, step.stage_undone};
+            if (!engine.timed_run().active() && !engine.timed_run().summary()) timed_assisted = false;
+            else timed_assisted |= state_loaded || last_gate != dw4::game::AchievementGate::open;
+            if (dw4::game::record_timed_result(engine, achievements.profile(), timed_assisted)) {
+                achievements.touch();
+                save_profile();
+            }
+            if (engine.timed_run().finals()) return;
             dw4::game::LexiconStep facts;
             facts.stage = step.stage;
             facts.visit = step.stage_serial;
@@ -3102,7 +3113,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             facts.live = step.live;
             for (std::size_t slot = 0; slot < facts.local.size(); ++slot) facts.local[slot] = step.players[slot].joined && step.players[slot].local;
             facts.gate = last_gate;
-            facts.mixed_enemies = engine.cheats().enemy_shuffle();
+            facts.mixed_enemies = engine.enemy_run().enemies() != 0;
             facts.now_unix = unix_now();
             const auto seen = lexicon_sight.look(engine, view.slots, step.live, step.stage_serial);
             const auto changes = lexicon_counter.observe(facts, events, seen);
@@ -3123,7 +3134,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (options.smoke_frames) std::printf("[%d] toast Lexicon: %s\n", frame, name.c_str());
                 toasts.push_back({"Lexicon", name, std::chrono::steady_clock::now() + std::chrono::seconds(4)});
             }
-            const bool state_loaded = state_loaded_stage && *state_loaded_stage == dw4::game::SerialMark{step.stage_serial, step.stage_undone};
+            if (engine.timed_run().active()) return;
             auto run = dw4::game::run_step(engine, step, online ? &online->session() : nullptr, state_loaded);
             run.assisted = last_gate != dw4::game::AchievementGate::open && !best_times_test;
             run.randomizer = randomized();
@@ -3253,7 +3264,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     toasts.push_back({notice->title, notice->text,
                                       std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::StoryNotices::kSeconds)});
                 };
-                tell(story_notices.observe(dw4::game::story_step(engine, stage_key().serial, ready)));
+                const bool owner = !online || !online->session().in_instance() || online->session().is_host();
+                tell(story_notices.observe(dw4::game::story_step(engine, stage_key().serial, ready, owner)));
                 tell(switch_notices.observe(dw4::game::switch_step(engine, stage_key().serial, ready, [&](int slot) { return view.slots(slot); })));
             }
             // The weapon window (hud_weapon_window.hpp): an own player's switch.
@@ -3276,8 +3288,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const bool online_on = online_achievements && online && !engine.replay() && (local_on || !options.smoke_frames);
             if (!local_on && !online_on && !counts_on) return;
             last_gate = achievement_gate();
-            const auto step = achievement_step();
+            auto step = achievement_step();
             if (counts_on) observe_counts(step, events);
+            if (!online && counts_on) dw4::game::observe_finals(step, engine.timed_run(), timed_assisted);
             const auto unlocked = local_on ? achievements.observe(step, events, last_gate, randomized(), unix_now())
                                            : decltype(achievements.observe(step, events, last_gate, randomized(), unix_now())){};
             // The online account (SEAMLESS.md 11): only the member's own live
@@ -3971,6 +3984,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // (The classic menu shows these buttons by the same two questions.)
         f1.randomizer_can_unbind = [&] { return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_bound->active(); };
         f1.randomizer_can_bind = [&] {
+            if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && dw4::engine::is_ultimate(sys->difficulty)) return false;
             return !offline_blocked() && randomizer_unique != 0 && randomizer_bound && randomizer_settings().active() &&
                    !(*randomizer_bound == randomizer_settings());
         };
@@ -3986,6 +4000,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         };
         f1.randomizer_bind = [&] {
             if (offline_blocked()) return;
+            if (const auto* sys = engine.get<dw4::engine::GameSystem>(); sys && dw4::engine::is_ultimate(sys->difficulty)) return;
             const auto choice = randomizer_settings();
             if (!save_bond(choice)) return;
             randomizer_bound = choice;
@@ -4167,7 +4182,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto& recent = session.stats().recent();
             const auto& delayed = session.stats().delayed_total();
             const bool playing = session.mode() == dw4::game::online::Mode::sealed;
-            const auto quality = dw4::game::online::link_quality(playing ? session.delay() : 0, link.network_rtt_ms(), recent.drop_rate(),
+            const auto quality = dw4::game::online::link_quality(playing ? recent.input_ticks(session.delay()) : 0, link.network_rtt_ms(), recent.drop_rate(),
                                                                  session.overlay(steady_seconds()).waiting_for_server);
             const auto tone = quality == dw4::game::online::LinkQuality::good   ? dw4::game::InfoTone::ok
                               : quality == dw4::game::online::LinkQuality::fair ? dw4::game::InfoTone::warn
@@ -4183,12 +4198,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             else
                 std::snprintf(text, sizeof text, "Ping: not measured yet");
             lines.push_back({link.rtt_ms >= 0 ? dw4::game::InfoTone::normal : dw4::game::InfoTone::dim, text});
-            if (playing)
-                std::snprintf(text, sizeof text, "Input delay: %d ticks (%.0f ms). With others in your stage every input waits this long.", session.delay(),
-                              session.delay() * dw4::engine::kFieldSeconds * 1000.0);
-            else
-                std::snprintf(text, sizeof text, "Input delay: none (you play this stage on your own)");
-            lines.push_back({dw4::game::InfoTone::normal, text});
+            lines.push_back({dw4::game::InfoTone::normal, session.delay_details()});
             if (recent.samples) {
                 std::snprintf(text, sizeof text, "Your inputs, last seconds: %.0f ms until they run (max %.0f); %.1f %% came too late for the server.",
                               recent.exec_avg() * 1000.0, recent.exec_max * 1000.0, recent.drop_rate() * 100.0);
@@ -4435,7 +4445,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         state_message = std::string("Camera: ") + dw4::game::kCameraViews[next];
                         message_until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
                     }
-                    if (event.type == SDL_EVENT_MOUSE_MOTION && (event.motion.state & SDL_BUTTON_RMASK))
+                    if (event.type == SDL_EVENT_MOUSE_MOTION && view.wheel_mouse && view.window &&
+                        event.motion.windowID == SDL_GetWindowID(view.window) && event.motion.which != SDL_TOUCH_MOUSEID &&
+                        SDL_GetWindowRelativeMouseMode(view.window))
                         follow.mouse(event.motion.xrel, event.motion.yrel);
                     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE) follow.center();
                 }
@@ -4578,7 +4590,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (A scripted test run reads no device here, but the menu script's pad.)
                 const bool devices = !options.smoke_frames || menu_script.active();
                 auto wheel_input = devices ? dw4::game::read_gesture_wheel_input(view, gesture_now, gesture_steps) : dw4::game::GestureWheelInput{};
-                // A camera drag must not preselect a gesture on opening.
+                // Free look must not preselect a gesture on opening.
                 if (!gesture_wheel.mouse()) wheel_input.mouse_x = wheel_input.mouse_y = 0.f;
                 wheel_input.now = gesture_now;
                 wheel_input.tick = gesture_steps;
@@ -4598,19 +4610,26 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     wheel_free = wheel_free && stepping && !online->leave_prompt && !session.prompt() && !session.holding_press() &&
                                  !session.boss_choice() && !session.follow_prompt();
                 }
-                bool own_stands = false;
+                bool own_stands = false, camera_control = false;
                 for (int pad = 0; wheel_free && pad < 4; ++pad) {
                     const int slot = gesture_slot(pad);
                     if (slot < 0) continue;
                     const auto standing = dw4::game::gesture_standing(engine, slot);
                     wheel_input.allowed[std::size_t(pad)] = dw4::game::gesture_wheel_allowed(standing);
-                    if (pad == 0) own_stands = wheel_input.allowed[0] && standing.sequence == "SQ_WAIT";
+                    if (pad == 0) {
+                        own_stands = wheel_input.allowed[0] && standing.sequence == "SQ_WAIT";
+                        camera_control = standing.control && standing.present && standing.alive && !standing.panel;
+                    }
                 }
                 gesture_wheel.update(wheel_input); // (every pass: it closes when nobody may have it open)
                 gesture_wheel.filter(live);
-                const bool dragging = wheel_free && !view.unfocused && !gesture_wheel.open() && follow.active() &&
-                                      (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_RMASK);
-                dw4::game::hold_gesture_mouse(view, gesture_wheel.mouse() || dragging);
+                // Use the last real device, independent of the selected button art.
+                // The wheel and camera share SDL's relative mode. A menu, chat or
+                // loss of focus releases it without accepting desktop motion.
+                const bool look = camera_control && !view.unfocused && !gesture_wheel.open() && !view.results.open() &&
+                                  settings.camera.view == dw4::game::CameraView::follow && follow.active() &&
+                                  view.pads.player_family(0) == dw4::game::PadFamily::keyboard;
+                dw4::game::hold_gesture_mouse(view, gesture_wheel.mouse() || look);
                 if (menu_script.active() && gesture_wheel_logged != gesture_wheel.open()) {
                     gesture_wheel_logged = gesture_wheel.open();
                     dw4::game::menu_log("[" + std::to_string(frame) + "] gesture wheel " + (gesture_wheel_logged ? "opens" : "closes") + ", player " +
@@ -6917,6 +6936,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // Overhead name tags over the picture, under the menus, and
                 // the arrows to team mates clear of every overlay.
                 dw4::game::draw_tags(view, scene);
+                dw4::game::draw_timed_hud(engine, own_slot(), achievements.profile());
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open());
                 view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
                 // (Not beside an online question in the middle of the screen.)
@@ -7364,7 +7384,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             const auto& recent = session.stats().recent();
                             const auto& delayed = session.stats().delayed_total();
                             const bool playing = session.mode() == dw4::game::online::Mode::sealed;
-                            const auto quality = dw4::game::online::link_quality(playing ? session.delay() : 0, net.network_rtt_ms(), recent.drop_rate(),
+                            const auto quality = dw4::game::online::link_quality(playing ? recent.input_ticks(session.delay()) : 0, net.network_rtt_ms(), recent.drop_rate(),
                                                                                  session.overlay(steady_seconds()).waiting_for_server);
                             ImGui::SeparatorText("Connection");
                             const ImVec4 colour = quality == dw4::game::online::LinkQuality::good   ? ImVec4(0.45f, 0.9f, 0.45f, 1)
@@ -7385,11 +7405,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 ImGui::TextWrapped("Ping (network round trip to the server): %.0f ms (TCP estimate)", net.rtt_ms);
                             else
                                 dim("Ping: not measured yet");
-                            if (playing)
-                                ImGui::TextWrapped("Input delay: %d ticks (%.0f ms). With others in your stage every input waits this long.",
-                                                   session.delay(), session.delay() * dw4::engine::kFieldSeconds * 1000.0);
-                            else
-                                ImGui::TextWrapped("Input delay: none (you play this stage on your own)");
+                            ImGui::TextWrapped("%s", session.delay_details().c_str());
                             if (recent.samples)
                                 ImGui::TextWrapped("Your inputs, last seconds: %.0f ms until they run (max %.0f); %.1f %% came too late for the server.",
                                                    recent.exec_avg() * 1000.0, recent.exec_max * 1000.0, recent.drop_rate() * 100.0);
@@ -7910,8 +7926,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const auto& net = session.net();
                     const bool playing = session.mode() == dw4::game::online::Mode::sealed;
                     const auto overlay_now = session.overlay(steady_seconds());
-                    const auto quality = dw4::game::online::link_quality(playing ? session.delay() : 0, net.network_rtt_ms(),
-                                                                         session.stats().recent().drop_rate(),
+                    const auto& recent = session.stats().recent();
+                    const auto quality = dw4::game::online::link_quality(playing ? recent.input_ticks(session.delay()) : 0, net.network_rtt_ms(),
+                                                                         recent.drop_rate(),
                                                                          overlay_now.waiting_for_server || overlay_now.connection_lost);
                     const ImVec4 colour = quality == dw4::game::online::LinkQuality::good   ? ImVec4(0.45f, 0.9f, 0.45f, 1)
                                           : quality == dw4::game::online::LinkQuality::fair ? ImVec4(1.0f, 0.85f, 0.3f, 1)
@@ -7919,9 +7936,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const ImVec2 display = ImGui::GetIO().DisplaySize;
                     // (The network's round trip: the relay's less the wait for this game's next pass.)
                     std::string text = net.rtt_ms >= 0 ? "Ping " + std::to_string(int(net.network_rtt_ms() + 0.5)) + " ms" : std::string("Ping -");
-                    if (playing)
-                        text += "  Delay " + std::to_string(session.delay()) + " (" +
-                                std::to_string(int(session.delay() * dw4::engine::kFieldSeconds * 1000.0 + 0.5)) + " ms)";
+                    if (playing) {
+                        text += recent.samples ? "  Input " + std::to_string(int(recent.exec_avg() * 1000.0 + 0.5)) + " ms" : "  Input -";
+                        if (session.rollback_active())
+                            text += "  RB " + std::to_string(session.prediction_ticks()) + "/" + std::to_string(session.delay());
+                    }
                     // (Lower left, or upper left while the HUD shows the Next LV or
                     // Own LV lines: the first panel's stands there; under a state notice
                     // as tall as it is drawn, and below the quest timer's and
@@ -8621,7 +8640,7 @@ void print_help() {
                  "                               log in as NAME (remembered, or DW4_ONLINE_PASSWORD) and play box BOX (1-4)\n"
                  "  --online-camera 0|1, --online-light 0|1\n"
                  "                               the camera mode and light mode the session uses\n"
-                 "  --online-difficulty 0|1|2    the Game Start's difficulty (development builds; others ignore it)\n"
+                 "  --online-difficulty 0|1|2|3  the Game Start's difficulty (development builds; others ignore it)\n"
                  "  --online-calibrate STEPS [--online-calibrate-stage NAME]\n"
                  "                               print this PC's replay rate (default stage stag0102) and exit\n"
 #ifdef DW4_ONLINE_DEV
@@ -8784,7 +8803,7 @@ int main(int argc, char** argv) {
             else if (arg == "--online-difficulty") {
                 // (Development builds only, W12's test runs: it answers the
                 // Game Start's difficulty dialog. A release build ignores it.)
-                const int difficulty = std::clamp(std::stoi(next()), 0, 2);
+                const int difficulty = std::clamp(std::stoi(next()), 0, dw4::engine::kMaxDifficulty);
 #ifdef DW4_ONLINE_DEV
                 options.online.difficulty = difficulty;
 #else

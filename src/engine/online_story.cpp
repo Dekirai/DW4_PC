@@ -1,5 +1,6 @@
 // The room story of seamless online co-op (docs/SEAMLESS.md 8; online_story.hpp).
 #include "dw4/engine/online_story.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include <algorithm>
 #include <bitset>
@@ -66,10 +67,10 @@ void put_u16(std::vector<std::uint8_t>& out, std::uint32_t v) {
 } // namespace
 
 std::span<const std::int32_t> phase_flags() { return tables::kPhase; }
-std::span<const std::int32_t> phase_copies(int difficulty) { return tables::kPhaseCopies.at(std::size_t(difficulty)); }
+std::span<const std::int32_t> phase_copies(int difficulty) { return tables::kPhaseCopies.at(std::size_t(story_difficulty(difficulty))); }
 std::span<const WorkingGroup> working_groups() { return tables::kWorking; }
 std::span<const std::int32_t> persistent_flags() { return tables::kPersistent; }
-std::int32_t key_copy(int difficulty) { return tables::kKeyCopies.at(std::size_t(difficulty)); }
+std::int32_t key_copy(int difficulty) { return tables::kKeyCopies.at(std::size_t(story_difficulty(difficulty))); }
 std::span<const std::int32_t> additive_counters() { return tables::kCounters; }
 bool is_phase_flag(std::int32_t flag) { return flag_in(sets().phase, flag); }
 bool is_persistent(std::int32_t flag) { return flag_in(sets().persistent, flag); }
@@ -108,6 +109,7 @@ void set_phase(RoomStory& story, int index) {
 } // namespace
 
 void derive_copies(RoomStory& story, int difficulty) {
+    difficulty = story_difficulty(difficulty);
     if (difficulty < 0 || difficulty >= kDifficulties) return;
     const auto d = std::size_t(difficulty);
     for (std::size_t i = 0; i < tables::kPhase.size(); ++i)
@@ -147,6 +149,7 @@ bool played_training(const RoomStory& story) {
 }
 
 void rebase(RoomStory& story, int difficulty) {
+    difficulty = story_difficulty(difficulty);
     if (difficulty < 0 || difficulty >= kDifficulties) return;
     // (Read before the rebase: the stored working set and every difficulty's copies.)
     const bool trained = played_training(story);

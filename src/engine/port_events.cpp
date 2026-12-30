@@ -83,7 +83,7 @@ const char* port_event_name(PortEvent::Kind kind) {
 bool port_enemy(std::string_view model) { return (model.starts_with("e_") || model.starts_with("f_")) && model != "f_bit"; }
 
 void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after) {
-    if (!engine.port_events_enabled()) return;
+    if (!engine.port_events_enabled() || engine.timed_run().finals()) return;
     // A dungeon boss's death script sets its flags only on the run that ends
     // the fight: not while the group of a multi-part boss still stands
     // (dng308b3 ded_e_mecha4.lua counts g_bossRest down first) and not when
@@ -92,6 +92,9 @@ void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after)
         engine.port_event({PortEvent::Kind::boss_defeated, -1, difficulty(engine), 0, scripts.back()});
         scripts.back().clear();
     }
+    // Weekly dungeons count ordinary defeats. Their quest flags are
+    // temporary, so none may grant a story or board-quest achievement.
+    if (engine.timed_run().active()) return;
     if (before != after) engine.port_event({PortEvent::Kind::story_flag, -1, flag, after, {}});
     if (after != 0)
         for (const auto& [boss_flag, key] : kBossFlags)
@@ -110,7 +113,8 @@ void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after)
         engine.port_event({PortEvent::Kind::quest_done, -1, flag - 383, difficulty(engine), {}});
     if (flag >= 447 && flag <= 452) {
         const int quest = (flag - 447) % 2 == 0 ? 7 : 8;
-        engine.port_event({PortEvent::Kind::quest_done, -1, quest, (flag - 447) / 2, {}});
+        const int mode = flag >= 451 && difficulty(engine) == 3 ? 3 : (flag - 447) / 2;
+        engine.port_event({PortEvent::Kind::quest_done, -1, quest, mode, {}});
     }
 }
 

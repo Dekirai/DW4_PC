@@ -66,6 +66,10 @@ public:
     std::uint64_t load_serial() const override;
     std::vector<std::uint8_t> snapshot_bytes(bool canonical) const override;
     std::uint64_t net_fingerprint() override;
+    const engine::timed::State* timed_run() const override;
+    engine::timed::Lobby timed_choice() override;
+    void timed_notice(const engine::timed::Rules&, std::uint8_t) override;
+    bool timed_start(const engine::timed::Rules&) override;
     bool state_safe() const override;
     bool load_ended() const override;
     std::vector<std::uint8_t> save_tick_state(bool canonical) override;
@@ -202,6 +206,7 @@ private:
         void restore(engine::Engine& engine) const;
     };
     std::optional<Board> own_board_;
+    std::optional<engine::timed::Home> timed_home_;
     std::optional<engine::DungeonState> own_dungeon_; // a guest's own last dungeon, until it is home again (SEAMLESS.md 3.7)
     bool replay_ = false;
     bool engine_moved_ = false; // take_engine_moved

@@ -679,12 +679,12 @@ GestureWheelInput read_gesture_wheel_input(HostView& view, double now, std::uint
 void hold_gesture_mouse(HostView& view, bool on) {
     // (A test run never touches this machine's mouse. Without the focus SDL
     // lets go of the pointer by itself.)
-    on = on && view.window && !view.test_run;
+    on = on && view.window && !view.test_run && (SDL_GetWindowFlags(view.window) & SDL_WINDOW_INPUT_FOCUS);
     if (on == view.wheel_mouse.has_value()) return;
     if (on) {
         std::array<float, 2> at{};
         SDL_GetGlobalMouseState(&at[0], &at[1]);
-        SDL_SetWindowRelativeMouseMode(view.window, true);
+        if (!SDL_SetWindowRelativeMouseMode(view.window, true)) return;
         SDL_GetRelativeMouseState(nullptr, nullptr); // (no jump into the window)
         view.wheel_mouse = at;
         return;
@@ -868,7 +868,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         picture.view.previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
-    picture.at_eye = overrides && overrides->camera && view.settings.camera.view == CameraView::first_person;
+    picture.at_eye = overrides && overrides->camera && !overrides->hidden.empty();
     view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
     dev_hide(view.dev, picture.items, picture.shadow);
@@ -1711,7 +1711,7 @@ void settings_map_section(HostView& view) {
 std::string missing_model_text(const HostView& view) {
 #ifdef _WIN32
     if (view.extra_forms && !view.extra_forms->loaded())
-        return std::string(kKuzuhamonFile.name) + ", the model of Kuzuhamon Maid Mode, is not here: she looks like Agumon. The check for updates "
+        return std::string(kKuzuhamonFile.name) + ", the model of Kuzuhamon MM, is not here: she looks like Agumon. The check for updates "
                "downloads it, or put the file from the release page beside DW4_PC.exe.";
 #else
     (void)view;
@@ -1841,14 +1841,12 @@ void settings_display_section(HostView& view, bool network) {
         if (settings_choice("View (F3)", mode, kCameraViews, int(std::size(kCameraViews)))) cfg.view = CameraView(mode);
         settings_help("For one local player, including LAN and online. F3 switches views unless already assigned.");
         if (cfg.view != CameraView::original) {
-            ImGui::TextWrapped("Use the right stick or drag with the right mouse button. Middle-click to center.");
+            ImGui::TextWrapped("Look with the right stick or move the mouse. Middle-click to center. F1 releases the pointer.");
             for (const auto& slider : kCameraSliders) {
-                if (slider.value == &CameraSettings::distance && cfg.view != CameraView::follow) continue;
                 settings_slider(slider.label, cfg.*slider.value, slider.low, slider.high,
                                 slider.value == &CameraSettings::fov ? "%d deg" : "%d%%");
             }
             settings_toggle("Invert vertical look", cfg.invert_y);
-            settings_toggle("Center when idle", cfg.auto_center);
             if (ImGui::Button("Reset camera adjustments")) {
                 cfg = {};
                 cfg.view = CameraView(mode);

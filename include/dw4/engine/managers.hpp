@@ -68,6 +68,7 @@ ItemDevice roll_item_device(int table, int record, int level);
 // the placeholder records stay as rolled. One draw where a colour is on offer,
 // one more for the value of a hit; one for the Mods, one more for their number.
 void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
+void add_ultimate_bonus(const Engine& engine, ItemDevice& device);
 // The same for the extra weapon of a boss (BonusRates::boss, boss_reward.hpp),
 // right after its own roll. Its colour is certain: the highest one in reach
 // that is not above rates.boss. Here a colour out of reach does step down, and
@@ -2751,12 +2752,7 @@ public:
     // Common BKCHIPSTAGE / BKCHIPPOS / BKCHIPDATA / BKCHIPNAME: the bit capsule
     // each player leaves when defeated (stage and position, set when it is
     // generated) with the bits and EXP lost and the species that lost them.
-    struct BitChip {
-        std::string stage; // "" none
-        Vec3f position{};
-        int bits{}, exp{};
-        std::string digimon;
-    };
+    using BitChip = BitCapsule;
     std::array<BitChip, 4> bit_chips{};
     // BKCHIPBITEXP (80377F70): a defeated player's bits and a fifth of the
     // EXP of its last level go into its capsule.
@@ -2822,7 +2818,7 @@ public:
     // SPD at its BASE_LEVEL with its BASE_UPCNT.
     std::array<int, 7> form_stats(Engine& engine, int slot, int species) const;
     // The same for any shinka row at `level` with `upcnt`.
-    static std::array<int, 7> grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& upcnt);
+    static std::array<int, 7> grown_stats(const Engine& engine, int species, int level, const std::array<int, 11>& upcnt);
     // WEAPONEQUIPSTRONG (8036E3B8): only the strongest usable weapon stays socketed.
     void equip_strongest_weapon(Engine& engine, int slot);
     // RECALCPLAYER (8036FDE8): status from level, UPCNT, buffs and equipment,

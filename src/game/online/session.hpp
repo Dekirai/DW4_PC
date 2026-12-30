@@ -313,6 +313,8 @@ public:
     void rollback_reuse();
     void rollback_failed();
     CostCap& rollback_cost() { return frontier_.cost(); }
+    int prediction_ticks() const;
+    std::string delay_details() const;
     // Count the picture before the host restores for the next pass.
     void rollback_end_pass(double elapsed, double frame_ms, double work_ms, double diagnostic_ms = 0);
     void rollback_restored() { frontier_.restored(); }
@@ -792,6 +794,10 @@ private:
     // Protocol 62 (session_gestures.cpp).
     void on_gesture_of(const wire::GestureOf& m);
     void on_run_totals_of(wire::RunTotalsOf m);
+    void on_run_state(const wire::RunState& m);
+    void timed_after_step(std::uint32_t executed);
+    std::uint32_t timed_id_{};
+    std::uint8_t timed_index_{}, timed_phase_{};
     void tell_gesture(GestureOp op, int id, std::uint32_t tick);
     void gestures_after_resume();
     void gestures_new_engine();

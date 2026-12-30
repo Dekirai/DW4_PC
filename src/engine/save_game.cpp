@@ -106,11 +106,12 @@ save::Record GameSystem::make_record(Engine& engine, int slot) {
     copy_indices(r.main_pocket, p.main_pocket);
     r.sub_slot = p.sub_slot.empty() ? -1 : p.sub_slot[0];
     const bool host = slot == 0;
-    for (const auto& [flag, value] : host ? engine.flags() : p.base_flags)
+    const auto& home = engine.timed_run().home;
+    for (const auto& [flag, value] : host ? (home ? home->flags : engine.flags()) : p.base_flags)
         if (flag >= 0 && flag < int(r.flags.size())) r.flags[std::size_t(flag)] = value;
-    for (const auto& [index, value] : host ? flag_folder : p.base_flag_folder)
+    for (const auto& [index, value] : host ? (home ? home->folder : flag_folder) : p.base_flag_folder)
         if (index >= 0 && index < int(r.flag_folder.size())) r.flag_folder[std::size_t(index)] = value;
-    for (const auto& [index, value] : host ? engine.counters() : p.base_counters)
+    for (const auto& [index, value] : host ? (home ? home->counters : engine.counters()) : p.base_counters)
         if (index >= 0 && index < int(r.counters.size())) r.counters[std::size_t(index)] = value;
     for (const auto& [species, used] : p.base_isuse)
         if (species >= 0 && species < int(r.base_isuse.size())) r.base_isuse[std::size_t(species)] = used;

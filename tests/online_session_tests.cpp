@@ -91,6 +91,75 @@ std::function<std::uint32_t(const fake::Client&)> press_in(std::map<std::string,
     };
 }
 
+void challenge_session(bool weekly, std::uint8_t course) {
+    namespace t = dw4::engine::timed;
+    World world;
+    auto& hub = world.hub;
+    auto& a = world.add("kim", 1, [](SessionConfig& config) {
+        config.protocol = 65;
+        config.plan_new_instance = true;
+    });
+    a.input = press_in({{"stagis10", 30}}, fake::kExitButton);
+    check(world.run_until(8, [&] { return a.engine.stage() == "stagml11" && a.session->mode() == Mode::solo; }), "challenge lobby");
+    const auto kind = std::uint8_t(weekly ? 2 : 1);
+    const auto week = weekly ? 20270104u : 0u;
+    const auto key = weekly ? week : course == 2 ? 2u : 0u;
+    auto& menu = a.engine.challenge_menu;
+    auto& run = a.engine.challenge;
+    const auto notice = [&](std::uint8_t state) {
+        w::Writer out;
+        out.u8(state); out.u8(kind); out.u32(state ? 42u : 0u); out.u32(week);
+        out.u8(course); out.u8(0); out.u8(26); out.u32(123); out.u32(0);
+        out.u8(1); out.u32(0); out.str8("Go");
+        hub.send(1, w::Type::run_state, out.out, world.now);
+    };
+    if (weekly) {
+        notice(0);
+        world.run(0.25);
+        check(menu.weekly.week == week && menu.weekly.course == course, "weekly offer in the private lobby");
+    }
+    menu.action = 1;
+    menu.kind = t::Kind(kind);
+    menu.id = key;
+    world.run(0.3);
+    check(hub.challenge_ops.size() == 1 && hub.challenge_ops[0] == w::encode(w::RunOp{1, kind, key}) &&
+          !run.active() && a.engine.stage() == "stagml11", "one request, no departure before GO");
+    notice(3);
+    check(world.run_until(8, [&] { return run.active() && a.engine.stage() == run.rules.first() && a.session->mode() == Mode::solo; }),
+          "GO leads directly to a regular barrier");
+    const auto context = weekly && course < 7 ? std::uint64_t(2u * course) : 0ull;
+    const auto& door = hub.barriers.back().second;
+    check(door.stage == run.rules.first() && door.context == context && !door.plan, "clean challenge route without a join plan");
+    const auto before = hub.stories;
+    a.engine.story.flags[19] = 1;
+    run.phase = t::Phase::fight;
+    notice(3); // delivery repeated after the stage transition
+    world.run(0.75);
+    check(hub.challenge_ops.size() == 1 && hub.challenge_marks.size() == (weekly ? 0u : 1u), "one control mark for each boss only");
+    const auto tick = a.session->tick();
+    const auto inst = a.session->inst();
+    const auto visit = a.session->visit();
+    a.engine.context = context ? context + 1 : 0;
+    run.phase = t::Phase::won;
+    run.won = 1;
+    run.cleared = weekly;
+    if (weekly) a.engine.home_at_ = a.engine.frame_ + 1; // Shrine goal and departure together
+    const auto order = hub.challenge_order.size();
+    world.run(0.5);
+    check(hub.challenge_marks.size() == (weekly ? 1u : 2u), "one victory mark");
+    w::Reader r{hub.challenge_marks.back()};
+    check(r.u32() == 42 && r.u32() == inst && r.u32() == visit && r.u32() == tick &&
+          r.u8() == 0 && r.u8() == 2, "victory identifies this exact committed step");
+    if (weekly) {
+        check(hub.challenge_order.size() >= order + 3 && hub.challenge_order[order] == w::Type::state &&
+              hub.challenge_order[order + 1] == w::Type::run_mark && hub.challenge_order[order + 2] == w::Type::barrier,
+              "goal STATE and mark before the barrier on the exit tick");
+        check(hub.states.back().second.tick == tick && hub.states.back().second.context == (context ? context + 1 : 0),
+              "goal STATE is sent even for the side dungeons with context zero");
+    }
+    check(hub.stories == before && !hub.room_story.flags[19], "challenge story never reaches the room");
+}
+
 // Round I1b's integration (W7e): SNAPSHOT_ASK for the current visit uploads the
 // engine's load snapshot again (the relay's named uploader dropped before its
 // upload); an ask for another visit uploads nothing.
@@ -7196,6 +7265,11 @@ int main(int argc, char** argv) {
         std::cout << "travel JOIN: the spawn and the hold\n";
         travel_join_hold();
         snapshot_ask();
+        std::cout << "challenge sessions\n";
+        challenge_session(false, 1);
+        challenge_session(false, 2);
+        challenge_session(true, 3);
+        challenge_session(true, 8);
         presence_tracks();
         presence2_tracks();
         presence2_session();

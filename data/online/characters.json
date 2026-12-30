@@ -1,6 +1,6 @@
 {
   "format": "dw4-online-characters/1",
-  "about": "The up to four online characters of an account (protocol 64): the bodies the server sends and takes, tested on both sides. Everything here is made up. <record> stands for the 3316 bytes in base64, <extra> for the 100 bytes of the extra form. The right to the extra form is the account's, her progress is each character's own.",
+  "about": "The up to four online characters of an account (protocol 65): the bodies the server sends and takes, tested on both sides. Everything here is made up. <record> stands for the 3316 bytes in base64, <extra> for the 100 bytes of the extra form. The right to the extra form is the account's, her progress is each character's own.",
   "kinds": ["normal", "light", "full"],
   "states": ["empty", "taken", "living"],
   "requests": {
@@ -17,8 +17,8 @@
       "body": {
         "character": 9000000001, "record": "<record>", "playSeconds": 120,
         "context": {
-          "players": 1, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 0, "protocol": 64,
-          "clientVersion": "0.58.0"
+          "players": 1, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 0, "protocol": 65,
+          "clientVersion": "0.59.0"
         },
         "staffOps": []
       }
@@ -28,8 +28,8 @@
       "body": {
         "character": 9000000001, "record": "<record>", "extraForm": "<extra>", "playSeconds": 130,
         "context": {
-          "players": 2, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 1, "protocol": 64,
-          "clientVersion": "0.58.0"
+          "players": 2, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 1, "protocol": 65,
+          "clientVersion": "0.59.0"
         },
         "staffOps": [41, 42],
         "baseDigest": "abababababababababababababababababababababababababababababababab",
@@ -38,11 +38,11 @@
     },
     "enter": {
       "method": "POST", "path": "/world/enter",
-      "body": { "box": 2, "character": 9000000001, "protocol": 64, "dataHash": 18446744073709551615, "clientVersion": "0.58.0" }
+      "body": { "box": 2, "character": 9000000001, "protocol": 65, "dataHash": 18446744073709551615, "clientVersion": "0.59.0" }
     },
     "ticket": {
       "method": "POST", "path": "/world/ticket",
-      "body": { "box": 2, "character": 9000000001, "protocol": 64, "dataHash": 18446744073709551615, "clientVersion": "0.58.0" }
+      "body": { "box": 2, "character": 9000000001, "protocol": 65, "dataHash": 18446744073709551615, "clientVersion": "0.59.0" }
     }
   },
   "answers": {

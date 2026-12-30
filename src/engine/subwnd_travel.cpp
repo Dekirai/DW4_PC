@@ -51,11 +51,66 @@ struct TravelWindow : Window {
     std::vector<Line> rows; // the page as drawn
     std::string message;
 
-    int pages(Engine& engine) const { return int(travel::kParts) + (travel_players_page(engine) ? 1 : 0); }
-    bool players() const { return page >= int(travel::kParts); }
+    int pages(Engine& engine) const { return int(travel::kParts) + 1 + (travel_players_page(engine) ? 1 : 0); }
+    bool challenges() const { return page == known - 1; }
+    bool players() const { return page >= int(travel::kParts) && !challenges(); }
+
+    std::vector<Line> challenges_list(Engine& engine) const {
+        std::vector<Line> list;
+        const auto* sys = engine.get<GameSystem>();
+        const auto& l = engine.timed_lobby();
+        const bool regular = !engine.cheats().randomizer.active();
+        const bool allowed = sys && regular && engine.flag_on(406) && sys->difficulty >= 0 && sys->difficulty < 3;
+        const auto add = [&](std::string name, bool on, int row) {
+            list.push_back({std::move(name), on, on ? timed::kFirstChoice + row : -1});
+        };
+        if (engine.online().enabled && l.notice == 1) {
+            add("Accept invitation", regular, 4);
+            add("Decline", true, 5);
+        } else if (engine.online().enabled && l.notice == 2) {
+            add("Start now", true, 6);
+        }
+        add(engine.online().enabled ? "Boss Rush solo" : "Boss Rush", allowed, 0);
+        if (engine.online().enabled) add("Boss Rush party", allowed, 1);
+        add(engine.online().enabled ? "All bosses solo" : "All bosses", allowed, 7);
+        if (engine.online().enabled) {
+            add("All bosses party", allowed, 8);
+            const auto& w = l.weekly;
+            const bool available = regular && w.week && w.cap && w.difficulty < 3 &&
+                (!w.difficulty || engine.flag_on(405 + w.difficulty));
+            add("Weekly solo", available, 2);
+            add("Weekly party", available, 3);
+        }
+        return list;
+    }
+
+    std::string rules(Engine& engine) const {
+        if (rows.empty() || line < 0 || line >= int(rows.size())) return {};
+        const auto& row = rows[std::size_t(line)];
+        const auto& l = engine.timed_lobby();
+        const auto* sys = engine.get<GameSystem>();
+        if (row.choice == timed::kFirstChoice + 5) return "Stay in the lobby.";
+        if (engine.cheats().randomizer.active()) return "Not with Randomizer.";
+        if (row.choice >= timed::kFirstChoice + 4 && row.choice <= timed::kFirstChoice + 6)
+            return std::string(timed::title(l.offer.kind, l.offer.course)) + "\nLevel " + std::to_string(l.offer.cap) + " at most.";
+        if (row.text.starts_with("Weekly")) {
+            const auto& w = l.weekly;
+            if (!w.week || !w.cap || w.difficulty > 2) return "No challenge this week.";
+            const char* const difficulties[] = {"Normal", "Hard", "Very Hard"};
+            const auto name = std::string(timed::title(w.kind, w.course)) + "\n" + difficulties[w.difficulty];
+            if (!row.enabled) return name + "\nOpen this difficulty first.";
+            return name + " Lv " + std::to_string(w.cap) + " max\n" +
+                (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
+        }
+        if (!engine.flag_on(406)) return "Finish the story once first.";
+        if (!sys || !row.enabled) return "Not on Ultimate yet.";
+        return std::string(row.choice >= timed::kFirstChoice + 7 ? "13 bosses. Lv " : "The Finals. Lv ") + std::to_string(timed::caps[sys->difficulty]) +
+            " max\nEXP only. Disks are spent.\nHold Down 2 s to leave.";
+    }
 
     std::vector<Line> read(Engine& engine) const {
         std::vector<Line> out;
+        if (challenges()) return challenges_list(engine);
         if (players()) {
             for (const auto& row : travel_player_lines(engine)) out.push_back({row.text, row.enabled, -1});
         } else {
@@ -68,6 +123,7 @@ struct TravelWindow : Window {
         return out;
     }
     std::string words(Engine& engine) const {
+        if (challenges()) return rules(engine);
         if (players()) return travel_players_message(engine);
         const auto* sys = engine.get<GameSystem>();
         int joined = 0;
@@ -78,7 +134,7 @@ struct TravelWindow : Window {
         return out;
     }
     void draw(Engine& engine) {
-        textset(engine, "STWINFONT13", "font000", std::string(players() ? kPlayersTitle : travel::part_title(travel::Part(page))));
+        textset(engine, "STWINFONT13", "font000", std::string(challenges() ? "Challenges" : players() ? kPlayersTitle : travel::part_title(travel::Part(page))));
         for (std::size_t i = 0; i < kLines.size(); ++i) {
             const bool shown = i < rows.size();
             if (shown) {
@@ -107,7 +163,7 @@ struct TravelWindow : Window {
     void lines_of(Select& select) const {
         select.count = int(rows.size());
         select.enabled.clear();
-        for (const auto& row : rows) select.enabled.push_back(row.enabled || players() ? 1 : 0);
+        for (const auto& row : rows) select.enabled.push_back(row.enabled || players() || challenges() ? 1 : 0);
     }
     bool idle(Engine& engine, const Select& select) const {
         Packet p;
@@ -181,8 +237,9 @@ struct TravelWindow : Window {
         line = selection;
         bool top = false; // the cursor starts over
         if (const int count = pages(engine); count != known) { // the players' page came or went with its list
+            const bool last = challenges();
             known = count;
-            if (page >= known) {
+            if (last || page >= known) {
                 page = known - 1;
                 top = true;
             }
@@ -221,9 +278,11 @@ struct TravelWindow : Window {
                 p.strings.emplace_back("CURSOR_NG");
                 engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", p);
             }
-        } else {
-            chosen = rows[std::size_t(line)].choice;
-        }
+        } else if (challenges() && !rows[std::size_t(line)].enabled) {
+            Packet p;
+            p.strings.emplace_back("CURSOR_NG");
+            engine.messenger().send(engine, "SOUND", std::nullopt, -1, "PLAY", p);
+        } else chosen = rows[std::size_t(line)].choice;
         if (chosen >= 0) set_sub(1);
         else set_step(0);
     }

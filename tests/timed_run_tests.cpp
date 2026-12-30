@@ -1,0 +1,428 @@
+#include "comfort_rig.hpp"
+#include "dw4/engine/online_membership.hpp"
+#include "dw4/engine/state_archive.hpp"
+#include "dw4/save_data.hpp"
+
+#include <array>
+#include <stdexcept>
+
+namespace {
+using namespace comfort;
+namespace t = dw4::engine::timed;
+
+auto read(std::span<const std::uint8_t> bytes) {
+    eng::StateArchive a(bytes);
+    t::State r;
+    t::archive(a, r);
+    if (!a.at_end()) throw std::runtime_error("trailing bytes");
+    return r;
+}
+
+bool rejected(std::span<const std::uint8_t> bytes) {
+    try { (void)read(bytes); }
+    catch (const std::exception&) { return true; }
+    return false;
+}
+
+auto write(t::State r) {
+    std::vector<std::uint8_t> bytes;
+    eng::StateArchive a(bytes);
+    t::archive(a, r);
+    return bytes;
+}
+
+void rules() {
+    check(write({}) == std::vector<std::uint8_t>(4), "ordinary snapshot keeps the zero extension");
+    check(t::milliseconds(60000) == 1001000, "NTSC clock");
+    for (std::uint8_t d = 0; d < 3; ++d) {
+        const t::Rules finals{t::Kind::finals, 1, d, std::uint8_t(t::caps[d]), 4};
+        check(finals.valid() && finals.first() == "stagbs01" && finals.goal("stagbs06"), "finals order");
+        check(!finals.accepts("stagis20") && !finals.accepts("stagml11"), "neither credits nor lobby is an arena");
+        const t::Rules all{t::Kind::finals, 2, d, std::uint8_t(t::caps[d]), 4};
+        check(all.bosses() == 13 && all.visits() == 15 && all.first() == "dng101b2", "all thirteen bosses");
+        for (const auto& arena : t::story) {
+            check(all.accepts(arena.stage) && finals.accepts(arena.stage) == arena.mat.empty(), "course contains the right arenas");
+        }
+        for (int course : {1, 3, 4, 7, 8}) {
+            t::Rules w{t::Kind::weekly, std::uint8_t(course), d, 50, 2, 42, 20270104, 123456, 0};
+            const auto entrance = "dngq" + std::to_string(course) + "b1" + (course == 4 ? "ehv"[d] : 'e');
+            auto other = entrance;
+            other[6] = '2';
+            auto end = course == 3 ? entrance : other;
+            if (course == 8) end = std::string("dngq8b3") + "ehv"[d];
+            check(w.first() == entrance && w.accepts(other) && w.accepts(end) && w.goal(end), "all floors and correct goal");
+            check(w.one_life() == (course == 3 || course == 4), "one-life courses");
+            if (course >= 7) check(w.goal_flag() == (course == 7 ? 447 : 448) + 2 * d, "side dungeon goal");
+            check(!w.accepts("dngq5b1e") && !w.accepts("stag0101"), "no exit into another quest");
+            t::State r;
+            r.rules = w;
+            r.phase = t::Phase::fight;
+            r.ticks[0] = 123;
+            const auto bytes = write(r);
+            const auto restored = read(bytes);
+            check(restored.rules == w && restored.total() == 123 && !restored.home, "online clock without private values");
+        }
+    }
+    check(!t::Rules{t::Kind::finals, 1, 3, 90, 1}.valid(), "no unmeasured Ultimate cap");
+    t::State r;
+    r.phase = t::Phase::fight;
+    r.rules = {t::Kind::finals, 1, 1, 55, 1};
+    auto& h = r.home.emplace();
+    h.difficulty = 1;
+    h.capsules[0].stage = "stag0201";
+    h.flags[610] = 1;
+    h.folder[11] = 1;
+    h.counters[2] = 904;
+    r.ticks[0] = 34;
+    r.falls = 4;
+    auto bytes = write(r);
+    const auto copy = read(bytes);
+    check(copy.home && copy.home->flags == h.flags && copy.home->folder == h.folder &&
+          copy.home->counters == h.counters && copy.home->capsules[0].stage == h.capsules[0].stage &&
+          copy.ticks == r.ticks && copy.falls == 4, "offline archive keeps the original story and the attempt");
+    for (std::size_t n = 0; n < bytes.size(); ++n) check(rejected(std::span(bytes).first(n)), "truncated extension");
+    bytes[4] = 2;
+    check(rejected(bytes), "newer challenge version");
+    bytes[4] = 1;
+    bytes[7] = 255;
+    check(rejected(bytes), "bogus difficulty");
+    bytes[3] = 1;
+    check(rejected(bytes), "oversized extension");
+}
+
+template<class F> bool wait(Rig& rig, F done, int limit = 4000) {
+    for (int i = 0; i < limit; ++i) {
+        if (done()) return true;
+        rig.step();
+    }
+    return done();
+}
+
+bool fight(Rig& rig, int intermediate = 0);
+
+void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t difficulty) {
+    Rig rig(data, "timed_weekly");
+    auto& e = *rig.engine;
+    for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "enter own lobby")) return;
+    e.flags()[377] = e.flags()[385] = 1;
+    e.counters()[2] = 902;
+    rig.sys().bit_chips[0].stage = "stag0201";
+    rig.sys().bit_chips[0].bits = 4321;
+    rig.sys().flag_folder[5] = 1;
+    eng::OnlineRules online;
+    online.enabled = true;
+    online.present = 1;
+    e.set_online(online);
+    t::Home home;
+    const t::Rules rules{t::Kind::weekly, course, difficulty, 20, 1, 42, 20270104, 123456, 0};
+    if (!check(e.begin_timed_run(rules, &home), "start a weekly challenge")) return;
+    const auto context = course < 7 ? 2u * course : 0u;
+    check(e.session_context_hash() == context && home.counters[2] == 902 && home.flags[385],
+          "the relay sees only the week's quest before the first barrier");
+    if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "reach requested first barrier")) return;
+    check(e.pending_stage() == rules.first() && e.session_context_hash() == context, "first barrier has correct route and context");
+    eng::BarrierResult door;
+    door.rules = online;
+    const auto load = [&](std::string_view stage) {
+        e.set_barrier(door);
+        return wait(rig, [&] {
+            return e.stage_name() == stage && !e.pending_stage() && e.timed_run().phase == t::Phase::fight;
+        });
+    };
+    if (!check(load(rules.first()), "first floor hands back control")) return;
+    check(!e.joinable(), "late join disabled even before the boss room");
+    const auto snapshot = eng::decode_snapshot(e.snapshot_bytes(eng::SnapshotForm::raw));
+    check(!snapshot.timed_run.home && snapshot.timed_run.rules == rules && !snapshot.flags.contains(385),
+          "no private return values in shared snapshot");
+    const auto before = e.timed_run().total();
+    auto next = std::string(rules.first());
+    next[6] = '2';
+    e.request_stage(next);
+    if (!check(load(next), "second floor hands back control")) return;
+    check(e.timed_run().total() > before, "the weekly clock survives the floor change");
+    if (course == 3) {
+        check(rig.sys().flag_folder[11] == 1, "the Shrine supplies its own quest item");
+        check(rig.sys().control_item("DEVICE", "CLR", 0, "weapon", 0, 0, 0, &e) == 0,
+              "the Shrine cannot consume a player's weapon");
+        check(rig.sys().control_item("FLAG", "CLR", 0, "", 11, 0, 0, &e) != 0,
+              "the pedestal can consume its own quest item");
+        // The podium acknowledges the offering and starts the 15-minute
+        // return timer. Setting the flag without the timer is an instant loss.
+        e.counters()[0] = 900;
+        e.flags()[121] = 1;
+        e.request_stage(std::string(rules.first()));
+        if (!check(load(rules.first()), "the Shrine returns to floor one")) return;
+    }
+    if (course == 8) {
+        next = std::string("dngq8b3") + "ehv"[difficulty];
+        e.request_stage(next);
+        if (!check(load(next), "the Cursed Dungeon reaches its final floor")) return;
+    }
+    if (course == 3) {
+        rig.idle(240);
+        const auto where = e.get<eng::MatCtrlManager>()->mat_centre("matz01");
+        if (!check(where.has_value(), "Shrine exit mat")) return;
+        if (!check(rig.model() && rig.model()->node, "Shrine runner alive")) return;
+        auto& m = rig.model()->node->matrix;
+        m(3, 0) = where->x;
+        m(3, 1) = where->y;
+        m(3, 2) = where->z;
+        for (int i = 0; i < 1800 && !e.timed_run().cleared && !e.pending_stage(); ++i)
+            rig.step(i % 45 < 3 ? b::a : 0u);
+        if (!check(e.timed_run().cleared, "the Shrine exit script sets its goal flag")) return;
+    } else if (course == 8) {
+        // A separate LordKnightmon behind each door. On Hard and Very
+        // Hard the first death opens the second room, not the exit.
+        rig.idle(240);
+        for (int n = 0; n <= difficulty; ++n) {
+            std::string trigger;
+            const auto wave = "GENE-" + std::to_string(22 + n);
+            e.for_each_script([&](std::string_view name, std::string_view chunk) {
+                if (name.starts_with("matg") && chunk.find(wave) != std::string_view::npos)
+                    trigger = name.substr(0, name.find('.'));
+            });
+            const auto where = e.get<eng::MatCtrlManager>()->mat_centre(trigger);
+            const auto step = std::string(e.stage_name()) + " " + wave;
+            if (!check(where.has_value(), "LordKnightmon trigger in " + step)) return;
+            if (!check(rig.model() && rig.model()->node, "runner alive in " + step)) return;
+            auto& m = rig.model()->node->matrix;
+            m(3, 0) = where->x;
+            m(3, 1) = where->y;
+            m(3, 2) = where->z;
+            const int door_flag = n == difficulty ? 0 : n ? 250 : 208;
+            if (!check(fight(rig, door_flag), "Cursed Dungeon script completes " + step)) return;
+            if (door_flag) {
+                check(!e.timed_run().cleared, "the fight is not over at an intermediate door");
+                for (int i = 0; i < 900; ++i) rig.step(i % 45 < 3 ? b::a : 0u);
+            }
+        }
+    } else {
+        // Start the stage's own boss wave and exercise its real goal script.
+        // Crossing the dungeon on foot is outside this regression test.
+        rig.idle(240);
+        eng::Packet packet;
+        packet.strings.emplace_back(course == 1 ? "GENE-06" : course == 4 ? "GENE-11" : "GENE-22");
+        {
+            const eng::Messenger::PortOnly scope(e.messenger());
+            e.messenger().send(e, "GENERATER", std::nullopt, -1, "START", packet);
+        }
+        if (!check(fight(rig), "weekly boss sets its goal flag in " + std::string(e.stage_name()))) return;
+    }
+    check(e.session_context_hash() == (course < 7 ? context + 1 : 0) && e.timed_run().cleared, "the exact goal context stops the clock");
+    e.request_stage("stagml11");
+    door.decision = eng::Decision::dissolve;
+    e.set_barrier(door);
+    e.timed_dissolve(home);
+    if (!check(wait(rig, [&] { return e.timed_run().summary(); }), "weekly DISSOLVE")) return;
+    check(rig.sys().difficulty == home.difficulty && e.flag_on(385) && e.counter(2) == 902 &&
+          !e.flag_on(rules.goal_flag()) && rig.sys().flag_folder[5] == 1 && !rig.sys().flag_folder.contains(11) &&
+          rig.sys().bit_chips[0].bits == 4321, "return with own difficulty, quest, folder and capsule");
+}
+
+// As in boss_counts_tests, drive the ordinary hit scripts at each enemy's
+// body boxes. A clean EXP callback and the real stage departure, including
+// the end of Daemon, matter here more than a human-equivalent attack input.
+bool fight(Rig& rig, int intermediate) {
+    auto& e = *rig.engine;
+    const auto* models = e.get<eng::ModelCtrlManager>();
+    for (int step = 0; step < 30000 && e.timed_run().phase == t::Phase::fight; ++step) {
+        const auto* player = rig.model();
+        if (player && player->node && player->control_enabled && e.pad_input_enabled()) {
+            rig.player().stats.meichuritsu = rig.player().stats.tsuyosa = 100000;
+            for (const auto& ram : models->rams()) {
+                if (!ram->generated || !ram->node || ram->category != "ENEMY" || ram->hp <= 0 ||
+                    ram->muteki != 0.0f || ram->staff_spawned) continue;
+                const auto& m = ram->node->matrix;
+                const int before = ram->hp;
+                const auto hit = [&](float x, float y, float z) {
+                    eng::Packet packet;
+                    packet.ints = {10001, 0};
+                    packet.vectors = {eng::Vec3f{x - 2, y - 2, z - 2}, eng::Vec3f{x + 2, y + 2, z + 2}};
+                    packet.matrices.push_back(player->node->matrix);
+                    packet.strings.emplace_back(player->info_name);
+                    const eng::Messenger::PortOnly scope(e.messenger());
+                    e.messenger().send(e, "MODELCTRL", ram->info_name, ram->index, "CHKBULLET", packet);
+                };
+                if (!ram->hit || ram->hit->boxes.empty()) hit(m(3, 0), m(3, 1), m(3, 2));
+                else {
+                    const auto boxes = ram->hit->boxes;
+                    for (const auto& [lo, hi] : boxes) {
+                        const float x = (lo.x + hi.x) * .5f, y = (lo.y + hi.y) * .5f, z = (lo.z + hi.z) * .5f;
+                        const auto world = [&](int j) { return x * m(0, j) + y * m(1, j) + z * m(2, j) + m(3, j); };
+                        hit(world(0), world(1), world(2));
+                        if (before != ram->hp) break;
+                    }
+                }
+            }
+        }
+        rig.step(intermediate && step % 45 < 3 ? b::a : 0u);
+        if (intermediate && e.flag_on(intermediate)) return true;
+    }
+    return !intermediate && e.timed_run().phase == t::Phase::won;
+}
+
+// Check the native menu, stage loaders, control, rest and return home.
+// The long solo run drives the hit scripts. Other runs inject EXP callbacks
+// so the four-player test also checks the remaining stages on a slow host.
+void stages(const std::filesystem::path& data, int players, bool all = false) {
+    Rig rig(data, "timed_finals", players);
+    auto& e = *rig.engine;
+    for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "enter lobby")) return;
+    e.counters()[2] = 902;
+    e.flags()[377] = e.flags()[385] = 1;
+    rig.sys().flag_folder[11] = 1;
+    rig.sys().bit_chips[0].stage = "stag0101";
+    rig.sys().bit_chips[0].bits = 1234;
+    const auto before = rig.sys().make_record(e, 0);
+    if (players == 1) {
+        rig.press(b::down, 60, true);
+        if (!check(rig.window(), "native fast travel")) return;
+        for (int i = 0; i < 3; ++i) rig.press(b::right, 30);
+        if (all) rig.press(b::down, 30);
+        rig.press(b::a, 0);
+    } else e.timed_choice(t::kFirstChoice + (all ? 7 : 0));
+    for (std::size_t i = 0; i < (all ? 15u : 6u); ++i) {
+        if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "control in arena " + std::to_string(i + 1))) return;
+        const auto& r = e.timed_run();
+        const auto& arena = r.rules.arena(i);
+        check(r.index == i && e.stage_name() == arena.stage && r.rules.course == (all ? 2 : 1), "correct arena");
+        if (!arena.mat.empty()) check(r.placed, "entered the arena through its own mat");
+        check(!e.flag_on(377) && !e.flag_on(406) && rig.sys().bit_chips[0].stage.empty(), "clean fight");
+        check(rig.player().mp == rig.player().max_mp && rig.player().hp == rig.player().max_hp, "full at control");
+        const auto current = rig.sys().make_record(e, 0);
+        check(current.flags == before.flags && current.counters == before.counters && current.flag_folder == before.flag_folder,
+              "saving during the fight uses the original story");
+        const auto s = eng::decode_snapshot(e.snapshot_bytes(eng::SnapshotForm::raw));
+        if (all) std::cout << "control " << arena.stage << " P" << players
+                           << " tick=" << (e.frame() - s.frame - 1) << '\n';
+        check(s.timed_run.home && s.timed_run.index == i && s.timed_run.rules.players == players, "arena load is replayable");
+        rig.idle(5);
+        e.timed_boss(999, "e_goburi");
+        rig.step();
+        check(r.phase == t::Phase::fight && r.ticks[i] >= 7, "an add does not finish a fight");
+        if (players == 1 && all) {
+            if (!check(fight(rig), "the real death script ends " + std::string(arena.stage))) return;
+        } else {
+            for (int n = 0; n < arena.count; ++n) {
+                if (n) rig.step();
+                check(r.phase == t::Phase::fight, "all members of the wave must fall");
+                e.timed_boss(arena.record, arena.model);
+            }
+            rig.step();
+        }
+        if (!check(r.phase == t::Phase::won && r.won == i + 1, "stop on exact boss callback")) return;
+        const auto ticks = r.total();
+        rig.idle(120);
+        check(r.total() == ticks, "no extra time during cheer or rest");
+    }
+    if (!check(wait(rig, [&] { return e.timed_run().summary(); }), "automatic return")) return;
+    check(e.timed_run().cleared && e.stage_name() == "stagml11", "no credits");
+    check(e.flag_on(377) && e.flag_on(385) && e.flag_on(406) && e.flag_on(610) && e.counter(2) == 902 &&
+          rig.sys().flag_folder[11] && rig.sys().bit_chips[0].bits == 1234, "story, quest and capsule restored");
+}
+void rescue(const std::filesystem::path& data) {
+    Rig rig(data, "timed_rescue", 2);
+    auto& e = *rig.engine;
+    for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "rescue test lobby")) return;
+    eng::BarrierResult door;
+    door.rules.enabled = true;
+    door.rules.present = 3;
+    e.set_online(door.rules);
+    t::Home home;
+    rig.player(1).bits = 4321;
+    rig.sys().bit_chips[1].bits = 789;
+    const t::Rules rules{t::Kind::finals, 1, 0, 26, 2, 42};
+    if (!check(e.begin_timed_run(rules, &home), "begin a two-player run")) return;
+    if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "reach rescue barrier")) return;
+    e.set_barrier(door);
+    if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "get control before rescue")) return;
+    e.online_test_hook(1, 1, 0);
+    auto* models = e.get<eng::ModelCtrlManager>();
+    if (!check(wait(rig, [&] {
+            const auto* capsule = models->find("g_000bcaps", 1);
+            return capsule && capsule->generated && capsule->capsule_age >= 10;
+        }, 600), "a fallen teammate can still be targeted by Raise")) return;
+    check(e.timed_run().falls == 1 && e.timed_run().phase == t::Phase::fight && rig.player(1).bits == 4321,
+          "the surviving member continues, without a death penalty");
+    eng::Packet packet;
+    packet.ints = {100, 25};
+    packet.matrices.push_back(rig.model()->node->matrix);
+    e.messenger().send(e, "MODELCTRL", "g_000bcaps", 1, "RAISE", packet);
+    rig.step();
+    check(rig.player(1).hp > 0 && rig.player(1).bits == 4321 && home.capsules[1].bits == 789 &&
+          rig.sys().bit_chips[1].stage.empty(), "Raise brings the player back without paying an old capsule");
+}
+
+void leave(const std::filesystem::path& data, bool wipe) {
+    Rig rig(data, "timed_leave");
+    auto& e = *rig.engine;
+    for (int f : {4, 67, 406, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "leave test lobby")) return;
+    const t::Rules rules{t::Kind::finals, 1, 0, 26, 1, wipe ? 42u : 0u};
+    rig.sys().bit_chips[0].bits = 4321;
+    e.flags()[377] = 1;
+    t::Home home;
+    eng::BarrierResult door;
+    if (wipe) {
+        door.rules.enabled = true;
+        door.rules.present = 1;
+        e.set_online(door.rules);
+    }
+    if (!check(e.begin_timed_run(rules, wipe ? &home : nullptr), "begin a run to abort")) return;
+    if (wipe) {
+        if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "reach the first barrier before defeat")) return;
+        e.set_barrier(door);
+    }
+    if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "get control before abort")) return;
+    if (wipe) {
+        e.cheats().god = false;
+        e.online_test_hook(0, 1, 0);
+        if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "a wipe returns to the lobby")) return;
+        check(e.pending_stage() == "stagml11" && e.timed_run().falls == 1, "one fall and no game-over detour");
+        door.decision = eng::Decision::dissolve;
+        e.set_barrier(door);
+        e.timed_dissolve(home);
+    } else {
+        for (int i = 1; i < t::kLeave; ++i) rig.step(b::down);
+        check(e.timed_run().phase == t::Phase::fight, "no early leave");
+        rig.step(b::down);
+        check(e.timed_run().phase == t::Phase::returning, "two seconds of Down ends the attempt");
+    }
+    if (!check(wait(rig, [&] { return e.timed_run().summary(); }), "return after abort")) return;
+    check(!e.timed_run().cleared && e.flag_on(377) && e.flag_on(406) && rig.sys().bit_chips[0].bits == 4321,
+          "the unsuccessful run keeps the prior story and capsule");
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        rules();
+        const auto data = comfort::test_data(argc, argv);
+        if (!data.empty()) {
+            stages(data, 1);
+            stages(data, 4);
+            stages(data, 1, true);
+            stages(data, 4, true);
+            leave(data, false);
+            leave(data, true);
+            rescue(data);
+            weekly(data, 1, 0);
+            weekly(data, 3, 0);
+            weekly(data, 4, 0);
+            weekly(data, 4, 1);
+            weekly(data, 4, 2);
+            weekly(data, 7, 0);
+            weekly(data, 7, 1);
+            weekly(data, 7, 2);
+            weekly(data, 8, 0);
+            weekly(data, 8, 1);
+            weekly(data, 8, 2);
+        }
+    } catch (const std::exception& e) {
+        comfort::check(false, e.what());
+    }
+    return comfort::finish("timed_run");
+}

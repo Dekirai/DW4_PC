@@ -1136,6 +1136,7 @@ void Session::handle(const w::Frame& frame, double now) {
     }
     case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;
     case w::Type::run_totals_of: on_run_totals_of(w::decode_run_totals_of(p)); break;
+    case w::Type::run_state: on_run_state(w::decode_run_state(p)); break;
     default: break;                  // unknown frames from a newer server are skipped
     }
 }
@@ -1837,6 +1838,24 @@ void Session::report_rollback() {
     const auto line = rollback_line(window);
     trace("%s", line.c_str());
     log("%s", line.c_str());
+    const auto& cost = frontier_.cost();
+    log("prediction budget: %d ticks, limit %d, fallback %s", cost.affordable(), cost.limit(), delayed_by_name(cost.delayed()));
+}
+
+int Session::prediction_ticks() const {
+    return rollback_active() ? int(std::lround(frontier_.p())) : 0;
+}
+
+std::string Session::delay_details() const {
+    if (mode_ != Mode::sealed) return "No shared input buffer in this stage.";
+    auto label = "Server buffer: " + std::to_string(delay()) + " ticks. ";
+    if (!rollback_active()) return label + "Prediction off.";
+    switch (frontier_.cost().delayed()) {
+    case DelayedBy::cost: return label + "Prediction paused for frame time. Retrying automatically.";
+    case DelayedBy::exceptions: return label + "Prediction paused after errors until the next stage.";
+    case DelayedBy::resyncs: return label + "Prediction paused after resyncs until the next stage.";
+    default: return label + "Local prediction: " + std::to_string(prediction_ticks()) + " ticks.";
+    }
 }
 
 void Session::stop_rollback() {
@@ -1853,6 +1872,7 @@ void Session::note_sealed(std::uint32_t tick, const w::TickBody& body) {
 }
 
 void Session::begin_clock(BeginClock how) {
+    stats_.clear_recent(); // discard solo / previous stage samples, keep the session totals
     if (!rollback_enabled_) return;
     stop_rollback();
     TickPads last;
@@ -2457,6 +2477,7 @@ void Session::step_done(double now) {
     }
     ++tick_;
     if (!load_end_ && engine_.load_ended()) load_end_ = tick_;
+    if (member && !split) timed_after_step(executed);
     // (Not in a fork's step, review of round J: SPLIT goes out below, and a
     // STATEHASH or upload of tick f + 1 went into the parent before the relay
     // forked, a leaver's state of the child's side among them.)
@@ -2702,7 +2723,7 @@ void Session::park(double now) {
     // departure from home asks for a new instance.
     const bool from_home = is_hub_stage(engine_.stage()) && !is_hub_stage(b.stage);
     if (from_home && departure_plan_ != 0) b.plan = departure_plan_;
-    else if (config_.plan_new_instance && from_home) b.plan = w::Barrier::plan_new_instance;
+    else if (config_.plan_new_instance && from_home && !engine_.timed_run()) b.plan = w::Barrier::plan_new_instance;
     // (Kept until the answer: the relay keeps the CHOICE for the BARRIER that
     // names it, also over a lost link; one it knows no more it asks again.)
     if (!from_home) departure_plan_ = 0;
@@ -2766,7 +2787,7 @@ void Session::barrier_fallback(double now) {
     ok.slot_map = {-1, -1, -1, -1};
     ok.slot_map[std::size_t(slot_)] = 0;
     ok.mode = w::Mode::solo;
-    if (to_hub && (foreign || wid_ != 0)) {
+    if (to_hub && (foreign || wid_ != 0 || engine_.timed_run())) {
         ok.decision = w::Decision::dissolve;
         ok.mode = w::Mode::hub;
         ok.owner = member_id_;
@@ -3649,6 +3670,7 @@ void Session::open_line() {
 }
 
 void Session::send_story(double now, bool at_barrier) {
+    if (const auto* run = engine_.timed_run(); run && run->active()) return;
     // (Not between a reconnect's OK line and its WELCOME: the visit's owner key
     // is checked there, round I1a's review.)
     if (!confirmed_ || !hello_done_ || !transport_ || resume_after_lost_) return;

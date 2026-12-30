@@ -26,6 +26,9 @@
 
 namespace dw4::engine {
 class GameSystem;
+namespace timed {
+struct State;
+}
 }
 
 namespace dw4::game {
@@ -67,9 +70,11 @@ struct AchievementOnline {
     std::int64_t goal = 0;             // the server's goal or limit (0: none): a count, a level, seconds of in-game time
     const char* server_stat = nullptr; // the server's counter of a stat achievement
     bool owner_only = false;           // a story challenge: only the room owner's machine reports it
-    // Only the server can count it (daily quests, friends, trades, ...): the
-    // game shows it, but never unlocks or reports it and has no counter for it.
+    // The server can count it without a client counter (daily quests,
+    // friends, trades, ...). The game never reports it.
     bool online_only = false;
+    // The Finals can additionally be completed for the local profile.
+    bool local_result = false;
 };
 std::span<const AchievementOnline> achievement_online_list();
 const AchievementOnline* find_achievement_online(std::string_view id);
@@ -160,7 +165,12 @@ struct AchievementStep {
     // and the rooms count any session as before.
     bool joined_other = true;
     bool fixed_signatures{}; // rules 2 never move signatures, except the offline whole-table option
+    int finals_difficulty = -1;
+    bool finals_no_fall{};
 };
+
+// An offline result only. The server checks its own clock and falls online.
+void observe_finals(AchievementStep& step, const engine::timed::State& run, bool assisted);
 
 // Why nothing counts right now (open: everything counts).
 enum class AchievementGate { open, disabled, cheats, rebalancing, save_state, replay, test_run, bot };
@@ -265,6 +275,11 @@ private:
     // The running stage: its serial and whether a local player lost HP in it.
     std::uint64_t stage_serial_{}, stage_undone_{};
     bool stage_damage_{};
+    // Daemon spans three visits. Only a continuous run from Zone X's
+    // entrance can prove a solo or no-damage win.
+    int ultimate_part_{};
+    bool ultimate_solo_{}, ultimate_clean_{};
+    std::uint32_t ultimate_player_{};
     // The bosses that fell in it: one hit again while it falls is no second one.
     std::vector<std::string> stage_bosses_;
     // The bosses seen to fall on Hard or higher since the title (bit n:

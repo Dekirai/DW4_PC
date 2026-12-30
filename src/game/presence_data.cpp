@@ -1,4 +1,5 @@
 #include "presence_data.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/extra_forms.hpp"
 
 #include <algorithm>
@@ -214,6 +215,7 @@ const char* difficulty_name(int difficulty) {
     switch (difficulty) {
     case 1: return "Hard";
     case 2: return "Very Hard";
+    case engine::kUltimate: return "Ultimate";
     default: return "Normal";
     }
 }

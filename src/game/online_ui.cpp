@@ -1,4 +1,5 @@
 #include "online_ui.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "app_paths.hpp"
 #include "online/character_texts.hpp"
@@ -34,7 +35,7 @@ const ImVec4 kGood(0.55f, 0.9f, 0.55f, 1.0f);
 const ImVec4 kAccent(1.0f, 0.85f, 0.3f, 1.0f);
 constexpr float kLabelWidth = 150.0f;
 
-const char* kDifficulties[] = {"Normal", "Hard", "Very Hard"};
+constexpr const char* kDifficulties[] = {"Normal", "Hard", "Very Hard", "Ultimate"};
 
 void copy(char* buffer, std::size_t size, const std::string& text) { std::snprintf(buffer, size, "%s", text.c_str()); }
 template <std::size_t N> void copy(char (&buffer)[N], const std::string& text) { copy(buffer, N, text); }
@@ -150,7 +151,7 @@ std::string clears_text(int clears) {
 }
 
 std::string settings_line(const online::RoomSettings& s) {
-    std::string text = std::string(kDifficulties[std::clamp(s.difficulty, 0, 2)]) + ", camera " + camera_mode_name(s.camera_mode) + ", light " +
+    std::string text = std::string(online_difficulty_name(s.difficulty)) + ", camera " + camera_mode_name(s.camera_mode) + ", light " +
                        light_mode_name(s.light_mode);
     if (s.randomizer()) text += ", randomizer (seed " + std::to_string(s.rand_seed) + ")";
     return text;
@@ -1734,7 +1735,7 @@ void wipe_character_forms(OnlineUiState& s) {
 
 std::string online_play_time(std::int64_t seconds) { return play_time(seconds); }
 std::string online_clears_text(int clears) { return clears_text(clears); }
-const char* online_difficulty_name(int difficulty) { return kDifficulties[std::clamp(difficulty, 0, 2)]; }
+const char* online_difficulty_name(int difficulty) { return kDifficulties[std::clamp(difficulty, 0, engine::kMaxDifficulty)]; }
 const char* online_visibility_name(int visibility) { return kVisibilities[std::clamp(visibility, 0, 2)]; }
 
 bool set_ui_field(OnlineUiState& s, const std::string& f, const std::string& value) {

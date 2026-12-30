@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/save_menu.hpp"
 #include "menu_text.hpp"
 
@@ -309,6 +310,7 @@ std::optional<LoadIntf2Manager::PanelView> LoadIntf2Manager::panel(int index) co
         v.diff_step = ram->difficulty.step();
         v.diff_cursor = ram->difficulty.selection();
         v.diff_count = ram->difficulty.count();
+        v.diff_first = ram->difficulty.first();
         v.diff_done = ram->difficulty.done();
         return v;
     }
@@ -811,14 +813,17 @@ void LoadIntf2Manager::update_ctrl(Engine& engine, PanelRam& ram, SaveCommon& co
                         }
                     }
                     int unlocked = 0;
+                    bool cleared = false;
                     if (idx == 0 && ram.fresh) {
                         common.difficulty = 0;
                         if (sys) sys->difficulty_max = 0;
                         engine.run_script("hostLoad.lua"); // LISsetDifficultMax from the story flags
                         unlocked = sys ? sys->difficulty_max : 0;
+                        cleared = engine.flag_on(408) || engine.flag_on(81);
+                        if (cleared) unlocked = kUltimate;
                     }
                     if (unlocked > 0) {
-                        ram.difficulty.open(unlocked >= 2 ? 1 : 0, idx);
+                        ram.difficulty.open(unlocked >= 2 ? 1 : 0, idx, cleared);
                         ++ram.detail2;
                     } else {
                         ram.windows[0].show(1, idx);

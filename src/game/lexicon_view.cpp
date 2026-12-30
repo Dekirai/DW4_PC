@@ -93,7 +93,7 @@ LexiconPage lexicon_entry_page(const AchievementProfile& book, int id, LexiconOr
         if (!(met >> place.id & 1)) continue;
         LexiconMetPlace line{place.id, place.name, place.region, {}};
         for (std::size_t d = 0; d < entry.places.size(); ++d) {
-            static constexpr const char* names[3] = {"Normal", "Hard", "Very Hard"};
+            static constexpr const char* names[] = {"Normal", "Hard", "Very Hard", "Ultimate"};
             if (entry.places[d] >> place.id & 1) line.difficulties += (line.difficulties.empty() ? "" : ", ") + std::string(names[d]);
         }
         page.places.push_back(std::move(line));

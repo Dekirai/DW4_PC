@@ -9,8 +9,8 @@ namespace {
 
 constexpr const char* kSent = "sent."; // as online_achievements.cpp keeps its counters
 
-constexpr std::array<LexiconStat, 3> kPlaceStats{LexiconStat::at_normal, LexiconStat::at_hard, LexiconStat::at_very_hard};
-constexpr std::array<const char*, 3> kPlaceNames{"n", "h", "v"};
+constexpr std::array<LexiconStat, 4> kPlaceStats{LexiconStat::at_normal, LexiconStat::at_hard, LexiconStat::at_very_hard, LexiconStat::at_ultimate};
+constexpr std::array<const char*, 4> kPlaceNames{"n", "h", "v", "u"};
 
 std::int64_t sent(const AchievementProfile& book, const std::string& key) { return book.stat(kSent + key); }
 
@@ -27,6 +27,7 @@ std::string lexicon_key(LexiconStat stat, int kind) {
     case LexiconStat::at_normal: head = "lex.at.", tail = ".n"; break;
     case LexiconStat::at_hard: head = "lex.at.", tail = ".h"; break;
     case LexiconStat::at_very_hard: head = "lex.at.", tail = ".v"; break;
+    case LexiconStat::at_ultimate: head = "lex.at.", tail = ".u"; break;
     }
     char key[32];
     std::snprintf(key, sizeof key, "%s%02d%s", head, kind, tail);
@@ -42,7 +43,7 @@ LexiconEntry lexicon_entry(const AchievementProfile& book, int kind) {
     entry.wins = read(LexiconStat::wins);
     entry.fell = read(LexiconStat::fell);
     entry.first = read(LexiconStat::first);
-    for (std::size_t d = 0; d < 3; ++d) entry.places[d] = std::uint64_t(read(kPlaceStats[d]));
+    for (std::size_t d = 0; d < entry.places.size(); ++d) entry.places[d] = std::uint64_t(read(kPlaceStats[d]));
     return entry;
 }
 
@@ -202,7 +203,7 @@ std::map<int, LexiconReport> lexicon_report(const AchievementProfile& book) {
         // (These two are won once a stage visit: one win a batch, what piled
         // up goes out with the next ones.)
         if (kind.win_at_defeat) report.wins = std::min<std::int64_t>(report.wins, 1);
-        for (std::size_t d = 0; d < 3; ++d)
+        for (std::size_t d = 0; d < entry.places.size(); ++d)
             if (std::int64_t(entry.places[d]) != sent(book, lexicon_key(kPlaceStats[d], kind.id))) report.places[d] = entry.places[d];
         if (entry.first != sent(book, lexicon_key(LexiconStat::first, kind.id))) report.first = entry.first;
         if (!report.empty()) out[kind.id] = report;
@@ -217,7 +218,7 @@ void lexicon_confirm(AchievementProfile& book, const std::map<int, LexiconReport
         if (report.kills) confirmed(LexiconStat::kills) += report.kills;
         if (report.crowned) confirmed(LexiconStat::crowned) += report.crowned;
         if (report.wins) confirmed(LexiconStat::wins) += report.wins;
-        for (std::size_t d = 0; d < 3; ++d)
+        for (std::size_t d = 0; d < report.places.size(); ++d)
             if (report.places[d]) confirmed(kPlaceStats[d]) = std::int64_t(report.places[d]);
         if (report.first) confirmed(LexiconStat::first) = report.first;
     }
@@ -234,7 +235,7 @@ std::string lexicon_report_json(const std::map<int, LexiconReport>& reports) {
         add("kills", report.kills);
         add("crowned", report.crowned);
         add("wins", report.wins);
-        for (std::size_t d = 0; d < 3; ++d) add(kPlaceNames[d], std::int64_t(report.places[d]));
+        for (std::size_t d = 0; d < report.places.size(); ++d) add(kPlaceNames[d], std::int64_t(report.places[d]));
         add("first", report.first);
         char key[16];
         std::snprintf(key, sizeof key, "\"%02d\":{", kind);

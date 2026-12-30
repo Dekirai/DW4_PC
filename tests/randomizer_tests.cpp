@@ -124,6 +124,10 @@ void cheats() {
     auto system = std::make_shared<GameSystem>();
     system->difficulty = 3;
     snapshot.system = system;
+    check(refused(encode_snapshot(snapshot), "invalid randomizer in Ultimate save state"), "no mixed Ultimate and randomizer state");
+    snapshot.cheats.randomizer = {};
+    check(static_cast<const GameSystem*>(decode_snapshot(encode_snapshot(snapshot)).system.get())->difficulty == 3, "Ultimate state round trip");
+    system->difficulty = 4;
     check(refused(encode_snapshot(snapshot), kNewerState), "a future difficulty requires a newer build");
     for (const auto* name : {"e_mecha4", "e_mecha5", "e_pharaoh"})
         check(std::string_view(rnd::entry_sequence(name)) == "SQ_NENTR", "use a regular wave entrance");

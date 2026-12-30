@@ -373,7 +373,7 @@ void merging() {
     auto moved = save::merge_import(&target, make_gci(extended), one, 7, error);
     const auto preview = moved ? save::summarize_save(*moved) : std::nullopt;
     const auto imported = moved ? records_of(*moved) : std::nullopt;
-    check(preview && (*preview)[1].forms == 3 && (*preview)[1].extra && !(*preview)[0].extra && save::describe_box((*preview)[1]).find("Kuzuhamon Maid Mode") != std::string::npos &&
+    check(preview && (*preview)[1].forms == 3 && (*preview)[1].extra && !(*preview)[0].extra && save::describe_box((*preview)[1]).find("Kuzuhamon MM") != std::string::npos &&
               imported && (*imported)[1].extra == extended[2].extra,
           "Import previews the extra form and moves its progress to the chosen box");
 

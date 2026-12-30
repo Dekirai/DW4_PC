@@ -33,8 +33,9 @@ constexpr double kSettleSeconds = 2;                    // until p has followed 
 constexpr double kRaise = 0.2;                          // of a guess to spare before the limit rises: it does not flicker
 constexpr std::size_t kFirstSteps = 8;
 constexpr double kFirstRestore = 4;                     // of a commit, before one was measured
-constexpr int kTooSmall = 3, kLargeEnough = 4;          // a limit below the one for kSlowSeconds: the delayed mode
-constexpr double kSlowSeconds = 5, kFitSeconds = 30, kFirstWait = 30, kLongestWait = 600;
+// Keep even a partial lead. Requiring four spare ticks to leave fallback
+// locks high-refresh displays into the entire relay delay after a CPU spike.
+constexpr double kSlowSeconds = 5, kFitSeconds = 6, kFirstWait = 3, kLongestWait = 12;
 constexpr double kFailureSeconds = 60;
 } // namespace
 
@@ -135,7 +136,7 @@ void CostCap::judge(double elapsed) {
     affordable_ = std::max(0, by_cost_ - guard_);
 
     if (!slow_) {
-        slow_for_ = affordable_ < kTooSmall ? slow_for_ + elapsed : 0;
+        slow_for_ = affordable_ == 0 ? slow_for_ + elapsed : 0;
         if (slow_for_ >= kSlowSeconds) {
             wait_ = slow_falls_++ == 0 ? kFirstWait : std::min(2 * wait_, kLongestWait);
             slow_ = true;
@@ -144,7 +145,8 @@ void CostCap::judge(double elapsed) {
             remeasure();
         }
     } else {
-        fast_for_ = affordable_ >= kLargeEnough ? fast_for_ + elapsed : 0;
+        // A single long stall is never proof of sustained recovery.
+        fast_for_ = affordable_ > 0 ? fast_for_ + std::min(elapsed, 2 * kJudgeSeconds) : 0;
         if (fast_for_ >= wait_) {
             slow_ = false;
             slow_for_ = fast_for_ = 0;

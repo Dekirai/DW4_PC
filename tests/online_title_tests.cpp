@@ -370,7 +370,7 @@ std::vector<std::uint64_t> title_options(const std::filesystem::path& data, bool
 
 // The extra form's progress (every account that may have it carries it from the first load on), and playing her.
 enum class Extra { none, progress, active };
-CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared, Extra extra) {
+CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared, Extra extra, int ultimate_flag = 0) {
     dw4::save::Record r;
     r.blank = false;
     r.used = true;
@@ -391,6 +391,7 @@ CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared,
     // (flag 77, found by bisecting the 1,024 story flags against the dialog;
     // flag 711 alone does too).
     if (cleared) r.flags[77] = 1;
+    if (ultimate_flag) r.flags[std::size_t(ultimate_flag)] = 1;
     if (extra != Extra::none) {
         r.extra = dw4::save::ExtraForm{extra == Extra::active, 7, 111};
         r.extra->skill.fill(1);
@@ -459,13 +460,13 @@ void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
 // character) and the online rules; `idle` steps before the driver starts;
 // `player` answers the dialog as a player would when the driver hands it over.
 Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<int> difficulty, bool cleared,
-            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr, Extra extra = Extra::none) {
+            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr, Extra extra = Extra::none, int ultimate_flag = 0) {
     Drive out;
     const auto folder = std::filesystem::temp_directory_path() / ("dw4_title_tests_" + std::to_string(box) + "_" + std::to_string(idle));
     std::filesystem::create_directories(folder);
     const auto card_a = folder / "online_card.dat", card_b = folder / "never_written.dat";
     std::filesystem::remove(card_b);
-    const auto gci = card_with_record(nullptr, record_for(4242u + std::uint32_t(box), "Kim", cleared, extra), box, false, 0);
+    const auto gci = card_with_record(nullptr, record_for(4242u + std::uint32_t(box), "Kim", cleared, extra, ultimate_flag), box, false, 0);
     {
         auto store = dw4::save::CardStore::single_file(card_a, card_b);
         std::string error;
@@ -640,6 +641,32 @@ void with_data(const std::filesystem::path& data) {
     {   // The usual one: who may play her has finished the story, so the difficulty dialog comes too.
         const auto r = drive(data, 1, 0, 1, true, nullptr, Extra::progress);
         check(r.reached && r.dialog && r.difficulty == 1 && r.unique == 4243u, "Play's drive with the extra form's progress and the difficulty dialog");
+    }
+    for (const int flag : {408, 81}) {
+        const auto r = drive(data, 1, 0, 3, true, nullptr, Extra::none, flag);
+        check(r.reached && r.dialog && r.difficulty == 3 && r.unique == 4243u, "Ultimate from flag " + std::to_string(flag));
+    }
+    {
+        const auto r = drive(data, 1, 0, 2, true, nullptr, Extra::none, 408);
+        check(r.reached && r.dialog && r.difficulty == 2, "Very Hard is still reachable on a completed save");
+    }
+    {
+        bool back = false, returned = false;
+        const auto player = [&](const TitleView& view, int step) -> std::uint32_t {
+            if (!view.panel || view.panel->diff_phase != 1 || view.panel->diff_step != 0 || step % 12 != 0) return 0;
+            const auto& panel = *view.panel;
+            if (panel.diff_first == 2 && !back) {
+                back = true;
+                return button::b;
+            }
+            if (panel.diff_first == 0 && back) {
+                check(panel.diff_cursor == 2, "B restores the Very Hard row");
+                returned = true;
+            }
+            return panel.diff_cursor < panel.diff_first + panel.diff_count - 1 ? button::down : button::a;
+        };
+        const auto r = drive(data, 1, 0, std::nullopt, true, player, Extra::none, 408);
+        check(r.reached && returned && r.difficulty == 3, "the player's B and second visit to Ultimate");
     }
     // The difficulty dialog of a box with the story's end: a test run's
     // answer (Hard), and the player's (down, A) while the loading screen

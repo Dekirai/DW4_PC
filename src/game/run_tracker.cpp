@@ -1,4 +1,5 @@
 #include "run_tracker.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "presence_data.hpp"
 
@@ -192,7 +193,7 @@ void RunTracker::finish(const RunStep& step, const Run& run, RunMoment moment) {
     RunResult result;
     result.dungeon = run.dungeon;
     result.title = area ? area->place : "";
-    result.difficulty = std::clamp(step.difficulty, 0, 2);
+    result.difficulty = std::clamp(step.difficulty, 0, engine::kMaxDifficulty);
     result.members = std::max(1, run.members);
     result.start = run.start;
     result.moment = moment;

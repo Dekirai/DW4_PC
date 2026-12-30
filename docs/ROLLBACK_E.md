@@ -137,8 +137,13 @@ a guessed step that threw.
 A step and a commit are measured in the delayed mode as well. The restore is kept as a share of the commit beside it: its
 milliseconds from the slow moment that ended the guesses would bar the way back. The limit rises only with a fifth of a
 guess to spare. When 95 of 100 passes do not stay below 90 % of the frame time it falls by one, and rises again by one per
-30 s in which one more would fit. Below 3 for 5 s is the delayed mode. At least 4 for 30 s is the way back, then for 60 s,
-120 s and so on up to ten minutes.
+6 s in which one more would fit. Even a one- or two-tick lead reduces latency. With no spare tick for 5 s the client
+enters delayed mode. One affordable tick for 3 s permits prediction again. Repeated overloads require 6 s, then at most
+12 s. A long stalled pass can contribute only half a second toward recovery. The relay buffer remains independent.
+
+The indicator shows the measured rolling mean from sampling a pad to executing it, counting a prediction only if
+presented. RB shows the local prediction lead and the relay buffer in ticks. F1 explains a fallback. These numbers
+do not include input device or monitor latency.
 
 Three failed guesses in a minute, or a second resync in a stage, end the guesses until the next stage.
 

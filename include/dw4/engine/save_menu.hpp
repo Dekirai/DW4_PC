@@ -223,13 +223,15 @@ private:
 };
 
 // DIFFSELECT (8035610C / 8035616C): the host picks Normal / Hard (kind 0,
-// j_linewin02) or Normal / Hard / Very Hard (kind 1, j_linewin03).
+// j_linewin02) or Normal / Hard / Very Hard (kind 1, j_linewin03). After
+// the Very Hard clear a second j_linewin02 offers Very Hard / Ultimate.
 class DiffSelect {
 public:
-    void open(int kind, int player);  // 8035610C
+    void open(int kind, int player, bool cleared = false);  // 8035610C
     bool update(Engine& engine, CommonModelControl& models, MessageWindow& message, const Vec3f& position,
                 bool input);          // 8035616C
-    int selection() const { return cursor_; }   // +16
+    int first() const { return kind_ == 2 ? 2 : 0; }
+    int selection() const { return first() + cursor_; }   // +16
     bool cancelled() const { return cancelled_; } // +37
     // (Read only, for the online Play's title driver: phase 1 step 0 waits
     // for input; `count()` rows.)
@@ -241,6 +243,7 @@ public:
 private:
     int kind_{}, player_{}, count_ = 2, cursor_{}, phase_{}, step_{};
     bool done_ = true, cancelled_{};
+    bool cleared_ = false, returning_ = false;
 };
 
 // The player-level card flows shared by the save room and the character
@@ -300,7 +303,7 @@ public:
         int slot_phase{}, slot_step{}, slot_cursor{};
         bool slot_selected{};
         int box_step{}, box_cursor{};
-        int diff_phase{}, diff_step{}, diff_cursor{}, diff_count{};
+        int diff_phase{}, diff_step{}, diff_cursor{}, diff_count{}, diff_first{};
         bool diff_done = true;
     };
     std::optional<PanelView> panel(int index) const;

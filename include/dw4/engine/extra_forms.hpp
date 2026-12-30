@@ -10,8 +10,8 @@ namespace dw4::engine::extra_forms {
 inline constexpr int first = 16;
 inline constexpr int kuzuhamon = first;
 inline constexpr int count = kuzuhamon + 1;
-inline constexpr std::string_view name = "Kuzuhamon Maid Mode";
-inline constexpr std::string_view short_name = "Kuzuhamon MM";
+inline constexpr std::string_view name = "Kuzuhamon MM";
+inline constexpr std::string_view short_name = name;
 inline constexpr std::string_view actor = "p_agumon";
 inline constexpr int actor_source = 0;
 inline constexpr int stat_source = 7;   // Cl-Angemon's growth and technique families

@@ -1,3 +1,5 @@
+#include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/fight_rules.hpp"
@@ -119,7 +121,9 @@ bool player_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_recor
     const int divisor = enemy_speed * (100 - evade_down) / 100;
     const std::uint32_t roll = random() % 10000u;
     if (divisor == 0) return true;
-    const int value = stats.meichuritsu * (skill * 20 + 6000 + stats.subayasa * 30) / divisor;
+    // At five-digit DEX the product can exceed a signed 32-bit integer.
+    const auto chance = std::int64_t(stats.meichuritsu) * (skill * 20 + 6000 + stats.subayasa * 30) / divisor;
+    const int value = int(std::clamp<std::int64_t>(chance, 0, 10000));
     return pistol_accuracy(value, pistol_distance) > int(roll);
 }
 
@@ -167,11 +171,22 @@ bool player_critical(Engine& engine, const GameSystem::PlayerSlot& player, int e
     return value > int(random() % 1000u);
 }
 
+namespace {
+bool ultimate_build(const Engine& engine, const GameSystem::Stats& stats) {
+    const auto* sys = engine.get<GameSystem>();
+    return sys && ultimate::active(sys->difficulty, stats.level_cap, engine.timed_run().active());
+}
+
+int weapon_damage(int strength, int skill, int defense) {
+    return defense != 0 ? std::clamp((strength * 6 + skill * 4) / defense, 0, 99999) : 0;
+}
+} // namespace
+
 // An ordinary weapon hit before element, critical, charge and variance.
 // The level sync can read this without rolling a second attack.
 int base_weapon_damage(const GameSystem::Stats& stats, int defense) {
     const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
-    return defense != 0 ? std::clamp((stats.tsuyosa * 6 + skill * 4) / defense, 0, 99999) : 0;
+    return weapon_damage(stats.tsuyosa, skill, defense);
 }
 
 // P2EDAMAGE (80372EC4).
@@ -190,7 +205,8 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
         int damage = 0;
         if (power != 0) {
             const int spirit = db->number("enemy", enemy_record, "SEISHIN").value_or(1);
-            damage = spirit != 0 ? (stats.kashikosa * 10 + skill * 5 + power * 20) / spirit : 0;
+            const int wisdom = ultimate_build(engine, stats) ? ultimate::offense(stats.kashikosa) : stats.kashikosa;
+            damage = spirit != 0 ? (wisdom * 10 + skill * 5 + power * 20) / spirit : 0;
             damage = std::clamp(damage, 0, 99999);
         }
         if (damage != 0) {
@@ -212,7 +228,8 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
     }
     const int skill = stats.fight_skill(std::clamp(stats.weapon_skill_no, 0, 8));
     const int defense = db->number("enemy", enemy_record, "MAMORI").value_or(1) - defense_down;
-    int damage = base_weapon_damage(stats, defense);
+    const int strength = ultimate_build(engine, stats) ? ultimate::offense(stats.tsuyosa) : stats.tsuyosa;
+    int damage = weapon_damage(strength, skill, defense);
     // Attack attribute: the enemy's resistance may add up to the full damage again.
     if (damage != 0 && stats.attack_zokusei >= 0 && stats.attack_zokusei <= 4) {
         static const char* resist[] = {"RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK", "RES_POISON"};
@@ -242,8 +259,10 @@ bool enemy_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record
     if (stats.bougyoritsu > int(random() % 100u)) return false;
     const int enemy_speed = database(engine, "enemy", enemy_record, "SUBAYASA");
     const int accuracy = database(engine, "eneatk", attack, "MEICHURITSU");
-    const int divisor = stats.subayasa * (stats.kaihiritsu + 100) / 100;
-    const int value = divisor != 0 ? accuracy * enemy_speed / divisor : 100;
+    if (stats.subayasa > 5000 && ultimate_build(engine, stats))
+        return ultimate::physical_chance(stats.subayasa, stats.kaihiritsu, accuracy, enemy_speed) > int(random() % 10000u);
+    const auto divisor = std::int64_t(stats.subayasa) * (stats.kaihiritsu + 100LL) / 100;
+    const auto value = divisor != 0 ? std::int64_t(accuracy) * enemy_speed / divisor : 100;
     return value > int(random() % 100u);
 }
 
@@ -257,10 +276,13 @@ FightResult enemy_damage(Engine& engine, const GameSystem::Stats& stats, int max
     const int resist = attribute >= 0 ? stats.resist[std::size_t(attribute)] : 0;
     result.attribute = attribute;
     int damage = 0;
+    const auto* system = engine.get<GameSystem>();
+    const auto factors = enemy_factors(system ? system->difficulty : 0, engine.stage_name());
     if (type == 0) {
         // Physical: enemy TSUYOSA (less its down value) * attack power / player MAMORI.
-        const int strength = database(engine, "enemy", enemy_record, "TSUYOSA") - strength_down;
-        damage = stats.mamori != 0 ? std::clamp(strength * power / stats.mamori, 0, 99999) : 0;
+        const int strength = enemy_value(database(engine, "enemy", enemy_record, "TSUYOSA") - strength_down, factors.strength);
+        const int defense = ultimate_build(engine, stats) ? ultimate::defense(stats.mamori) : stats.mamori;
+        damage = defense != 0 ? int(std::clamp<std::int64_t>(std::int64_t(strength) * power / defense, 0, 99999)) : 0;
         if (resist != 0 && !(resist / 5 > int(random() % 1000u))) {
             if (resist <= 1000) damage += damage * ((1000 - resist) / 20 + 50) / 100;
             else if (resist <= 5000) damage += damage * ((5000 - resist) / 80) / 100;
@@ -274,8 +296,10 @@ FightResult enemy_damage(Engine& engine, const GameSystem::Stats& stats, int max
     } else if (type == 1) {
         // Magic: attack power * enemy KASHIKOSA / player SEISHIN, scaled by resistance.
         if (power == 0) return result;
-        const int wisdom = database(engine, "enemy", enemy_record, "KASHIKOSA");
-        damage = stats.seishin != 0 ? std::clamp(wisdom * power / stats.seishin, 0, 99999) : 0;
+        // Only damage sees the increase. Status chances and duration use the original wisdom.
+        const int wisdom = enemy_value(database(engine, "enemy", enemy_record, "KASHIKOSA"), factors.wisdom);
+        const int spirit = ultimate_build(engine, stats) ? ultimate::defense(stats.seishin) : stats.seishin;
+        damage = spirit != 0 ? int(std::clamp<std::int64_t>(std::int64_t(wisdom) * power / spirit, 0, 99999)) : 0;
         if (resist != 0) {
             if (resist <= 1000) damage = damage * ((1000 - resist) / 20 + 50) / 100;
             else if (resist <= 4200) damage = damage * ((5000 - resist) / 80) / 100;
@@ -393,7 +417,7 @@ int technique_status_time(Engine& engine, const GameSystem::PlayerSlot& player, 
 // whole group defeat everything with one blow.
 int technique_down(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind, const char* column) {
     const auto use = technique_use(engine, player, kind);
-    const int percent = player.stats.lowered() ? kLoweredDownPercent : 80;
+    const int percent = (player.stats.lowered() || engine.timed_run().active()) ? kLoweredDownPercent : 80;
     const int floor = -database(engine, "enemy", enemy_record, column) * percent / 100;
     const int value = std::max(database(engine, "pcTech", use.row, column) - use.skill / 20, floor);
     return -value;
@@ -928,7 +952,7 @@ struct Derived {
 // items as they look, the element, the weapon's rank with its active Mods, its
 // speed and accuracy, the Board's EXP, BIT and LUCK bonus, which techniques he
 // has, NEXTEXP and the buffs on him.
-Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, int cap, int grade) {
+Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, int cap, int grade, int maximum) {
     Derived out;
     out.stats = player.stats;
     auto& stats = out.stats;
@@ -986,9 +1010,9 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
     const auto& buff = player.updata;
     const auto& down = player.downdata;
     auto grown = [&](const char* ini, const char* grow, int upcnt) {
-        return grown_value(level, false, cell("shinka", row, grow), cell("shinka", row, ini), upcnt, 9999);
+        return grown_value(level, false, cell("shinka", row, grow), cell("shinka", row, ini), upcnt, maximum);
     };
-    auto limit = [](int v) { return std::clamp(v, 1, 9999); };
+    auto limit = [maximum](int v) { return std::clamp(v, 1, maximum); };
 
     int mhp = grown_value(level, true, cell("shinka", row, "MHP_GROW"), cell("shinka", row, "MHP_INI"), up[0], 99999) + buff[6];
     main_slot(mhp, "MAXHP", false);
@@ -1026,7 +1050,7 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
         main_slot(v, resists[i], false);
         main_pocket(v, resists[i]);
         sub_slot(v, resists[i], true);
-        stats.resist[i] = limit(v);
+        stats.resist[i] = std::clamp(v, 1, 9999);
     }
 
     // WAZALIST: each TECHn reached by LEVEL, at the highest rank whose
@@ -1120,11 +1144,11 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     // of the cap in their place, but none that helps the player: the smaller
     // penalties of a lower Board would. Defence and spirit are left out, or a
     // fighter whose own Board takes all his spirit falls to a single spell.
-    auto values = derive(*db, player, 0, 0);
+    auto values = derive(*db, player, 0, 0, attribute_limit(difficulty, 0, engine.timed_run().active()));
     const int real_max_hp = values.max_hp, real_max_mp = values.max_mp;
     auto real_wazalist = values.wazalist;
     if (stats.level_cap > 0) {
-        auto played = derive(*db, player, stats.level_cap, stats.grade_cap);
+        auto played = derive(*db, player, stats.level_cap, stats.grade_cap, attribute_limit(difficulty, stats.level_cap));
         const auto& real = values.stats;
         played.max_hp = std::min(played.max_hp, values.max_hp);
         played.max_mp = std::min(played.max_mp, values.max_mp);
@@ -1241,6 +1265,9 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
     const int enemy_exp = db ? db->number("enemy", enemy_record, "EXP").value_or(0) : 0;
     int joined = 0;
     for (const auto& p : players) joined += p.joined ? 1 : 0;
+    const auto& rules = engine.online();
+    const int event = rules.enabled ? rules.bonus.exp * (100 + rules.bonus.party * (joined - 1)) / 100 : 100;
+    const int rate = enemy_exp_rate(enemy_factors(difficulty, engine.stage_name()), enemy_record, event);
     int killer_gain = 0;
     for (int slot = 0; slot < 4; ++slot) {
         auto& player = players[std::size_t(slot)];
@@ -1263,10 +1290,7 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
         // Multiply the actual award after the original party split and
         // equipment bonuses. The killer's number uses the same amount. The
         // party's part counts everybody in the stage, as the split above.
-        if (const auto& rules = engine.online(); rules.enabled) {
-            const int rate = std::min(1000, rules.bonus.exp * (100 + rules.bonus.party * (joined - 1)) / 100);
-            if (rate != 100) exp = int(std::int64_t(exp) * rate / 100);
-        }
+        if (rate != 100) exp = int(std::int64_t(exp) * rate / 100);
         if (slot == killer) killer_gain = exp;
         stats.exp += exp;
         // (DW4_TRACE_EXP: what tools/online_test computes an event's EXP from.)
@@ -1537,7 +1561,7 @@ std::array<int, 7> GameSystem::form_stats(Engine& engine, int slot, int species)
     return grown_stats(engine, playable_forms::stat_row(species), player.base_level[s], player.base_upcnt[s]);
 }
 
-std::array<int, 7> GameSystem::grown_stats(Engine& engine, int species, int level, const std::array<int, 11>& up) {
+std::array<int, 7> GameSystem::grown_stats(const Engine& engine, int species, int level, const std::array<int, 11>& up) {
     std::array<int, 7> out{};
     auto* db = engine.get<DatabaseManager>();
     if (!db || species < 0 || species >= extra_forms::first) return out;
@@ -1546,7 +1570,9 @@ std::array<int, 7> GameSystem::grown_stats(Engine& engine, int species, int leve
     out[1] = grown_value(level, true, cell("MMP_GROW"), cell("MMP_INI"), up[1], 99999);
     static const char* ini[5] = {"STR_INI", "AC_INI", "INT_INI", "MND_INI", "DEX_INI"};
     static const char* grow[5] = {"STR_GROW", "AC_GROW", "INT_GROW", "MND_GROW", "DEX_GROW"};
-    for (std::size_t i = 0; i < 5; ++i) out[i + 2] = grown_value(level, false, cell(grow[i]), cell(ini[i]), up[i + 2], 9999);
+    const auto* sys = engine.get<GameSystem>();
+    const int maximum = attribute_limit(sys ? sys->difficulty : 0, 0, engine.timed_run().active());
+    for (std::size_t i = 0; i < 5; ++i) out[i + 2] = grown_value(level, false, cell(grow[i]), cell(ini[i]), up[i + 2], maximum);
     return out;
 }
 

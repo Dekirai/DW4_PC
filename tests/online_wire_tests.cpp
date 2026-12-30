@@ -315,9 +315,17 @@ void travel_messages() {
         t.back() = std::uint8_t(k);
         check(w::decode_options(t).rows[0].travel == w::TravelState(k), "travel " + std::to_string(k) + " reads");
     }
-    auto seven = bytes;
-    seven.back() = 7;
-    check(throws([&] { (void)w::decode_options(seven); }), "travel 7 is refused");
+    auto invalid_travel = bytes;
+    invalid_travel.back() = 8;
+    check(throws([&] { (void)w::decode_options(invalid_travel); }), "travel 8 is refused");
+    auto locked = o;
+    locked.rows.front().difficulty = 3;
+    locked.rows.front().state = w::RowState::ultimate_level;
+    locked.rows.front().travel = w::TravelState::ultimate_level;
+    const auto back = w::decode_options(w::encode(locked)).rows.front();
+    check(back == locked.rows.front() && !w::choosable(back.state) && !w::travel_choosable(back.travel), "Ultimate level gate on both actions");
+    locked.rows.front().difficulty = 4;
+    check(throws([&] { (void)w::decode_options(w::encode(locked)); }), "unknown difficulty refused in OPTIONS");
     auto cut = bytes;
     cut.pop_back();
     check(throws([&] { (void)w::decode_options(cut); }), "a row without its travel byte (protocol 54) is refused");
@@ -463,9 +471,15 @@ void world_messages() {
         golden("settings default", d.out);
         w::Reader r{wr.out};
         check(w::read_settings(r) == settings, "settings round trip");
+        auto ultimate = d.out;
+        ultimate[0] = 3;
+        w::Reader level{ultimate};
+        check(w::read_settings(level).difficulty == 3, "the settings byte carries Ultimate");
         auto bad = wr.out;
         bad[0] = 3;
-        check(throws([&] { w::Reader rb{bad}; (void)w::read_settings(rb); }), "a difficulty above 2 is refused");
+        check(throws([&] { w::Reader rb{bad}; (void)w::read_settings(rb); }), "no Ultimate with a Randomizer run");
+        bad[0] = 4;
+        check(throws([&] { w::Reader rb{bad}; (void)w::read_settings(rb); }), "a difficulty above 3 is refused");
     }
     {
         w::Story s;
@@ -1187,10 +1201,10 @@ void messages() {
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
         check(known == "INPUT LOG HEADING BARRIER BARRIER_CHOICE SPLIT SNAPSHOT SNAPHASH READY JOIN_AT NETFP STATE INTENT STORY PRESENCE RESUME "
                        "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE GESTURE "
-                       "RUN_TOTALS STAFF_LOADED WELCOME "
+                       "RUN_TOTALS RUN_OP RUN_MARK STAFF_LOADED WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF STAFF_LOAD",
+                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF RUN_STATE STAFF_LOAD",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).
@@ -1522,6 +1536,12 @@ void net_stats() {
     check(instant.take_window().dropped == 0 && instant.delayed_total().samples == 3,
           "lead keeps only the samples already shown and takes back the rest");
 
+    check(first.input_ticks(8) == 0 && missed.input_ticks(8) == 5 && LatencyWindow{}.input_ticks(8) == 8,
+          "rate actual execution when measured, otherwise use the server buffer");
+    instant.roll_recent(3.2);
+    check(instant.recent().samples != 0, "inputs belong to the rolling window");
+    instant.clear_recent();
+    check(!instant.recent().samples && instant.delayed_total().samples == 3, "new stage starts a fresh window only");
     check(link_quality(3, 25, 0, false) == LinkQuality::good, "d 3 at 25 ms is good");
     check(link_quality(5, 40, 0, false) == LinkQuality::fair, "d 5 is fair");
     check(link_quality(3, 25, 0.02, false) == LinkQuality::fair, "2 % lost inputs are fair");
@@ -1759,8 +1779,8 @@ void contract_tables() {
     chosen.run = {4242, 2, 281};
     const auto entry = [](const RoomSettings& s) { // (protocol 44 and data 123 are the vector's, not today's)
         char text[19];
-        std::snprintf(text, sizeof text, "0x%016llx", static_cast<unsigned long long>(settings_hash(s, 64, 123)));
-        return std::pair<std::string, std::string>(settings_hash_text(s, 64, 123), text);
+        std::snprintf(text, sizeof text, "0x%016llx", static_cast<unsigned long long>(settings_hash(s, dw4::game::kOnlineProtocol, 123)));
+        return std::pair<std::string, std::string>(settings_hash_text(s, dw4::game::kOnlineProtocol, 123), text);
     };
     contract.settings_hash({{"chosen", entry(chosen)}, {"default", entry(RoomSettings{})}});
 }
@@ -1786,6 +1806,24 @@ int main(int argc, char** argv) {
         if (args.size() > 1) throw std::runtime_error("usage: dw4_online_wire_tests [--write] [data/online/wire.json]");
         const std::filesystem::path file = args.empty() ? std::filesystem::path(DW4_SOURCE_DIR) / "data/online/wire.json" : std::filesystem::path(args.back());
         contract.load(read_text(file), write);
+        const auto timed = json::parse(read_text(std::filesystem::path(DW4_SOURCE_DIR) / "data/online/timed_runs.json"));
+        check(timed && (*timed)["protocol"].u64() == 65, "timed runs contract");
+        const auto packet = [&](const char* name) { return unhex((*timed)[name].str().value_or("")); };
+        check(w::encode_frame(w::Type::run_op, golden("RUN_OP", w::encode(w::RunOp{1, 2, 20270104}))) == packet("runOp"), "RUN_OP frame");
+        const w::RunMark run_mark{42, 7, 9, 1245, 2, 2, 1, 0x0123456789abcdefull};
+        check(w::encode_frame(w::Type::run_mark, golden("RUN_MARK", w::encode(run_mark))) == packet("runMark"), "RUN_MARK frame");
+        const auto frame = packet("runState");
+        check(frame.size() > 5 && frame.front() == std::uint8_t(w::Type::run_state), "RUN_STATE header");
+        const auto payload = std::span(frame).subspan(5);
+        const auto state = w::decode_run_state(golden("RUN_STATE", std::vector<std::uint8_t>(payload.begin(), payload.end())));
+        check(state.state == 3 && state.kind == 2 && state.id == 42 && state.week == 20270104 && state.course == 4 &&
+              state.difficulty == 1 && state.cap == 50 && state.seed == 123456 && state.enemies == 0 &&
+              state.players == 3 && state.milliseconds == 0 && state.text == "Go", "RUN_STATE payload");
+        for (std::size_t n = 0; n < payload.size(); ++n)
+            check(throws([&] { (void)w::decode_run_state(payload.first(n)); }), "RUN_STATE truncated");
+        check(!w::encode(w::RunMark{42, 7, 9, 1, 14, 2, 0, 0}).empty(), "last All Story Bosses arena");
+        check(throws([] { (void)w::encode(w::RunMark{42, 7, 9, 1, 15, 2, 0, 0}); }), "no sixteenth arena");
+        check(throws([] { (void)w::encode(w::RunOp{3, 1, 0}); }), "invite without run id");
         const auto looks = json::parse(read_text(std::filesystem::path(DW4_SOURCE_DIR) / "data/online/looks.json"));
         check(looks && (*looks)["format"].str() == "dw4-looks/1", "the look contract");
         const auto& bits = (*looks)["bits"];

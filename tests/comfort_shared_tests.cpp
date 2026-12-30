@@ -170,7 +170,11 @@ void travel_rules() {
     pads[1].buttons = pad_button::down;
     check(travel_step(true, false, true, 1, pads), "offline and in the own online lobby, any player's pad");
     check(!travel_step(false, false, true, 1, pads), "the switch");
-    check(!travel_step(true, true, true, 1, pads), "never on LAN");
+    check(!travel_step(true, true, true, 1, pads), "a LAN guest does not initiate a trip");
+    pads[0].buttons = pad_button::down;
+    check(travel_step(false, true, true, 1, pads) && travel_step(true, true, true, 1, pads),
+          "LAN player one can open Challenges, regardless of local options");
+    pads[0].buttons = 0;
     check(!travel_step(true, false, false, 1, pads), "never outside the lobby");
     check(!travel_step(true, false, true, 2, pads), "never in a stage two machines simulate");
     pads[1].buttons = pad_button::up;

@@ -197,6 +197,27 @@ const ItemDevice kWeapon{0, 0}, kCore{1, 5}, kBoard{2, 7}, kChip{3, 3};
 void colors(Rig& rig) {
     int& level = rig.player().stats.level;
     auto& random = fight::generator();
+    random.seed(6043);
+    for (const int lvl : {99, 100, 499, 500, 998, 999}) {
+        level = lvl;
+        for (int n = 0; n < 128; ++n) {
+            for (const auto& source : {kWeapon, kCore, kBoard, kChip}) {
+                auto actual = roll_item_device(source.type + 3, source.record, level);
+                const auto before = random;
+                Find expected{actual, before};
+                if (source.type < 3) {
+                    // A Board draws only its value. No second rank or Mod roll.
+                    const int second = roll_item_device(5, 0, level).value;
+                    expected.device.value = std::max(expected.device.value, second);
+                    expected.random = random;
+                    expected = by_the_rules(expected, {.color = {0, 0, 600, 300, 5}, .flags = kBoth | kBound}, level);
+                }
+                random = before;
+                add_ultimate_bonus(rig.engine, actual);
+                check(Find{actual, random} == expected && actual.value <= level + 1, "Ultimate value and colour, draw for draw");
+            }
+        }
+    }
     // What the event makes of a device, checked against the rules above.
     const auto find = [&](ItemDevice device, const BonusRates& rates) {
         const auto expected = by_the_rules({device, random}, rates, level);
@@ -535,6 +556,16 @@ void pickups(Rig& rig) {
     const auto status = [&] { return p.upcnt[2]; };
     const int plain_up = collect(lying(4, {}), status);
     check(plain_up > 0 && collect(lying(4, {.bits = 1000, .xdata = 1000}), status) == plain_up && notices().empty(), "a status up is never raised");
+    const int kept = p.upcnt[2];
+    p.upcnt[2] = 99999;
+    auto* plug = lying(4, {});
+    for (int i = 0; i < 120 && plug->generated && plug->node; ++i) {
+        plug->node->matrix = rig.models->player(0)->node->matrix;
+        rig.step();
+    }
+    check(!plug->generated && status() == 99999, "a Plug at the boost limit keeps the save valid");
+    p.upcnt[2] = kept;
+    engine.get<GameSystem>()->recalc_player(engine, 0);
     // The event ends between the drop and the pickup, and a checkpoint lies there too.
     const BonusRates event{.exp = 200, .bits = 300, .xdata = 250, .color = {2000, 600, 100}, .mods = 2000, .mods_min = 2, .party = 50, .flags = kBoth | kBound};
     for (const int record : {0, 3}) {
@@ -610,6 +641,17 @@ void experience(Rig& rig) {
             }
     }
     check(gains(1, {.party = 100}) == gains(1, {}) && gains(4, {.exp = 1000, .party = 100}) == gains(4, {.exp = 1000}), "alone nothing, and 1000 % at most");
+    const int prior = sys->difficulty;
+    sys->difficulty = 2;
+    const auto normal = gains(4, {});
+    sys->difficulty = 3;
+    const auto raised = gains(4, {.exp = 200, .party = 10});
+    const auto ceiling = gains(4, {.exp = 400, .party = 100});
+    for (std::size_t i = 0; i < normal.size(); ++i) {
+        check(raised[i] == normal[i] * 650 / 100, "Ultimate x event x party after the split");
+        check(ceiling[i] == normal[i] * 10, "Ultimate and event EXP share the ceiling");
+    }
+    sys->difficulty = prior;
     sys->players = saved;
 }
 

@@ -140,7 +140,8 @@ enum class Type : std::uint8_t {
     // protocol 62 (release 0.4.0): presentation only, never sealed
     gesture = 0x21,     // the own Digimon starts or stops a gesture
     run_totals = 0x22,  // the own row of a finished dungeon's result
-    // 0x23 and 0x24 are reserved for timed runs.
+    run_op = 0x23,
+    run_mark = 0x24,
     staff_loaded = 0x25, // reply to a spawn asset hint
     // server -> client (0x80-0xBF)
     welcome = 0x80,
@@ -189,7 +190,7 @@ enum class Type : std::uint8_t {
     look_of = 0xA3,       // member and name style
     entrance_of = 0xA4,   // lobby arrival, once
     run_totals_of = 0xA5, // a member's row of the result
-    // 0xA2 is free. 0xA6 is reserved for timed runs.
+    run_state = 0xA6,
     staff_load = 0xA7,    // prefetch only, never a simulation operation
 };
 const char* type_name(Type type) noexcept;
@@ -341,7 +342,7 @@ inline constexpr std::uint8_t known = joinable | membership_safe | boss_lock | l
 }
 
 // The settings block of protocol 49 (11 bytes: BARRIER's own, BARRIER_OK's
-// and INSTANCE_INFO's): difficulty u8 (0-2) | camera u8 (0-1) | light u8
+// and INSTANCE_INFO's): difficulty u8 (0-3) | camera u8 (0-1) | light u8
 // (0-1) | fast loading u8 (0/1; always 1 since 0.3.0, room_settings.hpp does
 // not read it) | randomizer seed u32 | drops u8 (0/1) |
 // enemies u8 (0-2) | zones u8 (0-2). The values of room_settings.hpp's
@@ -1247,6 +1248,31 @@ GestureWire decode_gesture(std::span<const std::uint8_t>); // the length alone: 
 GestureOf decode_gesture_of(std::span<const std::uint8_t>); // throws on an op above 3, a slot above 3 and a reason above 2
 RunTotals decode_run_totals(std::span<const std::uint8_t>);
 RunTotalsOf decode_run_totals_of(std::span<const std::uint8_t>);
+
+// Protocol 65. RUN_MARK identifies an executed tick. The relay owns the
+// elapsed time and makes the board decision.
+struct RunOp {
+    std::uint8_t op{}, kind{};
+    std::uint32_t id{};
+};
+struct RunMark {
+    std::uint32_t id{}, inst{}, visit{}, tick{};
+    std::uint8_t index{}, phase{};
+    std::uint16_t falls{};
+    std::uint64_t hash{};
+};
+struct RunState {
+    std::uint8_t state{}, kind{};
+    std::uint32_t id{}, week{};
+    std::uint8_t course{}, difficulty{}, cap{};
+    std::uint32_t seed{}, enemies{};
+    std::uint8_t players{};
+    std::uint32_t milliseconds{};
+    std::string text;
+};
+std::vector<std::uint8_t> encode(const RunOp& m);
+std::vector<std::uint8_t> encode(const RunMark& m);
+RunState decode_run_state(std::span<const std::uint8_t>);
 Ping decode_ping(std::span<const std::uint8_t>);
 NetStat decode_netstat(std::span<const std::uint8_t>);
 Close decode_close(std::span<const std::uint8_t>);

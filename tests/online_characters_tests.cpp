@@ -94,8 +94,8 @@ Value contract() {
 
 void requests(const Value& all) {
     character_api::Context alone, two;
-    alone.protocol = two.protocol = 64;
-    alone.client_version = two.client_version = "0.58.0";
+    alone.protocol = two.protocol = 65;
+    alone.client_version = two.client_version = "0.59.0";
     two.players = 2;
     two.difficulty = 1;
     const character_api::Which which{2, kNumber};
@@ -116,8 +116,8 @@ void requests(const Value& all) {
         {"history", chars::history_request(2)},
         {"create", character_api::put_request(without_extra(), 0, 120, alone, {}, which)},
         {"update", character_api::put_request(with_extra(), 7, 130, two, ops, which, digest("ab"), digest("cd"))},
-        {"enter", api::world_enter_request(2, 64, 18446744073709551615ull, "0.58.0", kNumber)},
-        {"ticket", api::world_ticket_request(64, 18446744073709551615ull, "0.58.0", 2, kNumber)},
+        {"enter", api::world_enter_request(2, 65, 18446744073709551615ull, "0.59.0", kNumber)},
+        {"ticket", api::world_ticket_request(65, 18446744073709551615ull, "0.59.0", 2, kNumber)},
     };
     for (const auto& [name, wanted] : all["requests"].members) check(built.contains(name), "a request nobody builds: " + name);
     for (const auto& [name, r] : built) {
@@ -139,7 +139,7 @@ void requests(const Value& all) {
     check(character_api::get_request(false).path == "/online-character", "the old address");
     const auto old = json::parse(character_api::put_request(without_extra(), 7, 130, two).body);
     check(old && old->find("character") == nullptr, "the old upload names no character");
-    const auto enter = json::parse(api::world_enter_request(1, 64, 7, "0.58.0").body);
+    const auto enter = json::parse(api::world_enter_request(1, 65, 7, "0.59.0").body);
     check(enter && enter->find("character") == nullptr, "no number, no field");
 }
 
@@ -168,10 +168,10 @@ void answers(const Value& all) {
     check(kim.preset == chars::Preset::normal && lee.preset == chars::Preset::full && taken.preset == chars::Preset::light,
           "each box keeps its own kind, even before the first save");
     check(kim.extra_level == 41 && lee.extra_level == 0 && taken.extra_level == 0, "who plays the extra form now");
-    check(chars::form_text(kim) == "Kuzuhamon Maid Mode" && chars::shown_level(kim) == 41 && chars::short_text(kim) == "Kuzuhamon Maid Mode Lv 41" &&
+    check(chars::form_text(kim) == "Kuzuhamon MM" && chars::shown_level(kim) == 41 && chars::short_text(kim) == "Kuzuhamon MM Lv 41" &&
               chars::short_text(lee) == "Dorumon Lv 7",
           "her own name and level in the box's texts");
-    check(chars::erase_title(kim) == "Erase Kuzuhamon Maid Mode?" && chars::erase_title(lee) == "Erase Dorumon?", "also where she is erased");
+    check(chars::erase_title(kim) == "Erase Kuzuhamon MM?" && chars::erase_title(lee) == "Erase Dorumon?", "also where she is erased");
 
     // A box's own character: a look never names the extra form before this login's game knows her, a load has her row.
     const auto look = character_api::parse_character(answer(200, all["answers"]["look"]));

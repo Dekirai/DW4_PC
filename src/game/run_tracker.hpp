@@ -78,7 +78,7 @@ struct RunResult {
     std::uint32_t serial = 0; // 1, 2, ... since the program started
     std::string dungeon;      // presence_data's key ("dng101", "zone_x", "dngq1")
     std::string title;        // the place it ended in ("Humid Cave")
-    int difficulty = 0;       // 0..2
+    int difficulty = 0;       // 0..3
     int members = 1;          // the most players at once
     RunStart start = RunStart::from_start;
     RunMoment moment = RunMoment::cheer;

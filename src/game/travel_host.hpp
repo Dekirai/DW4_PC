@@ -20,7 +20,10 @@ namespace dw4::game {
 // it, 1 offline) and the button is down in the step's own pads. Every other
 // step passes false and is the step 0.3.1 computes.
 inline bool travel_step(bool on, bool lan, bool lobby, int members, const std::array<PadSample, 4>& pads) {
-    if (!on || lan || !lobby || members > 1) return false;
+    // LAN 55: the same shared first pad on every machine. A local comfort
+    // setting must never decide which machines open the Challenges page.
+    if (lan) return lobby && (pads[0].buttons & engine::travel::kButton);
+    if (!on || !lobby || members > 1) return false;
     for (const auto& pad : pads)
         if (pad.buttons & engine::travel::kButton) return true;
     return false;

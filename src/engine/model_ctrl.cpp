@@ -1,4 +1,5 @@
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/quick_menus.hpp"
@@ -776,6 +777,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
     auto& ram = static_cast<ModelRam&>(base);
     if (ram.category == "PLAYER2" && capsule_command(engine, ram, command, packet)) return true;
     if (command == "GENERATE" || command == "GENERATE_NDSP") {
+        if (engine.timed_run().active() && (ram.category == "ITEM" || ram.info_name == "g_box" ||
+            (engine.timed_run().finals() && (ram.info_name == "g_dreturngate" || ram.info_name == "g_dbossgate")))) return true;
         ram.generated = true;
         ram.active = true;
         std::string seq = "SQ_WAIT";
@@ -814,6 +817,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             // their ints as source and owner RAM, never as record or HP.
             ram.record = packet.ints[0];
             ram.hp = ram.max_hp = std::max(1, packet.ints[1]);
+            if (const auto* sys = engine.get<GameSystem>(); sys && is_ultimate(sys->difficulty) && ram.category == "ENEMY")
+                ram.hp = ram.max_hp = scripted_enemy_hp(enemy_factors(sys->difficulty, engine.stage_name()), ram.info_name, ram.record, ram.hp);
         }
         if (ram.max_hp == 0) ram.hp = ram.max_hp = 100;
         ram.muteki = 0;
@@ -955,6 +960,11 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
                     const int index = std::clamp(ram.index, 0, 3);
                     const auto cap = engine.wanted_level_cap(index);
                     sys->set_level_cap(engine, index, cap.cap, cap.grade);
+                    if (engine.timed_run().finals() && engine.timed_run().phase == timed::Phase::intro) {
+                        gameram.hp = gameram.max_hp;
+                        gameram.mp = gameram.max_mp;
+                        gameram.hp_rest = gameram.mp_rest = 0;
+                    }
                 }
                 const auto& slot = sys->players[std::size_t(std::clamp(ram.index, 0, 3))];
                 const auto& stats = slot.stats;
@@ -1078,7 +1088,9 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.desired = ram.applied;
         }
         select_sequence(engine, ram, seq);
-        if (ram.category == "PLAYER2" && ram.node) {
+        // A challenge capsule is a target for Raise only. It never writes
+        // to the persistent capsule or reappears on a later visit.
+        if (ram.category == "PLAYER2" && ram.node && !engine.timed_run().active()) {
             // 8034E8FC: the capsule remembers its stage and position.
             if (auto* sys = engine.get<GameSystem>()) {
                 auto& chip = sys->bit_chips[std::size_t(std::clamp(ram.index, 0, 3))];
@@ -2597,7 +2609,7 @@ void ModelCtrlManager::player_erase_hook(Engine& engine, ModelRam& ram) {
     engine.messenger().send(engine, "MODELCTRL", "g_000bcaps", ram.index, "GENERATE", capsule);
     Packet run;
     engine.messenger().send(engine, "MODELCTRL", "g_000bcaps", ram.index, "ISRUN", run);
-    if (run.boolean(0))
+    if (run.boolean(0) && !engine.timed_run().active())
         if (auto* sys = engine.get<GameSystem>()) sys->store_bit_chip(ram.index);
     if (ram.panel_open) {
         ram.panel_open = false;
@@ -2626,7 +2638,7 @@ void ModelCtrlManager::update_capsule(Engine& engine, ModelRam& ram) {
         any = true;
     }
     if (!any) {
-        engine.run_script("end_g_000bcaps.lua");
+        if (!engine.timed_run().active()) engine.run_script("end_g_000bcaps.lua");
         return;
     }
     if (!ram.capsule_on && best < 900.0f) {

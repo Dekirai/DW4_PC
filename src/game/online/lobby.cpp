@@ -248,6 +248,7 @@ void OnlineLobby::choose() {
         c.digimon = characters_api::form_text(box);
         c.level = characters_api::shown_level(box);
         c.clears = box.clears;
+        c.randomizer = box.preset != characters_api::Preset::normal;
         c.play_seconds = box.play_seconds;
         c.revision = std::uint32_t(box.revision);
     }

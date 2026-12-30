@@ -66,7 +66,7 @@ std::span<const FormInfo> forms(); // the 16 rows in order
 const FormInfo* form_by_species(int species);
 const FormInfo* form_by_model(std::string_view model);
 
-// "Normal", "Hard", "Very Hard" (GameSystem::difficulty 0..2).
+// "Normal", "Hard", "Very Hard", "Ultimate" (GameSystem::difficulty 0..3).
 const char* difficulty_name(int difficulty);
 
 // PLAYERNAME (full-width forms, U+FF01..U+FF5E, the ideographic space) as

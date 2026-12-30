@@ -335,7 +335,7 @@ void PanelManager::display(Engine& engine, PanelRam& ram, List& list) {
             std::snprintf(count, sizeof(count), "x%d", player.disks[slot].count);
             counts.emplace_back(count);
             int color = 0;
-            if (ram.no_gate_disk && record == 8) color = 2;
+            if ((ram.no_gate_disk || engine.timed_run().active()) && record == 8) color = 2;
             if (ram.no_healing && (record <= 5 || record == 9)) color = 2;
             if (ram.no_cureling && record >= 6 && record <= 7) color = 2;
             colors.push_back(color);
@@ -428,7 +428,7 @@ std::int64_t PanelManager::select(Engine& engine, PanelRam& ram, List& list) {
         return std::int64_t(db->number("pcTech", row, "DELAY").value_or(0)) * 1'000'000'000 / 60;
     }
     auto& count = player.disk_count(row);
-    if (count <= 0) {
+    if (count <= 0 || (row == 8 && engine.timed_run().active())) {
         play_sound(engine, "CURSOR_NG");
         return 0;
     }

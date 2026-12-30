@@ -1,7 +1,9 @@
 #include "subwnd_windows.hpp"
 #include "form_change.hpp"
+#include "playable_forms.hpp"
 
 #include "dw4/engine/boost_price.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/gear.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 #include "dw4/engine/loot_box.hpp"
@@ -1536,16 +1538,15 @@ std::string grouped(long value) {
     return (value < 0 ? "-" : "") + out;
 }
 
-// The X data stats in list order with their UPCNT slots and limits.
+// The X data stats in list order with their UPCNT slots.
 struct XdataStat {
     const char* name; // (for the port's own lines; the list shows the game's text)
     BoostStat boost;  // the UPCNT slot
-    int limit;
 };
-constexpr XdataStat kXdataStats[7] = {{"Strength", BoostStat::strength, 9999}, {"Defense", BoostStat::defense, 9999},
-                                      {"Wisdom", BoostStat::wisdom, 9999},     {"Spirit", BoostStat::spirit, 9999},
-                                      {"Speed", BoostStat::speed, 9999},       {"HP Max", BoostStat::hp_max, 99999},
-                                      {"MP Max", BoostStat::mp_max, 99999}};
+constexpr XdataStat kXdataStats[7] = {{"Strength", BoostStat::strength}, {"Defense", BoostStat::defense},
+                                      {"Wisdom", BoostStat::wisdom},     {"Spirit", BoostStat::spirit},
+                                      {"Speed", BoostStat::speed},       {"HP Max", BoostStat::hp_max},
+                                      {"MP Max", BoostStat::mp_max}};
 
 int xdata_stat(const GameSystem::PlayerSlot& p, int stat) {
     const auto& s = p.stats;
@@ -1573,6 +1574,19 @@ int xdata_cost(int value) {
 // the list. Only this counter makes the price, never the value shown.
 int boosts_of(const GameSystem::PlayerSlot& p, int stat) { return p.upcnt[std::size_t(kXdataStats[stat].boost)]; }
 
+// Never sell points that would exceed either the visible stat or the
+// persistent boost counter (a Board may have a negative modifier).
+int xdata_room(const Engine& engine, const GameSystem::PlayerSlot& p, int stat) {
+    const auto* sys = engine.get<GameSystem>();
+    const int limit = stat >= 5 ? 99999 : attribute_limit(sys ? sys->difficulty : 0, p.stats.level_cap, engine.timed_run().active());
+    int room = std::min(limit - xdata_stat(p, stat), 99999 - boosts_of(p, stat));
+    if (limit == 99999 && stat < 5) {
+        const auto base = GameSystem::grown_stats(engine, playable_forms::stat_row(p.stats.species), p.stats.level, p.upcnt);
+        room = std::min(room, limit - base[std::size_t(kXdataStats[stat].boost)]);
+    }
+    return room;
+}
+
 // The X data for the next `points` points of a stat: the one price of the
 // list, the amounts, the preview and the payment. A save state of 0.2.10 or
 // before replays its purchases, one point each, at the price of that time.
@@ -1584,7 +1598,7 @@ int price_of(const Engine& engine, const GameSystem::PlayerSlot& p, int stat, in
 // The most points one purchase can have: what the X data pay for, up to
 // kBoostsAtOnce and the stat's limit; 0: nothing can be bought.
 int points_payable(const Engine& engine, const GameSystem::PlayerSlot& p, int stat) {
-    const int room = kXdataStats[stat].limit - xdata_stat(p, stat);
+    const int room = xdata_room(engine, p, stat);
     if (room <= 0) return 0;
     if (engine.classic_xdata()) return price_of(engine, p, stat) <= p.xdata ? 1 : 0;
     return boost_payable(kXdataStats[stat].boost, boosts_of(p, stat), p.xdata, std::min(room, kBoostsAtOnce));
@@ -1592,11 +1606,11 @@ int points_payable(const Engine& engine, const GameSystem::PlayerSlot& p, int st
 
 // "Boosts: 24. Price +1 for every 5.": what the prices of the list follow
 // (at most 40 characters).
-std::string boost_line(const GameSystem::PlayerSlot& p, int stat) {
+std::string boost_line(const Engine& engine, const GameSystem::PlayerSlot& p, int stat) {
     const auto& s = kXdataStats[stat];
     const int boosts = boosts_of(p, stat);
     const std::string line = "Boosts: " + grouped(boosts) + ".";
-    if (xdata_stat(p, stat) >= s.limit) return line; // (nothing more is sold)
+    if (xdata_room(engine, p, stat) <= 0) return line; // (nothing more is sold)
     if (boost_price(s.boost, boosts) == kBoostPriceMost) return line + " Each point costs " + std::to_string(kBoostPriceMost) + ".";
     return line + " Price +1 for every " + std::to_string(boost_step(s.boost)) + ".";
 }
@@ -1632,7 +1646,7 @@ struct ShopSelect11 : Select {
     // Port: the help bar for a stat of the list (not in an old save state).
     void show_boosts(Engine& engine, int stat) {
         const auto* p = player_slot(engine);
-        if (p && !engine.classic_xdata()) textset(engine, "STWINFONT29", "font100", boost_line(*p, stat));
+        if (p && !engine.classic_xdata()) textset(engine, "STWINFONT29", "font100", boost_line(engine, *p, stat));
     }
     // 803A9494
     void show_costs(Engine& engine) {
@@ -1640,7 +1654,7 @@ struct ShopSelect11 : Select {
         if (!p) return;
         static const Vec3f limited{0.9f, 0.4f, 0.2f};
         for (int i = 0; i < 7; ++i) {
-            const bool open = xdata_stat(*p, i) < kXdataStats[i].limit;
+            const bool open = xdata_room(engine, *p, i) > 0;
             textset(engine, "STWINFONT19", kLines[i], open ? std::to_string(price_of(engine, *p, i)) : std::string("----"));
             if (open) textctl(engine, "STWINFONT14", kLines[i], "DEFAULTCOLOR");
             else textctl(engine, "STWINFONT14", kLines[i], "COLOR", &limited);
@@ -1899,7 +1913,7 @@ struct ShopXdata : Window {
     void show_purchase(Engine& engine, const GameSystem::PlayerSlot& p) {
         auto& note = add_child<ShopSelect00>(engine);
         if (points <= 0) {
-            note.mode = xdata_stat(p, stat) >= kXdataStats[stat].limit ? 1162 : 1161;
+            note.mode = xdata_room(engine, p, stat) <= 0 ? 1162 : 1161;
             return;
         }
         note.text(engine, "STWINFONT41", "font011", "+" + std::to_string(points), "RIGHT");

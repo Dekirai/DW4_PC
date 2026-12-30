@@ -324,7 +324,7 @@ std::size_t Messenger::dispatch(Engine& engine, std::string_view category, std::
     // stand-in lived on through the scene the script cleared. Port-only
     // sends (no message object), after the family's own RAMs.
     std::vector<std::pair<std::string, int>> stand_ins;
-    if (index == -1 && name && name->starts_with("e_") && engine.cheats().enemy_shuffle() && (category == "ENEMY" || category == "MODELCTRL") &&
+    if (index == -1 && name && name->starts_with("e_") && engine.enemy_run().enemies() && (category == "ENEMY" || category == "MODELCTRL") &&
         (command == "SQ_ERAS" || command == "SQ_DDMG" || command == "ONFREEZE" || command == "OFFREEZE" || command == "OFCTRL" ||
          command == "ONCTRL"))
         if (auto* generators = engine.get<GeneraterManager>()) stand_ins = generators->stand_ins(*name);
@@ -709,9 +709,24 @@ void Engine::set_display_text(std::shared_ptr<const i18n::GameTextCatalog> catal
 void Engine::request_stage(std::string name) {
     DW4_ENGINE_ENTRY(write);
     std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+    if (timed_run_.active()) {
+        // A lost instance or a DISSOLVE can redirect a pending barrier home.
+        if (online_.enabled && !pending_stage_.empty() && name == "stagml11") timed_run_.phase = timed::Phase::returning;
+        const auto& r = timed_run_;
+        // A disc script may request credits or its ordinary return gate.
+        // Never follow it into the campaign, or skip a round.
+        if (r.finals()) {
+            if (r.phase != timed::Phase::returning && r.won < r.rules.visits() &&
+                (r.phase == timed::Phase::departing || r.phase == timed::Phase::won))
+                name = r.rules.arena(r.won).stage;
+            else name = "stagml11";
+        } else if (!r.rules.accepts(name)) name = "stagml11";
+        if (name == "stagml11")
+            if (auto* points = get<PlayerPointManager>()) points->set_point_no(1);
+    }
     // Before the barrier takes a copy of the slot, including departures
     // requested by travel or a redirect instead of a stage script.
-    if (!name.empty() && lobby_rule(play_rule::kStowBits) && !hub_stage(name))
+    if (!timed_run_.active() && !name.empty() && lobby_rule(play_rule::kStowBits) && !hub_stage(name))
         if (auto* sys = get<GameSystem>())
             for (int i = 0; i < 4; ++i) trip_bank::depart(*this, sys->players[std::size_t(i)], i);
     pending_stage_ = cross_in(name);
@@ -888,6 +903,7 @@ void Engine::begin_stage_load(const StageSnapshot* restoring) {
     snapshot.counters = counters_;
     snapshot.pad_input_enabled = pad_input_enabled_;
     snapshot.cheats = cheats_;
+    snapshot.timed_run = timed_run_;
     snapshot.pads = pads_;
     snapshot.console_reset = console_reset_;
     {
@@ -968,6 +984,7 @@ void Engine::restore(const StageSnapshot& snapshot, std::uint8_t authorized_kuzu
     counters_ = snapshot.counters;
     pad_input_enabled_ = snapshot.pad_input_enabled;
     cheats_ = snapshot.cheats;
+    timed_run_ = snapshot.timed_run;
     pads_ = snapshot.pads;
     console_reset_ = snapshot.console_reset;
     // Online: the visit's rules and personal values (set_online keeps the
@@ -1964,7 +1981,7 @@ void Engine::loader_update() {
         for (const auto& path : common_queue_) loader_queue_.push_back({path});
         // Randomizer: the enemy pool's families from donor stages (no disc
         // time; every machine loads the same).
-        if (cheats_.enemy_shuffle()) load_enemy_donors();
+        if (enemy_run().enemies()) load_enemy_donors();
         common_queue_.clear();
         loader_state_ = 4;
         return;
@@ -2237,6 +2254,7 @@ void Engine::step_impl(const std::array<PadSample, 4>& samples) {
     if (!pending_stage_.empty()) {
         // Online: BARRIER_OK's membership and rules first (6.7).
         if (online_.enabled) apply_barrier();
+        timed_stage();
         begin_stage_load();
         torn_down_ = true;
     }
@@ -2257,6 +2275,7 @@ void Engine::step_impl(const std::array<PadSample, 4>& samples) {
     // Seamless co-op: no leash while OnlineRules::leash_off (a no-op offline).
     apply_leash_rule();
     update_managers();
+    timed_step(samples);
     // Round J: the visit's load end (the tick state's K; read by nothing in
     // the simulation).
     if (!load_end_frame_ && stage_active_ && loader_state_ == -1 && pending_stage_.empty()) load_end_frame_ = frame_;

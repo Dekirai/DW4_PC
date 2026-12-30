@@ -12,7 +12,7 @@
 //   lex.wins.NN       a boss that fell while an own player was there
 //   lex.fell.NN       fell while an own player was in the stage, whoever hit last; stops at kLexiconFell
 //   lex.first.NN      the first meeting, unix seconds; its presence is "found"
-//   lex.at.NN.n|h|v   the places met on Normal, Hard, Very Hard (bit: the place's id)
+//   lex.at.NN.n|h|v|u the places met on Normal, Hard, Very Hard and Ultimate (bit: the place's id)
 //   lex.before        every defeat from before the counting (the page's line; its presence: the start values are in)
 //
 // NN: the kind's id with two digits. Everything here but the look itself
@@ -35,7 +35,7 @@ namespace dw4::game {
 // So many of a kind must fall before its loot is known (a later release).
 inline constexpr int kLexiconFell = 10;
 
-enum class LexiconStat { kills, crowned, wins, fell, first, at_normal, at_hard, at_very_hard };
+enum class LexiconStat { kills, crowned, wins, fell, first, at_normal, at_hard, at_very_hard, at_ultimate };
 std::string lexicon_key(LexiconStat stat, int kind); // "lex.kills.07", "lex.at.07.n"
 inline constexpr std::string_view kLexiconBefore = "lex.before";
 
@@ -44,9 +44,9 @@ inline constexpr std::string_view kLexiconBefore = "lex.before";
 struct LexiconEntry {
     std::int64_t kills{}, crowned{}, wins{}, fell{};
     std::int64_t first{};                    // unix seconds, 0: not met
-    std::array<std::uint64_t, 3> places{};   // by difficulty
+    std::array<std::uint64_t, 4> places{};   // by difficulty
     bool found() const { return first > 0; }
-    std::uint64_t met_places() const { return places[0] | places[1] | places[2]; }
+    std::uint64_t met_places() const { return places[0] | places[1] | places[2] | places[3]; }
 };
 LexiconEntry lexicon_entry(const AchievementProfile& book, int kind);
 
@@ -83,7 +83,7 @@ bool lexicon_start(AchievementProfile& book, std::int64_t now_unix);
 struct LexiconStep {
     std::string stage;
     std::uint64_t visit{};        // changes with every stage load
-    int difficulty{};             // 0..2
+    int difficulty{};             // 0..3
     bool live{};                  // gameplay: no load, a picture, not a menu stage
     std::array<bool, 4> local{};  // the slots that play on this machine and have joined
     // What closes the counting: "found" needs no gate but goes with replays,
@@ -117,9 +117,9 @@ private:
 // lexicon_stats.json has an example).
 struct LexiconReport {
     std::int64_t kills{}, crowned{}, wins{}; // growth
-    std::array<std::uint64_t, 3> places{};   // the whole mask where it changed, else 0
+    std::array<std::uint64_t, 4> places{};   // the whole mask where it changed, else 0
     std::int64_t first{};                    // where it changed, else 0
-    bool empty() const { return !kills && !crowned && !wins && !places[0] && !places[1] && !places[2] && !first; }
+    bool empty() const { return !kills && !crowned && !wins && !places[0] && !places[1] && !places[2] && !places[3] && !first; }
     bool operator==(const LexiconReport&) const = default;
 };
 // What the server has not confirmed yet, by kind; the confirmed values stand

@@ -515,7 +515,7 @@ void Engine::check_story_forms() {
 
 void Engine::set_bonus_rates(BonusRates rates) {
     DW4_ENGINE_ENTRY(write);
-    online_.bonus = online_.enabled && rates.valid() ? rates : BonusRates{};
+    online_.bonus = online_.enabled && rates.valid() && !timed_run_.active() ? rates : BonusRates{};
 }
 
 void Engine::set_online(const OnlineRules& rules) {
@@ -588,7 +588,7 @@ bool Engine::membership_safe() const {
     return true;
 }
 
-bool Engine::joinable() const { return membership_safe() && !hub_stage(stage_name_) && !online_.boss_lock; }
+bool Engine::joinable() const { return !timed_run_.active() && membership_safe() && !hub_stage(stage_name_) && !online_.boss_lock; }
 
 int Engine::leader() const {
     if (!online_.enabled) return 0;
@@ -1088,7 +1088,7 @@ void Engine::apply_barrier() {
     // Round I1a (19.8.3, 19.30.4): the return home and a guest's NEW replace
     // the story subset instead (the own story, the host's), here at the top,
     // before the stage's scripts and the snapshot read it.
-    if (b.story) {
+    if (b.story && !timed_run_.active()) {
         if (b.story_mode == StoryMode::replace) story::replace(flags_, sys->flag_folder, counters_, *b.story);
         else story::apply(flags_, sys->flag_folder, counters_, *b.story, b.dropped, pending_stage_);
     }
@@ -1362,6 +1362,29 @@ std::uint64_t Engine::net_fingerprint() {
     }
     h.value(net_fingerprint_cameras(*this));
     h.value(session_context_hash());
+    if (const auto& r = timed_run_; r.active()) {
+        h.value(r.rules.id);
+        h.value(r.rules.week);
+        h.value(r.rules.seed);
+        h.value(r.rules.enemies);
+        h.value(std::uint8_t(r.rules.kind));
+        h.value(r.rules.course);
+        h.value(r.rules.cap);
+        h.value(r.rules.players);
+        h.value(r.rules.difficulty);
+        h.value(std::uint8_t(r.phase));
+        h.value(r.index);
+        h.value(r.won);
+        h.value(r.fallen);
+        h.value(r.defeats);
+        h.value(std::uint8_t(r.placed));
+        h.value(std::uint8_t(r.invalid));
+        h.value(std::uint8_t(r.cleared));
+        h.value(r.falls);
+        h.value(r.wait);
+        for (const auto t : r.ticks) h.value(t);
+        for (const auto t : r.leave) h.value(t);
+    }
     if (const auto* sys = get<GameSystem>())
         if (const auto item = sys->flag_folder.find(11); item != sys->flag_folder.end()) h.value(item->second); // (the quest's item)
     // The members' own windows and scenes (5.3): their programs, pad and

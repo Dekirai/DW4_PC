@@ -33,7 +33,7 @@ struct Value;
 }
 
 struct RoomSettings {
-    int difficulty = 0;   // 0 Normal, 1 Hard, 2 Very Hard
+    int difficulty = 0;   // 0 Normal, 1 Hard, 2 Very Hard, 3 Ultimate
     int camera_mode = 0;  // title option camera_mode (aaaCamera / aaaCameraL)
     int light_mode = 1;   // title option light_mode (1: the original's new game default, as the server's)
     std::uint32_t rand_seed = 0;

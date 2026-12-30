@@ -103,7 +103,7 @@ void api_calls() {
     };
     const auto veemon = own("p_vmon", true, 0), kuzuhamon = own("p_agumon", true, 1), locked = own("p_agumon", false, 1);
     check(veemon && veemon->digimon == "Veemon" && veemon->level == 31, "a form's name, not its model's");
-    check(kuzuhamon && kuzuhamon->digimon == "Kuzuhamon Maid Mode" && kuzuhamon->level == 260, "the extra form in play: its own name and level");
+    check(kuzuhamon && kuzuhamon->digimon == "Kuzuhamon MM" && kuzuhamon->level == 260, "the extra form in play: its own name and level");
     check(locked && locked->digimon == "Agumon" && locked->level == 31, "not without the grant");
     // Before the first Play of a login the answer is still the one for a game without the form; Play brings it all the same.
     const auto before_play = [&](const std::string& active) {
@@ -111,12 +111,16 @@ void api_calls() {
                                            R"("kuzuhamonUnlocked":false,"extraForm":null,"activeForm":)" + active + "}"));
     };
     const auto next = before_play(R"({"id":16,"level":40})"), regular = before_play("null"), unknown = before_play(R"({"id":17,"level":40})");
-    check(next && next->digimon == "Kuzuhamon Maid Mode" && next->level == 40, "what the next Play brings");
+    check(next && next->digimon == "Kuzuhamon MM" && next->level == 40, "what the next Play brings");
     check(regular && regular->digimon == "Agumon" && regular->level == 31, "a regular form in use");
     check(unknown && unknown->digimon == "Agumon" && unknown->level == 31, "a form this build does not know");
     auto hard = *c;
     hard.clears = 3;
     check(unlocked_difficulty(hard) == 2, "a Hard clear unlocks Very Hard");
+    hard.clears = 7;
+    check(unlocked_difficulty(hard) == 3, "a Very Hard clear unlocks Ultimate retroactively");
+    hard.randomizer = true;
+    check(unlocked_difficulty(hard) == 2, "the randomizer stops at Very Hard");
 
     const auto rooms = parse_rooms(answer(200, rooms_json()));
     check(rooms && rooms->size() == 3, "room list");

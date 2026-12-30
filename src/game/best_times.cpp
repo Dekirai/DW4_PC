@@ -1,4 +1,5 @@
 #include "best_times.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "hud_results.hpp"
 #include "presence_data.hpp"
@@ -75,7 +76,7 @@ std::vector<BestTimes> best_times(const AchievementProfile& profile, const std::
     for (auto stat = profile.stats.lower_bound(std::string(kPrefix)); stat != profile.stats.end() && stat->first.starts_with(kPrefix); ++stat) {
         const auto key = parse_key(stat->first);
         if (!key || (key->rules != kOriginalRunRules && key->rules != kRunRules)) continue;
-        if (key->difficulty < 0 || key->difficulty > 2 || key->players < 1 || key->players > 4 || stat->second <= 0) continue;
+        if (key->difficulty < 0 || key->difficulty > engine::kMaxDifficulty || key->players < 1 || key->players > 4 || stat->second <= 0) continue;
         const auto area = of(key->dungeon);
         if (area == areas.end()) continue;
         const std::tuple order{key->rules != active, key->rules, area - areas.begin(), key->randomizer, key->difficulty};

@@ -9,7 +9,7 @@ namespace {
 
 bool online_only(const AchievementDef& def) {
     const auto* online = find_achievement_online(def.id);
-    return online && online->online_only;
+    return online && online->online_only && !online->local_result;
 }
 
 // The play time is counted in minutes: "35 / 60 min", from ten hours on

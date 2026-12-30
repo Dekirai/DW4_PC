@@ -12,6 +12,7 @@
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_departure.hpp"
 #include "dw4/engine/online_story.hpp"
+#include "dw4/engine/timed_run.hpp"
 #include "dw4/pad.hpp"
 #include "gesture_table.hpp"
 #include "wire.hpp"
@@ -110,6 +111,10 @@ public:
     // canonical: presentation-only fields zeroed, 6.8).
     virtual std::vector<std::uint8_t> snapshot_bytes(bool canonical) const = 0;
     virtual std::uint64_t net_fingerprint() = 0;
+    virtual const engine::timed::State* timed_run() const { return nullptr; }
+    virtual engine::timed::Lobby timed_choice() { return {}; }
+    virtual void timed_notice(const engine::timed::Rules&, std::uint8_t) {}
+    virtual bool timed_start(const engine::timed::Rules&) { return false; }
     virtual bool membership_safe() const = 0;
     virtual bool joinable(wire::NotJoinable& reason) const = 0;
     virtual bool boss_lock() const = 0;

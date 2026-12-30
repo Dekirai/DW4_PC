@@ -2,6 +2,7 @@
 
 #include "json.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/difficulty.hpp"
 #include "dw4/state_scope.hpp"
 #include "wire.hpp"
 
@@ -39,7 +40,8 @@ std::optional<RoomSettings> settings_from_json(const json::Value& v) {
         into = int(*n);
         return true;
     };
-    if (!small("difficulty", s.difficulty, 2) || !small("cameraMode", s.camera_mode, 1) || !small("lightMode", s.light_mode, 1)) return std::nullopt;
+    if (!small("difficulty", s.difficulty, engine::kMaxDifficulty) || !small("cameraMode", s.camera_mode, 1) || !small("lightMode", s.light_mode, 1))
+        return std::nullopt;
     const auto& r = v["randomizer"];
     if (r.kind == json::Value::Kind::object && r["enabled"].flag().value_or(false)) {
         const auto seed = r["seed"].u64();
@@ -55,6 +57,7 @@ std::optional<RoomSettings> settings_from_json(const json::Value& v) {
         }
         s.rand_drops = r["drops"].flag().value_or(false);
     }
+    if (engine::is_ultimate(s.difficulty) && s.randomizer()) return std::nullopt;
     return s;
 }
 
@@ -80,7 +83,7 @@ std::uint64_t settings_hash(const RoomSettings& s, std::uint32_t protocol, std::
 
 wire::Settings to_wire(const RoomSettings& s) {
     wire::Settings w;
-    w.difficulty = std::uint8_t(std::clamp(s.difficulty, 0, 2));
+    w.difficulty = std::uint8_t(std::clamp(s.difficulty, 0, engine::kMaxDifficulty));
     w.camera = std::uint8_t(std::clamp(s.camera_mode, 0, 1));
     w.light = std::uint8_t(std::clamp(s.light_mode, 0, 1));
     w.fast = 1; // (always on online; from_wire does not read it)
@@ -90,7 +93,7 @@ wire::Settings to_wire(const RoomSettings& s) {
 
 RoomSettings from_wire(const wire::Settings& w) {
     RoomSettings s;
-    s.difficulty = std::clamp(int(w.difficulty), 0, 2);
+    s.difficulty = std::clamp(int(w.difficulty), 0, engine::kMaxDifficulty);
     s.camera_mode = std::clamp(int(w.camera), 0, 1);
     s.light_mode = std::clamp(int(w.light), 0, 1);
     s.run = w.run;
@@ -100,7 +103,7 @@ RoomSettings from_wire(const wire::Settings& w) {
 void apply_room_modes(const RoomSettings& s, engine::Engine& engine) {
     if (auto* sys = engine.get<engine::GameSystem>()) {
         DW4_ENGINE_WRITE(engine);
-        sys->difficulty = std::clamp(s.difficulty, 0, 2);
+        sys->difficulty = std::clamp(s.difficulty, 0, engine::kMaxDifficulty);
         sys->camera_mode = s.camera_mode;
         sys->light_mode = s.light_mode;
     }

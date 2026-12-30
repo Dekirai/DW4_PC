@@ -143,7 +143,7 @@
 //         confirmed, docs/SEAMLESS.md 8.3: the server's newest it was sent,
 //         ahead of the engine until the next barrier; 0 without one)
 //         key:N=V (the engine's key item N, the common flag folder; round
-//         G-core)  difficulty=N (the engine's difficulty, 0-2)
+//         G-core)  difficulty=N (the engine's difficulty, 0-3)
 //         menu=0|1 (this member's own status window is open, 5.3)
 //         window=0|1 (the original shared window is open: a hub stage's
 //         status window or a shop)

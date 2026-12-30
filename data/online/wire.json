@@ -1,8 +1,8 @@
 {
   "format": "dw4-wire/1",
   "source": "tests/online_wire_tests.cpp (dw4_online_wire_tests --write)",
-  "protocol": 64,
-  "minimum": 64,
+  "protocol": 65,
+  "minimum": 65,
   "types": {
     "0x01": "INPUT",
     "0x02": "LOG",
@@ -36,6 +36,8 @@
     "0x20": "STAFF_DONE",
     "0x21": "GESTURE",
     "0x22": "RUN_TOTALS",
+    "0x23": "RUN_OP",
+    "0x24": "RUN_MARK",
     "0x25": "STAFF_LOADED",
     "0x80": "WELCOME",
     "0x81": "SEALED",
@@ -70,6 +72,7 @@
     "0xA3": "LOOK_OF",
     "0xA4": "ENTRANCE_OF",
     "0xA5": "RUN_TOTALS_OF",
+    "0xA6": "RUN_STATE",
     "0xA7": "STAFF_LOAD"
   },
   "limits": {
@@ -102,8 +105,8 @@
     "storyLines": 32
   },
   "settingsHash": {
-    "chosen": {"text": "DW4R2-settings/2;protocol=64;data=123;difficulty=1;camera=1;light=0;rand=4242,2,25;fast=1", "hash": "0xe7ffa361912c6bce"},
-    "default": {"text": "DW4R2-settings/2;protocol=64;data=123;difficulty=0;camera=0;light=1;rand=0,0,0;fast=1", "hash": "0x8c58ad88404ed986"}
+    "chosen": {"text": "DW4R2-settings/2;protocol=65;data=123;difficulty=1;camera=1;light=0;rand=4242,2,25;fast=1", "hash": "0x38ed87a2d68786ef"},
+    "default": {"text": "DW4R2-settings/2;protocol=65;data=123;difficulty=0;camera=0;light=1;rand=0,0,0;fast=1", "hash": "0x59552e0e3aa376ff"}
   },
   "reservedNames": ["admin", "administrator", "anonymous", "dw4", "dw4_pc", "dw4online", "guest", "host", "mod", "moderator", "null", "official", "root", "server", "staff", "support", "system", "undefined"],
   "vectors": {
@@ -202,6 +205,9 @@
     "REPORT chat": "09000000 05 00000000",
     "RESUME": "01000000 02000000 03 04000000 08 7374616730313031",
     "RESYNC": "0400000005000000",
+    "RUN_MARK": "2a0000000700000009000000dd04000002020100efcdab8967452301",
+    "RUN_OP": "0102184c3501",
+    "RUN_STATE": "03022a000000184c350104013240e2010000000000030000000002476f",
     "RUN_TOTALS": "020100000300000006646e6731303331d40000010240e20100570000000f270000",
     "RUN_TOTALS_OF": "0700000001020100000300000006646e6731303331d40000010240e20100570000000f270000",
     "SEALED": "07000000030000000a00000002000b0500400aec00000800b64a03fd000000003b0001070002050101020304020100010306000302b3ffffff04040040e2010005020000040000",

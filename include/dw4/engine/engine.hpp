@@ -10,6 +10,7 @@
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/engine/store_roots.hpp"
 #include "dw4/engine/tick_state.hpp"
+#include "dw4/engine/timed_run.hpp"
 #include "dw4/card_store.hpp"
 #include "dw4/console_reset.hpp"
 #include "dw4/host_store.hpp"
@@ -485,6 +486,7 @@ struct SnapshotValues {
     std::map<std::int32_t, std::int32_t> counters;
     bool pad_input_enabled{};
     Cheats cheats;
+    timed::State timed_run;
     OriginalPads pads;
     std::string random;                  // system generator state (fight::generator)
     std::int32_t point_no{};             // PLAYERPOINT's generate point (it survives stage loads)
@@ -633,6 +635,19 @@ public:
     // that is not present and, without GuestLevel::gear_for_all, a player
     // whose own level is not above the cap.
     LevelCap wanted_level_cap(int slot) const;
+    const timed::State& timed_run() const { return timed_run_; }
+    randomizer::Run enemy_run() const {
+        if (timed_run_.active() && timed_run_.rules.enemies)
+            return {timed_run_.rules.enemies, randomizer::kRulesPlaces, randomizer::option::enemies_wave};
+        return cheats_.randomizer;
+    }
+    const timed::Lobby& timed_lobby() const { return timed_lobby_; }
+    void timed_notice(const timed::Rules& rules, std::uint8_t notice);
+    void timed_choice(int choice);
+    timed::Lobby take_timed_choice();
+    bool begin_timed_run(const timed::Rules& rules, timed::Home* private_home = nullptr);
+    void timed_dissolve(const timed::Home& private_home);
+    void timed_boss(int record, std::string_view model);
     // Round G-core: the call shop's run under the online rules (SYSgetPlayerNinzu
     // answers 4 for it; docs/SEAMLESS.md 8.8).
     bool online_callshop_closed() const { return callshop_closed_; }
@@ -1787,6 +1802,11 @@ private:
     bool torn_down_{};             // this step tore the stage down (presenting(); the host's picture only)
     int reboot_fields_{};          // steps since then
     Cheats cheats_;
+    timed::State timed_run_;
+    timed::Lobby timed_lobby_;
+    void timed_stage();
+    void timed_step(const std::array<PadSample, 4>& samples);
+    void timed_clean();
     randomizer::Run creation_run_;
     bool lan_session_{};
     std::optional<StageSnapshot> snapshot_;

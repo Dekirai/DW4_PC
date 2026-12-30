@@ -1,4 +1,5 @@
 #include "engine_adapter.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
@@ -111,6 +112,26 @@ std::vector<std::uint8_t> GameEngineLink::snapshot_bytes(bool canonical) const {
 #endif
 }
 
+const engine::timed::State* GameEngineLink::timed_run() const {
+    const auto& run = e().timed_run();
+    return run.active() ? &run : nullptr;
+}
+
+engine::timed::Lobby GameEngineLink::timed_choice() {
+    return e().timed_lobby().action ? e().take_timed_choice() : engine::timed::Lobby{};
+}
+
+void GameEngineLink::timed_notice(const engine::timed::Rules& rules, std::uint8_t notice) {
+    e().timed_notice(rules, notice);
+}
+
+bool GameEngineLink::timed_start(const engine::timed::Rules& rules) {
+    if (timed_run() || timed_home_) return false;
+    if (e().begin_timed_run(rules, &timed_home_.emplace())) return true;
+    timed_home_.reset();
+    return false;
+}
+
 std::uint64_t GameEngineLink::net_fingerprint() {
 #ifdef DW4_ONLINE_ENGINE_API
     return e().net_fingerprint();
@@ -162,7 +183,7 @@ bool GameEngineLink::joinable(wire::NotJoinable& reason) const {
         return false;
     }
 #ifdef DW4_ONLINE_ENGINE_API
-    if (e().online().boss_lock) {
+    if (e().online().boss_lock || timed_run()) {
         reason = wire::NotJoinable::boss;
         return false;
     }
@@ -352,6 +373,8 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
         if (!snapshot.online.enabled) return false;
         // A remote state must match this visit, even if the embedded preset is valid on its own.
         if (snapshot.cheats.randomizer != expected_run_) return false;
+        if (snapshot.timed_run.active() != timed_home_.has_value() ||
+            (timed_home_ && snapshot.timed_run.rules != e().timed_run().rules)) return false;
         if (rules) {
             // Only our local fallback has replacement rules. It can receive
             // a new grant, but no revoked row may enter a new visit.
@@ -366,10 +389,12 @@ bool GameEngineLink::restore(std::span<const std::uint8_t> bytes, const VisitRul
     } catch (const std::exception&) {
         return false;
     }
+    const auto weekly = e().timed_lobby().weekly;
     hooks_.fresh_engine();
     auto& engine = e();
     engine_moved_ = true;
     engine.restore_bytes(bytes, authorized_kuzuhamon);
+    if (weekly.week) engine.timed_notice(weekly, 0);
     restored_ = true;
     // The restored load step's picture traversal (it advances simulation
     // clocks), as the members' live load step had it and as every replayed
@@ -582,6 +607,12 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     // Protocol 64. The host takes the relay's world rules too. A character's starting weapon stays personal.
     if (ok.wid != 0 && ok.decision != wire::Decision::dissolve) {
         DW4_ENGINE_WRITE(engine);
+        // The relay can refuse an unconfirmed Ultimate clear even for the
+        // host. Honour that decision before boot.lua chooses the encounter.
+        if (ok.story_mode == wire::StoryMode::merge && ok.settings.difficulty == 2) {
+            if (auto* sys = engine.get<engine::GameSystem>(); sys && engine::is_ultimate(sys->difficulty))
+                sys->difficulty = 2;
+        }
         engine.cheats().randomizer = ok.settings.run;
     }
     expect_world(ok);
@@ -595,6 +626,10 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
             if (const int area = gate_area(*gate); area >= 2 && engine::story::phase(*result.story) < area + 2)
                 engine.online_forget_gate_stage(result.own_slot);
     engine.set_barrier(result);
+    if (ok.decision == wire::Decision::dissolve && timed_home_) {
+        engine.timed_dissolve(*timed_home_);
+        timed_home_.reset();
+    }
     if ((ok.decision == wire::Decision::dissolve || join_redirect) && !ok.redirect_stage.empty())
         engine.redirect_pending_stage(ok.redirect_stage, ok.redirect_point, join_redirect);
     own_slot_ = ok.own_slot;
@@ -743,14 +778,16 @@ bool GameEngineLink::after_live_step() {
     // (The character select wrote DIFFICULTY before GAMESTART, 0x803687D4;
     // gameStart.lua runs a few steps later, once the card worker is gone.)
     engine.apply_room_story(*room_story_);
+    timed_home_.reset();
     own_dungeon_.reset();
     own_board_.reset();
     // Round I1a (19.8.7): the original difficulty dialog's choice stays and
     // is the own difficulty from here; the camera and light mode are the own
     // Online > Settings.
     DW4_ENGINE_WRITE(engine);
-    if (forced_difficulty_) sys->difficulty = std::clamp(*forced_difficulty_, 0, 2);
-    settings_.difficulty = std::clamp(sys->difficulty, 0, 2);
+    if (forced_difficulty_) sys->difficulty = std::clamp(*forced_difficulty_, 0, engine::kMaxDifficulty);
+    if (settings_.run.active()) sys->difficulty = engine::story_difficulty(sys->difficulty);
+    settings_.difficulty = std::clamp(sys->difficulty, 0, engine::kMaxDifficulty);
     sys->camera_mode = settings_.camera_mode;
     sys->light_mode = settings_.light_mode;
     return true;
@@ -775,7 +812,20 @@ std::optional<CharacterRecord> GameEngineLink::character_record(int slot) const 
 #ifdef DW4_ONLINE_ENGINE_API
     copy.players[std::size_t(slot)] = engine.carry_player(slot).slot;
 #endif
-    const auto current = copy.make_record(engine, slot);
+    auto current = copy.make_record(engine, slot);
+    // A guest's game may be a checkpoint of another player's engine.
+    // Its save must use this account's private, pre-challenge values.
+    const auto& home = timed_home_ ? timed_home_ : engine.timed_run().home;
+    if (home) {
+        const auto restore = [](auto& bytes, const auto& map) {
+            bytes.fill(0);
+            for (const auto& [key, value] : map)
+                if (key >= 0 && std::size_t(key) < bytes.size()) bytes[std::size_t(key)] = value;
+        };
+        restore(current.flags, home->flags);
+        restore(current.flag_folder, home->folder);
+        restore(current.counters, home->counters);
+    }
     return CharacterRecord{save::encode(current), current.extra};
 }
 

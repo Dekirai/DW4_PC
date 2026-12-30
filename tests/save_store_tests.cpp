@@ -307,7 +307,7 @@ void extra_forms(const fs::path& root) {
             const auto outcome = game::import_save(store, 0, imported, moves);
             if (finished) check(outcome.ok, "an online box with a finished story comes in: " + outcome.message);
             else
-                check(!outcome.ok && !outcome.backup && outcome.message.starts_with("Nothing imported: box 4 holds Kuzuhamon Maid Mode") &&
+                check(!outcome.ok && !outcome.backup && outcome.message.starts_with("Nothing imported: box 4 holds Kuzuhamon MM") &&
                           store.read(0) == before, "an online box without one is refused before anything is written: " + outcome.message);
         }
         const std::vector<save::BoxMove> regular{{0, 1}};

@@ -1,4 +1,5 @@
 #include "wire.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -49,6 +50,9 @@ const char* type_name(Type type) noexcept {
     case Type::gesture: return "GESTURE";
     case Type::gesture_of: return "GESTURE_OF";
     case Type::run_totals: return "RUN_TOTALS";
+    case Type::run_op: return "RUN_OP";
+    case Type::run_mark: return "RUN_MARK";
+    case Type::run_state: return "RUN_STATE";
     case Type::look_of: return "LOOK_OF";
     case Type::entrance_of: return "ENTRANCE_OF";
     case Type::run_totals_of: return "RUN_TOTALS_OF";
@@ -339,7 +343,8 @@ Settings read_settings(Reader& r) {
     s.light = r.u8();
     s.fast = r.u8();
     s.run = read_run(r, false);
-    if (s.difficulty > 2 || s.camera > 1 || s.light > 1 || s.fast > 1) throw WireError("settings out of range");
+    if (s.difficulty > engine::kMaxDifficulty || s.camera > 1 || s.light > 1 || s.fast > 1) throw WireError("settings out of range");
+    if (engine::is_ultimate(s.difficulty) && s.run.active()) throw WireError("Ultimate is unavailable in the Randomizer");
     s.fast = 1;
     return s;
 }
@@ -2150,6 +2155,53 @@ RunTotalsOf decode_run_totals_of(std::span<const std::uint8_t> b) {
     m.slot = r.u8();
     m.row = read_run_totals(r);
     if (m.slot > 3) throw WireError("RUN_TOTALS_OF slot above 3");
+    return m;
+}
+
+std::vector<std::uint8_t> encode(const RunOp& m) {
+    if (m.op > 6 || m.kind < 1 || m.kind > 2 || (m.op >= 3 && !m.id)) throw WireError("RUN_OP");
+    Writer w;
+    w.u8(m.op);
+    w.u8(m.kind);
+    w.u32(m.id);
+    return std::move(w.out);
+}
+
+std::vector<std::uint8_t> encode(const RunMark& m) {
+    if (!m.id || m.index >= 15 || m.phase < 1 || m.phase > 4) throw WireError("RUN_MARK");
+    Writer w;
+    w.u32(m.id);
+    w.u32(m.inst);
+    w.u32(m.visit);
+    w.u32(m.tick);
+    w.u8(m.index);
+    w.u8(m.phase);
+    w.u16(m.falls);
+    w.u64(m.hash);
+    return std::move(w.out);
+}
+
+RunState decode_run_state(std::span<const std::uint8_t> b) {
+    Reader r{b};
+    RunState m;
+    m.state = r.u8();
+    m.kind = r.u8();
+    m.id = r.u32();
+    m.week = r.u32();
+    m.course = r.u8();
+    m.difficulty = r.u8();
+    m.cap = r.u8();
+    m.seed = r.u32();
+    m.enemies = r.u32();
+    m.players = r.u8();
+    m.milliseconds = r.u32();
+    m.text = r.str8(180);
+    r.end();
+    const bool course = m.kind == 1 ? m.course == 1 || m.course == 2 :
+        m.course == 1 || m.course == 3 || m.course == 4 || m.course == 7 || m.course == 8;
+    if (m.state > 6 || m.kind < 1 || m.kind > 2 || m.players > 4 ||
+        (m.state >= 1 && m.state <= 3 && !m.id) ||
+        (m.state == 3 && (!m.players || !m.cap || m.difficulty > 2 || !course))) throw WireError("RUN_STATE");
     return m;
 }
 

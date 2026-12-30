@@ -326,7 +326,7 @@ void Engine::load_enemy_donors() {
         if (base.starts_with("e_") && base.ends_with(".igb")) add_present(base.substr(0, base.size() - 4));
     }
     if (present.empty()) return; // no enemies here
-    const auto seed = rnd::sub_seed(cheats_.randomizer.seed, "enemies");
+    const auto seed = rnd::sub_seed(enemy_run().seed, "enemies");
     randomizer_pool_ = rnd::stage_pool(seed, stage_name_, present, rnd::kPoolExtra);
     std::map<std::string, std::vector<std::string>> by_donor;
     for (const auto& name : randomizer_pool_)

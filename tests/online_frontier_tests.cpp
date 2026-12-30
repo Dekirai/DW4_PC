@@ -1077,7 +1077,7 @@ void costs() {
         check(c.cap.limit() < kMaxInputDelay && c.cap.depth_limit() == kMaxInputDelay, "no reserve on a slower machine");
     }
     {
-        // Slower and slower, then fast again: one way into the delayed mode and one back, after 30 s.
+        // Slower and slower, then fast again: one way into the delayed mode and one back.
         Curve c;
         for (double step = 0.5; step < 3.0; step += 0.05) c.run(2, step, 60);
         check(c.cap.delayed() == DelayedBy::cost && c.cap.limit() == 0 && c.changes == 1, "too slow: the delayed mode, once (" + std::to_string(c.changes) + ")");
@@ -1087,19 +1087,38 @@ void costs() {
         check(c.cap.falls() == 1 && c.cap.limit() >= 4, "... with guesses worth having");
     }
     {
-        // Between the two for ever: every way back waits twice as long as the last.
+        // At high refresh, even modest load used to suppress prediction for the rest
+        // of a visit. Two ticks fit here, including after a genuine overload.
+        Curve partial;
+        partial.run(8, 0.3, 144);
+        partial.run(40, 0.85, 144);
+        check(partial.cap.limit() == 2 && partial.changes == 0, "keep a partial lead at 144 Hz");
+        partial.run(10, 3.0, 144);
+        check(partial.cap.delayed() == DelayedBy::cost, "an actual overload still trips fallback");
+        partial.run(6, 0.85, 144);
+        check(partial.cap.limit() >= 1 && partial.changes == 2, "recover without four ticks of headroom, got "
+              + std::to_string(partial.cap.limit()) + " of " + std::to_string(partial.cap.affordable()) + " after "
+              + std::to_string(partial.changes) + " changes");
+        partial.run(5, 0.85, 144);
+        check(partial.cap.limit() == 2, "reclaim the second tick after the slow passes age out");
+        partial.run(4, 0.3, 144);
+        check(partial.cap.limit() >= 8, "full lead once the load lifts");
+
+        // Repeated overloads have a bounded backoff. Short spikes of spare CPU
+        // cannot repeatedly turn predictions on and off.
         Curve c;
-        for (int k = 0; k < 90; ++k) {
-            c.run(20, 2.5, 60);
-            c.run(20, 0.5, 60);
+        c.run(10, 3.0, 60);
+        for (int k = 0; k < 20; ++k) {
+            c.run(1, 0.5, 60);
+            c.run(6, 3.0, 60);
         }
-        check(c.changes <= 2, "20 s of speed are no way back (" + std::to_string(c.changes) + " changes in an hour)");
+        check(c.changes == 1, "short spikes do not wake fallback");
         Curve d;
-        for (int k = 0; k < 45; ++k) {
-            d.run(20, 2.5, 60);
-            d.run(60, 0.5, 60);
+        for (int k = 0; k < 12; ++k) {
+            d.run(12, 3.0, 60);
+            d.run(10, 0.5, 60);
         }
-        check(d.changes >= 3 && d.changes <= 5, "40 s are one, until the wait is longer (" + std::to_string(d.changes) + ")");
+        check(d.changes == 5 && d.cap.wait_seconds() <= 12, "avoid flapping but never wait minutes");
         d.run(d.cap.wait_seconds() + 10, 0.5, 60);
         check(d.cap.delayed() == DelayedBy::nothing, "there is always a way back");
         // In between, at three guesses, nothing changes.
@@ -1160,6 +1179,29 @@ void costs() {
         check(cap.delayed() == DelayedBy::resyncs && cap.falls() == 2, "the second is");
     }
     // The picture through both ways: p slides, nothing jumps.
+    for (double hz : {60.0, 144.0, 240.0}) {
+        Setup group;
+        group.hz = hz;
+        group.frame_ms = 1000 / hz;
+        group.round_trip = 0.027;
+        group.delay = 8;
+        group.step_ms = 0.2;
+        World press(group);
+        press.run(10);
+        press.setup_.step_ms = 3.0;
+        press.run(12);
+        check(press.frontier.p() == 0, "group: overload reached delayed play");
+        const auto start = press.now;
+        press.run(4);
+        const double before = press.latency_ms(0.5, start);
+        press.setup_.step_ms = 0.2;
+        press.run(9);
+        const auto recovered = press.now;
+        press.run(5);
+        const double after = press.latency_ms(0.95, recovered);
+        std::cout << "27 ms, buffer 8 at " << hz << " Hz: delayed median " << before << " ms, recovered p95 " << after << " ms\n";
+        check(before >= 100 && after <= 2 * kFieldMs && press.late == 0, "group: low input latency returns without losing pads");
+    }
     Setup setup;
     setup.delay = 7;
     setup.round_trip = 0.080;
@@ -1180,7 +1222,7 @@ void costs() {
     }
     w.largest_move = 0;
     w.setup_.step_ms = 0.3;
-    w.run(45);
+    w.run(8);
     check(w.frontier.p() == 7 && w.largest_move <= 2, "and back");
     const auto window = w.frontier.take_window();
     check(window.falls == 1 && w.frontier.take_window().falls == 0, "a window tells a fall once");

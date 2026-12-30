@@ -36,7 +36,6 @@ inline PadStick stage_stick(PadStick stick, float yaw, const engine::FrameCamera
 
 struct Orbit {
     float yaw{}, pitch{}, dx{}, dy{};
-    int grace{};
     bool recenter{}, neutral{};
 
     void suspend() {
@@ -45,15 +44,14 @@ struct Orbit {
         neutral = true;
     }
 
-    void center(float heading, CameraView mode) {
+    void center(float heading) {
         yaw = heading;
-        pitch = (mode == CameraView::follow ? 14.f : 7.f) * degree;
-        grace = 0;
+        pitch = 14.f * degree;
     }
 
     // Right stick time follows the input clock. Mouse deltas already
     // represent displacement, so consume each once even above 60 Hz.
-    void sample(PadSample& pad, const CameraSettings& cfg, bool advance, bool panel, bool idle, float heading) {
+    void sample(PadSample& pad, const CameraSettings& cfg, bool advance, bool panel, float heading) {
         const float strength = std::hypot(pad.right.x, pad.right.y);
         if (panel) {
             suspend();
@@ -71,20 +69,12 @@ struct Orbit {
         }
         pad.right = {};
         if (recenter) {
-            center(heading, cfg.view);
+            center(heading);
             recenter = false;
         } else if (turn || tilt) {
             yaw += std::clamp(turn, -45.f * degree, 45.f * degree);
-            const float up = cfg.view == CameraView::follow ? 32.f : 78.f;
+            constexpr float up = 32.f;
             pitch = std::clamp(pitch + (cfg.invert_y ? -tilt : tilt), -up * degree, 78.f * degree);
-            grace = 140;
-        } else if (advance && grace > 0) {
-            --grace;
-        } else if (advance && cfg.auto_center && idle && std::hypot(pad.left.x, pad.left.y) < .22f) {
-            // Center only at rest. Following a running actor's heading
-            // would make lateral movement turn into an endless circle.
-            const float delta = std::remainder(heading - yaw, 360.f * degree);
-            yaw += std::clamp(delta * .085f, -3.2f * degree, 3.2f * degree);
         }
         yaw = std::remainder(yaw, 360.f * degree);
     }
@@ -98,7 +88,7 @@ class FollowCamera {
     int slot_{-1}, species_{-1};
     std::uint64_t serial_{}, shown_{};
     float height_{}, radius_{}, head_y_{};
-    bool cut_{};
+    bool cut_{}, available_{};
 
     static float facing(const Actor& actor) {
         const auto& m = actor.node->matrix;
@@ -121,13 +111,19 @@ class FollowCamera {
         const auto* actor = models->player(slot);
         const auto state = gesture_standing(game, slot);
         if (!actor || !actor->node || !state.present || !state.alive || !state.control) return nullptr;
-        if (view_ != cfg.view || slot != slot_ || state.load != serial_ || state.species != species_) {
+        // Keep the manual heading across a pause, panel, hurt animation or
+        // change of form. Only entering the view or a new map sets facing.
+        const bool start = view_ != cfg.view || slot != slot_ || state.load != serial_;
+        if (start || !available_ || state.species != species_) {
+            available_ = true;
             slot_ = slot;
             serial_ = state.load;
             species_ = state.species;
             view_ = cfg.view;
-            orbit_ = {};
-            orbit_.center(facing(*actor), cfg.view);
+            if (start) {
+                orbit_ = {};
+                orbit_.center(facing(*actor));
+            }
             height_ = std::clamp(form_label_height(species_), 8.f, 16.f);
             head_y_ = actor->node->matrix(3, 1) + height_ * float(cfg.height) * .01f;
             radius_ = height_ * float(cfg.distance) * .01f;
@@ -138,15 +134,20 @@ class FollowCamera {
     }
 
 public:
-    bool active() const { return slot_ >= 0; }
+    bool active() const { return available_; }
+    void interrupt() {
+        if (available_) cut_ = true;
+        available_ = false;
+        orbit_.suspend();
+    }
     void reset() {
-        if (slot_ >= 0) cut_ = true;
+        interrupt();
         slot_ = -1;
         orbit_ = {};
     }
     void suspend() { orbit_.suspend(); }
     void mouse(float dx, float dy) {
-        if (slot_ >= 0 && std::isfinite(dx) && std::isfinite(dy)) {
+        if (available_ && std::isfinite(dx) && std::isfinite(dy)) {
             orbit_.dx += dx;
             orbit_.dy += dy;
         }
@@ -161,11 +162,11 @@ public:
     void sample(engine::Engine& game, const CameraSettings& cfg, int slot, bool network, PadSample& pad, bool advance) {
         const auto* actor = player(game, cfg, slot, network);
         if (!actor) {
-            reset();
+            interrupt();
             return;
         }
         const bool panel = actor->panel_open || (pad.buttons & (pad_button::l | pad_button::r | pad_button::z | pad_button::start));
-        orbit_.sample(pad, cfg, advance, panel, actor->seq_name == "SQ_WAIT", facing(*actor));
+        orbit_.sample(pad, cfg, advance, panel, facing(*actor));
         if (pad.left.x || pad.left.y)
             if (const auto& cam = game.get<engine::CameraManager>()->sampled_camera(slot))
                 pad.left = camera_detail::stage_stick(pad.left, orbit_.yaw, *cam);
@@ -176,7 +177,7 @@ public:
     bool picture(engine::Engine& game, const CameraSettings& cfg, int slot, bool network, engine::PictureOverrides& out) {
         const auto* actor = player(game, cfg, slot, network);
         if (!actor) {
-            reset();
+            interrupt();
             return false;
         }
         const auto& m = actor->node->matrix;
@@ -194,18 +195,13 @@ public:
         // Start below a low ceiling even with the highest eye setting.
         const engine::Vec3f base{m(3, 0), m(3, 1) + height_ * .4f, m(3, 2)};
         const auto focus = base + engine::Vec3f{0, reach(base, {0, std::max(0.f, head_y_ - base.y), 0}), 0};
-        auto eye = focus;
-        bool inside = cfg.view == CameraView::first_person;
-        if (!inside) {
-            const float ideal = height_ * float(cfg.distance) * .01f;
-            const auto arm = back * ideal + engine::Vec3f{-forward.z, 0, forward.x} * (.32f * height_);
-            const float length = engine::length(arm);
-            // Contract at once at a wall, ease back as the path clears.
-            radius_ = std::min(reach(focus, arm), std::lerp(radius_, length, 1.f - std::pow(.87f, elapsed)));
-            eye = focus + arm * (radius_ / length);
-            inside = radius_ < .6f * height_;
-        }
-        if (inside) {
+        const float ideal = height_ * float(cfg.distance) * .01f;
+        const auto arm = back * ideal + engine::Vec3f{-forward.z, 0, forward.x} * (.32f * height_);
+        const float length = engine::length(arm);
+        // Contract at once at a wall, ease back as the path clears.
+        radius_ = std::min(reach(focus, arm), std::lerp(radius_, length, 1.f - std::pow(.87f, elapsed)));
+        const auto eye = focus + arm * (radius_ / length);
+        if (radius_ < .6f * height_) {
             out.hidden.push_back(node);
             if (const auto* weapons = game.get<engine::WeaponManager>()) weapons->picture_parts(slot, out.hidden);
         }

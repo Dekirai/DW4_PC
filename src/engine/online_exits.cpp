@@ -204,6 +204,7 @@ bool Engine::online_home(std::uint8_t mask) {
         if (!leaves) return false;
     }
     heading_ = ExitHeading{frame_, "stagML11", 3, mask};
+    if (timed_run_.active()) timed_run_.phase = timed::Phase::returning;
     demo_.start(home_departure_work(*this));
     return true;
 }
@@ -356,7 +357,12 @@ struct ExitPortAccess {
                 // steps on from now on is not part of this departure.
                 // (A member in its own window or scene is not asked: its pad
                 // belongs to that window, 5.3.)
-                if (const auto* mats = engine.get<MatCtrlManager>())
+                if (engine.timed_run().active()) {
+                    // A challenge party changes floors as a group. Include
+                    // every living member, even one away from the staircase.
+                    exit.candidates = std::uint8_t(living_players(engine) & engine.online().present &
+                                                   ~(1u << exit.owner) & ~engine.busy_slots());
+                } else if (const auto* mats = engine.get<MatCtrlManager>())
                     exit.candidates = std::uint8_t(mats->players_on(exit.mat) & engine.online().present & ~(1u << exit.owner) &
                                                    ~engine.busy_slots());
                 exit.state = State::ask_next;
@@ -431,7 +437,7 @@ struct ExitPortAccess {
                 // living member stays, everyone goes (the original group move).
                 const std::uint8_t present = engine.online().present;
                 const std::uint8_t leavers = exit_leavers(present, living_players(engine), view.yes);
-                if (!leavers) {
+                if (!leavers || (engine.timed_run().active() && leavers != present)) {
                     post("MODELCTRL", "i_fadewn01", 0, "SQ_BHLFIN30", {}, 10);
                     for (int slot = 0; slot < 4; ++slot)
                         if (view.yes & (1u << slot)) post("PLAYER", std::nullopt, slot, "ONCTRL", {}, 30);

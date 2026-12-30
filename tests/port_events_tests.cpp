@@ -204,6 +204,13 @@ void quest_goals() {
         check(done().empty(), std::string(goal.stage) + ": once");
         set(goal.flag, 0);
     }
+    for (const int q : {7, 8}) {
+        start(q == 7 ? "dngq7b2e" : "dngq8b3v", 3);
+        set(444 + q, 0);
+        set(444 + q, 1);
+        check(done() == Done{{q, 3}}, "Ultimate quest uses the Very Hard flag and reports Ultimate");
+        set(444 + q, 0);
+    }
     // Quest 2: the flag is on from the opening scene.
     start("dngq2b1e", 2);
     set(385, 1);

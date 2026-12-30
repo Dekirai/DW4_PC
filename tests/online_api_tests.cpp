@@ -81,7 +81,13 @@ void settings() {
     check(settings_hash(s, 44, 123) != settings_hash(s, 45, 123) && settings_hash(s, 44, 123) != settings_hash(s, 44, 124),
           "protocol and data hash count");
     check(settings_from_json(*json::parse("null")) == RoomSettings{}, "no settings: defaults");
-    for (const char* bad : {R"({"difficulty":3})", R"({"cameraMode":2})", R"({"randomizer":{"enabled":true,"seed":-1}})",
+    RoomSettings ultimate;
+    ultimate.difficulty = 3;
+    check(settings_from_json(*json::parse(settings_json(ultimate))) == ultimate && from_wire(to_wire(ultimate)) == ultimate,
+          "Ultimate survives both settings formats");
+    check(settings_hash(ultimate, 65, 123) != settings_hash(RoomSettings{2}, 65, 123), "Ultimate is a distinct world");
+    for (const char* bad : {R"({"difficulty":4})", R"({"difficulty":3,"randomizer":{"enabled":true,"seed":5,"drops":true}})",
+                            R"({"cameraMode":2})", R"({"randomizer":{"enabled":true,"seed":-1}})",
                             R"({"randomizer":{"enabled":true,"seed":1,"zones":5}})", "[1]"})
         check(!settings_from_json(*json::parse(bad)), std::string("out of range: ") + bad);
     dw4::engine::Cheats cheats;

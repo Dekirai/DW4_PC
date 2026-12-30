@@ -44,7 +44,7 @@ void totals() {
     AchievementProfile profile;
     const auto empty = achievement_count(profile);
     std::size_t online = 0;
-    for (const auto& entry : achievement_online_list()) online += entry.online_only ? 1 : 0;
+    for (const auto& entry : achievement_online_list()) online += entry.online_only && !entry.local_result ? 1 : 0;
     check(online > 0 && empty.done == 0 && empty.total == achievement_list().size() - online, "the total leaves the online entries out");
     // Everything this machine can unlock, and the lines of a newer game, of an older one and of the server: exactly the total.
     for (const auto& def : achievement_list()) profile.unlocked[def.id] = 1;

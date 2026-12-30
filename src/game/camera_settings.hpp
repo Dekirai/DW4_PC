@@ -8,9 +8,9 @@
 
 namespace dw4::game {
 
-enum class CameraView { original, first_person, follow };
-inline constexpr const char* kCameraViews[]{"Original", "First person", "Follow"};
-inline constexpr const char* kCameraWords[]{"original", "first_person", "follow"};
+enum class CameraView { original, follow };
+inline constexpr const char* kCameraViews[]{"Original", "Third person"};
+inline constexpr const char* kCameraWords[]{"original", "follow"};
 
 struct CameraSettings {
     CameraView view = CameraView::original;
@@ -20,7 +20,6 @@ struct CameraSettings {
     int mouse = 100;
     int stick = 100;
     bool invert_y = false;
-    bool auto_center = true;
 
     bool operator==(const CameraSettings&) const = default;
 };
@@ -33,8 +32,8 @@ struct CameraSlider {
 };
 inline constexpr CameraSlider kCameraSliders[]{
     {"fov", "Vertical field of view", &CameraSettings::fov, 40, 100, 1},
-    {"height", "Eye height", &CameraSettings::height, 55, 125, 5},
-    {"distance", "Follow distance", &CameraSettings::distance, 120, 600, 10},
+    {"height", "Camera height", &CameraSettings::height, 55, 125, 5},
+    {"distance", "Camera distance", &CameraSettings::distance, 120, 600, 10},
     {"stick", "Right stick sensitivity", &CameraSettings::stick, 20, 250, 5},
     {"mouse", "Mouse sensitivity", &CameraSettings::mouse, 20, 250, 5},
 };

@@ -294,7 +294,7 @@ void figure_status() {
     WindowsUpdaterTest::installed(updater, game.root, "0.4.0");
     WindowsUpdaterTest::figure(updater, file, []() -> std::string { throw std::runtime_error("GitHub unavailable."); });
     WindowsUpdaterTest::found_nothing(updater);
-    check(updater.status() == "You have the latest version. The model of Kuzuhamon Maid Mode could not be downloaded: GitHub unavailable." &&
+    check(updater.status() == "You have the latest version. The model of Kuzuhamon MM could not be downloaded: GitHub unavailable." &&
               updater.take_figure().empty(), "the player reads the reason");
     WindowsUpdaterTest::figure(updater, file, [] { return std::string("xyz"); });
     check(updater.status().find("Update verification failed") != std::string::npos && !fs::exists(game.root / file.name), "another file, too");

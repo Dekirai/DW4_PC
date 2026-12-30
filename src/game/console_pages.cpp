@@ -681,7 +681,7 @@ void display_minimap(Builder& b) {
 void display_camera(Builder& b) {
     auto& view = b.view;
     auto& cfg = view.settings.camera;
-    auto& mode = b.choice("camera.view", "View", {kCameraViews[0], kCameraViews[1], kCameraViews[2]},
+    auto& mode = b.choice("camera.view", "View", {kCameraViews[0], kCameraViews[1]},
                           int(cfg.view), [&view](int i) {
                               auto next = view.settings.camera;
                               next.view = CameraView(i);
@@ -689,9 +689,8 @@ void display_camera(Builder& b) {
                           });
     mode.desc = "One local player, including LAN and online. Scenes and couch co-op keep the original camera.";
     if (cfg.view == CameraView::original) return;
-    b.info("Look with the right stick. On PC, drag with the right mouse button and middle-click to center.");
+    b.info("Look with the right stick or move the mouse. Middle-click to center.");
     for (const auto& slider : kCameraSliders) {
-        if (slider.value == &CameraSettings::distance && cfg.view != CameraView::follow) continue;
         if (slider.value == &CameraSettings::mouse && b.st.platform == MenuPlatform::android) continue;
         b.values(RowKind::stepper, std::string("camera.") + slider.key, slider.label, menu::grid(slider.low, slider.high, slider.step),
                  cfg.*slider.value, [slider](double v) {
@@ -705,11 +704,6 @@ void display_camera(Builder& b) {
     b.toggle("camera.invert_y", "Invert vertical look", cfg.invert_y, [&view](bool on) {
         auto next = view.settings.camera;
         next.invert_y = on;
-        ops::set_camera(host_ops(view), next);
-    });
-    b.toggle("camera.auto_center", "Center when idle", cfg.auto_center, [&view](bool on) {
-        auto next = view.settings.camera;
-        next.auto_center = on;
         ops::set_camera(host_ops(view), next);
     });
     b.action("camera.reset", "Reset camera adjustments", [&view] {

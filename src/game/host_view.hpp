@@ -101,7 +101,7 @@ struct PictureState {
     engine::Vec4f clear{};
     engine::PictureView view;   // what the last picture asked for (make_picture); debug_camera: --debug-camera, F2
     bool items_current = false; // `items` is the draw list of the last update
-    bool at_eye = false; // looking out of this machine's actor
+    bool at_eye = false; // wall pushed the camera inside the local actor
     std::string rendered_stage;
     SerialMark rendered_serial; // the stage load the caches belong to (stage_mark)
     std::unique_ptr<MovieDecoder> movie_decoder;

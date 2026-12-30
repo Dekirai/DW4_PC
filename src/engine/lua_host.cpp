@@ -117,6 +117,8 @@ bool Engine::run_script(std::string_view name) {
     // The death of a borrowed boss never runs a stage completion script.
     const bool staff = !spawn_scripts_.empty() && staff_caller();
     if (staff && name.starts_with("ded_")) return true;
+    if (timed_run_.finals() && name.starts_with("matz")) return true;
+    if (timed_run_.active() && name == "gatedisc.lua") return true;
     if (!lua_) install_lua();
     // Seamless online co-op: the gate disc's user forks off first; the
     // members who stay do not run its script (online_exits.cpp).
@@ -702,7 +704,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
         // A guest in a low area can finish what the host's ordinary hit
         // could finish. No extra roll or bonus. Crates keep their own rules.
-        if (slot->stats.lowered() && model->category == "ENEMY")
+        if ((slot->stats.lowered() || timed_run().active()) && model->category == "ENEMY")
             result.damage = std::min(result.damage, guest_hit_limit(*this, *model, defense_down));
         if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
@@ -750,7 +752,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // A monster /spawn made pays its EXP and nothing else: the kill
         // counters, and with them the achievements, the quests and the board
         // of defeated enemies, all start from this event.
-        if (port_events_enabled() && !model->staff_spawned) {
+        if (timed_run().finals() && !model->staff_spawned) timed_boss(model->record, model->info_name);
+        if (port_events_enabled() && !model->staff_spawned && !timed_run().finals()) {
             // The original enemy's RARITY selects the crown (i_rareicon,
             // SETRAREICON). Its status may already be clear at 0 HP. A
             // script can also set that status independently of the record.

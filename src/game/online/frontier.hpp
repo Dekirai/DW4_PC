@@ -120,7 +120,7 @@ private:
     double frame_ms_ = 1000.0 / 60.0;
     int by_cost_{}, guard_{}, affordable_{}, reserve_{};
     double settle_{};
-    double since_judged_{}, fits_for_{}, slow_for_{}, fast_for_{}, wait_ = 30.0, time_{};
+    double since_judged_{}, fits_for_{}, slow_for_{}, fast_for_{}, wait_{}, time_{};
     bool slow_{};              // the delayed mode because of the costs
     int slow_falls_{};
     DelayedBy stage_ = DelayedBy::nothing; // ... until the next stage

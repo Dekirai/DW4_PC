@@ -92,7 +92,8 @@ void table() {
                                 [&](const BossReward& r) { return r.stage == row.stage && r.grade[d] >= 0; }) == 1,
                   what + ": the only row of its stage on " + kDifficulty[d]);
         }
-        check(!find_boss_reward(row.stage, row.enemy, -1) && !find_boss_reward(row.stage, row.enemy, 3), what + ": no other difficulty");
+        check(find_boss_reward(row.stage, row.enemy, 3) == find_boss_reward(row.stage, row.enemy, 2), what + ": Ultimate uses Very Hard");
+        check(!find_boss_reward(row.stage, row.enemy, -1) && !find_boss_reward(row.stage, row.enemy, 4), what + ": no other difficulty");
     }
     // Every other pair of a stage and a family, those left out on purpose too.
     std::set<std::string_view> stages{"", "stagml11", "stag0101", "stag0404", "stagbs04", "stagbs05", "dng101b1"}, families{"", "e_impdra", "e_arachne", "e_goburi"};

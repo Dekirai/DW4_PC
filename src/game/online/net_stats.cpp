@@ -41,6 +41,10 @@ void LatencyWindow::add_present(double seconds) {
     present_max = std::max(present_max, seconds);
 }
 
+int LatencyWindow::input_ticks(int buffer) const {
+    return samples ? int(std::clamp(exec_avg() / kField + 0.5, 0.0, 1000.0)) : buffer;
+}
+
 double LatencyWindow::exec_quantile(double share) const {
     if (!samples) return 0;
     const auto want = std::uint64_t(std::ceil(double(samples) * std::clamp(share, 0.0, 1.0)));

@@ -215,6 +215,16 @@ void add_event_bonus(const Engine& engine, ItemDevice& device, const BonusRates&
     roll_event_mods(device, rates);
 }
 
+// A defeated enemy on Ultimate: the ordinary GENERATE rolled the first
+// +value and the rank. Keep that rank, then let any live event roll last.
+void add_ultimate_bonus(const Engine& engine, ItemDevice& device) {
+    if (device.type > 2 || !GameSystem::cheat_device_valid(engine, device)) return;
+    device.value = std::max(device.value, roll_value(event_level(engine)));
+    static constexpr BonusRates colors{.color = {0, 0, 600, 300, 5}, .flags = BonusRates::weapons | BonusRates::armor | BonusRates::level_bound};
+    static_assert(colors.valid());
+    add_event_bonus(engine, device, colors);
+}
+
 void add_boss_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates) {
     if (rates.boss == 0 || !GameSystem::cheat_device_valid(engine, device)) return;
     const int level = event_level(engine);
@@ -299,7 +309,12 @@ void ModelCtrlManager::update_item(Engine& engine, ModelRam& ram) {
     } else if (record <= 25) {
         // Record pairs map to UPCNT slots; the MMP ups land on slot 0 as well.
         static const int index[22] = {2, 2, 3, 3, 0, 0, 0, 0, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10};
-        slot.upcnt[std::size_t(index[record - 4])] += up;
+        const int stat = index[record - 4];
+        auto& boosts = slot.upcnt[std::size_t(stat)];
+        // A form can already have 99,999 boosts. A Plug must not make
+        // its save invalid, even after returning to a lower difficulty.
+        if (stat >= 2 && stat <= 6) boosts += std::min(up, std::max(0, 99999 - boosts));
+        else boosts += up;
         sys->prepare_player(engine, nearest);
     } else {
         return;
@@ -473,6 +488,12 @@ bool ModelCtrlManager::pick_item(Engine& engine, ModelRam& ram, int player) {
 // reads. BIT: SET, GET, ADD (0..9999999). Answers 0 when nothing changes.
 int GameSystem::control_item(std::string_view folder, std::string_view command, int player, std::string_view table,
                              int a, int b, int c, Engine* engine) {
+    if (engine && engine->timed_run().active()) {
+        // In the Shrine the pedestal can only see and consume the supplied
+        // flag-folder item 11. Never offer a player's own device in its place.
+        if (folder == "DEVICE" || (folder == "BIT" && command != "GET") ||
+            (folder == "DISK" && command == "SET")) return 0;
+    }
     auto& slot = players[std::size_t(std::clamp(player, 0, 3))];
     if (folder == "DEVICE") {
         auto& devices = slot.devices;

@@ -421,7 +421,7 @@ void WindowsUpdater::get_figure(const game::FormFile& figure, const std::functio
         figure_ready_.store(true);
     } catch (const std::exception& error) {
         std::fprintf(stderr, "%s: %s\n", figure.name, error.what());
-        problem = std::string("The model of Kuzuhamon Maid Mode could not be downloaded: ") + error.what();
+        problem = std::string("The model of Kuzuhamon MM could not be downloaded: ") + error.what();
     }
     std::lock_guard lock(mutex_);
     figure_problem_ = std::move(problem);

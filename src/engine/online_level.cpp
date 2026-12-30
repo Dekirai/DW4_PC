@@ -53,6 +53,7 @@ int guest_hit_limit(const Engine& engine, const ModelCtrlManager::ModelRam& enem
     const auto& group = engine.online();
     const auto host = group.guest_level.host;
     const auto ordinary = lowered_hit_limit(enemy.max_hp, 0);
+    if (engine.timed_run().active()) return ordinary;
     if (!group.enabled || group.guest_level.none() || host >= 4 || !(group.present & (1u << host))) return ordinary;
     const auto* sys = engine.get<GameSystem>();
     const auto* db = engine.get<DatabaseManager>();
@@ -75,6 +76,8 @@ void Engine::set_guest_level(const GuestLevel& level) {
 }
 
 LevelCap Engine::wanted_level_cap(int slot) const {
+    if (timed_run_.active() && slot >= 0 && slot < 4)
+        return {timed_run_.rules.cap, timed_run_.rules.cap};
     const auto& order = online_.guest_level;
     if (!online_.enabled || order.none() || slot < 0 || slot > 3 || slot == order.host || !(online_.present & (1u << slot))) return {};
     const auto* sys = get<GameSystem>();
