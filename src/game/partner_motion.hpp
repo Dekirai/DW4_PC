@@ -42,11 +42,13 @@ public:
                 const auto lead = start->feet - now->feet;
                 if (std::abs(lead.y) <= 1.f && engine::length(lead) < 40.f) target = {lead.x, 0.f, lead.z};
             }
-            auto& shift = offsets_[i];
+            auto& shift = corrections_[i];
+            const auto prior_shift = shift;
+            auto& shown = offsets_[i];
             if (visit != visit_ || elapsed > 4 || !prior || !same || !now ||
                 prior->member != same->member || prior->life != same->life || now->member != same->member || now->life != same->life ||
                 engine::length(now->feet - same->feet) > 40.f) {
-                shift = target;
+                shown = shift = target;
                 continue;
             }
 
@@ -62,6 +64,20 @@ public:
                 shift = target;
             else if (elapsed)
                 shift = shift - remaining * (advance / distance);
+
+            // Confirmations can arrive in pairs. Sample halfway between
+            // consecutive corrected footsteps to avoid a stop-go cadence.
+            // Never feed that half-step back into the next correction.
+            if (start && start->walking && now->walking && prior->walking && same->walking &&
+                start->member == now->member && start->life == now->life && elapsed <= 1 &&
+                std::abs(now->feet.y - prior->feet.y) <= 1.f && std::abs(error.y) <= 4.f) {
+                const auto back = prior->feet + (elapsed ? prior_shift : shown) - (now->feet + shift);
+                if (engine::length(back) <= 6.f) {
+                    shown = shift + engine::Vec3f{back.x, 0.f, back.z} * (elapsed ? .5f : 1.f);
+                    continue;
+                }
+            }
+            shown = shift;
         }
         last_ = current;
         visit_ = visit;
@@ -70,6 +86,7 @@ public:
 
 private:
     Positions last_{};
+    Offsets corrections_{};
     Offsets offsets_{};
     std::uint64_t visit_{};
     std::uint32_t tick_{};

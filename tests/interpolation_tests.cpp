@@ -231,6 +231,21 @@ void test_partner_motion() {
         motion.update(103, 5, one(0), one(8), walking(0));
         check(motion.offsets()[1].x == 0, "a lunge follows the predicted action");
     }
+    // Two sealed steps in one pass, no new confirmation on the next.
+    // The local picture clock still advances by one step on each pass.
+    motion.update(100, 8, {}, walking(8), walking(1));
+    for (unsigned n = 1; n <= 12; ++n) {
+        const auto old = walking(7.f + float(n));
+        const auto now = walking(8.f + float(n));
+        const auto first = walking(1.f + float((n + 1) & ~1u));
+        motion.update(100 + n, 8, old, now, first);
+        const float visible = 8.f + float(n) + motion.offsets()[1].x;
+        check(near(visible, 1.f + float(n)), "even walking cadence with paired confirmations");
+        motion.update(100 + n, 8, now, now, first);
+        check(near(visible, 8.f + float(n) + motion.offsets()[1].x), "redraw keeps the half-step sample");
+    }
+    motion.update(113, 8, walking(20), one(20, 7), one(20, 7));
+    check(motion.offsets()[1].x == 0, "no interpolated walk for a replacement player");
 }
 
 // A bone that jumps is drawn as it is; the others still blend.
