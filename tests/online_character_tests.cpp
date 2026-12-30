@@ -2131,6 +2131,32 @@ void periodic_saves() {
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
+        const OnlineCard card(fresh_folder("staff_after_refusal"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        const auto base = make_record(42, 10, "Kim");
+        check(sync.enter(answer(200, character_json(5, base, 120)), error), "staff refusal enters");
+        sync.tick(10);
+        sync.staff_applied(70);
+        sync.tick(12);
+        sync.auto_save(base, Why::staff_change);
+        auto [id1, put1] = http.take();
+        check(body_staff_ops(put1) == Ids{70}, "the staff change is named");
+        sync.on_response(id1, answer(422, R"({"code":"invalid_record"})"));
+        sync.tick(13);
+        check(!sync.staff_save_due() && !sync.periodic_save_due() && http.sent.empty(), "no hot loop after a validation refusal");
+        sync.add_play_time(60);
+        sync.tick(73);
+        check(sync.periodic_save_due(), "a refused staff change cannot starve the next periodic save");
+        const auto changed = make_record(42, 11, "Kim");
+        sync.auto_save(changed, Why::periodic);
+        auto [id2, put2] = http.take();
+        check(body_staff_ops(put2) == Ids{70} && body_record(put2) == changed, "next snapshot retains the unacknowledged op");
+        sync.on_response(id2, answer(200, R"({"revision":6})"));
+        check(sync.staff_named().empty() && !card.state().pending, "accepted retry settles the change");
+    }
+    {
         const OnlineCard card(fresh_folder("staff_quick"));
         FakeHttp http;
         auto sync = make_sync(card, http);
