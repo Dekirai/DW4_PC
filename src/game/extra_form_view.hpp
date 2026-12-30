@@ -80,7 +80,8 @@ private:
                  std::uint32_t serial, std::uint64_t frame, int skill, bool dual, Phase phase, const GestureSpot& gesture) const;
     void gesture_pose(std::vector<engine::Mat4>& pose, const GestureSpot& gesture) const;
     void sample(const Clip& clip, double progress, std::vector<engine::Mat4>& pose) const;
-    void substitute(const Player& player, const engine::Node* node, int skill, std::vector<engine::DrawItem>& items) const;
+    void substitute(const Player& player, const engine::Node* node, int skill, std::vector<engine::DrawItem>& items,
+                    float lift = 0) const;
     void align_attacks(const engine::ModelCtrlManager& models, std::vector<engine::DrawItem>& items,
                        std::uint64_t frame);
 };

@@ -1,5 +1,6 @@
 #include "extra_form_view.hpp"
 #include "form_portrait.hpp"
+#include "overhead_labels.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -105,7 +106,7 @@ struct Motion {
 
 Motion motion(std::string_view sequence) {
     if (sequence == "SQ_WALK" || sequence == "SQ_DEMOWALK" || sequence == "SQ_MOVE") return {"br01", 0, true};
-    if (sequence == "SQ_ATCK2") return {"ba02", 38};
+    if (sequence == "SQ_ATCK2" || sequence == "SQ_ATCKTM") return {"ba02", 38};
     if (sequence == "SQ_ATCK3") return {"ba02", 27};
     if (sequence.starts_with("SQ_ATCK")) return {"ba01", 24};
     if (sequence == "SQ_JUMP" || sequence == "SQ_FALL") return {"bb01"};
@@ -378,11 +379,11 @@ void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequen
     const auto elapsed = frame - p.start;
     const double t = double(elapsed) / (action.ticks ? action.ticks : clip.duration * 60.0);
     double progress = action.loop ? t - std::floor(t) : std::min(t, 1.0);
-    // SQ_ATCK1 keeps its sequence serial through the wind-up, full
-    // charge and release. A tap never reaches the charging waits.
+    // SQ_ATCK1 keeps its serial through the charge waits. The heavy
+    // swing continues in SQ_ATCKTM. A tap never reaches those waits.
     if (phase == Phase::charging) progress = .04 + .15 * std::min(1.0, double(elapsed) / 60.0);
     if (phase == Phase::full) progress = .19 + .009 * std::sin(double(frame - p.phase_start) * .17);
-    if (phase == Phase::release) progress = .19 + t;
+    if (phase == Phase::release) progress = .19 + .81 * t;
     if (jump) {
         // A fall can select a new sequence while the same jump is still
         // in flight. Hold the suspended pose until the actor descends.
@@ -454,7 +455,7 @@ Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool 
 }
 } // namespace
 
-void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std::vector<DrawItem>& items) const {
+void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std::vector<DrawItem>& items, float lift) const {
     // Match the exact instance, never the actor's asset name. Agumon may be
     // standing next to Kuzuhamon in the same scene.
     auto belongs = [&](const DrawItem& item) { return item.owner == node; };
@@ -465,6 +466,7 @@ void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std
     DrawItem draw = *body;
     draw.palette = p.pose;
     draw.model = node->runtime_matrix ? *node->runtime_matrix : node->matrix;
+    draw.model(3, 1) += lift;
     auto weapon = [&](const DrawItem& item) {
         return item.attachment && item.geometry && p.pose->size() > 40 &&
                (item.attachment->name == "RArm04" || item.attachment->name == "LArm04");
@@ -722,9 +724,17 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
         }
         const auto [right, left] = equipped_hands(actor->node, items);
         Phase phase = Phase::normal;
+        float lift = 0;
         if (actor->seq_name == "SQ_ATCK1") {
             if (actor->wait_name == "Atck02") phase = Phase::charging;
             if (actor->wait_name == "Atck03") phase = Phase::full;
+        } else if (actor->seq_name == "SQ_ATCKTM") {
+            // This leap is in the driver's skeleton. Its origin stays on
+            // the ground. Follow the same rise as the name tag, with no
+            // smoothing or hold, so the heavy hit lands on the right tick.
+            phase = Phase::release;
+            if (const auto head = player_head_joint(engine, actor->info_name, slot, *actor->node))
+                lift = form_head_rise(extra_forms::kuzuhamon, head->y - actor->node->matrix(3, 1));
         } else if (actor->seq_name == "SQ_JUMP" || actor->seq_name == "SQ_FALL") {
             const auto vertical = actor->channels.states()[1];
             phase = actor->seq_name == "SQ_FALL" || (vertical.active && vertical.mode == MotionMode::accelerate_negative)
@@ -733,8 +743,8 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
         const auto gesture = std::size_t(slot) < gestures.size() ? gestures[std::size_t(slot)] : GestureSpot{};
         animate(p, actor->node, actor->seq_name, actor->sequence_serial, engine.frame(),
                 right ? player.stats.weapon_skill_no : -1, left, phase, gesture);
-        substitute(p, actor->node, player.stats.weapon_skill_no, items);
-        substitute(p, actor->node, player.stats.weapon_skill_no, shadow.casters);
+        substitute(p, actor->node, player.stats.weapon_skill_no, items, lift);
+        substitute(p, actor->node, player.stats.weapon_skill_no, shadow.casters, lift);
     }
     if (std::any_of(players_.begin(), players_.end(), [](const Player& p) { return !p.node.empty(); }))
         align_attacks(*models, items, engine.frame());

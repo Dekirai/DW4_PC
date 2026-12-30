@@ -4,6 +4,7 @@
 #include "../src/game/form_file.hpp"
 #include "../src/game/online/cloud_save.hpp"
 #include "../src/game/ghost_figures.hpp"
+#include "../src/game/overhead_labels.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 
@@ -365,6 +366,12 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
             check(before == engine.net_fingerprint(), "the extra pose leaves the engine alone");
             auto body = std::find_if(draws.begin(), draws.end(), [](const DrawItem& i) { return i.state.form_image && i.palette; });
             check(body != draws.end(), "the pack supplies a skinned model");
+            if (actor->seq_name == "SQ_ATCKTM") {
+                const auto head = player_head_joint(engine, actor->info_name, 0, *actor->node);
+                const auto& base = actor->node->runtime_matrix ? *actor->node->runtime_matrix : actor->node->matrix;
+                const float rise = head ? form_head_rise(extra_forms::kuzuhamon, head->y - actor->node->matrix(3, 1)) : 0;
+                check(std::abs(body->model(3, 1) - base(3, 1) - rise) < .001f, "the release follows the skeleton's leap");
+            }
             const auto& pose = *body->palette;
             check(std::all_of(pose.begin(), pose.end(), [](const Mat4& m) {
                 return std::all_of(m.m.begin(), m.m.end(), [](float v) { return std::isfinite(v); });
@@ -419,9 +426,15 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
         }
         check(charging >= 55 && full > 5 && early.m != late.m, "the charge winds up and stays ready");
         pads[0].buttons = 0;
-        for (int i = 0; i < 12; ++i) step();
-        check(captured()[39].m != late.m, "release leaves the wind-up");
-        for (int i = 0; i < 96; ++i) step();
+        bool released = false;
+        for (int i = 0; i < 108; ++i) {
+            step();
+            if (actor->seq_name == "SQ_ATCKTM") {
+                const auto pose = captured();
+                released |= pose[39].m != late.m;
+            }
+        }
+        check(released, "full charge transitions to a heavy swing");
     }
     sys.load_species(engine, 0, 0);
     picture(false);
