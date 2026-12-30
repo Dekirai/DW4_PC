@@ -8,13 +8,15 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 * Boss Rush pits you against the four final bosses in a row. Choose All bosses for the longer course.
   Clear Normal first. Play alone, together on one device, on LAN or with an online party.
 * Race through a different online challenge each week. Everyone gets the same dungeon, rules and level limit.
-  Check the website for times and standings. There are eight new online achievements across the new modes.
+  Finish for 3,000 Bits and 10 X-Data once a week. There are eight new achievements across the new modes.
+* Choose Online > Chat > Challenge times for the five fastest public times in your class.
+  You can also type /weekly, /weekly party or /rush finals hard 2. The website has the full standings.
 * Challenges keep your story intact. You keep the EXP and skills you earn. Disks you use stay spent.
 
 ## Ultimate
 * Cleared Very Hard? Pick Very Hard again at Game Start to find Ultimate. You can also join a friend's
   Ultimate game online from level 85. Your Very Hard story carries over.
-* Strength, Defense, Wisdom, Spirit and Dexterity can reach 99,999 in Ultimate. Bonuses you already earned
+* Strength, Defense, Wisdom, Spirit and Speed can reach 99,999 in Ultimate. Bonuses you already earned
   count too. Higher stats give smaller gains in combat. Other difficulties keep the 9,999 limit.
 * Randomizer characters stay on the original three difficulties and sit out timed challenges.
 
@@ -32,4 +34,4 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 * Website profiles show your favourite Digimon closer to your name. The old Randomizer section is gone.
 * Admins and moderators can use the Booster cosmetics and gestures, plus two staff choices in each
   category. The Bits and X-Data rewards still require an active Discord boost.
-* Staff can review unusual HP, MP, EXP and Bits changes privately. These reports do not punish players.
+* Admins can review unusual HP, MP, EXP and Bits changes privately. These reports do not punish players.
