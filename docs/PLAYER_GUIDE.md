@@ -1362,7 +1362,7 @@ and MP and have eight seconds between fights to change your loadout.
 
 **Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
 and rules for the week. See the online standings on the website. Your
-first approved finish each week earns your account 3,000 Bits and 10
+first approved finish each week earns your account 30,000 Bits and 100
 X-Data on the character you used. Repeat the run to improve your time.
 In Forbidden Shrine and Captive Dungeon one fall ends the run.
 

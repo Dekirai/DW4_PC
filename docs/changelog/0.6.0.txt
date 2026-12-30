@@ -8,7 +8,8 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 * Boss Rush pits you against the four final bosses in a row. Choose All bosses for the longer course.
   Clear Normal first. Play alone, together on one device, on LAN or with an online party.
 * Race through a different online challenge each week. Everyone gets the same dungeon, rules and level limit.
-  Finish for 3,000 Bits and 10 X-Data once a week. There are eight new achievements across the new modes.
+  Your first approved finish per account each week earns 30,000 Bits and 100 X-Data.
+  There are eight new achievements across the new modes.
 * Choose Online > Chat > Challenge times for the five fastest public times in your class.
   You can also type /weekly, /weekly party or /rush finals hard 2. The website has the full standings.
 * Challenges keep your story intact. You keep the EXP and skills you earn. Disks you use stay spent.
