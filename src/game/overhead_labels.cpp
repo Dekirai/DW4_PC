@@ -434,7 +434,7 @@ std::vector<std::string> online_notices(engine::Engine& engine, int give_up_held
     return lines;
 }
 
-void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
+void OverheadLabels::capture(engine::Engine& engine, int own_slot, const std::array<engine::Vec3f, 4>* partner_offsets, bool replace) {
     std::vector<OverheadLabel> local;
     int joined = 0;
     auto* sys = engine.get<engine::GameSystem>();
@@ -479,6 +479,10 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         label.head = head_point(*ram->node, species, player_pose_top(engine, ram->info_name, slot, *ram->node),
                                 follow_head(label.key, *ram->node, species, player_head_joint(engine, ram->info_name, slot, *ram->node), steps));
         label.feet = {ram->node->matrix(3, 0), ram->node->matrix(3, 1), ram->node->matrix(3, 2)};
+        if (partner_offsets && !label.own) {
+            label.head = label.head + (*partner_offsets)[std::size_t(slot)];
+            label.feet = label.feet + (*partner_offsets)[std::size_t(slot)];
+        }
         // Online the account name (another member's with its relation
         // colour), else the save's name.
         if (label.own) {
@@ -500,11 +504,11 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot) {
         }
         local.push_back(std::move(label));
     }
-    capture(std::move(local), joined, engine.stage_name());
+    capture(std::move(local), joined, engine.stage_name(), replace);
 }
 
-void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage) {
-    previous_ = std::move(current_);
+void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage, bool replace) {
+    if (!replace) previous_ = std::move(current_);
     current_ = std::move(local);
     players_ = local_players;
     for (auto& label : current_)
@@ -568,6 +572,7 @@ std::vector<OverheadLabel> OverheadLabels::blended(float alpha) const {
         if (before == previous_.end()) continue;
         if (engine::length(label.head - before->head) > kJumpDistance) continue;
         label.head = lerp(before->head, label.head, alpha);
+        label.feet = lerp(before->feet, label.feet, alpha);
     }
     return out;
 }

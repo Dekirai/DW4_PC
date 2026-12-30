@@ -1,0 +1,65 @@
+#pragma once
+
+// A display correction for partners in a predicted picture. A late turn can
+// change a whole run of guessed steps. Compare the old and new predictions
+// at the SAME tick, so ordinary movement (even a dash) is never filtered.
+// Only values live across an engine restore.
+#include "dw4/engine/math.hpp"
+
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <optional>
+
+namespace dw4::game {
+
+class PartnerMotion {
+public:
+    struct Sample {
+        engine::Vec3f feet;
+        std::uint32_t member{}, life{};
+    };
+    using Positions = std::array<std::optional<Sample>, 4>;
+    using Offsets = std::array<engine::Vec3f, 4>;
+
+    const Offsets& offsets() const { return offsets_; }
+
+    void update(std::uint32_t tick, std::uint64_t visit, const Positions& replayed, const Positions& current) {
+        const auto elapsed = tick - tick_;
+        for (std::size_t i = 0; i < current.size(); ++i) {
+            const auto& prior = last_[i];
+            const auto& same = replayed[i];
+            const auto& now = current[i];
+            auto& shift = offsets_[i];
+            if (visit != visit_ || elapsed > 4 || !prior || !same || !now ||
+                prior->member != same->member || prior->life != same->life || now->member != same->member || now->life != same->life ||
+                engine::length(now->feet - same->feet) > 40.f) {
+                shift = {};
+                continue;
+            }
+
+            // Pay down just the correction as the displayed clock advances.
+            // A second redraw of this tick pays nothing. Keep the true floor
+            // and cut on warps or a change of floor (as for a new life).
+            const auto error = prior->feet - same->feet;
+            shift = shift + engine::Vec3f{error.x, 0.f, error.z};
+            const float distance = engine::length(shift);
+            const float advance = 1.4f * float(elapsed);
+            if (!(distance > advance && distance <= 40.f) || std::abs(error.y) > 4.f)
+                shift = {};
+            else if (elapsed)
+                shift = shift * (1.f - advance / distance);
+        }
+        last_ = current;
+        visit_ = visit;
+        tick_ = tick;
+    }
+
+private:
+    Positions last_{};
+    Offsets offsets_{};
+    std::uint64_t visit_{};
+    std::uint32_t tick_{};
+};
+
+} // namespace dw4::game

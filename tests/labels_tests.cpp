@@ -420,6 +420,11 @@ void blending() {
     check(near(half[2].head.x, 0), "a new label is drawn where it is");
     check(near(labels.blended(0.0f)[0].head.x, 0) && near(labels.blended(1.0f)[0].head.x, 10), "alpha 0 previous, 1 current");
     check(near(labels.blended(-3.0f)[0].head.x, 0) && near(labels.blended(7.0f)[0].head.x, 10), "alpha clamped");
+    auto replacement = label(0, {8, 30, 0});
+    replacement.feet = {8, 0, 0};
+    labels.capture({replacement}, 1, "stag0101", true);
+    const auto corrected = labels.blended(.5f);
+    check(near(corrected[0].head.x, 4) && near(corrected[0].feet.x, 4), "a corrected tick blends from the previous step");
     // Remote players: only those in this stage, keyed apart from the slots.
     OverheadLabels::RemotePlayer here{7, "Taiki", "STAG0101", {50, 0, 50}, 0, 12, 80, 100, 10, 20};
     OverheadLabels::RemotePlayer away{8, "Kira", "dng101b1", {0, 0, 0}, 0, 30, 1, 1, 1, 1};

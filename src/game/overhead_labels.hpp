@@ -314,12 +314,13 @@ public:
     // After the simulation advanced (once per presented update): the
     // labels at the step's state become current, the last ones previous.
     // `own_slot`: this machine's GameSystem slot.
-    void capture(engine::Engine& engine, int own_slot);
+    void capture(engine::Engine& engine, int own_slot, const std::array<engine::Vec3f, 4>* partner_offsets = nullptr, bool replace = false);
     // The same from labels already made: `local` (this engine's players,
     // `local_players` of them joined) and the remote players in `stage`. The
     // own label's `away` is own_away(), a remote player's its own; one that is
     // busy has a label only while it is away (mark_only).
-    void capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage);
+    // A replacement of the current tick keeps the previous tick for the blend.
+    void capture(std::vector<OverheadLabel> local, int local_players, std::string_view stage, bool replace = false);
     void reset();
     // A label's occlusion eased towards `hidden` (an eighth of the way per
     // presented frame), so a probe that grazes an edge does not blink. A hide

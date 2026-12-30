@@ -1,4 +1,5 @@
 #include "rollback_picture.hpp"
+#include "dw4/engine/managers.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -24,7 +25,56 @@ online::Hold hold(engine::Engine& engine) {
     return Hold::loading;
 }
 
+PartnerMotion::Positions feet(engine::Engine& engine, const online::Session& session) {
+    PartnerMotion::Positions out{};
+    auto* models = engine.get<engine::ModelCtrlManager>();
+    if (!models || !engine.stage_active() || engine.loading() || !engine.presenting() || engine.held()) return out;
+    const int watched = engine.picture_slot();
+    for (int i = 0; i < 4; ++i) {
+        if (i == session.own_slot() || i == watched || !(session.present() & (1u << i))) continue;
+        const auto member = session.slot_member(i);
+        const auto* ram = models->player(i);
+        if (!member || !ram || !ram->node || !ram->generated || ram->hp <= 0 || engine.own_scene_running(i)) continue;
+        const auto& m = ram->node->matrix;
+        out[std::size_t(i)] = PartnerMotion::Sample{{m(3, 0), m(3, 1), m(3, 2)}, *member, ram->life};
+    }
+    return out;
+}
+
 } // namespace
+
+// Only fresh host draw lists. The shadow proxy and held weapons keep the
+// actor's owner, even after form substitution. Leave projectiles alone.
+void RollbackDisplay::place_partners(engine::Engine& engine, std::vector<engine::DrawItem>& items, engine::ShadowFrame& shadow) const {
+    const auto& by = partners.offsets();
+    for (std::size_t i = 0; i < by.size(); ++i) {
+        if (by[i].x == 0.f && by[i].z == 0.f) continue;
+        auto* models = engine.get<engine::ModelCtrlManager>();
+        const auto* actor = models ? models->player(int(i)) : nullptr;
+        if (!actor || !actor->node) continue;
+        auto move = [&](const engine::Node* owner, std::vector<engine::DrawItem>& list) {
+            for (auto& item : list) {
+                if (item.owner != owner) continue;
+                item.model(3, 0) += by[i].x;
+                item.model(3, 2) += by[i].z;
+            }
+        };
+        move(actor->node, items);
+        move(actor->node, shadow.casters);
+        if (actor->status) {
+            // The status work stores a model index per icon, including its frame (status.cpp).
+            static constexpr const char* names[]{"i_stdownic01", "i_stdownic02", "i_stdownic03", "i_stdownic04",
+                                                  "i_stdownic05", "i_stdownic09", "i_stdownic10", "i_stdownic06",
+                                                  "i_stdownic07", "i_stdownic08", "i_rareicon", "i_stdownic00"};
+            for (std::size_t k = 0; k < std::size(names); ++k) {
+                const int id = actor->status->icon[k];
+                if (id < 0) continue;
+                const auto* icon = models->find(names[k], id);
+                if (icon && icon->generated && icon->node) move(icon->node, items);
+            }
+        }
+    }
+}
 
 bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed, double frame_ms, double work_ms) {
     if (!session.rollback_active() || !home_.in_arena() || !home_.confirmed())
@@ -52,9 +102,11 @@ bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed,
     cost.commit(std::max(0.0, committed - home_.diagnostic_ms()));
 
     std::string failure;
+    PartnerMotion::Positions replayed{};
     try {
         for (;;) {
             const auto tick = session.rollback_shown();
+            if (draw && display_.shown == tick) replayed = feet(engine, session);
             const auto stop = hold(engine);
             const auto pads = session.next_guess(stop, std::chrono::duration<double>(Clock::now().time_since_epoch()).count());
             if (!pads) break;
@@ -84,6 +136,10 @@ bool RollbackPicture::begin(online::Session& session, bool draw, double elapsed,
     }
     const auto shown = session.rollback_shown();
     const bool moved = display_.shown != shown;
+    if (draw && failure.empty() && session.rollback_active())
+        display_.partners.update(shown, session.visits(), replayed, feet(engine, session));
+    else
+        display_.partners = {};
     display_.shown = shown;
     session.rollback_end_pass(elapsed, frame_ms, work_ms, checks);
     return moved;
