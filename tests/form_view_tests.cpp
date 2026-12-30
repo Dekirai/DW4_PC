@@ -235,6 +235,53 @@ void grip_weights(const Engine& engine, const ExtraFormView& view) {
     }
 }
 
+int weapon_hands(const DrawItem& body, const std::vector<DrawItem>& draws, const ShadowFrame* shadow = nullptr) {
+    int hands = 0;
+    for (const auto& item : draws) {
+        if (item.owner != body.owner || !item.attachment) continue;
+        const bool left = item.attachment->name == "LArm04";
+        if (!left && item.attachment->name != "RArm04") continue;
+        const unsigned joint = left ? 62 : 61;
+        const auto& hand = body.palette->at(joint);
+        const auto world = hand * body.model;
+        const auto center = transform_point({left ? .07442f : -.07442f, .15199f, -.00125f}, world);
+        const auto origin = transform_point({}, item.model);
+        check(length(origin - center) < .001f, "the grip follows the closed palm");
+        const auto dir = normalize(transform_point({left ? .204f : -.204f, .011f, .979f}, world) - transform_point({}, world));
+        const auto shaft = normalize(transform_point({0, 0, 1}, item.model) - origin);
+        check(dot(dir, shaft) > .999f, "the shaft passes between the curled fingers");
+        hands |= left ? 2 : 1;
+        if (!shadow) continue;
+        check(std::any_of(shadow->casters.begin(), shadow->casters.end(), [&](const DrawItem& i) {
+            return i.owner == body.owner && i.attachment && i.attachment->name == item.attachment->name &&
+                   i.geometry == item.geometry && i.model.m == item.model.m;
+        }), "each hand casts its own weapon at its visible grip");
+
+        // Check the fingers themselves, independently of the socket constants.
+        // The middle of the handle must be surrounded by the hand in both
+        // transverse directions, including on the mirrored left mesh.
+        const auto x = normalize(transform_point({1, 0, 0}, item.model) - origin);
+        const auto y = normalize(transform_point({0, 1, 0}, item.model) - origin);
+        unsigned sides = 0;
+        for (const auto& part : draws) {
+            if (part.owner != body.owner || part.palette != body.palette || !part.state.form_image) continue;
+            const auto& g = *part.geometry;
+            for (std::size_t k = 0; k < g.positions.size(); ++k) {
+                if (g.blend_indices[2 * k] != joint || g.weights[2 * k] != 1.f) continue;
+                const auto d = transform_point(g.positions[k], world) - origin;
+                if (std::abs(dot(d, shaft)) > .25f) continue;
+                const float dx = dot(d, x), dy = dot(d, y);
+                if (dx < -.03f) sides |= 1;
+                if (dx > .03f) sides |= 2;
+                if (dy < -.03f) sides |= 4;
+                if (dy > .03f) sides |= 8;
+            }
+        }
+        check(sides == 15, "closed fingers wrap around the handle near its center");
+    }
+    return hands;
+}
+
 void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<const std::uint8_t> pack) {
     auto game = std::make_unique<Engine>(data);
     auto& engine = *game;
@@ -329,9 +376,24 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
     for (int i = 0; i < 3000 && (engine.pending_stage() || engine.loading() || !engine.stage_active()); ++i) step();
     check(engine.stage_active() && !engine.pending_stage() && !engine.loading(), "weapon stage loaded");
     for (int i = 0; i < 500; ++i) step();
+    ExtraFormView actual;
+    if (!pack.empty()) check(actual.load(pack), "the supplied pack loads for the pose checks");
     auto attack = [&](std::string_view model, bool custom) {
         auto* models = engine.get<ModelCtrlManager>();
         const bool shot = model == "x_100gunv01";
+        const bool real = custom && actual.loaded();
+        const int expected_hands = model == "x_100slashv01" ? 1 : 3;
+        auto grips = [&](std::vector<DrawItem> draws, ShadowFrame shadow) {
+            const auto* actor = models->player(0);
+            actual.replace(engine, draws, shadow);
+            auto body = std::find_if(draws.begin(), draws.end(), [&](const DrawItem& i) {
+                return i.owner == actor->node && i.state.form_image && i.palette;
+            });
+            check(body != draws.end(), "the equipped player has the imported skin");
+            check(body->palette->size() == (expected_hands == 3 ? 63u : 62u), "only equipped hands use the closed grip");
+            check(weapon_hands(*body, draws, &shadow) == expected_hands, "both pistols, both claws or just the right blade");
+        };
+        int swinging = 0, resting = 0;
         int masks = 0;
         bool returned = false;
         float launch = 0;
@@ -343,6 +405,17 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
             Vec4f clear;
             ShadowFrame shadow;
             engine.render(draws, camera, clear, &shadow);
+            // Start the attack and idle clips, then sample each past its five-step fade.
+            // Keep the synthetic rig below for the independent effect checks.
+            if (real) {
+                const auto* actor = models->player(0);
+                check(actor && actor->node, "the armed actor remains present");
+                if (actor->seq_name.starts_with("SQ_ATCK")) {
+                    if (++swinging == 1 || swinging == 7) grips(draws, shadow);
+                } else if (swinging && actor->seq_name == "SQ_WAIT") {
+                    if (++resting == 1 || resting == 7) grips(draws, shadow);
+                }
+            }
             const auto before = draws;
             view.replace(engine, draws, shadow);
             for (const auto& ram : models->rams()) {
@@ -373,6 +446,7 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
                 masks |= bit;
             }
         }
+        if (real) check(swinging >= 7 && resting >= 7, "each weapon reached an attack and a settled idle pose");
         check(masks == (model == "x_100armv01" ? 3 : 1), "expected weapon sequences reached the renderer");
         if (shot && custom) check(returned, "at range the bolt is back on its simulated path");
     };
@@ -389,8 +463,6 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
     attack("x_100slashv01", true);
     if (!pack.empty()) {
         using namespace dw4::game;
-        ExtraFormView actual;
-        check(actual.load(pack), "the supplied pack loads for the pose checks");
         grip_weights(engine, actual);
         const auto* actor = engine.get<ModelCtrlManager>()->player(0);
         auto captured = [&](int id = 0, double frame = 0.) {
@@ -415,20 +487,7 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
             check(std::all_of(pose.begin(), pose.end(), [](const Mat4& m) {
                 return std::all_of(m.m.begin(), m.m.end(), [](float v) { return std::isfinite(v); });
             }), "all sampled matrices are finite");
-            int hands = 0;
-            for (const auto& item : draws) {
-                if (item.owner != actor->node || !item.attachment) continue;
-                const bool left = item.attachment->name == "LArm04";
-                if (!left && item.attachment->name != "RArm04") continue;
-                const auto& hand = pose.at(left ? 62 : 61);
-                const auto center = transform_point({left ? .07442f : -.07442f, .15199f, -.00125f}, hand * body->model);
-                check(length(transform_point({}, item.model) - center) < .001f, "the grip follows the closed palm");
-                const auto axis = normalize(transform_point({left ? .204f : -.204f, .011f, .979f}, hand) - transform_point({}, hand));
-                const auto dir = normalize(transform_point(axis, body->model) - transform_point({}, body->model));
-                const auto shaft = normalize(transform_point({0, 0, 1}, item.model) - transform_point({}, item.model));
-                check(dot(dir, shaft) > .999f, "the shaft passes between the curled fingers");
-                hands |= left ? 2 : 1;
-            }
+            const int hands = weapon_hands(*body, draws);
             if (id && find_gesture(id)->weapon_hidden) check(!hands, "a bare-handed gesture hides the weapon");
             if (actor->seq_name == "SQ_WAIT" && !id) check(hands, "the idle carries a weapon");
             return *body->palette;

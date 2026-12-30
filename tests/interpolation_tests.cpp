@@ -214,6 +214,38 @@ void test_partner_motion() {
     check(motion.offsets()[1].x == 0, "warp without sliding through the map");
     motion.update(124, 2, {}, one(110, 4, 10));
     check(motion.offsets()[1].x == 0, "no matching replay after a hold");
+
+    auto walking = [&](float x) {
+        auto out = one(x);
+        out[1]->walking = true;
+        return out;
+    };
+    for (int lead : {1, 5, 14, 20}) {
+        const float ahead = float(lead);
+        motion.update(100, 5, {}, walking(ahead), walking(1));
+        check(near(ahead + motion.offsets()[1].x, 1.f), "one guessed walking step regardless of network delay");
+        motion.update(101, 5, walking(1 - ahead + 1), walking(1 - ahead), walking(0));
+        check(std::abs(1 - ahead + motion.offsets()[1].x) < 1.f, "a reversal remains near the first walking step");
+        motion.update(102, 5, walking(0), walking(0), walking(0));
+        check(std::abs(motion.offsets()[1].x) < 1.f, "the partner does not slide backwards on stopping");
+        motion.update(103, 5, one(0), one(8), walking(0));
+        check(motion.offsets()[1].x == 0, "a lunge follows the predicted action");
+    }
+    // Two sealed steps in one pass, no new confirmation on the next.
+    // The local picture clock still advances by one step on each pass.
+    motion.update(100, 8, {}, walking(8), walking(1));
+    for (unsigned n = 1; n <= 12; ++n) {
+        const auto old = walking(7.f + float(n));
+        const auto now = walking(8.f + float(n));
+        const auto first = walking(1.f + float((n + 1) & ~1u));
+        motion.update(100 + n, 8, old, now, first);
+        const float visible = 8.f + float(n) + motion.offsets()[1].x;
+        check(near(visible, 1.f + float(n)), "even walking cadence with paired confirmations");
+        motion.update(100 + n, 8, now, now, first);
+        check(near(visible, 8.f + float(n) + motion.offsets()[1].x), "redraw keeps the half-step sample");
+    }
+    motion.update(113, 8, walking(20), one(20, 7), one(20, 7));
+    check(motion.offsets()[1].x == 0, "no interpolated walk for a replacement player");
 }
 
 // A bone that jumps is drawn as it is; the others still blend.
