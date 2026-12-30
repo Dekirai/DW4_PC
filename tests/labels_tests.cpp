@@ -531,6 +531,8 @@ void name_colours() {
     OverheadLabel decorated;
     decorated.style = 0x53;
     check(label_name_colour(decorated) == std::array<float, 3>{96 / 255.0f, 192 / 255.0f, 168 / 255.0f}, "Jade with both marks");
+    decorated.style = 0x7C01u;
+    check(label_name_colour(decorated) == std::array<float, 3>{166 / 255.0f, 112 / 255.0f, 1.0f}, "Arc with Wings and R");
     for (int flag : {1, 2, 4, 7}) {
         decorated.relation = std::uint8_t(flag);
         check(label_name_colour(decorated) == colour_of(false, flag), "known relations keep their colours");

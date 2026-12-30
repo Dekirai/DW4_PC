@@ -17,7 +17,7 @@
 // Sending and receiving the instance's gestures is not here: take_outgoing()
 // and apply_remote() are the two ends for it (gesture_link.hpp ties them to
 // the online session and to a LAN game).
-#include "gesture_table.hpp"
+#include "gesture_pose.hpp"
 
 #include "dw4/engine/engine.hpp"
 
@@ -39,8 +39,7 @@ struct GesturePlace {
     int lead = 0;             // a start lies this many steps ahead (kGestureLead while others are in the instance)
     std::uint8_t local = 0xF; // a bit per slot played at this machine
     bool show_others = true;  // [gestures] show_others (the other slots only)
-    bool online = false;      // relay messages can carry another player's extras
-    bool extras = false;      // the relay grants permission to start extras here
+    GestureAccess access = GestureAccess::local; // local and LAN have only the public gestures
     bool operator==(const GesturePlace&) const = default;
 };
 
@@ -48,11 +47,10 @@ enum class GestureAnswer : std::uint8_t {
     accepted,   // it starts once the figure stands
     stopped,    // the same staying gesture again: it ends
     unknown,    // no such gesture
-    locked,     // online boosters only
+    locked,     // missing the required online grant
     lobby_only,
     wait,       // too many in a short time (wait_left)
     no_figure,  // no player of this machine in that slot
-    extra_form, // the extra form is active: it has a playback of its own and no gestures
 };
 
 // One player's figure after a step, read from the engine.
@@ -128,6 +126,7 @@ public:
     // call. Asks for the forms' packages and works on their floor curves, a
     // few poses a call.
     const engine::PictureOverrides* overrides(engine::Engine& engine);
+    std::array<GestureSpot, 4> extra_poses() const;
     // Ends the picture before a possible restore. The next one must find
     // the engine's skeletons and hidden weapon parts again.
     void drop_picture();

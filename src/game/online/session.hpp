@@ -393,7 +393,11 @@ public:
     // MemberInfo: 1 friend, 2 party, 4 staff tag, 8 in the own instance).
     std::uint8_t member_flags(std::uint32_t member) const;
     std::uint32_t own_style() const { return style(member_id_); }
-    bool extra_gestures() const { return (own_style() & look::extras) != 0; }
+    GestureAccess gesture_access() const {
+        const auto style = own_style();
+        if (style & look::staff_extras) return GestureAccess::staff;
+        return style & look::extras ? GestureAccess::booster : GestureAccess::online;
+    }
     std::uint32_t style(std::uint32_t member) const {
         const auto it = styles_.find(member);
         return it == styles_.end() ? 0u : it->second;

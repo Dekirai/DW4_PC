@@ -65,8 +65,7 @@ std::string drawn(std::string_view utf8) {
     return clean(wire::encode_utf8(out));
 }
 
-// The gesture of a word in any case: 0 for none (and for an extra, which this
-// version cannot play).
+// The gesture of a word in any case. The session checks access at playback.
 int gesture_of(std::string_view word) {
     const GestureRow* row = find_gesture(word);
     return row ? int(row->id) : 0;
@@ -152,6 +151,7 @@ Parsed parse(std::string_view typed, const Context& context, const Current& curr
             // (The label as the wheel shows it, too: "/gesture Shadow Box".)
             std::string joined(rest);
             joined.erase(std::remove(joined.begin(), joined.end(), ' '), joined.end());
+            if (lower(joined) == "royalsalute") joined = "salute";
             if (play(joined)) return p;
             const std::string word = drawn(rest);
             if (word.empty()) return local(kCharacters);

@@ -1428,6 +1428,7 @@ id	english_hash	translation	flags
 	43feed8d77b184d7	Wucht-Spezialist{BR}MP-Skills: ↑Blitz, Gift, Schlaf,{BR}Heillicht, ↓Kur-Aura, Fessel	
 	db76aa4199c4fc4a	Faust-Spezialist{BR}MP-Skills: ↑Stoß, Kraft↑, Schlaf,{BR}↓Heil-Aura, Kurlicht, Schutz	
 	ce93a64090a68152	Stich-Spezialist{BR}MP-Skills: Eis, Blitz, ↓Klinge,{BR}↑Heil-Aura, Kur-Aura, Beleber	
+	b18975f511fbde8f	Stich-Spezialist{BR}MP-Skills: Eis, Blitz, ↓Klinge,{BR}↑Heil-Aura, Kur-Aura, Stoß	squeeze=0.99
 	928146440fee2411	Schuss-Spezialist{BR}MP-Skills: ↑Gift, Frost, Fessel,{BR}Heillicht, ↓Kurlicht, Kraft↓	
 	b98d86c5708bd31d	Schlag-Spezialist{BR}MP-Skills: Dunkel, ↑Klinge,{BR}Heillicht, Kurlicht, ↓Tempo, Frost	
 	472fd17fd418c3fb	Faust-Spezialist{BR}MP-Skills: Dunkel, Beleber,{BR}Tempo, ↑Heillicht, Kurlicht, Kraft↑	

@@ -10,24 +10,55 @@
 
 namespace dw4::game::online::look {
 
-inline constexpr std::array<std::string_view, 7> colours{"", "Sand", "Jade", "Mint", "Peach", "Steel", "Rose"};
-inline constexpr std::array<std::uint32_t, 7> inks{0u, 0xC0A880FFu, 0x60C0A8FFu, 0xC0F0D8FFu, 0xF4C0B0FFu, 0x8CB8C0FFu, 0xCC99A8FFu};
-inline constexpr std::uint32_t randomizer = 1u, extras = 256u, first_choice = 512u;
-inline constexpr int colour(std::uint32_t style) { return int((style >> 3) & 7u); }
+inline constexpr std::array<std::string_view, 5> symbols{"No look", "Star", "Egg", "Crown", "Wings"};
+inline constexpr std::array<std::string_view, 9> colours{"", "Sand", "Jade", "Mint", "Peach", "Steel", "Rose", "Solar", "Arc"};
+inline constexpr std::array<std::uint32_t, 9> inks{
+    0u, 0xC0A880FFu, 0x60C0A8FFu, 0xC0F0D8FFu, 0xF4C0B0FFu, 0x8CB8C0FFu, 0xCC99A8FFu, 0xD7A424FFu, 0xA670FFFFu};
+
+// Keep the low fields in place. Older clients discard everything above bit 9
+// and draw neither an unknown symbol nor an unknown colour.
+inline constexpr std::uint32_t randomizer = 1u, extras = 256u, first_choice = 512u, staff_extras = 1u << 15;
+inline constexpr std::uint32_t self_flags = extras | first_choice | staff_extras;
+inline constexpr std::uint32_t symbol_high = 1u << 10, colour_high = 1u << 11, floor_high = 1u << 12, entrance_mask = 3u << 13;
+
+inline constexpr int colour(std::uint32_t style) {
+    const int id = int((style >> 3) & 7u) + ((style & colour_high) ? 8 : 0);
+    return id < int(colours.size()) ? id : 0;
+}
 inline constexpr int symbol(std::uint32_t style) {
-    const auto id = (style >> 1) & 3u;
-    return id < 3 && colour(style) > 0 && colour(style) < 7 ? int(id) : 0;
+    const int id = int((style >> 1) & 3u) + ((style & symbol_high) ? 4 : 0);
+    return id < int(symbols.size()) && colour(style) ? id : 0;
 }
-inline constexpr int floor(std::uint32_t style) { return symbol(style) ? int((style >> 6) & 3u) : 0; }
+inline constexpr int floor(std::uint32_t style) {
+    const int id = int((style >> 6) & 3u) + ((style & floor_high) ? 4 : 0);
+    return id <= 4 && symbol(style) ? id : 0;
+}
+// Only ENTRANCE_OF starts an arrival. A legacy event has no variant bits.
+inline constexpr int entrance(std::uint32_t style) {
+    return symbol(style) ? int((style & entrance_mask) >> 13) : 0;
+}
 inline constexpr std::uint32_t ink(std::uint32_t style) { return symbol(style) ? inks[std::size_t(colour(style))] : 0; }
-inline constexpr std::uint32_t visible(std::uint32_t style, bool own, bool others) {
-    if (!own && !others) return style & randomizer;
-    return (style & randomizer) | (symbol(style) ? style & (floor(style) == 3 ? 0x3Eu : 0xFEu) : 0u);
+inline constexpr std::uint32_t public_style(std::uint32_t style) {
+    if (!symbol(style)) return style & randomizer;
+    return style & (0x3Fu | symbol_high | colour_high | entrance_mask | (floor(style) ? 0xC0u | floor_high : 0u));
 }
-// Only internal text cells, never part of stored chat or wire text.
+inline constexpr std::uint32_t visible(std::uint32_t style, bool own, bool others) {
+    return own || others ? public_style(style) : style & randomizer;
+}
+// Only internal text cells, never part of stored chat or wire text. Each
+// symbol has eight consecutive colours, independent of the wire layout.
 inline constexpr char32_t glyph = 0xE140, mode_cell = glyph + 64;
 inline constexpr bool cell(char32_t c) { return c >= glyph && c <= mode_cell; }
-inline constexpr char32_t symbol_cell(std::uint32_t s) { return glyph + (s & 0x3Eu); }
+inline constexpr char32_t symbol_cell(std::uint32_t s) {
+    return symbol(s) ? glyph + char32_t(8 * symbol(s) + colour(s) - 1) : glyph;
+}
+struct Badge { int symbol; std::uint32_t ink; };
+inline constexpr Badge badge(char32_t c) {
+    if (!cell(c)) return {};
+    const auto id = (c - glyph) / 8;
+    if (id == 0 || id >= symbols.size()) return {};
+    return {int(id), inks[1 + (c - glyph) % 8]};
+}
 inline constexpr int marks(std::uint32_t s) { return int(symbol(s) != 0) + int(s & randomizer); }
 // Only for member lists. Keep the existing relation colours ahead of a chosen colour.
 inline constexpr std::uint32_t member_style(std::uint32_t s, bool own, bool others, std::uint8_t flags, bool connected = true) {
@@ -52,7 +83,7 @@ inline std::u32string marked(std::uint32_t s, std::string_view name, std::string
 }
 inline std::string label(std::uint32_t style) {
     if (!symbol(style)) return "No look";
-    return (symbol(style) == 1 ? "Star, " : "Egg, ") + std::string(colours[std::size_t(colour(style))]);
+    return std::string(symbols[std::size_t(symbol(style))]) + ", " + std::string(colours[std::size_t(colour(style))]);
 }
 
 } // namespace dw4::game::online::look

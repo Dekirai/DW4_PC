@@ -12,6 +12,7 @@
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/resources.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -19,6 +20,7 @@
 #include <iostream>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -325,7 +327,10 @@ void shared_package(const dw4::MountedResources& resources) {
     first.update({standing(0)}, std::nullopt, 1.0);
     check(first.loaded_forms() == 1 && first.requested_packages() == 1, "the figure takes the same package: one request");
     check(first.gesture_form(0) == form, "and they are kept");
-    check(!first.gesture_form(-1) && !first.gesture_form(16) && first.requested_packages() == 1, "an unknown form asks for nothing");
+    check(!first.gesture_form(-1) && first.gesture_form(16) == form && first.requested_packages() == 1,
+          "a missing extra pack uses its driver's gestures without an extra request");
+    first.set_extra([](auto&&...) {});
+    check(!first.gesture_form(16) && first.gesture_form(0) == form, "the loaded extra pack takes over only its own gestures");
     // The figure first, then the clips.
     GhostFigures second;
     second.set_resources(resources);
@@ -626,11 +631,69 @@ void lobby_looks() {
     (void)looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 17.1);
     check(!looks.draw("stagML02", 1, p, figures, {}, arrival, true, false, 17.5), "the three-second wait is bounded");
 }
+
+void staff_lobby_looks() {
+    using namespace online::look;
+    LobbyLooks looks;
+    const Vec3f p{};
+    const auto solar = [](auto) { return 0xFEu; };   // Crown, Solar, Solar Orbit
+    const auto storm = [](auto) { return 0x1C00u; }; // Wings, Arc, Storm Wake
+    const auto mesh_size = [](const std::optional<DrawItem>& item) {
+        check(item && item->geometry && item->geometry->streamed && item->state.depth_test &&
+              !item->state.depth_write && item->state.blend_enabled, "the effect is a single blended, depth-tested mesh");
+        const auto& mesh = *item->geometry;
+        const auto n = mesh.positions.size();
+        check(n && mesh.colors.size() == n && mesh.indices.size() == n / 4 * 6 &&
+              std::all_of(mesh.indices.begin(), mesh.indices.end(), [n](auto i) { return i < n; }), "all quads reference live vertices");
+        check(std::all_of(mesh.positions.begin(), mesh.positions.end(), [](const auto& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        }), "no invalid vertices in the effects");
+        return n;
+    };
+    const auto first = looks.draw("stagML11", 1, p, {}, {}, solar, false, false, 1);
+    const auto corona = mesh_size(first);
+    const auto x = first->geometry->positions.front().x;
+    const auto next = looks.draw("stagML11", 1, p, {}, {}, solar, false, false, 1.3);
+    check(mesh_size(next) == corona && !near(x, next->geometry->positions.front().x), "the orbit moves around a stationary player");
+    check(!looks.draw("stag0101", 1, p, {}, {}, storm, true, false, 2), "Storm Wake stays in town");
+    const auto wake = [&](float distance, double now) {
+        return mesh_size(looks.draw("stagML11", 1, Vec3f{distance, 0, 0}, {}, {}, storm, false, false, now));
+    };
+    const auto idle = wake(0, 3);
+    check(idle != corona && wake(3, 3.1) > idle && wake(100, 3.2) == idle && wake(102, 3.3) > idle && wake(102, 4.4) == idle,
+          "Storm Wake trails movement, cuts at a warp and fades back to the two idle bolts");
+    check(wake(104, 4.5) > idle, "the wake resumes");
+    const auto trail = [](auto) { return 0x92u; };
+    check(mesh_size(looks.draw("stagML11", 1, Vec3f{105, 0, 0}, {}, {}, trail, true, false, 4.6)) == 4, "switching to Trail starts a clean path");
+
+    const std::vector<std::uint32_t> arrived{2};
+    const std::vector<LobbyLooks::Figure> figures{{2, p}}, moved{{2, {40, 0, 0}}};
+    const auto entrance_size = [&](std::uint32_t bits) {
+        looks.clear();
+        const auto chosen = [bits](auto id) { return id == 2 ? bits : 0u; };
+        check(!looks.draw("stagML02", 1, p, figures, {}, chosen, true, false, 6), "a style alone never starts an arrival");
+        (void)looks.draw("stagML02", 1, p, figures, arrived, chosen, true, false, 7);
+        const auto active = looks.draw("stagML02", 1, p, moved, {}, chosen, true, false, 7.5);
+        const auto n = mesh_size(active);
+        check(std::all_of(active->geometry->positions.begin(), active->geometry->positions.end(),
+                          [](const Vec3f& v) { return std::abs(v.x) < 11; }), "an arrival stays at the landing point");
+        check(!looks.draw("stagML02", 1, p, figures, {}, chosen, true, false, 8.5), "the arrival ends");
+        (void)looks.draw("stagML02", 1, p, figures, arrived, chosen, true, false, 9);
+        check(!looks.draw("stagML02", 1, p, figures, {}, chosen, false, false, 9.2) &&
+              !looks.draw("stagML02", 1, p, figures, {}, chosen, true, false, 9.5), "hiding another member cancels their arrival");
+        return n;
+    };
+    const auto normal = entrance_size(0x12u);
+    check(entrance_size(0x2012u) == normal, "the original entrance works with and without a variant");
+    const auto burst = entrance_size(0x403Eu), gate = entrance_size(0x6C00u);
+    check(burst > normal && gate > normal && burst != gate, "Sunburst and Thunder Gate have distinct geometry");
+}
 } // namespace
 
 int main(int argc, char** argv) {
     try {
         lobby_looks();
+        staff_lobby_looks();
         placement();
         insert_points();
         camera_fade();

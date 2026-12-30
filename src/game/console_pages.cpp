@@ -598,6 +598,7 @@ void display_root(Builder& b) {
         "3D fills the screen, 2D stays 4:3.";
     b.link("display.hud", "HUD", "hud", "Level, weapons, item details and timers");
     b.link("display.minimap", "Minimap", "minimap", "Size, zoom and markers");
+    b.link("display.camera", "Camera", "camera", kCameraViews[int(settings.camera.view)]);
     b.section("Motion and quality");
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
@@ -675,6 +676,47 @@ void display_minimap(Builder& b) {
     for (const auto& layer : kMapLayers)
         b.toggle(std::string("minimap.") + layer.key, layer.label, map.*layer.visible,
                  [&view, layer](bool on) { ops::set_map_option(host_ops(view), layer.visible, on); });
+}
+
+void display_camera(Builder& b) {
+    auto& view = b.view;
+    auto& cfg = view.settings.camera;
+    auto& mode = b.choice("camera.view", "View", {kCameraViews[0], kCameraViews[1], kCameraViews[2]},
+                          int(cfg.view), [&view](int i) {
+                              auto next = view.settings.camera;
+                              next.view = CameraView(i);
+                              ops::set_camera(host_ops(view), next);
+                          });
+    mode.desc = "One local player, including LAN and online. Scenes and couch co-op keep the original camera.";
+    if (cfg.view == CameraView::original) return;
+    b.info("Look with the right stick. On PC, drag with the right mouse button and middle-click to center.");
+    for (const auto& slider : kCameraSliders) {
+        if (slider.value == &CameraSettings::distance && cfg.view != CameraView::follow) continue;
+        if (slider.value == &CameraSettings::mouse && b.st.platform == MenuPlatform::android) continue;
+        b.values(RowKind::stepper, std::string("camera.") + slider.key, slider.label, menu::grid(slider.low, slider.high, slider.step),
+                 cfg.*slider.value, [slider](double v) {
+                     return slider.value == &CameraSettings::fov ? std::to_string(int(std::lround(v))) + " deg" : percent(v);
+                 }, [&view, slider](double v) {
+                     auto next = view.settings.camera;
+                     next.*slider.value = int(std::lround(v));
+                     ops::set_camera(host_ops(view), next);
+                 });
+    }
+    b.toggle("camera.invert_y", "Invert vertical look", cfg.invert_y, [&view](bool on) {
+        auto next = view.settings.camera;
+        next.invert_y = on;
+        ops::set_camera(host_ops(view), next);
+    });
+    b.toggle("camera.auto_center", "Center when idle", cfg.auto_center, [&view](bool on) {
+        auto next = view.settings.camera;
+        next.auto_center = on;
+        ops::set_camera(host_ops(view), next);
+    });
+    b.action("camera.reset", "Reset camera adjustments", [&view] {
+        CameraSettings next;
+        next.view = view.settings.camera.view;
+        ops::set_camera(host_ops(view), next);
+    });
 }
 
 void display_advanced(Builder& b) {
@@ -1609,7 +1651,7 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
     b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
     b.action("online.home.look", "Choose a look", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc =
-        "Open the website to choose your Discord booster look.";
+        "Choose your look on the website. Available to boosters, moderators and administrators.";
     b.action("online.home.trade", "Player trade", [&lobby] { online::open_website(online::WebPage::trade, lobby.account()); }).desc =
         "Open the trading page. Leave the world before exchanging items or Bits.";
     // (0.2.6 W9: the website's pages in the system browser.)
@@ -2791,6 +2833,7 @@ const char* sub_title(const std::string& id) {
     if (id == "labels") return "Names";
     if (id == "hud") return "HUD";
     if (id == "minimap") return "Minimap";
+    if (id == "camera") return "Camera";
     if (id == "card") return "Where the save lives";
     if (id == "cloud") return "Cloud backup";
     if (id == "import") return "Import a GameCube save";
@@ -2919,6 +2962,7 @@ void build_page(State& st, HostView& view, Page& page) {
         if (sub.empty()) display_root(b);
         else if (sub == "hud") display_hud(b);
         else if (sub == "minimap") display_minimap(b);
+        else if (sub == "camera") display_camera(b);
         else if (sub == "advanced" && sub2.empty()) display_advanced(b);
         else if (sub == "advanced" && sub2 == "performance") display_performance(b);
         else page.valid = false;

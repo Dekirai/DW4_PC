@@ -38,6 +38,11 @@ void set_smooth_motion(Target t, bool on) {
     t.changed = true;
 }
 
+void set_camera(Target t, CameraSettings camera) {
+    t.settings.camera = clamp_camera(camera);
+    t.changed = true;
+}
+
 void set_msaa(Target t, int samples) {
     t.settings.msaa = samples;
     t.changed = true;

@@ -259,7 +259,7 @@ online session).
 | --- | --- |
 | **Settings** | Language, the *Original* / *Modernized* preset, loading speed (Original / Fast), lobby fast travel, display (fullscreen, menu size, widescreen, VSync, frame limit, smooth motion, anti-aliasing, window size), graphics, the second screen's panels over the game, sound (master volume, music, effects and voices, movies), name tags, Discord, achievements, the online status box, save states (four slots), mods, the two pauses (menu open, another window in front), skip intro, and where the save and the settings file are |
 | **Controls** | The detected controllers, the button pictures, the Nintendo and GameCube layouts, the AYN Thor's controller style (with such a controller), keyboard and controller bindings |
-| **Gestures** | Twelve gestures and three online booster gestures, the wheel's eight places, its button and key, whether other players' gestures show; see [Gestures](#gestures) |
+| **Gestures** | Twelve gestures, three online booster gestures and two staff gestures, the wheel's eight places, its button and key, whether other players' gestures show; see [Gestures](#gestures) |
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
@@ -801,6 +801,15 @@ to wrap to the first row. The same applies when scrolling up.
   *Digivolution film* controls the scene after changing form at the Digi-Lab.
   Online you can skip it only when you are alone in the lobby.
 
+## Camera
+
+For one local player, F3 cycles through the original view, first person and
+a camera behind the player. Open **F1 > Display > View** or **Display > Camera**
+on the controller to change the field of view, height, distance, sensitivity,
+vertical direction or automatic centring. Aim the camera with the right stick
+or drag with the right mouse button. Middle-click to centre it. Scenes,
+vehicles and local groups use the original view.
+
 ## Gestures
 
 A gesture is a movement you ask your Digimon for: it waves, dances or falls
@@ -822,9 +831,11 @@ your save.
 | Dizzy | `/dizzy` | until you stop it | lobby |
 | Play Dead | `/playdead` | until you stop it | lobby |
 | Fight Pose | `/fightpose` | until you stop it | lobby |
-| Show-off | `/showoff` | ends by itself | online, Discord boosters |
-| Power Up | `/powerup` | ends by itself | online, Discord boosters |
-| Big Finish | `/bigfinish` | ends by itself | online, Discord boosters |
+| Show-off | `/showoff` | ends by itself | online, boosters and staff |
+| Power Up | `/powerup` | ends by itself | online, boosters and staff |
+| Big Finish | `/bigfinish` | ends by itself | online, boosters and staff |
+| Royal Salute | `/salute` | ends by itself | online, staff |
+| Thunder Strike | `/thunderstrike` | ends by itself | online, staff |
 
 The sixth depends on your form: the four rookies do a Breakdance, every
 digivolution a Somersault. Rest, Dizzy and Play Dead look like sleep, stun
@@ -834,8 +845,9 @@ stand in the lobby with some weapons just as they do in a field (the four
 rookies with fists or a gun, for example): their Fight Pose is their guard.
 
 **The wheel** holds eight gestures. [Discord boosters](#discord-booster-looks)
-can put the last three on it while playing online. Kuzuhamon Maid Mode has
-no gestures.
+can use Show-off, Power Up and Big Finish online. Moderators and administrators
+can also use these three, Royal Salute and Thunder Strike. Kuzuhamon Maid Mode
+can perform the same gestures as the other forms.
 
 - **Controller:** hold **D-pad Up**, tilt the right stick to a gesture and let
   the D-pad go, as quickly as you like. With one hand: tap D-pad Up without
@@ -1205,6 +1217,11 @@ the save lives.
 More about the files: [SAVES.md](https://github.com/Dekirai/DW4_PC/blob/main/docs/SAVES.md).
 
 <a id="kuzuhamon-maid-mode-in-your-own-saves"></a>
+**Kuzuhamon Maid Mode in combat.** Stab is her weapon specialty.
+Impact takes the place of Raise from level 23 and 661 Blast skill.
+The five ranks require 661, 961, 1291, 1691 and 2191 Blast skill.
+Other forms keep their techniques.
+
 **Kuzuhamon Maid Mode in your own saves** (from 0.4.0). A character whose story
 has finished Normal finds her at the Digi-Lab: *Digivolve*, last page. That also
 holds for a save that finished Normal in an older release, and in its Hard and
@@ -2114,11 +2131,15 @@ see your current look and change it on the website.
 
 Online, add **Show-off**, **Power Up** or **Big Finish** to your
 [gesture wheel](#gestures), or type `/showoff`, `/powerup` or `/bigfinish`
-in chat. They work with **No look** too. Like all other gestures, they
-are unavailable in Kuzuhamon Maid Mode. Use **Show other players' gestures**
+in chat. They work with **No look** too. Use **Show other players' gestures**
 to control whether you see other players perform them.
 
-Looks and extra gestures remain available for 72 hours after the last
+Active moderators and administrators can open **Account > Look** without a
+boost. Each group includes two choices reserved for staff. Staff access also
+includes the booster gestures and lasts while the role is active. The daily
+Bits and one-time X-Data still require a boost.
+
+For boosters, looks and extra gestures remain available for 72 hours after the last
 confirmed boost. Unlinking Discord ends access immediately. Your choices
 stay saved for the next boost. The 72 hours apply only to looks and
 gestures.

@@ -247,6 +247,38 @@ expect focus minimap.enabled
 pad b
 expect focus display.minimap
 pad down
+expect focus display.camera
+pad a
+expect page display/camera
+expect focus camera.view
+pad right
+expect setting camera.view first_person
+pad down
+expect focus camera.fov
+pad right
+expect setting camera.fov 61
+pad left
+expect setting camera.fov 60
+pad up
+pad right
+expect setting camera.view follow
+pad down
+pad down
+expect focus camera.height
+pad down
+expect focus camera.distance
+pad right
+expect setting camera.distance 340
+pad left
+pad up
+pad up
+pad up
+pad left
+pad left
+expect setting camera.view original
+pad b
+expect focus display.camera
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30

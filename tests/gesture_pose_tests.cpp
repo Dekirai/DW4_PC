@@ -47,7 +47,7 @@ bool near(float a, float b, float tolerance = 1e-4f) { return std::abs(a - b) <=
 
 void table() {
     const auto rows = gesture_table();
-    check(rows.size() == 15, "twelve public and three extra gestures");
+    check(rows.size() == 17, "twelve public, three booster and two staff gestures");
     std::set<std::string> codes;
     int id = 0;
     for (const auto& row : rows) {
@@ -55,6 +55,20 @@ void table() {
         if (id == 12) id = 127;
         check(row.id == ++id, "stable ids, in order");
         check(row.extra() == (id >= 128), name + " has the right permission class");
+        check(row.staff_only == (id >= 131) && row.available(GestureAccess::staff) &&
+              row.available(GestureAccess::booster) == !row.staff_only, name + " grants the right roles");
+        const int frames = maid_gesture_frames(id);
+        check((frames == 0) == row.stays, name + " has the same end rule on Kuzuhamon");
+        for (int f = 0; f < (frames ? frames : 420); ++f) {
+            const auto part = maid_gesture_moment({.id = id, .frame = double(f)});
+            const auto valid = [](const GestureKey& k) {
+                const int last = maid_last_key(k.clip);
+                return last > 0 && k.key >= 0 && k.key <= last;
+            };
+            check(!part.over && valid(part.now) && (!part.from || valid(*part.from)), name + " valid extra-form clip key");
+        }
+        check(maid_gesture_moment({.id = id, .frame = frames ? double(frames) : 420., .up = frames ? -1. : 300.}).over,
+              name + " ends or stands up on Kuzuhamon");
         check(find_gesture(int(row.id)) == &row, name + " is found by its id");
         check(row.lobby == (row.id >= 9 && row.id <= 12), "only 9 to 12 are for the lobby");
         check(row.cues.empty(), name + " has no sounds yet");
@@ -84,8 +98,8 @@ void table() {
         if (codes.insert(row.rookie.code).second && std::string(row.rookie.code) != row.digivolution.code)
             check(codes.insert(row.digivolution.code).second, "a code belongs to one row");
     }
-    check(codes.size() == 16, "sixteen codes, none twice");
-    for (const int unknown : {0, 13, 127, 131, 255, 256 + 1, -1}) check(!find_gesture(unknown), "id " + std::to_string(unknown) + " is unknown");
+    check(codes.size() == 18, "eighteen codes, none twice");
+    for (const int unknown : {0, 13, 127, 133, 255, 256 + 1, -1}) check(!find_gesture(unknown), "id " + std::to_string(unknown) + " is unknown");
     for (const char* unknown : {"", "waves", "wav", "wave ", "help"}) check(!find_gesture(std::string_view(unknown)), "an unknown word finds nothing");
 
     for (const char* word : {"breakdance", "Breakdance", "somersault", "SOMERSAULT"}) {
@@ -669,6 +683,7 @@ double expected_seconds(const GestureRow& row, int species) {
     case 7: return 1.5;
     case 128: return 50.0 / 30; // enjoy
     case 129: return (70.0 - 30) / 30; // entr starts at key 30
+    case 131: return 119.0 / 60;
     default: return 0;
     }
 }
@@ -683,7 +698,13 @@ void lengths(const GestureForm& form, const std::string& name) {
             if (shape.rounds == 0) shape.rounds = 1;
             const int frames = gesture_frames(shape, c, keys);
             const double seconds = frames / 60.0;
-            if (row.id == 130) {
+            if (row.id == 132) {
+                // The wind-up, turn and guard have fixed key ranges. Both
+                // punches in the middle use their full, form-specific clips.
+                const int two = form.keys("vatcA2"), three = form.keys("vatcA3");
+                check(two > 0 && three > 0 && frames == 80 + std::max(4, 2 * two + 1) + std::max(5, 2 * three + 1),
+                      name + " Thunder Strike uses the complete second and third punches");
+            } else if (row.id == 130) {
                 // Big Finish uses one round of each component. Their actual lengths vary by form and weapon.
                 int total = 0;
                 for (const int id : {5, 4, 1}) {

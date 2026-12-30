@@ -172,7 +172,8 @@ struct GhostFigures::Figure {
     std::vector<Mat4> last, from;
     double fade_at{};
     int fade_frames{};
-    ExtraFormView::GhostPlayback extra; // the extra form's own playback (it shows no gesture)
+    ExtraFormView::GhostPlayback extra;
+    GestureSpot extra_spot;
 };
 
 namespace {
@@ -351,6 +352,12 @@ void GhostFigures::use_weapon(const std::string& name) {
 }
 
 GestureForm* GhostFigures::gesture_form(int species, int id) {
+    // Without an installed pack the ordinary driver is still visible.
+    // Use its own skeleton, including the scene clips of its two extras.
+    if (species == engine::extra_forms::kuzuhamon) {
+        if (extra_) return nullptr;
+        species = driver(species);
+    }
     if (id == 128 || id == 129) {
         auto* clips = gesture_form(species);
         if (!clips || clips->has_scene()) return clips;
@@ -365,7 +372,6 @@ GestureForm* GhostFigures::gesture_form(int species, int id) {
         clips->attach_scene(std::move(document));
         return clips;
     }
-    if (species == engine::extra_forms::kuzuhamon) return nullptr; // (its own playback draws it: no gesture)
     if (const auto found = gesture_forms_.find(species); found != gesture_forms_.end()) return found->second.get();
     const auto* form = form_by_species(species);
     if (!form) return nullptr;
@@ -589,12 +595,12 @@ void GhostFigures::update(std::vector<GhostTarget> targets, std::optional<Vec3f>
             figure->key = t.key;
             figure->segment = t.segment;
             figure->species = t.species;
-            if (t.species == engine::extra_forms::kuzuhamon) figure->extra = extra_;
             figure->born = now;
             figures_.push_back(std::move(figure));
             it = figures_.end() - 1;
         }
         auto& f = **it;
+        if (!f.extra && f.species == engine::extra_forms::kuzuhamon && extra_) f.extra = extra_;
         f.position = t.position;
         f.yaw = t.yaw;
         f.clip = t.clip;
@@ -699,13 +705,13 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
     // motion's own: its blends start from it): the member's gesture, or the
     // way back from one.
     f.weapon_hidden = false;
-    if (f.gesture == 0 && f.shown == 0 && f.from.empty() && f.last.empty()) return;
+    if (f.gesture == 0 && f.shown == 0 && f.from.empty() && f.last.empty() && !f.extra_spot.id) return;
     const auto& own = m.database->skeleton();
     const auto* row = find_gesture(f.gesture);
     GestureForm* form = row && !f.locals.empty() ? gesture_form(f.species, row->id) : nullptr;
     GestureSpot spot;
     bool asked = false;
-    if (form) {
+    if (form || (row && f.extra)) {
         // (A figure that fades out hears nothing any more: it goes on by itself.)
         const double unheard = f.leaving ? std::max(0.0, now - f.seen) * kFramesPerSecond : 0.0;
         spot.id = f.gesture;
@@ -714,12 +720,15 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
         spot.frame = f.gesture_up >= 0 ? f.gesture_frame : f.gesture_frame + unheard;
         // One that ended by itself goes back to the idle now, not when the
         // member's next packet says so; so does a stop without a get-up.
-        const auto& shape = gesture_shape(*row, f.species, spot.weapon_class);
-        const GestureClipKeys keys = [form](std::string_view clip) { return form->keys(clip); };
-        asked = !(spot.up >= 0 ? gesture_up_moment(shape, spot.weapon_class, spot.frame, spot.up, keys)
-                               : gesture_moment(shape, spot.weapon_class, spot.frame, keys))
-                     .over;
-        if (!m.floor_ready) m.floor_ready = form->prepare_floor(1);
+        if (f.extra) asked = !maid_gesture_moment(spot).over;
+        else {
+            const auto& shape = gesture_shape(*row, form->species(), spot.weapon_class);
+            const GestureClipKeys keys = [form](std::string_view clip) { return form->keys(clip); };
+            asked = !(spot.up >= 0 ? gesture_up_moment(shape, spot.weapon_class, spot.frame, spot.up, keys)
+                                   : gesture_moment(shape, spot.weapon_class, spot.frame, keys))
+                         .over;
+            if (!m.floor_ready) m.floor_ready = form->prepare_floor(1);
+        }
     }
     const auto fade = [&f, now](int frames) {
         f.from = std::move(f.last);
@@ -742,6 +751,17 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
         fade(f.speed > kWalkSpeed || f.clip.starts_with("run") ? kGestureWalkBlend : kGestureEndBlend);
     }
     f.shown = asked ? spot.id : 0;
+    if (asked && f.late) spot.weight = float(std::clamp((now - f.began) * kFramesPerSecond / double(kGestureLateBlend), 0.0, 1.0));
+    if (f.extra) {
+        if (asked) f.extra_spot = spot;
+        else if (f.extra_spot.id) {
+            const float weight = 1.f - float((now - f.fade_at) * kFramesPerSecond / std::max(1, f.fade_frames));
+            if (weight <= 0) f.extra_spot = {};
+            else f.extra_spot.weight = std::min(f.extra_spot.weight, weight);
+        }
+        // The extra view suppresses both weapon geometry and its own prop.
+        return;
+    }
     // What the gesture lies on: the motion, or the way to it from the picture before.
     std::vector<Mat4> mixed;
     if (!f.from.empty()) {
@@ -750,7 +770,6 @@ void GhostFigures::pose_gesture(Figure& f, Model& m, double now) {
         else f.from.clear();
     }
     if (asked) {
-        if (f.late) spot.weight = float(std::clamp((now - f.began) * kFramesPerSecond / double(kGestureLateBlend), 0.0, 1.0));
         GesturePicture picture;
         if (gesture_picture(*form, spot, own, mixed.empty() ? f.locals : mixed, picture)) {
             f.pose = std::move(picture.pose);
@@ -857,7 +876,7 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         engine::traverse(m->root, context, Mat4{}, base, time);
         if (f.extra) {
             const auto frame = std::uint64_t(std::max(0.0, now - f.born) * 60.0);
-            f.extra(m->root, f.motion.clip, f.weapon, frame, out);
+            f.extra(m->root, f.motion.clip, f.weapon, frame, f.extra_spot, out);
         }
         // The shadow proxy, as the stage's beCopyModelCtrl2 "Kage" copies cast
         // the players' (into the light's map; a fading figure casts while it

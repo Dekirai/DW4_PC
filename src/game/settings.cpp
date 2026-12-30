@@ -297,6 +297,14 @@ Settings Settings::parse(IniFile document) {
     settings.widescreen = ini.get_bool("window", "widescreen", ini.get_or("preferences", "aspect", "") == "16:9");
     settings.fps_limit = std::clamp(ini.get_int("window", "fps_limit", settings.fps_limit), 0, 1000);
     settings.smooth_motion = ini.get_bool("window", "smooth_motion", settings.smooth_motion);
+    const auto camera_mode = ini.get_or("camera", "view", "original");
+    for (std::size_t i = 0; i < std::size(kCameraWords); ++i)
+        if (camera_mode == kCameraWords[i]) settings.camera.view = CameraView(i);
+    for (const auto& slider : kCameraSliders)
+        settings.camera.*slider.value = ini.get_int("camera", slider.key, settings.camera.*slider.value);
+    settings.camera.invert_y = ini.get_bool("camera", "invert_y", settings.camera.invert_y);
+    settings.camera.auto_center = ini.get_bool("camera", "auto_center", settings.camera.auto_center);
+    settings.camera = clamp_camera(settings.camera);
     settings.msaa = std::clamp(ini.get_int("window", "msaa", settings.msaa), 0, 16);
     if (const auto scale = ini.get("window", "ui_scale"); scale && *scale != "auto") {
         // (A percent; a value this build cannot read stays auto.)
@@ -563,6 +571,11 @@ void Settings::store() {
     ini_.set_bool("window", "widescreen", widescreen);
     ini_.set_int("window", "fps_limit", fps_limit);
     ini_.set_bool("window", "smooth_motion", smooth_motion);
+    const auto saved_camera = clamp_camera(camera);
+    ini_.set("camera", "view", kCameraWords[int(saved_camera.view)]);
+    for (const auto& slider : kCameraSliders) ini_.set_int("camera", slider.key, saved_camera.*slider.value);
+    ini_.set_bool("camera", "invert_y", saved_camera.invert_y);
+    ini_.set_bool("camera", "auto_center", saved_camera.auto_center);
     ini_.set_int("window", "msaa", msaa);
     if (ui_scale > 0) ini_.set_int("window", "ui_scale", ui_scale);
     else if (ini_.get("window", "ui_scale")) ini_.set("window", "ui_scale", "auto");

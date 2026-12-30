@@ -198,6 +198,13 @@ void Engine::render(std::vector<DrawItem>& out, FrameCamera& camera, Vec4f& clea
             picture_map_shifts(shifts);
             if (!shifts.empty()) context.picture_shifts = &shifts;
         }
+        // A local player camera needs a matching frustum. The simulation
+        // above still traverses the authored camera(s) in their usual order.
+        if (overrides && overrides->camera && !view.debug_camera) {
+            camera = context.camera = context.cull_camera = *overrides->camera;
+            Mat4 inverse;
+            if (invert(camera.view, inverse)) context.camera_position = {inverse(3, 0), inverse(3, 1), inverse(3, 2)};
+        }
         // Not this machine's: in a multi-member instance the other members' item
         // name lines and exit prompts, and (SEAMLESS.md 5.3, also with the
         // shared camera of a solo instance) the other members' window copies and

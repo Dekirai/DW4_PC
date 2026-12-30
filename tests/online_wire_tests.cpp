@@ -1791,7 +1791,35 @@ int main(int argc, char** argv) {
         const auto& bits = (*looks)["bits"];
         check(bits["randomizer"].u64() == look::randomizer && bits["extrasSelf"].u64() == look::extras &&
               bits["firstChoiceSelf"].u64() == look::first_choice && bits["symbol"].u64() == 6 &&
-              bits["colour"].u64() == 56 && bits["floor"].u64() == 192, "public and private look bits");
+              bits["colour"].u64() == 56 && bits["floor"].u64() == 192 &&
+              bits["symbolHigh"].u64() == look::symbol_high && bits["colourHigh"].u64() == look::colour_high &&
+              bits["floorHigh"].u64() == look::floor_high && bits["entrance"].u64() == look::entrance_mask &&
+              bits["staffSelf"].u64() == look::staff_extras, "public and private look bits");
+        const auto& symbols = (*looks)["symbols"].items;
+        check(symbols.size() == look::symbols.size(), "number of symbols");
+        for (std::size_t n = 0; n < symbols.size(); ++n)
+            check(symbols[n].str().value_or("") == look::symbols[n], "the website's symbol names");
+        const auto& floor = (*looks)["floor"].items;
+        const auto& arrivals = (*looks)["entrances"].items;
+        check(floor.size() == 5 && floor[3].str() == "Solar Orbit" && floor[4].str() == "Storm Wake", "extended floor ids");
+        check(arrivals.size() == 4 && arrivals[0].str() == "Off" && arrivals[1].str() == "Standard" &&
+              arrivals[2].str() == "Sunburst" && arrivals[3].str() == "Thunder Gate", "entrance ids");
+        // A public look must never set a relation bit in a list or grant
+        // gestures. Exercise every combination independently of the server.
+        for (unsigned mark = 1; mark <= 4; ++mark) {
+            for (unsigned tint = 1; tint <= 8; ++tint) {
+                for (unsigned ground = 0; ground <= 4; ++ground) {
+                    for (unsigned entry = 0; entry <= 3; ++entry) {
+                        const auto style = 1u | ((mark & 3) << 1) | ((tint & 7) << 3) | ((ground & 3) << 6) |
+                                           ((mark >> 2) << 10) | ((tint >> 3) << 11) | ((ground >> 2) << 12) | (entry << 13);
+                        check(look::symbol(style) == int(mark) && look::colour(style) == int(tint) &&
+                              look::floor(style) == int(ground) && look::entrance(style) == int(entry), "decode all look fields");
+                        check(look::public_style(style | look::self_flags | 0xFFFF0000u) == style &&
+                              look::visible(style, false, false) == 1, "strip grants and local list flags, keep R when hidden");
+                    }
+                }
+            }
+        }
         const auto& palette = (*looks)["colours"].items;
         check(palette.size() + 1 == look::inks.size(), "number of colours");
         for (std::size_t n = 0; n < palette.size(); ++n) {

@@ -1124,14 +1124,14 @@ void Session::handle(const w::Frame& frame, double now) {
     case w::Type::look_of: {
         const auto value = w::decode_look_of(p);
         if (value.member == kNoMember) break;
-        const auto bits = value.style & (value.member == member_id_ ? 0x3FFu : 0xFFu);
+        const auto bits = look::public_style(value.style) | (value.member == member_id_ ? value.style & look::self_flags : 0u);
         if (!bits) styles_.erase(value.member);
         else if (styles_.size() < 8192 || value.member == member_id_ || styles_.contains(value.member)) styles_[value.member] = bits;
         break;
     }
     case w::Type::entrance_of: {
         const auto value = w::decode_entrance_of(p);
-        if (entrances_.size() < 64 && style(value.member)) entrances_.push_back(value.member);
+        if (entrances_.size() < 64 && look::symbol(style(value.member))) entrances_.push_back(value.member);
         break;
     }
     case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;

@@ -18,11 +18,12 @@ enum class GesturePad : std::uint8_t;
 
 inline constexpr const char* kGesturesTitle = "Gestures";
 inline constexpr const char* kGestureWait = "Wait a moment";
-inline constexpr const char* kGestureBooster = "Discord boosters online only";
+inline constexpr const char* kGestureBooster = "Online boosters and staff only";
+inline constexpr const char* kGestureStaff = "Online staff only";
+inline const char* gesture_lock(const GestureRow& row) { return row.staff_only ? kGestureStaff : kGestureBooster; }
 inline constexpr const char* kGestureLobbyOnly = "Only in the lobby";
 inline constexpr const char* kGestureNotPlaying = "Only while you play"; // no stage runs (the title, a loading stage)
 inline constexpr const char* kGestureStandStill = "Stand still to use a gesture.";
-inline constexpr const char* kGestureExtraForm = "Kuzuhamon Maid Mode has no gestures";
 // Under *Wheel button* with View / Back chosen (host_view.cpp back_button_free). `toggles_menu`: without the wheel the button
 // opens and closes the F1 menu. The AYN Thor's SELECT never does (console_menu.hpp back_toggles_menu), its Back key goes on.
 inline constexpr const char* gesture_back_note(bool toggles_menu) {
@@ -51,7 +52,7 @@ struct GestureUi {
 // `species`: the own form (-1 unknown); `wait`: Gestures::wait_left; `shown`: Gestures::shown.
 // (`play` stays as it is: the host takes it out.)
 void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown,
-                     bool online = false, bool extras = false);
+                     GestureAccess access = GestureAccess::local);
 
 // ---- The texts both menus' pages share
 // How the wheel is opened, a line per device that has a button or key for it.

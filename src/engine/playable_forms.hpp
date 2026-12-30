@@ -47,6 +47,12 @@ constexpr int stat_row(int species) {
     return species == extra_forms::kuzuhamon ? extra_forms::stat_source : species;
 }
 
+// Keep the level and rank gates of the fifth slot, but learn Impact using
+// Blast skill. Never rewrite the shared table or the saved skills.
+constexpr int technique(int species, int slot, int base) {
+    return species == extra_forms::kuzuhamon && slot == 5 ? 25 : base;
+}
+
 constexpr int weapon_row(int species) {
     return species == extra_forms::kuzuhamon ? extra_forms::weapon_source : species;
 }

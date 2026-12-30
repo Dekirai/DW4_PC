@@ -1,8 +1,7 @@
 #pragma once
 
-// Gestures: the table. Twelve public and three extra motions a player may ask his Digimon for,
-// all put together from clips that every player form already has (the p_ and
-// s_ packages). A gesture is a picture only: in the simulation
+// Gestures: the table. Public and extra motions assembled from each form's
+// own clips. A gesture is a picture only: in the simulation
 // the Digimon stands (SQ_WAIT), so nothing of it is in a save, a snapshot, a
 // state hash or an input.
 //
@@ -66,12 +65,15 @@ struct GestureCue {
     const char* name = "";
 };
 
+enum class GestureAccess : std::uint8_t { local, online, booster, staff };
+
 struct GestureRow {
     std::uint8_t id = 0;
     bool stays = false;         // until the player moves or stops it; else it ends by itself
     bool lobby = false;         // only in the hub stages (in a field it would look like a status or a defeat)
     bool weapon_hidden = false;
     bool hip_held = false;      // the hip stays over the feet's place (X and Z only)
+    bool staff_only = false;
     GestureShape rookie, digivolution;
     // Played in their place by some forms with some weapon classes, whose clips
     // would show nothing (Fight Pose). By species: the letters ("AG").
@@ -79,6 +81,9 @@ struct GestureRow {
     std::span<const std::string_view> other_classes{};
     std::span<const GestureCue> cues{};
     bool extra() const { return id >= kGestureFirstExtra; }
+    bool available(GestureAccess access) const {
+        return !extra() || access == GestureAccess::staff || (!staff_only && access == GestureAccess::booster);
+    }
 };
 
 // What the members of an instance tell each other (the numbers are fixed: the

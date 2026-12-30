@@ -85,6 +85,21 @@ void rollback_setting() {
     check(fx.calls.empty(), "changing rollback has no live side effects");
 }
 
+void camera_setting() {
+    const auto fresh = Settings::parse(dw4::IniFile::parse("[online]\nrollback=true\n"));
+    check(fresh.camera == CameraSettings{}, "old profiles keep the stage camera");
+    const auto bad = Settings::parse(dw4::IniFile::parse("[camera]\nview=invalid\nfov=-999\ndistance=712\nheight=999\nstick=0\nmouse=999\n"));
+    check(bad.camera.view == CameraView::original && bad.camera.fov == 40 && bad.camera.distance == 600 &&
+          bad.camera.height == 125 && bad.camera.stick == 20 && bad.camera.mouse == 250, "clamp an edited camera section");
+    for (auto mode : {CameraView::first_person, CameraView::follow}) {
+        const CameraSettings wanted{mode, 81, 390, 95, 140, 80, true, false};
+        same("camera", [wanted](ops::Target t) { ops::set_camera(t, wanted); }, [wanted](Settings& s) { s.camera = wanted; });
+        Settings s;
+        s.camera = wanted;
+        check(Settings::parse(dw4::IniFile::parse(stored(s))).camera == wanted, "camera preferences survive a restart");
+    }
+}
+
 void ops_match_direct_assignment() {
     same("ui_scale", [](ops::Target t) { ops::set_ui_scale(t, 175); }, [](Settings& s) { s.ui_scale = 175; });
     same("widescreen", [](ops::Target t) { ops::set_widescreen(t, true); }, [](Settings& s) { s.widescreen = true; });
@@ -418,7 +433,9 @@ void gesture_buttons() {
         check(ui.all.size() == base && base == 12, "every gesture but the extras");
         for (std::size_t i = 0; i < ui.all.size(); ++i) check(ui.all[i].id == int(i) + 1, "in the table's order");
     };
-    const auto button = [&](int id) -> const GestureButton& { return ui.all[std::size_t(id - 1)]; };
+    const auto button = [&](int id) -> const GestureButton& {
+        return ui.all.at(std::size_t(id < kGestureFirstExtra ? id - 1 : 12 + id - kGestureFirstExtra));
+    };
     // The words: the four rookies, the digivolutions, an unknown form.
     for (int species = -1; species < 16; ++species) {
         fill(s, species, true, true, 0, 0);
@@ -453,9 +470,9 @@ void gesture_buttons() {
     // (A lobby gesture still shown outside the lobby: it can be stopped too.)
     fill(s, 0, true, false, 0, 11);
     check(button(11).playing && button(11).grey.empty() && button(10).grey == kGestureLobbyOnly, "a lobby gesture that plays");
-    // The extra form has none, wherever it is.
+    // The extra form uses its own gesture takes.
     fill(s, 16, true, true, 0, 0);
-    for (const auto& b : ui.all) check(b.grey == kGestureExtraForm && !b.label.empty(), "the extra form: " + b.label);
+    for (const auto& b : ui.all) check(b.grey.empty() && !b.label.empty(), "the extra form: " + b.label);
     // Without a running stage no button does anything, the labels stay for the settings.
     fill(s, 0, false, true, 0, 3);
     for (const auto& b : ui.all) check(b.grey == kGestureNotPlaying && !b.label.empty(), "not in a game: " + b.label);
@@ -472,10 +489,12 @@ void gesture_buttons() {
     fill(s, 0, true, true, 0, 0);
     check(ui.wheel[0].id == 1 && ui.wheel[0].label == "Victory", "the place filled again");
     odd.gesture_wheel[0] = 128;
-    fill_gesture_ui(ui, odd, 0, true, true, 0, {}, true, false);
-    check(ui.all.size() == 15 && ui.wheel[0].id == 128 && ui.wheel[0].grey == kGestureBooster, "locked but the choice remains");
-    fill_gesture_ui(ui, odd, 0, true, false, 0, {}, true, true);
-    check(ui.wheel[0].grey.empty() && ui.all.back().id == 130 && ui.all.back().grey.empty(), "extras are usable in fields");
+    fill_gesture_ui(ui, odd, 0, true, true, 0, {}, GestureAccess::online);
+    check(ui.all.size() == 17 && ui.wheel[0].id == 128 && ui.wheel[0].grey == kGestureBooster, "locked but the choice remains");
+    fill_gesture_ui(ui, odd, 0, true, false, 0, {}, GestureAccess::booster);
+    check(ui.wheel[0].grey.empty() && button(130).grey.empty() && button(131).grey == kGestureStaff, "booster gestures in fields");
+    fill_gesture_ui(ui, odd, 16, true, false, 0, {}, GestureAccess::staff);
+    check(ui.wheel[0].grey.empty() && button(131).grey.empty() && button(132).grey.empty(), "staff rights include all five extras");
     fill_gesture_ui(ui, odd, 0, true, true, 0, {});
     check(ui.all.size() == 12 && ui.wheel[0].id == 128 && ui.wheel[0].grey == kGestureBooster, "offline or LAN does not lose a wheel assignment");
 }
@@ -778,6 +797,7 @@ int main() {
     try {
         ops_match_direct_assignment();
         rollback_setting();
+        camera_setting();
         party_rule_answers();
         notes();
         comfort_switches();

@@ -1039,7 +1039,7 @@ struct Follow {
 // | u32 inst | u32 visit | u32 tick (the step it starts or stops at).
 // GESTURE_OF (server, 20 bytes): u32 member | u8 slot | u8 op (as GESTURE; 3: refused, to the sender alone) | u8 gesture |
 // u32 inst | u32 visit | u32 tick | u8 reason (0; with op 3: 1 too fast, 2 not available).
-// Numbers 1 to 127 are everybody's (gesture_table.hpp says which of them only a lobby has), 128 and above are extras no member hears of.
+// Numbers 1 to 127 are public. The relay checks the sender's grant for extras.
 struct GestureWire {
     std::uint8_t op{}, gesture{};
     std::uint32_t inst{}, visit{}, tick{};
@@ -1054,7 +1054,7 @@ struct GestureOf {
     static constexpr std::uint8_t too_fast = 1, not_available = 2;  // reason
     bool operator==(const GestureOf&) const = default;
 };
-inline constexpr std::uint32_t kGestureFirstExtra = 128; // the first number the relay passes to nobody
+inline constexpr std::uint32_t kGestureFirstExtra = 128; // the first number requiring an online grant
 inline constexpr std::uint32_t kGestureMaxAhead = 120;   // a start or stop lies at most this many steps after the relay's newest sealed tick
 inline constexpr std::uint32_t kGestureBurst = 4;        // the relay takes this many at once, then one every 2.5 s
 

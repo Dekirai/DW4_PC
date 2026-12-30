@@ -180,12 +180,23 @@ void hub_figures(Engine& engine, const ExtraFormView& view) {
               bodies[0]->model(3, 0) == 80 && bodies[1]->model(3, 0) == 120 &&
               (*bodies[0]->palette)[0](3, 0) > (*bodies[1]->palette)[0](3, 0) + .1f,
               "only the running figure changes takes, Agumon keeps its own skin");
+        targets[0].gesture = 131;
+        targets[0].gesture_frame = 0;
+        step(.01);
+        targets[0].gesture_frame = 42;
+        step(.7);
+        check(std::none_of(draws.begin(), draws.end(), armed), "a remote Royal Salute stows the pistol");
+        check(std::none_of(shadow.casters.begin(), shadow.casters.end(), armed), "its shadow stows the pistol too");
+        targets[0].gesture = 0;
+        step(.01);
+        step(.4);
+        check(std::any_of(draws.begin(), draws.end(), armed), "the remote figure re-equips its pistol after the fade");
     };
     run(ExtraFormView{});
     run(view);
 }
 
-void actor(const std::filesystem::path& data, ExtraFormView& view) {
+void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<const std::uint8_t> pack) {
     auto game = std::make_unique<Engine>(data);
     auto& engine = *game;
     engine.set_card_setting(0, {CardSetting::Mode::none});
@@ -337,6 +348,81 @@ void actor(const std::filesystem::path& data, ExtraFormView& view) {
     attack("x_100armv01", true);
     cycle();
     attack("x_100slashv01", true);
+    if (!pack.empty()) {
+        using namespace dw4::game;
+        ExtraFormView actual;
+        check(actual.load(pack), "the supplied pack loads for the pose checks");
+        const auto* actor = engine.get<ModelCtrlManager>()->player(0);
+        auto captured = [&](int id = 0, double frame = 0.) {
+            std::vector<DrawItem> draws;
+            FrameCamera camera;
+            Vec4f clear;
+            ShadowFrame shadow;
+            engine.render(draws, camera, clear, &shadow);
+            const auto before = engine.net_fingerprint();
+            const std::array<GestureSpot, 1> gesture{{{.id = id, .frame = frame}}};
+            actual.replace(engine, draws, shadow, gesture);
+            check(before == engine.net_fingerprint(), "the extra pose leaves the engine alone");
+            auto body = std::find_if(draws.begin(), draws.end(), [](const DrawItem& i) { return i.state.form_image && i.palette; });
+            check(body != draws.end(), "the pack supplies a skinned model");
+            const auto& pose = *body->palette;
+            check(std::all_of(pose.begin(), pose.end(), [](const Mat4& m) {
+                return std::all_of(m.m.begin(), m.m.end(), [](float v) { return std::isfinite(v); });
+            }), "all sampled matrices are finite");
+            int hands = 0;
+            for (const auto& item : draws) {
+                if (item.owner != actor->node || !item.attachment) continue;
+                const bool left = item.attachment->name == "LArm04";
+                if (!left && item.attachment->name != "RArm04") continue;
+                const auto& hand = pose.at(left ? 62 : 61);
+                const auto center = transform_point({left ? .07442f : -.07442f, .15199f, -.00125f}, hand * body->model);
+                check(length(transform_point({}, item.model) - center) < .001f, "the grip follows the closed palm");
+                const auto axis = normalize(transform_point({left ? .204f : -.204f, .011f, .979f}, hand) - transform_point({}, hand));
+                const auto dir = normalize(transform_point(axis, body->model) - transform_point({}, body->model));
+                const auto shaft = normalize(transform_point({0, 0, 1}, item.model) - transform_point({}, item.model));
+                check(dot(dir, shaft) > .999f, "the shaft passes between the curled fingers");
+                hands |= left ? 2 : 1;
+            }
+            if (id && find_gesture(id)->weapon_hidden) check(!hands, "a bare-handed gesture hides the weapon");
+            if (actor->seq_name == "SQ_WAIT" && !id) check(hands, "the idle carries a weapon");
+            return *body->palette;
+        };
+        const auto stand = captured();
+        for (const auto& row : gesture_table()) {
+            const auto gesture = captured(row.id, 29);
+            check(gesture[39].m != stand[39].m || gesture[25].m != stand[25].m, "the extra form plays each gesture");
+        }
+        check(captured()[39].m == stand[39].m, "the next idle has no trace of the gesture");
+        int airborne = 0, charging = 0, full = 0;
+        float low = 100.f, high = -100.f;
+        Mat4 early, late;
+        for (int i = 0; i < 96; ++i) {
+            pads[0].buttons = i < 3 ? dw4::pad_button::x : 0;
+            step();
+            const auto pose = captured();
+            if ((actor->seq_name == "SQ_JUMP" || actor->seq_name == "SQ_FALL") && ++airborne > 5) {
+                const float y = transform_point({0, .1f, 0}, pose.front()).y;
+                low = std::min(low, y);
+                high = std::max(high, y);
+            }
+        }
+        check(airborne > 12 && high - low < .01f, "the actual jump follows the actor's height exactly once");
+        for (int i = 0; i < 180; ++i) {
+            pads[0].buttons = dw4::pad_button::a;
+            step();
+            const auto pose = captured();
+            if (actor->wait_name == "Atck02") {
+                if (++charging == 10) early = pose[39];
+                late = pose[39];
+            }
+            if (actor->wait_name == "Atck03") ++full;
+        }
+        check(charging >= 55 && full > 5 && early.m != late.m, "the charge winds up and stays ready");
+        pads[0].buttons = 0;
+        for (int i = 0; i < 12; ++i) step();
+        check(captured()[39].m != late.m, "release leaves the wind-up");
+        for (int i = 0; i < 96; ++i) step();
+    }
     sys.load_species(engine, 0, 0);
     picture(false);
     attack("x_100slashv01", false);
@@ -367,7 +453,11 @@ int main(int argc, char** argv) {
         good.pop_back();
         check(load(good), "valid pack after failed loads");
         model_file(good);
-        if (argc > 1 && *argv[1]) actor(argv[1], view);
+        if (argc > 1 && *argv[1]) {
+            const auto file = argc > 2 ? dw4::game::read_form_file(argv[2]) : Bytes{};
+            if (argc > 2) check(!file.empty(), "the requested test model must be present");
+            actor(argv[1], view, file.empty() ? model : std::span<const std::uint8_t>(file));
+        }
         std::cout << "Form renderer checks passed\n";
         return 0;
     } catch (const std::exception& e) {

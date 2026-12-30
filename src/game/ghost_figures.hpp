@@ -104,8 +104,9 @@ public:
 
     explicit GhostFigures(ExtraFormView::GhostPlayback extra = {});
     ~GhostFigures();
-    // The extra form's model came in later: the figures made from now on have it.
+    // The extra form's model can arrive during a visit.
     void set_extra(ExtraFormView::GhostPlayback extra) { extra_ = std::move(extra); }
+    bool has_extra() const { return bool(extra_); }
     GhostFigures(const GhostFigures&) = delete;
     GhostFigures& operator=(const GhostFigures&) = delete;
 

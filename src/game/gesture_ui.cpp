@@ -3,8 +3,6 @@
 #include "menu_choices.hpp"
 #include "settings.hpp"
 
-#include "dw4/engine/extra_forms.hpp"
-
 #include <cstddef>
 #include <string_view>
 
@@ -16,9 +14,9 @@ namespace {
 
 // Why a gesture does nothing now ("" when it can be chosen). One that this
 // stops can always be chosen.
-const char* grey_of(const GestureRow& row, int species, bool active, bool lobby, double wait, bool stops) {
+const char* grey_of(const GestureRow& row, GestureAccess access, bool active, bool lobby, double wait, bool stops) {
+    if (!row.available(access)) return gesture_lock(row);
     if (!active) return kGestureNotPlaying;
-    if (species == engine::extra_forms::kuzuhamon) return kGestureExtraForm;
     if (stops) return "";
     if (row.lobby && !lobby) return kGestureLobbyOnly;
     if (wait > 0) return kGestureWait;
@@ -28,7 +26,7 @@ const char* grey_of(const GestureRow& row, int species, bool active, bool lobby,
 } // namespace
 
 void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool active, bool lobby, double wait, const GestureShown& shown,
-                     bool online, bool extras) {
+                     GestureAccess access) {
     ui.active = active;
     const auto fill = [&](GestureButton& button, const GestureRow* row) {
         if (!row) {
@@ -39,7 +37,7 @@ void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool 
         button.label = gesture_shape(*row, species, 'D').label; // (the same with every weapon)
         button.playing = shown.id == int(row->id);
         button.stops = button.playing && row->stays && !shown.up;
-        button.grey = row->extra() && !(online && extras) ? kGestureBooster : grey_of(*row, species, active, lobby, wait, button.stops);
+        button.grey = grey_of(*row, access, active, lobby, wait, button.stops);
     };
     for (std::size_t place = 0; place < ui.wheel.size(); ++place) {
         const GestureRow* row = find_gesture(settings.gesture_wheel[place]);
@@ -48,7 +46,7 @@ void fill_gesture_ui(GestureUi& ui, const Settings& settings, int species, bool 
     // (The buttons are filled in place: this runs every pass.)
     std::size_t count = 0;
     for (const GestureRow& row : gesture_table()) {
-        if (row.extra() && !online) continue;
+        if (row.extra() && access == GestureAccess::local) continue;
         if (count == ui.all.size()) ui.all.emplace_back();
         fill(ui.all[count++], &row);
     }

@@ -6,6 +6,7 @@
 #include "dw4/engine/scene_graph.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -295,6 +296,104 @@ int gesture_frames(const GestureShape& shape, char weapon_class, const GestureCl
 
 int gesture_up_frames(const GestureShape& shape, char weapon_class, const GestureClipKeys& keys) {
     return whole_frames(plan(shape.get_up, weapon_class, lengths_of(keys)), 1);
+}
+
+// ---- Kuzuhamon Maid Mode. Use only the twelve takes present in every
+// DW4FORM1 pack. Keys here refer to the 30 Hz source. The view resamples them
+// against the actual number of matrices stored in the installed pack.
+int maid_last_key(std::string_view clip) {
+    if (clip == "bb01") return 12;
+    if (clip == "ba01") return 46;
+    if (clip == "ba02") return 64;
+    if (clip == "bg01" || clip == "bd02") return 30;
+    if (clip == "bd01") return 27;
+    if (clip == "bd03") return 68;
+    if (clip == "bs01" || clip == "bv01") return 80;
+    if (clip == "fe01") return 60;
+    return 0;
+}
+
+namespace {
+GestureShape maid_shape(int id) {
+    // bb01 is the hop, fe01 raises the left hand, bs01 lifts the right
+    // straight overhead. The view turns the body as a unit for the spins.
+    static constexpr GesturePart hop{.clip = "bb01", .blend = 5};
+    static constexpr GesturePart lift{.clip = "bs01", .first = 19, .last = 55, .blend = 10};
+    static constexpr GesturePart guard{.clip = "bg01", .first = 22, .last = 4, .blend = 8};
+    static constexpr GesturePart sweep{.clip = "ba01", .first = 9, .last = 33, .speed = 1.5f, .blend = 7};
+    static constexpr std::array victory{hop, lift};
+    static constexpr std::array wave{
+        GesturePart{.clip = "fe01", .last = 20, .speed = 1.5f, .blend = 8},
+        GesturePart{.clip = "fe01", .first = 20, .last = 30, .speed = 1.2f, .times = 3, .to_and_fro = true},
+    };
+    static constexpr std::array dance{guard, hop, sweep, hop, wave[0]};
+    static constexpr std::array spin{GesturePart{.clip = "ba01", .speed = 1.2f, .blend = 8}};
+    static constexpr std::array box{guard, sweep, GesturePart{.clip = "ba02", .first = 32, .last = 56, .speed = 1.65f, .blend = 8}};
+    static constexpr std::array roll{GesturePart{.clip = "bb01", .speed = .6f, .blend = 5}};
+    static constexpr std::array fist{
+        lift, GesturePart{.clip = "bs01", .first = 55, .last = 68, .times = 2, .to_and_fro = true},
+    };
+    static constexpr std::array help{
+        GesturePart{.clip = "bd03", .first = 63, .last = 21, .speed = 1.6f, .blend = 8},
+        GesturePart{.clip = "bd03", .first = 21, .last = 13, .times = 0, .to_and_fro = true},
+    };
+    static constexpr std::array help_up{GesturePart{.clip = "bd03", .first = 21, .speed = 1.6f, .blend = 6}};
+    static constexpr std::array rest{
+        GesturePart{.clip = "bd03", .first = 61, .last = 34, .blend = 10},
+        GesturePart{.clip = "bd03", .first = 34, .last = 36, .speed = .125f, .times = 0, .to_and_fro = true},
+    };
+    static constexpr std::array rest_up{GesturePart{.clip = "bd03", .first = 34, .speed = 1.6f, .blend = 5}};
+    static constexpr std::array dizzy{
+        GesturePart{.clip = "bd01", .first = 4, .last = 13, .speed = .65f, .times = 0, .to_and_fro = true, .blend = 10},
+    };
+    // Skip the knockback launch for Play Dead. bd03 begins where bd02 ends.
+    static constexpr std::array dead{GesturePart{.clip = "bd02", .first = 14, .blend = 10}};
+    static constexpr std::array dead_up{GesturePart{.clip = "bd03", .speed = 1.6f, .blend = 7}};
+    static constexpr std::array fight{
+        guard, GesturePart{.clip = "bg01", .first = 4, .last = 11, .speed = .4f, .times = 0, .to_and_fro = true},
+    };
+    static constexpr std::array show{hop, sweep, wave[0], hop};
+    static constexpr std::array power{GesturePart{.clip = "bv01", .blend = 10}};
+    static constexpr std::array finish{sweep, hop, lift};
+    static constexpr std::array salute{
+        guard, GesturePart{.clip = "fe01", .first = 13, .last = 29, .blend = 10},
+        GesturePart{.clip = "fe01", .first = 29, .last = 32, .speed = .15f},
+        GesturePart{.clip = "fe01", .first = 32, .speed = 1.5f},
+    };
+    static constexpr std::array thunder{
+        GesturePart{.clip = "ba02", .first = 9, .last = 38, .blend = 8},
+        GesturePart{.clip = "ba02", .first = 38, .last = 52, .speed = 1.75f},
+        sweep, GesturePart{.clip = "ba01", .first = 33},
+    };
+    switch (id) {
+    case 1: return {.parts = victory};
+    case 2: return {.parts = wave};
+    case 3: return {.parts = dance, .rounds = 0};
+    case 4: return {.parts = spin};
+    case 5: return {.parts = box, .rounds = 2};
+    case 6: return {.parts = roll, .rounds = 2};
+    case 7: return {.parts = fist};
+    case 8: return {.parts = help, .get_up = help_up};
+    case 9: return {.parts = rest, .get_up = rest_up};
+    case 10: return {.parts = dizzy};
+    case 11: return {.parts = dead, .get_up = dead_up};
+    case 12: return {.parts = fight};
+    case 128: return {.parts = show};
+    case 129: return {.parts = power};
+    case 130: return {.parts = finish};
+    case 131: return {.parts = salute};
+    case 132: return {.parts = thunder};
+    default: return {};
+    }
+}
+} // namespace
+
+int maid_gesture_frames(int id) { return gesture_frames(maid_shape(id), 'D', maid_last_key); }
+
+GestureMoment maid_gesture_moment(const GestureSpot& spot) {
+    const auto shape = maid_shape(spot.id);
+    return spot.up >= 0 ? gesture_up_moment(shape, 'D', spot.frame, spot.up, maid_last_key)
+                        : gesture_moment(shape, 'D', spot.frame, maid_last_key);
 }
 
 // ---- A form's clips

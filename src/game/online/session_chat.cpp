@@ -127,7 +127,7 @@ void Session::on_chat(const w::Chat& m, double now) {
     chat::Line line;
     line.channel = m.channel;
     line.flags = m.flags;
-    line.style = style(m.sender) & 0xFFu;
+    line.style = look::public_style(style(m.sender));
     line.sender = m.sender;
     line.sender_name = m.sender_name;
     line.other = m.other;

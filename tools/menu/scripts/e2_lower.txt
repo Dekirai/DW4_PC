@@ -18,6 +18,8 @@ pad b
 expect focus display.hud
 pad down
 pad down
+expect focus display.camera
+pad down
 expect focus display.frame_limit
 pad right
 expect setting window.fps_limit 30

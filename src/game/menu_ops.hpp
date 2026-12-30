@@ -50,6 +50,7 @@ void set_widescreen(Target t, bool on);
 void set_vsync(Target t, bool on);
 void set_frame_limit(Target t, int fps);  // 0 off
 void set_smooth_motion(Target t, bool on);
+void set_camera(Target t, CameraSettings camera);
 void set_msaa(Target t, int samples);     // at the next start
 // ---- Graphics: the options clamped, the renderer's, settings.ini's
 void set_graphics(Target t, GraphicsOptions options);

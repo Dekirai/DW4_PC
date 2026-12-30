@@ -880,8 +880,9 @@ bool CharacterSync::staff_save_due() const {
 }
 
 bool CharacterSync::periodic_save_due() const {
-    // Let a staff batch run on its own schedule, including its rate limit.
-    return since_snapshot_ >= 60 && named_.empty() && entered_ && !foreign_ && !leaving_ &&
+    // Wait for a scheduled batch, including its rate limit. A refused write
+    // can leave named IDs without a deadline. Carry them on the next save.
+    return since_snapshot_ >= 60 && (named_.empty() || staff_due_ < 0) && entered_ && !foreign_ && !leaving_ &&
            !blocked() && idle() && !recovering_;
 }
 

@@ -1,4 +1,4 @@
-Changelog (29.12.2026) - DW4_PC 0.5.1
+Changelog (30.12.2026) - DW4_PC 0.5.1
 
 This update is optional. 0.5.0 and 0.5.1 play together online and on LAN.
 The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as in 0.5.0.
@@ -11,6 +11,7 @@ The game's own version is 0.58.1, with online protocol 64 and LAN version 54 as 
 
 ## Equipment
 * The Mods panel now follows the selected weapon. A weapon with no Mod slots no longer shows a PWR Medal.
+  In a shared game, equip the weapon in your hand to see all its Mod slots.
 * If none of your three equipped weapons can hold a Mod, it becomes available in your Device Folder again,
   even when the folder is full. This also fixes stuck Mods in older saves. In online co-op, return to the lobby
   to release them. D-pad switching still keeps Mods that fit one of your other weapons.

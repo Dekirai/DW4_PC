@@ -28,6 +28,9 @@ struct UpdateActivity {
 #endif
 
 void GameUpdates::enable(bool enabled) {
+#ifdef DW4_LOCAL_TEST_ONLY
+    enabled = false;
+#endif
     if (enabled == enabled_) return;
     enabled_ = enabled;
     if (enabled) check();

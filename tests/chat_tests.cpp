@@ -978,8 +978,36 @@ int main(int argc, char** argv) {
                   look::name_ink(offline) == look::name_ink(look::member_style(0, false, true, 1)),
                   "a disconnected row keeps its mode and relationship but no previous decoration");
             check(look::symbol(look::member_style(decorated, false, true, 1, true)) == 1, "the connected row displays the look again");
-            check(!look::symbol(0x3E) && !look::marks(0x300u) && look::floor(0xD2) == 3 && look::visible(0xD2, true, true) == 0x12,
-                  "an unknown colour, a private permission or a future floor do not draw a new mark");
+            check(!look::symbol(0x43Eu) && !look::symbol(0x83Eu) && !look::marks(look::self_flags) &&
+                  !look::floor(0x10D2u) && look::visible(0x10D2u, true, true) == 0x12,
+                  "unknown symbols, colours and floors never alias known ones");
+            check(look::label(0x40FEu) == "Crown, Solar" && look::label(0x7C01u) == "Wings, Arc" &&
+                  look::label(look::self_flags) == "No look", "extended looks and an unadorned account");
+            std::u32string used;
+            for (unsigned mark = 1; mark <= 4; ++mark) {
+                for (unsigned tint = 1; tint <= 8; ++tint) {
+                    const auto style = ((mark & 3) << 1) | ((tint & 7) << 3) | ((mark >> 2) << 10) | ((tint >> 3) << 11);
+                    const auto c = look::symbol_cell(style);
+                    const auto badge = look::badge(c);
+                    check(look::cell(c) && c != look::mode_cell && !chat::emote_at(c) && used.find(c) == used.npos &&
+                          badge.symbol == int(mark) && badge.ink == look::inks[tint], "every badge has its own drawable text cell");
+                    used += c;
+                }
+            }
+            l.flags = w::Chat::party;
+            l.style = 0x7C01u;
+            text = chat::box_text(l, false, &name);
+            check(name == 5 && look::badge(text[3]).symbol == 4 && text[4] == look::mode_cell &&
+                  chat::name_colour(l) == 0x7DE67DFFu, "Wings with R on a green party name");
+            l.flags = w::Chat::staff;
+            check(chat::name_colour(l) == 0xFFD24BFFu && look::name_ink(look::member_style(l.style, false, true, 4)) == 0xFFD24BFFu,
+                  "a member's staff colour wins over Arc in chat and on the card");
+            check(look::marked(l.style, "lee", " (here)") == U"lee" + std::u32string{look::symbol_cell(l.style), look::mode_cell} + U" (here)",
+                  "member rows keep both marks before the suffix");
+            l.style = 0;
+            l.text = w::encode_utf8(used);
+            text = chat::box_text(l, false, nullptr);
+            check(std::none_of(text.begin(), text.end(), look::cell), "a message cannot inject any badge");
         }
         utf8();
         cleaning();

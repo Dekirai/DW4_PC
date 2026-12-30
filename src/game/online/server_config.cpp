@@ -37,7 +37,14 @@ std::vector<std::string> split_pins(const std::string& list) {
 
 ServerEndpoint release_endpoint() {
     ServerEndpoint e;
-#ifdef DW4_ONLINE_USE_DOMAIN
+#ifdef DW4_LOCAL_TEST_ONLY
+    // A missing override or an invalid local address cannot select a public
+    // server. Without a local pin the transport refuses to connect.
+    e.host = "127.0.0.1";
+    e.port = 39751;
+    e.base_path = "/api/v1";
+    e.development = true;
+#elif defined(DW4_ONLINE_USE_DOMAIN)
     e.host = kPublicHost;
     e.base_path = "/dw4online/api/v1";
     e.pinned = false;
@@ -105,6 +112,12 @@ ServerEndpoint server_endpoint() {
     return release_endpoint();
 }
 
-std::string public_website() { return std::string("https://") + kPublicHost + "/dw4online"; }
+std::string public_website() {
+#ifdef DW4_LOCAL_TEST_ONLY
+    return "http://127.0.0.1:39750";
+#else
+    return std::string("https://") + kPublicHost + "/dw4online";
+#endif
+}
 
 } // namespace dw4::game::online

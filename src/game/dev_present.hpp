@@ -12,7 +12,7 @@
 //                           interactive play does with the real clock, and smooth
 //                           motion blends exactly as there (present interval 1/HZ).
 //   DW4_DEV_SETTINGS=FILE   take [window] width, height, widescreen, msaa,
-//                           smooth_motion, [gameplay] loading and [preferences]
+//                           smooth_motion, [camera], [gameplay] loading and [preferences]
 //                           skip_intro from a settings.ini (only read).
 //   DW4_DEV_SMOOTH=0|1, DW4_DEV_WIDESCREEN=0|1, DW4_DEV_MSAA=N, DW4_DEV_WINDOW=WxH
 //                           override those.

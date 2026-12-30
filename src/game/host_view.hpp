@@ -54,6 +54,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -100,6 +101,7 @@ struct PictureState {
     engine::Vec4f clear{};
     engine::PictureView view;   // what the last picture asked for (make_picture); debug_camera: --debug-camera, F2
     bool items_current = false; // `items` is the draw list of the last update
+    bool at_eye = false; // looking out of this machine's actor
     std::string rendered_stage;
     SerialMark rendered_serial; // the stage load the caches belong to (stage_mark)
     std::unique_ptr<MovieDecoder> movie_decoder;
@@ -138,6 +140,7 @@ struct RemotePresentation {
 // The window, its renderer, the sound output, the controllers, the F1 menu's
 // state and the pictures' state of the process (one, for the story engine).
 class ExtraFormView;
+struct GestureSpot;
 
 enum class SettingsPage { general, play, states, display, graphics, hud, minimap, audio, players, chat, updates, mods };
 
@@ -172,8 +175,8 @@ struct HostView {
     // button is up (the B that closed it must not also cancel the game's menu).
     std::vector<SDL_Gamepad*> gamepads;
     bool pad_latch = false;
-    // Where the pointer was on the desktop when the gesture wheel took the
-    // mouse (hold_gesture_mouse; none: the pointer is free).
+    // Where the pointer was on the desktop when the gesture wheel or
+    // camera took the mouse (hold_gesture_mouse; none: the pointer is free).
     std::optional<std::array<float, 2>> wheel_mouse;
     // The controllers' families and the device player 1 used last
     // (pad_family.hpp; the prompts follow it).
@@ -379,9 +382,9 @@ enum class PictureMade { kept, drawn, traversed };
 // The draw list of this pass (drawn: view.picture.items, which the caller
 // may still add 2D items to), or without pictures the traversal of it; a
 // field the running update covers (Engine::held) keeps the last picture.
-// `overrides`: the gestures' poses (gestures.hpp), for the picture alone.
+// `overrides`: gestures and the local camera, for the picture alone.
 PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending,
-                         const engine::PictureOverrides* overrides = nullptr);
+                         const engine::PictureOverrides* overrides = nullptr, std::span<const GestureSpot> extra_poses = {});
 // Every OpenGL object again in the context that is current now (a lost one
 // before it: Android's return from the background, a reset of the driver);
 // throws when it cannot. forget_graphics: the context is gone for good, no

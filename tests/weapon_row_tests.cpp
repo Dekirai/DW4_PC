@@ -1158,6 +1158,21 @@ void sockets(Rig& rig, const Picks& k) {
     check(medal().empty() && p.devices[3].flag && p.power_pocket[0] == 3 && p.devices[3].rank == 2,
           "returning the cursor hides the medal without dropping it or changing its owner");
     rig.close_all();
+    // Returning directly from a ranked second weapon must refresh index
+    // zero too. No other empty row between the two can hide the stale text.
+    set_folder(rig, {{0, 150}, {0, 2, false, 1}, {3, 60}}, {0, 1}, k.skill);
+    p.power_pocket[0] = 2;
+    p.devices[2].flag = true;
+    p.devices[2].rank = 1;
+    rig.station("Mods back to socket zero");
+    rig.press(b::start, 120);
+    rig.press(b::a, 60);
+    rig.press(b::a, 90);
+    rig.to_socket(1);
+    check(!medal().empty(), "a ranked second weapon shows its Mod");
+    rig.to_socket(0);
+    check(medal().empty(), "back to the first weapon clears the previous Mod");
+    rig.close_all();
 }
 
 // Point 9, couch co-op: player 2's START. Mistake caught: view_slot() or slot 0

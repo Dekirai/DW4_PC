@@ -28,10 +28,9 @@ constexpr std::int64_t kRecentPicture = 8;
 constexpr int kFloorPoses = 2;
 
 // The figure stands under its player's control: only then a gesture starts,
-// and only while it stays so a gesture goes on. (Never the extra form: it is
-// drawn with its own playback, which knows no gesture.)
+// and only while it stays so a gesture goes on.
 bool stands(const GestureStanding& s) {
-    return s.present && s.alive && s.control && !s.panel && s.sequence == "SQ_WAIT" && s.species != engine::extra_forms::kuzuhamon;
+    return s.present && s.alive && s.control && !s.panel && s.sequence == "SQ_WAIT";
 }
 
 // What the step between two looks means for a gesture (the end is the
@@ -135,6 +134,11 @@ struct Gestures::Impl {
         bool pictured = false;
         std::vector<engine::Mat4> from; // the picture before it, when it took the place of another gesture
         char letter() const { return weapon_class ? weapon_class : 'D'; }
+        GestureSpot spot(std::int64_t clock) const {
+            const float in = late ? std::min(1.0f, float(clock - *late + 1) / float(kGestureLateBlend)) : 1.0f;
+            return {row->id, letter(), double(up.value_or(clock) - start), up ? double(clock - *up) : -1.0,
+                    in * (end ? end->at(clock) : 1.0f)};
+        }
     };
     struct Slot {
         std::optional<GestureStanding> last; // the last step's look
@@ -234,9 +238,15 @@ struct Gestures::Impl {
 
     // The clock at which the run was over by itself (or was up again), once it is.
     std::optional<std::int64_t> over_at(const Run& run, std::int64_t clock) {
-        const auto& shape = gesture_shape(*run.row, run.species, run.letter());
+        if (run.species == engine::extra_forms::kuzuhamon && figures.has_extra()) {
+            if (run.up) return maid_gesture_moment(run.spot(clock)).over ? std::optional(clock) : std::nullopt;
+            if (run.row->stays) return std::nullopt;
+            const auto end = run.start + maid_gesture_frames(run.row->id);
+            return clock >= end ? std::optional(end) : std::nullopt;
+        }
         auto* form = figures.gesture_form(run.species, run.row->id);
         if (form && !form->valid()) form = nullptr;
+        const auto& shape = gesture_shape(*run.row, form ? form->species() : run.species, run.letter());
         const GestureClipKeys keys = [form](std::string_view clip) { return form ? form->keys(clip) : 0; };
         if (!run.up) {
             if (run.row->stays) return std::nullopt;
@@ -389,6 +399,10 @@ void Gestures::Impl::draw(int slot, engine::Engine& engine, engine::ActionManage
     auto& s = slots[std::size_t(slot)];
     if (!s.run || !is_visible(slot)) return;
     auto& run = *s.run;
+    if (run.species == engine::extra_forms::kuzuhamon && figures.has_extra()) {
+        run.pictured = true; // ExtraFormView samples the pack from extra_poses().
+        return;
+    }
     if (!run.pictured && run.end) return; // (its form came too late: it was never seen)
     auto* form = figures.gesture_form(run.species, run.row->id);
     if (!form || !form->valid()) return; // (still loading: the engine's pose stays, the clock runs)
@@ -403,19 +417,15 @@ void Gestures::Impl::draw(int slot, engine::Engine& engine, engine::ActionManage
     s.present = *locals; // (theirs only until the engine's next evaluation)
 
     if (!run.pictured && !run.late && s.clock - run.start > kGestureLateBlend) run.late = s.clock; // (its form came late)
-    const float in = run.late ? std::min(1.0f, float(s.clock - *run.late + 1) / float(kGestureLateBlend)) : 1.0f;
     const float out = run.end ? run.end->at(s.clock) : 1.0f;
-    GestureSpot spot;
-    spot.id = run.row->id;
-    spot.weapon_class = run.letter();
-    spot.frame = double((run.up ? *run.up : s.clock) - run.start);
-    spot.up = run.up ? double(s.clock - *run.up) : -1.0;
+    auto spot = run.spot(s.clock);
+    const float in = out > 0 ? spot.weight / out : 0;
     // While it fades in, one that took another's place comes from that one's
     // last picture; everything else from the figure's present pose.
-    const auto& parts = gesture_shape(*run.row, run.species, run.letter()).parts;
+    const auto& parts = gesture_shape(*run.row, form->species(), run.letter()).parts;
     if (in >= 1.0f && s.clock - run.start >= (parts.empty() ? 0 : parts.front().blend)) run.from.clear();
     const bool switching = !run.from.empty() && run.from.size() == s.present.size();
-    spot.weight = switching ? in : in * out;
+    if (switching) spot.weight = in;
     const auto& own = ram->database->skeleton();
     if (!gesture_picture(*form, spot, own, switching ? std::span<const engine::Mat4>(run.from) : std::span<const engine::Mat4>(s.present), s.picture))
         return;
@@ -439,7 +449,7 @@ void Gestures::Impl::prepare_forms() {
     for (const bool showing : {true, false})
         for (int slot = 0; slot < 4; ++slot) {
             const auto& s = slots[std::size_t(slot)];
-            if (!s.last || !s.last->present || s.last->species < 0 || s.last->species == engine::extra_forms::kuzuhamon || !is_visible(slot) || s.run.has_value() != showing) continue;
+            if (!s.last || !s.last->present || s.last->species < 0 || !is_visible(slot) || s.run.has_value() != showing) continue;
             const int species = s.last->species;
             auto* form = figures.gesture_form(species);
             if (!form || worked || floors.contains(species)) continue;
@@ -453,12 +463,12 @@ Gestures::~Gestures() = default;
 
 void Gestures::set_place(const GesturePlace& place) {
     if (impl_->place == place) return;
-    if (impl_->place.extras && !place.extras) {
+    if (impl_->place.access != place.access) {
         for (int i = 0; i < 4; ++i) {
             if (!impl_->is_local(i)) continue;
             auto& s = impl_->slots[std::size_t(i)];
-            if (s.request && s.request->id >= kGestureFirstExtra) impl_->drop_request(s);
-            if ((s.start && s.start->id >= kGestureFirstExtra) || (s.run && s.run->row->extra())) s.stop = true;
+            if (s.request && !find_gesture(s.request->id)->available(place.access)) impl_->drop_request(s);
+            if ((s.start && !find_gesture(s.start->id)->available(place.access)) || (s.run && !s.run->row->available(place.access))) s.stop = true;
         }
     }
     impl_->place = place;
@@ -469,11 +479,10 @@ GestureAnswer Gestures::request(int slot, int id, double now) {
     auto& d = *impl_;
     const auto* row = find_gesture(id);
     if (!row) return GestureAnswer::unknown;
-    if (row->extra() && !(d.place.online && d.place.extras)) return GestureAnswer::locked;
+    if (!row->available(d.place.access)) return GestureAnswer::locked;
     if (row->lobby && !d.place.lobby) return GestureAnswer::lobby_only;
     if (slot < 0 || slot > 3 || !d.is_local(slot)) return GestureAnswer::no_figure;
     auto& s = d.slots[std::size_t(slot)];
-    if (s.last && s.last->species == engine::extra_forms::kuzuhamon) return GestureAnswer::extra_form;
     if (row->stays && s.run && s.run->row == row && !s.run->end && !s.run->up && !s.start && !s.stop) {
         stop(slot);
         return GestureAnswer::stopped;
@@ -510,7 +519,7 @@ void Gestures::apply_remote(const GestureMessage& message) {
     case GestureOp::stop: break;
     case GestureOp::by_itself:
     case GestureOp::stays:
-        if (const auto* row = find_gesture(message.id); !row || (row->extra() && (!d.place.online || message.op == GestureOp::stays))) return;
+        if (const auto* row = find_gesture(message.id); !row || (row->extra() && (d.place.access == GestureAccess::local || message.op == GestureOp::stays))) return;
         break;
     default: return;
     }
@@ -562,6 +571,17 @@ const engine::PictureOverrides* Gestures::overrides(engine::Engine& engine) {
             for (int slot = 0; slot < 4; ++slot) d.draw(slot, engine, *actions, *sys);
     }
     return d.picture.any() ? &d.picture : nullptr;
+}
+
+std::array<GestureSpot, 4> Gestures::extra_poses() const {
+    std::array<GestureSpot, 4> spots{};
+    if (impl_->figures.has_extra())
+        for (int i = 0; i < 4; ++i) {
+            const auto& slot = impl_->slots[std::size_t(i)];
+            if (slot.run && slot.run->species == engine::extra_forms::kuzuhamon && impl_->is_visible(i))
+                spots[std::size_t(i)] = slot.run->spot(slot.clock);
+        }
+    return spots;
 }
 
 void Gestures::drop_picture() {

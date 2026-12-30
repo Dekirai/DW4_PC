@@ -132,6 +132,25 @@ constexpr GestureShape kShowOffShape{.label = "Show-off", .code = "showoff", .pa
 constexpr GestureShape kPowerUpShape{.label = "Power Up", .code = "powerup", .parts = kPowerUp};
 constexpr GestureShape kFinishShape{.label = "Big Finish", .code = "bigfinish", .parts = kFinish};
 
+// 131 Royal Salute: draw up into guard, raise the hand, hold high, lower it.
+constexpr std::array kSalute{
+    GesturePart{.clip = "guardD", .first = 0, .last = 1, .speed = 0.125f, .blend = 8},
+    GesturePart{.clip = "itemD01", .first = 2, .last = 5, .speed = 0.4f, .blend = 8},
+    GesturePart{.clip = "spellD", .first = 2, .last = 5, .speed = 0.4f, .blend = 10},
+    GesturePart{.clip = "spellD", .first = 5, .last = 6, .speed = 0.1f, .to_and_fro = true},
+    GesturePart{.clip = "itemD01", .first = 5, .last = 2, .speed = 0.5f, .blend = 8},
+    GesturePart{.clip = "guardD", .first = 1, .last = 0, .speed = 0.125f, .blend = 8},
+};
+// 132 Thunder Strike: a long wind-up, one fast turn into a rising strike.
+constexpr std::array kThunderStrike{
+    GesturePart{.clip = "spellD", .first = 2, .last = 7, .speed = 0.25f, .blend = 8},
+    GesturePart{.clip = "hatcD02", .first = 0, .last = 3, .speed = 0.75f, .blend = 6},
+    GesturePart{.clip = "hatcD02", .first = 3, .last = 12, .speed = 1.5f},
+    kShadowBox[1], kShadowBox[2], kSalute.back(),
+};
+constexpr GestureShape kSaluteShape{.label = "Royal Salute", .code = "salute", .parts = kSalute};
+constexpr GestureShape kThunderStrikeShape{.label = "Thunder Strike", .code = "thunderstrike", .parts = kThunderStrike};
+
 constexpr std::array kTable{
     GestureRow{.id = 1, .rookie = kVictoryShape, .digivolution = kVictoryShape},
     GestureRow{.id = 2, .weapon_hidden = true, .rookie = kWaveShape, .digivolution = kWaveShape},
@@ -149,6 +168,8 @@ constexpr std::array kTable{
     GestureRow{.id = 128, .weapon_hidden = true, .hip_held = true, .rookie = kShowOffShape, .digivolution = kShowOffShape},
     GestureRow{.id = 129, .weapon_hidden = true, .hip_held = true, .rookie = kPowerUpShape, .digivolution = kPowerUpShape},
     GestureRow{.id = 130, .weapon_hidden = true, .hip_held = true, .rookie = kFinishShape, .digivolution = kFinishShape},
+    GestureRow{.id = 131, .weapon_hidden = true, .hip_held = true, .staff_only = true, .rookie = kSaluteShape, .digivolution = kSaluteShape},
+    GestureRow{.id = 132, .weapon_hidden = true, .hip_held = true, .staff_only = true, .rookie = kThunderStrikeShape, .digivolution = kThunderStrikeShape},
 };
 
 char lower(char c) { return c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c; }

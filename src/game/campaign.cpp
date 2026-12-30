@@ -6425,7 +6425,7 @@ CampaignBot::Output CampaignBot::play(engine::Engine& engine, const engine::Mode
                 for (int n = 1; n <= 6; ++n) {
                     const std::string tech = "TECH" + std::to_string(n);
                     const int row = engine::playable_forms::stat_row(slot.stats.species);
-                    const int base = db->number("shinka", row, tech).value_or(-1);
+                    const int base = engine::playable_forms::technique(slot.stats.species, n, db->number("shinka", row, tech).value_or(-1));
                     std::printf("      %s %s level %d element %s\n", tech.c_str(), db->text("pcTech", base, "NAME").c_str(),
                                 db->number("shinka", row, tech + "_LEVEL").value_or(-1),
                                 db->text("pcTech", base, "ZOKUSEI").c_str());

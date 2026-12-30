@@ -218,9 +218,9 @@ void growth_and_techniques(Engine& engine, GameSystem& sys) {
     check(sys.form_stats(engine, 1, form) == std::array<int, 7>{4020, 5102, 425, 546, 561, 516, 470},
           "Kuzuhamon's level 50 growth without gear or boosts");
     struct Spell { int base, level, skill, points, last; };
-    // Aura, Ice, Cure, Bolt, Raise, Cutter. Blast = 6, Heal = 7.
+    // Aura, Ice, Cure, Bolt, Impact, Cutter. Blast = 6, Heal = 7.
     for (const Spell spell : {Spell{45, 1, 7, 1, 1751}, {5, 12, 6, 1, 1971}, {60, 12, 7, 331, 1971},
-                              {10, 23, 6, 661, 2191}, {50, 23, 7, 661, 2191}, {30, 34, 6, 991, 2411}}) {
+                              {10, 23, 6, 661, 2191}, {25, 23, 6, 661, 2191}, {30, 34, 6, 991, 2411}}) {
         auto learned = [&](int level, int points, int rank = 0) {
             p.stats.skill.fill(1);
             p.stats.level = level;
@@ -233,6 +233,13 @@ void growth_and_techniques(Engine& engine, GameSystem& sys) {
         check(learned(spell.level, spell.points), "technique available at both thresholds");
         check(learned(100, spell.last, 4), "last technique rank");
     }
+    p.stats.skill.fill(2191);
+    sys.recalc_player(engine, 1);
+    const auto knows = [&](int id) { return std::find(p.wazalist.begin(), p.wazalist.end(), id) != p.wazalist.end(); };
+    check(knows(29) && !knows(54), "a trained Kuzuhamon has Impact and no Raise");
+    p.stats.species = extra_forms::stat_source;
+    sys.recalc_player(engine, 1);
+    check(knows(54) && !knows(29), "Cl-Angemon still has Raise");
     p = previous;
 }
 
@@ -293,8 +300,11 @@ void digi_lab(const std::filesystem::path& data) {
     auto& db = *engine.get<DatabaseManager>();
     check(db.rows("shinka") == 16 && db.find_row("shinka", "MODEL_NAME", p.digimon) == 0, "retail table remains unmodified");
     growth_and_techniques(engine, sys);
+    const auto description = subwnd::form_description(db, form);
     check(subwnd::form_name(db, form) == extra_forms::short_name &&
-          subwnd::form_description(db, form).starts_with(extra_forms::name), "short label and full name");
+          description.starts_with("Stab Skills Specialist") && description.find("Impact") != std::string::npos &&
+          description.find("Raise") == std::string::npos && db.number("shinka", extra_forms::stat_source, "STAB_GROW") == 130,
+          "show the actual Stab specialty and the new technique");
     check(!sys.weapon_usable(engine, 0, form) && sys.form_stats(engine, 0, form) == std::array<int, 7>{},
           "ungranted forms have no equipment checks or stat preview");
     for (int f = 0; f < extra_forms::first; ++f) sys.cheat_form(0, f);

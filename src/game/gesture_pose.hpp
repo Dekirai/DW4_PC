@@ -124,6 +124,11 @@ struct GestureSpot {
     double up = -1;   // 0 and more: frames since it gets up
     float weight = 1; // of the gesture over the figure's present pose (the end's and a late start's blend; the parts' own blends come on top)
 };
+// The imported form uses a private, already skinned animation set. Both the
+// instance and the hub use these same key ranges and the same playback clock.
+int maid_last_key(std::string_view clip);
+int maid_gesture_frames(int id);
+GestureMoment maid_gesture_moment(const GestureSpot& spot);
 struct GesturePicture {
     std::vector<engine::Mat4> locals; // in the figure's skeleton
     engine::ActorPose pose;           // pose.skeleton is the figure's skeleton

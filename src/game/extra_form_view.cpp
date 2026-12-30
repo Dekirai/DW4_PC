@@ -109,7 +109,7 @@ Motion motion(std::string_view sequence) {
     if (sequence == "SQ_ATCK3") return {"ba02", 27};
     if (sequence.starts_with("SQ_ATCK")) return {"ba01", 24};
     if (sequence == "SQ_JUMP" || sequence == "SQ_FALL") return {"bb01"};
-    if (sequence == "SQ_GUARD") return {"bg01", 16};
+    if (sequence == "SQ_GUARD" || sequence == "SQ_GUARD2") return {"bg01", 16};
     if (sequence == "SQ_DDMG" || sequence == "SQ_DEAD") return {"bd02", 35};
     if (sequence == "SQ_CMBK") return {"bd03", 55};
     if (sequence.find("DMG") != std::string_view::npos || sequence == "SQ_STUN") return {"bd01", 22};
@@ -117,6 +117,63 @@ Motion motion(std::string_view sequence) {
     if (sequence == "SQ_ITEM" || sequence == "SQ_LVUP") return {"bv01", 44};
     if (sequence.starts_with("SQ_ENTR") || sequence == "SQ_DEMOWAIT") return {"fe01", 0, true};
     return {"bn01", 0, true};
+}
+
+// The imported fan hand is already closed. Its partner has the same
+// wrist seam but open fingers, all on the same joint. Mirror the closed
+// hand's triangles, including the nails, only on the two-weapon mesh.
+// Leave foreign layouts (and the unarmed model) untouched.
+constexpr unsigned kRight = 39, kLeft = 25, kBones = 61;
+bool paired_hands(GeometryData& mesh) {
+    std::vector<std::uint32_t> left, right;
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const auto bone = mesh.blend_indices[2 * i];
+        if (bone == kLeft || bone == kRight) {
+            if (mesh.weights[2 * i] != 1.f) return false;
+            (bone == kLeft ? left : right).push_back(std::uint32_t(i));
+        }
+    }
+    if (left.size() != 489 || right.size() != left.size()) return false;
+    const auto mirror = [](Vec3f v) { return Vec3f{-v.x, v.y, v.z}; };
+    std::vector<std::uint32_t> twin(mesh.positions.size());
+    for (std::size_t i = 0; i < right.size(); ++i) {
+        const auto a = right[i], b = left[i];
+        twin[a] = b;
+        if (mesh.positions[b].x < .0676f && length(mirror(mesh.positions[a]) - mesh.positions[b]) > .00001f)
+            return false;
+    }
+    std::vector<std::uint32_t> triangles;
+    triangles.reserve(mesh.indices.size());
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const auto a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+        const auto all = [&](unsigned hand) {
+            return mesh.blend_indices[2 * a] == hand && mesh.blend_indices[2 * b] == hand && mesh.blend_indices[2 * c] == hand;
+        };
+        if (!all(kLeft)) triangles.insert(triangles.end(), {a, b, c});
+        if (all(kRight)) triangles.insert(triangles.end(), {twin[a], twin[c], twin[b]});
+    }
+    if (triangles.size() != mesh.indices.size()) return false;
+    mesh.indices = std::move(triangles);
+    for (auto i : right) {
+        const auto j = twin[i];
+        mesh.positions[j] = mirror(mesh.positions[i]);
+        mesh.normals[j] = mirror(mesh.normals[i]);
+        for (int k = 0; k < 2; ++k) mesh.texcoords[2 * j + k] = mesh.texcoords[2 * i + k];
+    }
+    return true;
+}
+
+void bind_grip(GeometryData& mesh, bool paired) {
+    for (std::size_t i = 0; i < mesh.positions.size(); ++i) {
+        const auto bone = mesh.blend_indices[2 * i];
+        if (bone != kRight && !(paired && bone == kLeft)) continue;
+        // The wrist rim stays on its original joint. Turn the knuckles
+        // and fingers with the handle, blending over the base of the palm.
+        const float turn = std::clamp((std::abs(mesh.positions[i].x) - .0676f) / .004f, 0.f, 1.f);
+        mesh.weights[2 * i] = 1.f - turn;
+        mesh.weights[2 * i + 1] = turn;
+        mesh.blend_indices[2 * i + 1] = std::uint8_t(kBones + (bone == kLeft));
+    }
 }
 } // namespace
 
@@ -149,6 +206,16 @@ void ExtraFormView::decode(std::span<const std::uint8_t> bytes) {
         require(flags <= 1 && part.image < images_.size(), "unknown material");
         part.prop = flags == 1;
         in.mesh(part.mesh, bones);
+        if (!part.prop && bones == kBones) {
+            auto paired = std::make_unique<GeometryData>(part.mesh);
+            if (paired_hands(*paired)) {
+                part.single = std::make_unique<GeometryData>(part.mesh);
+                part.paired = std::move(paired);
+                bind_grip(*part.single, false);
+                bind_grip(*part.paired, true);
+                grip_mesh_ = true;
+            }
+        }
     }
     for (auto& image : images_) in.image(image);
     for (unsigned i = 0; i < clips; ++i) {
@@ -175,8 +242,105 @@ void ExtraFormView::decode(std::span<const std::uint8_t> bytes) {
     portrait_ = form_portrait(parts, std::span(clips_.at("bn01").samples).first(bones_));
 }
 
+namespace {
+using Pose = std::vector<Mat4>;
+
+void fade(Pose& pose, const Pose& from, float weight) {
+    for (std::size_t i = 0; i < pose.size(); ++i)
+        for (std::size_t j = 0; j < pose[i].m.size(); ++j)
+            pose[i].m[j] = std::lerp(from[i].m[j], pose[i].m[j], weight);
+}
+
+void move_pose(Pose& pose, const Mat4& transform) {
+    for (auto& m : pose) m = m * transform;
+}
+
+// Axis of the fan through the closed fingers in the imported bind pose.
+Vec3f palm(const Mat4& hand, bool left) {
+    return transform_point({left ? .07442f : -.07442f, .15199f, -.00125f}, hand);
+}
+Mat4 close_hand(const Pose& pose, bool left, bool sockets, int skill) {
+    const auto& hand = pose[left ? kLeft : kRight];
+    const auto wrist = transform_point({left ? .0672f : -.0672f, .153f, -.001f}, hand);
+    const auto from = normalize(transform_point({left ? .204f : -.204f, .011f, .979f}, hand) - transform_point({}, hand));
+    const bool horizontal = skill == 4 || skill == 5;
+    const auto& socket = pose[left ? 60 : 59];
+    const int row = horizontal ? 1 : 2;
+    auto to = normalize(Vec3f{socket(row, 0), socket(row, 1), socket(row, 2)});
+    if (!sockets) to = horizontal ? Vec3f{0, 1, 0} : from;
+    // Swing around the wrist, preserving the forearm twist. During a
+    // crossfade do not let an opposed pair of axes produce a zero quaternion.
+    auto axis = cross(from, to);
+    float w = 1.f + dot(from, to);
+    if (w < .00001f) {
+        axis = cross(from, std::abs(from.x) < .8f ? Vec3f{1, 0, 0} : Vec3f{0, 1, 0});
+        w = 0;
+    }
+    const float scale = 1.f / std::sqrt(dot(axis, axis) + w * w);
+    const auto turn = quaternion_matrix(axis.x * scale, axis.y * scale, axis.z * scale, w * scale);
+    return hand * translation(-wrist.x, -wrist.y, -wrist.z) * turn * translation(wrist.x, wrist.y, wrist.z);
+}
+} // namespace
+
+void ExtraFormView::sample(const Clip& clip, double progress, Pose& pose) const {
+    const auto end = clip.samples.size() / bones_ - 1;
+    const double pos = double(end) * std::clamp(progress, 0.0, 1.0);
+    const auto first = std::size_t(pos);
+    const auto next = std::min(end, first + 1);
+    const auto fraction = float(pos - double(first));
+    pose.resize(bones_);
+    for (std::size_t i = 0; i < bones_; ++i) {
+        const auto& a = clip.samples[first * bones_ + i];
+        const auto& b = clip.samples[next * bones_ + i];
+        for (std::size_t j = 0; j < a.m.size(); ++j)
+            pose[i].m[j] = std::lerp(a.m[j], b.m[j], fraction);
+    }
+}
+
+void ExtraFormView::gesture_pose(Pose& pose, const GestureSpot& spot) const {
+    const auto moment = maid_gesture_moment(spot);
+    const auto take = [&](const GestureKey& key, Pose& out) {
+        sample(clips_.at(key.clip), double(key.key) / maid_last_key(key.clip), out);
+    };
+    Pose current;
+    take(moment.now, current);
+    if (moment.from) {
+        Pose from;
+        take(*moment.from, from);
+        fade(current, from, moment.weight);
+    } else fade(current, pose, moment.weight);
+    // Spin in place. The somersault turns twice around the airborne hips.
+    if (spot.id == 4 || spot.id == 6) {
+        const bool flip = spot.id == 6;
+        constexpr float pi = 3.14159265f;
+        const float turn = float(std::clamp(spot.frame / std::max(1, maid_gesture_frames(spot.id) - 1), 0.0, 1.0));
+        const float half = pi * (flip ? 2 : 1) * turn;
+        const float y = flip ? transform_point({0, .1f, 0}, current.front()).y : 0;
+        move_pose(current, translation(0, -y, 0) *
+                  quaternion_matrix(flip ? std::sin(half) : 0, flip ? 0 : std::sin(half), 0, std::cos(half)) * translation(0, y, 0));
+    }
+    // The down and get-up clips have no ground correction in the pack.
+    // Lift only the part below the floor, including the hanging sleeves.
+    if (grip_mesh_ && (spot.id == 8 || spot.id == 9 || spot.id == 11)) {
+        float bottom = 0;
+        for (const auto& part : parts_) {
+            if (part.prop) continue;
+            const auto& g = part.mesh;
+            for (std::size_t i = 0; i < g.positions.size(); ++i) {
+                const auto y = [&](std::size_t k) {
+                    return g.weights[k] * transform_point(g.positions[i], current[g.blend_indices[k]]).y;
+                };
+                bottom = std::min(bottom, y(2 * i) + y(2 * i + 1));
+            }
+        }
+        if (bottom < 0) move_pose(current, translation(0, -bottom, 0));
+    }
+    fade(current, pose, spot.weight);
+    pose.swap(current);
+}
+
 void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequence,
-                            std::uint32_t serial, std::uint64_t frame, int skill, bool dual) const {
+                            std::uint32_t serial, std::uint64_t frame, int skill, bool dual, Phase phase, const GestureSpot& gesture) const {
     auto action = motion(sequence);
     auto take = clips_.find(action.code);
     const char variant = action.code == "bn01" ? 'i' : action.code == "br01" ? 'r'
@@ -196,31 +360,58 @@ void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequen
     }
     const auto& clip = take->second;
     if (p.node != AddressKey(node) || p.last > frame || frame - p.last > 120) p = {};
-    if (p.clip != &clip || (!action.loop && p.serial != serial)) {
+    const bool jump = action.code == "bb01";
+    if (sequence == "SQ_ATCK1" && p.serial == serial && phase == Phase::normal &&
+        (p.phase == Phase::full || p.phase == Phase::release)) phase = Phase::release;
+    const bool change = p.phase != phase;
+    if (change) p.phase_start = frame;
+    if (p.clip != &clip || (!action.loop && !jump && p.serial != serial) ||
+        (change && (phase == Phase::charging || phase == Phase::release))) {
         p.start = frame;
-        p.previous = p.pose;
+        p.previous = p.base;
         p.node = AddressKey(node);
         p.serial = serial;
         p.clip = &clip;
-        p.use_sockets = use_sockets;
-    } else if (p.last == frame) return;
+    }
+    p.phase = phase;
     p.last = frame;
     const auto elapsed = frame - p.start;
-    const auto end = clip.samples.size() / bones_ - 1;
     const double t = double(elapsed) / (action.ticks ? action.ticks : clip.duration * 60.0);
-    const double pos = double(end) * (action.loop ? t - std::floor(t) : std::min(t, 1.0));
-    const auto first = std::size_t(pos);
-    const auto next = std::min(end, first + 1);
-    const auto fraction = float(pos - double(first));
-    auto pose = std::make_shared<std::vector<Mat4>>(bones_);
-    if (elapsed >= 4) p.previous.reset();
-    for (std::size_t i = 0; i < bones_; ++i) {
-        const auto& a = clip.samples[first * bones_ + i];
-        const auto& b = clip.samples[next * bones_ + i];
-        for (std::size_t j = 0; j < a.m.size(); ++j) {
-            float v = std::lerp(a.m[j], b.m[j], fraction);
-            if (p.previous) v = std::lerp((*p.previous)[i].m[j], v, float(elapsed) * 0.25f);
-            (*pose)[i].m[j] = v;
+    double progress = action.loop ? t - std::floor(t) : std::min(t, 1.0);
+    // SQ_ATCK1 keeps its sequence serial through the wind-up, full
+    // charge and release. A tap never reaches the charging waits.
+    if (phase == Phase::charging) progress = .04 + .15 * std::min(1.0, double(elapsed) / 60.0);
+    if (phase == Phase::full) progress = .19 + .009 * std::sin(double(frame - p.phase_start) * .17);
+    if (phase == Phase::release) progress = .19 + t;
+    if (jump) {
+        // A fall can select a new sequence while the same jump is still
+        // in flight. Hold the suspended pose until the actor descends.
+        progress = phase == Phase::falling ? .5 + .32 * std::min(1.0, double(frame - p.phase_start) / 16.0)
+                                           : .5 * std::min(1.0, double(elapsed) / 16.0);
+    }
+    auto pose = std::make_shared<Pose>();
+    sample(clip, progress, *pose);
+    if (jump) {
+        // bb01 includes its own launch. The actor already supplies the
+        // whole flight path. Keep the legs tucking beneath the hip.
+        constexpr Vec3f hip{0, .1f, 0};
+        const auto delta = transform_point(hip, clip.samples.front()) - transform_point(hip, pose->front());
+        move_pose(*pose, translation(delta.x, delta.y, delta.z));
+    }
+    const auto blend = phase == Phase::release ? 2u : 5u;
+    if (elapsed >= blend) p.previous.reset();
+    if (p.previous) fade(*pose, *p.previous, float(elapsed) / blend);
+    p.base = pose;
+    const auto* row = find_gesture(gesture.id);
+    p.hide_weapon = row && row->weapon_hidden && gesture.weight > 0;
+    p.use_sockets = use_sockets && !row;
+    p.paired = dual;
+    if (row || (grip_mesh_ && skill >= 0)) {
+        pose = std::make_shared<Pose>(*p.base);
+        if (row) gesture_pose(*pose, gesture);
+        if (grip_mesh_ && skill >= 0 && !p.hide_weapon) {
+            pose->push_back(close_hand(*pose, false, p.use_sockets, skill));
+            if (dual) pose->push_back(close_hand(*pose, true, p.use_sockets, skill));
         }
     }
     p.pose = std::move(pose);
@@ -230,15 +421,18 @@ namespace {
 // DW4FORM1 stores skin matrices including the inverse bind. The source rig
 // has one prop socket. The opposite grip is on the mirrored wrist. Rebuild
 // unit axes after blending so the model scale never enlarges a retail weapon.
-Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool left, int skill, const GeometryData& mesh) {
+Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool left, int skill, const GeometryData& mesh) {
     // The last two matrices in a weapon take are the baked right and left
     // sockets. Original motions and older packs use the two hand joints.
     const auto& joint = pose[sockets ? (left ? 60 : 59) : (left ? 25 : 40)];
-    const auto center = sockets ? transform_point({}, joint)
-                                : transform_point({left ? 0.07518f : -0.07518f, left ? 0.151f : 0.14437f, -0.00112f}, joint);
+    const auto hand = kBones + unsigned(left);
+    const auto center = closed ? palm(pose[hand], left) : sockets ? transform_point({}, joint)
+                         : transform_point({left ? 0.07518f : -0.07518f, left ? 0.151f : 0.14437f, -0.00112f}, joint);
     auto axis = [&](int row) { return normalize({joint(row, 0), joint(row, 1), joint(row, 2)}); };
     Vec3f x = axis(0), z = axis(2);
-    if (left && !sockets) z = normalize(z + x * 0.8f);
+    if (closed && !sockets) {
+        z = normalize(transform_point({left ? .204f : -.204f, .011f, .979f}, pose[hand]) - transform_point({}, pose[hand]));
+    } else if (left && !sockets) z = normalize(z + x * 0.8f);
     if (skill == 4 || skill == 5) {
         // Pistols and claws extend along X. Some left parts are mirrored
         // geometry, others reuse the right mesh behind a half turn.
@@ -275,15 +469,16 @@ void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std
         return item.attachment && item.geometry && p.pose->size() > 40 &&
                (item.attachment->name == "RArm04" || item.attachment->name == "LArm04");
     };
-    bool equipped = false;
+    bool equipped = p.hide_weapon;
     for (auto& item : items) {
-        if (!belongs(item) || !weapon(item)) continue;
+        if (p.hide_weapon || !belongs(item) || !weapon(item)) continue;
         const bool left = item.attachment->name == "LArm04";
-        item.model = weapon_grip(*p.pose, p.use_sockets, left, skill, *item.geometry) * draw.model;
+        const bool closed = grip_mesh_ && p.pose->size() > kBones + unsigned(left);
+        item.model = weapon_grip(*p.pose, p.use_sockets, closed, left, skill, *item.geometry) * draw.model;
         equipped = true;
     }
     const auto offset = std::find_if(items.begin(), items.end(), belongs) - items.begin();
-    std::erase_if(items, [&](const DrawItem& item) { return belongs(item) && !weapon(item); });
+    std::erase_if(items, [&](const DrawItem& item) { return belongs(item) && (p.hide_weapon || !weapon(item)); });
     auto& s = draw.state;
     s.vertex_blend = s.texture_enabled = s.alpha_test = true;
     s.alpha_func = 4;
@@ -299,6 +494,8 @@ void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std
     for (std::size_t i = 0; i < parts_.size(); ++i) {
         if (equipped && parts_[i].prop) continue;
         at->geometry = &parts_[i].mesh;
+        if (parts_[i].single && p.pose->size() > kBones)
+            at->geometry = p.paired ? parts_[i].paired.get() : parts_[i].single.get();
         at->state.form_image = &images_[parts_[i].image];
         at->instance = key ^ ((i + 1) * 0x9e3779b97f4a7c15ull);
         ++at;
@@ -465,7 +662,7 @@ ExtraFormView::GhostPlayback ExtraFormView::ghost_playback(const Engine& engine)
     if (!loaded()) return {};
     return [this, &engine, cursor = Player{}, last_weapon = std::string{}, skill = -1]
            (const Node* actor, std::string_view clip, std::string_view weapon, std::uint64_t frame,
-            std::vector<DrawItem>& items) mutable {
+            const GestureSpot& gesture, std::vector<DrawItem>& items) mutable {
         const auto [right, left] = equipped_hands(actor, items);
         // Consult only the local weapon table and only once per change.
         // No network-provided clip, model or skill is a private pack path.
@@ -478,7 +675,10 @@ ExtraFormView::GhostPlayback ExtraFormView::ghost_playback(const Engine& engine)
             }
         }
         const int equipped = right && weapon == last_weapon ? skill : -1;
-        animate(cursor, actor, ghost_sequence(clip), 0, frame, equipped, left);
+        const auto sequence = ghost_sequence(clip);
+        const auto phase = sequence != "SQ_JUMP" ? Phase::normal :
+                           clip.ends_with("01") ? Phase::rising : Phase::falling;
+        animate(cursor, actor, sequence, 0, frame, equipped, left, phase, gesture);
         substitute(cursor, actor, equipped, items);
     };
 }
@@ -496,7 +696,8 @@ std::string ExtraFormView::missing_model(const Engine& engine) {
     return {};
 }
 
-void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, ShadowFrame& shadow) {
+void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, ShadowFrame& shadow,
+                            std::span<const GestureSpot> gestures) {
     auto* sys = engine.get<GameSystem>();
     auto* models = engine.get<ModelCtrlManager>();
     // (Offline a save window may show her while nobody in the game is her.)
@@ -520,8 +721,18 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
             continue;
         }
         const auto [right, left] = equipped_hands(actor->node, items);
+        Phase phase = Phase::normal;
+        if (actor->seq_name == "SQ_ATCK1") {
+            if (actor->wait_name == "Atck02") phase = Phase::charging;
+            if (actor->wait_name == "Atck03") phase = Phase::full;
+        } else if (actor->seq_name == "SQ_JUMP" || actor->seq_name == "SQ_FALL") {
+            const auto vertical = actor->channels.states()[1];
+            phase = actor->seq_name == "SQ_FALL" || (vertical.active && vertical.mode == MotionMode::accelerate_negative)
+                        ? Phase::falling : Phase::rising;
+        }
+        const auto gesture = std::size_t(slot) < gestures.size() ? gestures[std::size_t(slot)] : GestureSpot{};
         animate(p, actor->node, actor->seq_name, actor->sequence_serial, engine.frame(),
-                right ? player.stats.weapon_skill_no : -1, left);
+                right ? player.stats.weapon_skill_no : -1, left, phase, gesture);
         substitute(p, actor->node, player.stats.weapon_skill_no, items);
         substitute(p, actor->node, player.stats.weapon_skill_no, shadow.casters);
     }

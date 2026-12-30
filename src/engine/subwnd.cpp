@@ -72,12 +72,15 @@ void release_orphans(Slot& p) {
     }
 }
 
-void changed(const Engine& engine, Slot& p, const std::array<int, 3>& before) {
+static bool private_menu(const Engine& engine) {
     // Even a single player in the field can become a replay source for a
     // 0.5.0 peer. Repair there only once DISSOLVE returns the player home.
-    if (!engine.lan_session() && (!engine.online().enabled ||
-        (!engine.online_shared() && Engine::hub_stage(engine.stage_name()))))
-        release_orphans(p);
+    return !engine.lan_session() && (!engine.online().enabled ||
+           (!engine.online_shared() && Engine::hub_stage(engine.stage_name())));
+}
+
+void changed(const Engine& engine, Slot& p, const std::array<int, 3>& before) {
+    if (private_menu(engine)) release_orphans(p);
     if (!enabled(engine) || p.power_socket.size() != before.size() || p.power_pocket.empty()) return;
     const int held = p.power_pocket[0];
     int incoming = -1;
@@ -437,7 +440,7 @@ struct SlotWindow : Window {
     }
 
     // +96 (80383700 / 80385588 / 80387084): the pocket lines.
-    void show_pockets(Engine& engine, int socket) {
+    void show_pockets(Engine& engine, int socket, bool cursor = false) {
         auto* p = player_slot(engine);
         if (!p) return;
         if (kind == kSub) {
@@ -448,14 +451,20 @@ struct SlotWindow : Window {
             }
             return;
         }
-        const int open = pocket_count(*p, socket);
-        model(engine, "i_stpocket", 0, pocket_sequence(open));
+        // Model sequences and line switches participate in lockstep. Keep
+        // the 0.5.0 frame in a shared stage and only change its text.
+        const bool local = weapon_medals::private_menu(engine);
+        const int frame_count = pocket_count(*p, local ? socket : 0);
+        const int open = std::min(frame_count, pocket_count(*p, socket));
+        if (local || !cursor) model(engine, "i_stpocket", 0, pocket_sequence(frame_count));
         const auto& list = *pockets(*p);
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 5 && i < int(list.size()); ++i) {
             const int chip = i == 0 && open && kind == kPower ? weapon_medals::first(engine, *p, socket) : at(list, i);
             const auto* d = i < open ? p->device(chip) : nullptr;
             if (d) textset(engine, "STWINFONT11", pocket_lines[i], column(engine, *d, "NAME"));
-            switch_line(engine, "STWINFONT11", pocket_lines[i], d != nullptr);
+            else if (!local && p->device(list[i])) textset(engine, "STWINFONT11", pocket_lines[i], " ");
+            if (local || !cursor)
+                switch_line(engine, "STWINFONT11", pocket_lines[i], local ? d != nullptr : p->device(list[i]) != nullptr);
         }
     }
     // +100 (80382DC0 / 80384CA8 / 80386BDC): the frame opens, or everything
@@ -470,7 +479,9 @@ struct SlotWindow : Window {
         open_model(engine, "i_stsoubi", 0, kind == kPower ? "SQ_POWEROPEN" : kind == kMain ? "SQ_MAINOPEN" : "SQ_SUBOPEN",
                    "SQ_CLOSE");
         if (kind != kSub)
-            if (auto* p = player_slot(engine)) open_model(engine, "i_stpocket", 0, pocket_sequence(pocket_count(*p, slot)), "SQ_CLOSE");
+            if (auto* p = player_slot(engine))
+                open_model(engine, "i_stpocket", 0,
+                           pocket_sequence(pocket_count(*p, weapon_medals::private_menu(engine) ? slot : 0)), "SQ_CLOSE");
     }
     // +104 (803832D4 / 803851BC / 80386D7C): headers and slot names.
     void refresh(Engine& engine) {
@@ -776,15 +787,17 @@ struct SlotWindow : Window {
             return;
         }
         switch (sub) {
-        case 0: // the slot cursor
-            if (step == 0) {
+        case 0: { // the slot cursor
+            const bool fresh = step == 0;
+            if (fresh) {
                 refresh(engine);
                 if (quick >= 0) preview_quick(engine);
                 set_step(1);
             }
             if (step == 1) {
                 describe(engine);
-                if (kind == kPower && selection >= 0 && selection != last) show_pockets(engine, selection);
+                // set_step resets last to zero, which is itself a valid weapon.
+                if (kind == kPower && selection >= 0 && (!fresh || selection != slot)) show_pockets(engine, selection, true);
                 set_step(2);
                 last = selection;
             }
@@ -802,6 +815,7 @@ struct SlotWindow : Window {
                 marker(engine, selection);
             }
             break;
+        }
         case 1: // the action menu
             if (step == 0) {
                 open_actions(engine);

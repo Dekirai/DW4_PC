@@ -532,8 +532,8 @@ std::vector<std::uint8_t> encode_snapshot_as(const StageSnapshot& snapshot, std:
 std::uint32_t snapshot_version();
 inline constexpr const char* kNewerState = "This state needs a newer version of the game.";
 
-// What a host shows instead of the simulated picture (the gestures,
-// src/game/gestures.hpp): a parameter of Engine::render, never kept in the
+// What a host shows instead of the simulated picture (the gestures and
+// the local camera): a parameter of Engine::render, never kept in the
 // engine and never given to a simulating pass, so the run with one has the
 // same states as the run without. While one is given, the picture is a pass
 // of its own that changes nothing (every node on its peek path), after the
@@ -541,7 +541,8 @@ inline constexpr const char* kNewerState = "This state needs a newer version of 
 struct PictureOverrides {
     std::array<const ActorPose*, 4> poses{}; // a player slot's pose (its skeleton is the slot's model's); nullptr: the engine's
     std::vector<const Node*> hidden;         // subtrees this picture leaves out, their shadows too (WeaponManager::picture_parts)
-    bool any() const { return poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty(); }
+    std::optional<FrameCamera> camera;       // local view and cull, only after the step's original traversal
+    bool any() const { return camera || poses[0] || poses[1] || poses[2] || poses[3] || !hidden.empty(); }
 };
 
 // What the host asks of one picture (Engine::render). Presentation only.

@@ -47,6 +47,7 @@ void PictureState::reset() {
     items.clear();
     view = {};
     items_current = false;
+    at_eye = false;
     rendered_stage.clear();
     rendered_serial = {};
     movie_decoder.reset();
@@ -815,7 +816,8 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
     return changed;
 }
 
-PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending, const engine::PictureOverrides* overrides) {
+PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending, const engine::PictureOverrides* overrides,
+                         std::span<const GestureSpot> extra_poses) {
     auto& picture = view.picture;
     // The module reload's held fields (a stage change's teardown, Engine::
     // step): the outgoing stage's managers are reset and its scene graph is
@@ -866,8 +868,9 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         picture.view.previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
+    picture.at_eye = overrides && overrides->camera && view.settings.camera.view == CameraView::first_person;
     view.crowns.add(engine, picture.items, picture.camera);
-    if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow);
+    if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
     dev_hide(view.dev, picture.items, picture.shadow);
     picture.items_current = true;
     return PictureMade::drawn;
@@ -1010,6 +1013,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // drawn). A window of this member's own hides the tags and the others'
     // AFK marks, not the own mark (tag_shown, mark_shown).
     LabelRule tag_rule = view.label_rule(engine.online().enabled);
+    if (picture.at_eye) tag_rule.own = false; // looking up would put the own tag in the middle of the view
     tag_rule.window = OverheadLabels::window_open(engine);
     scene.tag_rule = tag_rule;
     auto& tags = scene.tags;
@@ -1829,6 +1833,28 @@ void settings_display_section(HostView& view, bool network) {
     if (bool on = settings.widescreen; ImGui::Checkbox("Widescreen", &on))
         ops::set_widescreen(host_ops(view), on);
     settings_help("Fill wide windows with the 3D view. The 2D picture stays 4:3.");
+    ImGui::SeparatorText("Camera");
+    {
+        auto cfg = settings.camera;
+        int mode = int(cfg.view);
+        if (settings_choice("View (F3)", mode, kCameraViews, int(std::size(kCameraViews)))) cfg.view = CameraView(mode);
+        settings_help("For one local player, including LAN and online. F3 switches views unless already assigned.");
+        if (cfg.view != CameraView::original) {
+            ImGui::TextWrapped("Use the right stick or drag with the right mouse button. Middle-click to center.");
+            for (const auto& slider : kCameraSliders) {
+                if (slider.value == &CameraSettings::distance && cfg.view != CameraView::follow) continue;
+                settings_slider(slider.label, cfg.*slider.value, slider.low, slider.high,
+                                slider.value == &CameraSettings::fov ? "%d deg" : "%d%%");
+            }
+            settings_toggle("Invert vertical look", cfg.invert_y);
+            settings_toggle("Center when idle", cfg.auto_center);
+            if (ImGui::Button("Reset camera adjustments")) {
+                cfg = {};
+                cfg.view = CameraView(mode);
+            }
+        }
+        if (cfg != settings.camera) ops::set_camera(host_ops(view), cfg);
+    }
     ImGui::SeparatorText("Motion");
     if (bool on = settings.vsync; ImGui::Checkbox("VSync", &on)) ops::set_vsync(host_ops(view), on);
     if (int fps = settings.fps_limit; settings_slider("Frame limit", fps, 0, 300, settings.fps_limit ? "%d fps" : "off"))

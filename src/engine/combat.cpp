@@ -1035,7 +1035,7 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
     // the skill the slot plays with, the first at least.
     for (int n = 1; n <= 6; ++n) {
         const std::string tech = "TECH" + std::to_string(n);
-        const int base = cell("shinka", row, tech);
+        const int base = playable_forms::technique(stats.species, n, cell("shinka", row, tech));
         const int skill_type = std::clamp(cell("pcTech", base, "SKILL"), 0, 8);
         const int lock = cell("shinka", row, tech + "_LEVEL");
         if (lock > stats.level) continue;
@@ -1155,7 +1155,9 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
         // player's own lists: a level cap that comes or goes teaches nothing.
         std::array<int, 6> bases{};
         const int row = playable_forms::stat_row(stats.species);
-        for (int n = 1; n <= 6; ++n) bases[std::size_t(n - 1)] = db->number("shinka", row, "TECH" + std::to_string(n)).value_or(0);
+        for (int n = 1; n <= 6; ++n)
+            bases[std::size_t(n - 1)] = playable_forms::technique(
+                stats.species, n, db->number("shinka", row, "TECH" + std::to_string(n)).value_or(0));
         auto base_of = [&](int tech) {
             for (const int base : bases)
                 if (tech >= base && tech <= base + 4) return base;

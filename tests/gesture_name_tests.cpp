@@ -167,7 +167,7 @@ void getting_up() {
 }
 
 void unknown_ones() {
-    for (const int id : {13, 127, 131, 255}) {
+    for (const int id : {13, 127, 133, 255}) {
         check(!dw4::game::find_gesture(id), "not in the table");
         PresenceTracks tracks;
         auto p = standing(1000, gesture_name({id, false, 900}));

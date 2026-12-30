@@ -18,6 +18,10 @@ std::string& note() {
 } // namespace
 
 std::string site_base(const ServerEndpoint& endpoint) {
+
+#ifdef DW4_LOCAL_TEST_ONLY
+    if (endpoint.development && endpoint.host == "127.0.0.1" && endpoint.port == 39751) return public_website();
+#endif
     std::string text = "https://" + endpoint.host;
     if (endpoint.port != 443) text += ":" + std::to_string(endpoint.port);
     std::string path = endpoint.base_path;

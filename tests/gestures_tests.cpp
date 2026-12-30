@@ -19,6 +19,7 @@
 //    change and a defeat do to a gesture.
 // Argument 2: only the runs whose name contains it (development).
 #include "gesture_pose.hpp"
+#include "follow_camera.hpp"
 #include "gestures.hpp"
 #include "ghost_figures.hpp"
 
@@ -131,25 +132,36 @@ GesturePlace online_place(int lead = 0) {
 void answers() {
     {
         auto place = online_place();
-        place.online = true;
+        place.access = GestureAccess::online;
         Bench locked(place);
         check(locked.ask(128) == GestureAnswer::locked, "no grant");
         locked.gestures.apply_remote({1, GestureOp::by_itself, 129, locked.tick});
         locked.step(3);
         check(locked.id(1) == 129, "any online player sees another member's extra");
-        place.extras = true;
+        place.access = GestureAccess::booster;
         Bench active(place);
+        check(active.ask(131) == GestureAnswer::locked && active.ask(132) == GestureAnswer::locked, "the two staff gestures need a staff role");
         check(active.ask(130) == GestureAnswer::accepted, "a grant works without any visible symbol");
         active.step(3);
         check(active.id(0) == 130, "an extra runs on an ordinary form");
-        place.extras = false;
+        place.access = GestureAccess::online;
         active.gestures.set_place(place);
         active.step(20);
         check(active.id(0) == 0 && active.ask(128) == GestureAnswer::locked, "revocation closes an extra and forbids another");
+        place.access = GestureAccess::staff;
+        Bench staff(place);
+        check(staff.ask(132) == GestureAnswer::accepted, "staff can use Thunder Strike");
+        staff.step(3);
+        check(staff.id() == 132, "Thunder Strike begins");
+        place.access = GestureAccess::booster;
+        staff.gestures.set_place(place);
+        staff.step(20);
+        check(staff.id() == 0 && staff.ask(132) == GestureAnswer::locked && staff.ask(128) == GestureAnswer::accepted,
+              "loss of staff rights drops only the exclusive gestures");
     }
     Bench b(online_place());
-    for (const int id : {128, 129, 130}) check(b.ask(id) == GestureAnswer::locked, "an extra cannot be started offline");
-    for (const int unknown : {0, -1, 13, 127, 131, 255, 1000}) check(b.ask(unknown) == GestureAnswer::unknown, "no gesture " + std::to_string(unknown));
+    for (const int id : {128, 129, 130, 131, 132}) check(b.ask(id) == GestureAnswer::locked, "an extra cannot be started offline");
+    for (const int unknown : {0, -1, 13, 127, 133, 255, 1000}) check(b.ask(unknown) == GestureAnswer::unknown, "no gesture " + std::to_string(unknown));
     for (const int only : {9, 10, 11, 12}) check(b.ask(only) == GestureAnswer::lobby_only, "gesture " + std::to_string(only) + " outside the lobby");
     for (const int slot : {-1, 1, 2, 3, 4}) check(b.ask(wave, slot) == GestureAnswer::no_figure, "slot " + std::to_string(slot) + " is not this machine's");
     check(b.id() == 0 && b.gestures.wait_left(b.now) == 0, "none of these costs anything");
@@ -176,18 +188,24 @@ struct Ending {
     std::function<void(Bench&)> act;
 };
 
-// The extra form has no gestures: asked for it costs nothing, a change into it ends the one that plays, a message for it shows nothing.
+// The extra form shares the clock with other members, but draws its own takes.
 void extra_form() {
     constexpr int kuzuhamon = 16;
     Bench b(online_place());
+    b.figures.set_extra([](auto&&...) {});
     b.figure[0].species = kuzuhamon;
     b.figure[1].species = kuzuhamon;
     b.step();
-    check(b.ask(wave) == GestureAnswer::extra_form && b.gestures.wait_left(b.now) == 0, "none for the extra form, and none is paid");
+    check(b.ask(wave) == GestureAnswer::accepted, "an extra form can wave");
+    const auto at = b.tick + 1;
     b.gestures.apply_remote({1, GestureOp::by_itself, wave, b.tick + 1});
     b.step(3);
-    check(b.id() == 0 && b.id(1) == 0, "nothing shows");
-    b.told({}, "the extra form");
+    const auto spots = b.gestures.extra_poses();
+    check(b.id() == wave && b.id(1) == wave && spots[0].id == wave && spots[1].id == wave && spots[0].frame == spots[1].frame,
+          "the local and remote forms share the wave timeline");
+    b.told({{0, GestureOp::by_itself, wave, at}}, "the extra form");
+    b.step(maid_gesture_frames(wave) + kGestureEndBlend);
+    check(!b.id() && !b.id(1) && !b.gestures.extra_poses()[0].id, "both waves faded out on their own");
     b.figure[0].species = 0;
     b.step();
     check(b.ask(dance) == GestureAnswer::accepted, "another form has them");
@@ -964,10 +982,48 @@ std::string difference(const Shot& a, const Shot& b) {
     return {};
 }
 
+void camera_controls() {
+    CameraSettings cfg;
+    cfg.view = CameraView::first_person;
+    camera_detail::Orbit orbit;
+    orbit.center(0.f, cfg.view);
+    const float start = orbit.pitch;
+    PadSample pad{true, {0, 1}, {.7f, .4f}, button::a};
+    orbit.sample(pad, cfg, true, false, false, 0);
+    check(orbit.yaw < 0 && orbit.pitch < start && pad.right == dw4::PadStick{} && pad.left.y == 1 && pad.buttons == button::a,
+          "right stick turns and tilts, no spurious panel press");
+    const float yaw = orbit.yaw;
+    pad.right.x = .75f;
+    orbit.sample(pad, cfg, false, false, false, 0);
+    check(orbit.yaw == yaw, "a second picture in the same tick does not turn twice");
+    pad.right.x = .75f;
+    orbit.sample(pad, cfg, true, true, false, 0);
+    check(pad.right.x == .75f && orbit.yaw == yaw, "a panel owns its right stick");
+    orbit.sample(pad, cfg, true, false, false, 0);
+    check(orbit.yaw == yaw && pad.right.x == 0.f, "held panel stick waits for release");
+    orbit.sample(pad, cfg, true, false, false, 0);
+    pad.right.x = .7f;
+    orbit.sample(pad, cfg, true, false, false, 0);
+    check(orbit.yaw < yaw, "turning resumes after release");
+    orbit.recenter = true;
+    orbit.sample(pad, cfg, true, false, false, 0);
+    check(orbit.yaw == 0 && orbit.pitch == start, "centering restores facing and initial pitch");
+    cfg.invert_y = true;
+    orbit.dy = 48;
+    orbit.sample(pad, cfg, false, false, false, 0);
+    check(orbit.pitch < start && orbit.dy == 0, "an inverted mouse displacement is consumed once");
+    FrameCamera stage;
+    stage.view = look_at({0, 1, 0}, {0, 1, -1}, {0, 1, 0});
+    const auto forward = camera_detail::stage_stick({0, 1}, 90.f * camera_detail::degree, stage);
+    check(std::abs(forward.x - 1.f) < 1e-5f && std::abs(forward.y) < 1e-5f,
+          "looking east turns a local forward press into a stage-right press");
+}
+
 // How a run makes its pictures.
 enum class Mode {
     plain,    // Engine::render as ever
     gestures, // asked for by the script, their poses in every picture
+    camera,   // the same poses plus this machine's own camera
     twice,    // every fifth picture again with empty overrides, compared
 };
 
@@ -985,6 +1041,7 @@ struct Track {
     int falls = 0;      // defeats that ended one
     std::set<int> shown;
     int compared = 0, particles = 0;
+    int eyes = 0, follow = 0;
 };
 
 void set_up(Engine& engine, const Scene& scene) {
@@ -1025,6 +1082,8 @@ bool is_ready(Engine& engine, const Scene& scene) {
 
 Track play(const std::string& data, GhostFigures& figures, const Scene& scene, Mode mode) {
     Track track;
+    FollowCamera local;
+    const bool show = mode == Mode::gestures || mode == Mode::camera;
     Engine engine(data);
     set_up(engine, scene);
     Gestures gestures(figures);
@@ -1055,7 +1114,7 @@ Track play(const std::string& data, GhostFigures& figures, const Scene& scene, M
         engine.step(pads);
         if (!track.ready && is_ready(engine, scene)) track.ready = engine.frame();
         const double now = double(engine.frame()) / 60.0;
-        if (mode == Mode::gestures) {
+        if (show) {
             for (int slot = 0; n >= 0 && slot < scene.players; ++slot) {
                 const auto [round, k] = moment(n, slot);
                 // (Round 0: a second one takes the first one's place.)
@@ -1085,11 +1144,34 @@ Track play(const std::string& data, GhostFigures& figures, const Scene& scene, M
                 weapon = figure.weapon;
             }
         if (!engine.held()) {
-            const auto* overrides = mode == Mode::gestures ? gestures.overrides(engine) : nullptr;
-            if (mode == Mode::gestures) check(gestures.overrides(engine) == overrides, scene.name + ": the same step's poses again");
+            const auto* overrides = show ? gestures.overrides(engine) : nullptr;
+            if (show) check(gestures.overrides(engine) == overrides, scene.name + ": the same step's poses again");
             for (int slot = 0; overrides && slot < scene.players; ++slot)
                 check(!overrides->poses[std::size_t(slot)] || gesture_standing(engine, slot).alive, scene.name + ": a fallen figure shows no gesture");
             track.pictures += overrides && overrides->any() ? 1 : 0;
+            PictureOverrides own;
+            if (mode == Mode::camera && track.ready) {
+                if (overrides) own = *overrides;
+                const int slot = scene.online ? scene.players - 1 : 0;
+                CameraSettings cfg;
+                cfg.view = n < kCycle ? CameraView::first_person : CameraView::follow;
+                cfg.fov = n < kCycle ? 90 : 52;
+                PadSample sample{true, {0, .7f}, {-.45f, .1f}, 0};
+                local.sample(engine, cfg, slot, scene.online, sample, true);
+                if (local.picture(engine, cfg, slot, scene.online, own)) {
+                    check(own.camera.has_value(), "a local camera replaces the picture");
+                    if (cfg.view == CameraView::first_person) {
+                        const auto* actor = engine.get<ModelCtrlManager>()->player(slot);
+                        check(actor && std::find(own.hidden.begin(), own.hidden.end(), actor->node) != own.hidden.end(),
+                              "first person hides only the local figure");
+                        check(std::abs(own.camera->projection(1, 1) - 1.f) < 1e-4f, "90 degrees of vertical view");
+                        ++track.eyes;
+                    } else {
+                        ++track.follow;
+                    }
+                    overrides = &own;
+                }
+            }
             if (mode == Mode::twice && track.ready && engine.frame() % 5 == 0) {
                 const auto one = shoot(engine, contents, nullptr);
                 const int before = contents.made_anew;
@@ -1100,6 +1182,9 @@ Track play(const std::string& data, GhostFigures& figures, const Scene& scene, M
                 ++track.compared;
             } else {
                 engine.render(items, camera, clear, &shadow, overrides);
+                if (own.camera)
+                    check(same(camera.view, own.camera->view) && same(camera.projection, own.camera->projection),
+                          scene.name + ": the renderer received the chosen camera");
             }
         }
         track.fingerprints[engine.frame()] = engine.net_fingerprint();
@@ -1161,6 +1246,14 @@ void unchanged(const std::string& data, GhostFigures& figures, const std::string
         check(with.pictures > 100 && with.shown.size() >= 3,
               scene.name + ": gestures were shown (" + std::to_string(with.pictures) + " pictures, " + std::to_string(with.shown.size()) + " of them)");
         equal_runs(scene.name + ", with gestures", plain, with);
+        if (!Engine::hub_stage(scene.stage)) {
+            const auto local = play(data, figures, scene, Mode::camera);
+            if (!scene.online && scene.players > 1)
+                check(!local.eyes && !local.follow, "multiple local players retain the shared camera");
+            else
+                check(local.eyes > 0 && local.follow > 0, scene.name + ": first-person and follow views both appeared");
+            equal_runs(scene.name + ", camera and gestures", plain, local);
+        }
         const auto twice = play(data, figures, scene, Mode::twice);
         equal_runs(scene.name + ", with two passes", plain, twice);
         std::cout << "  " << scene.name << ": " << plain.fingerprints.size() << " steps, " << plain.states.size() << " states equal; " << with.pictures
@@ -1362,6 +1455,7 @@ int main(int argc, char** argv) {
         joiner();
         places();
         wheel_allowed();
+        camera_controls();
         std::string data = argc > 1 ? argv[1] : "";
         if (data.empty())
             if (const char* path = std::getenv("DW4_TEST_DATA")) data = path;

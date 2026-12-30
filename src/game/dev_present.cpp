@@ -146,6 +146,7 @@ void DevPresent::apply(Settings& settings) const {
         settings.widescreen = file.widescreen;
         settings.msaa = file.msaa;
         settings.smooth_motion = file.smooth_motion;
+        settings.camera = file.camera;
         settings.fast_loading = file.fast_loading;
         settings.play = file.play;
         // A copy that names none of the play options was made before they came: such a run plays the original.

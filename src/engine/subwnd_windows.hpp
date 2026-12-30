@@ -343,9 +343,9 @@ inline std::string form_name(const DatabaseManager& db, int species) {
 inline std::string form_description(const DatabaseManager& db, int species) {
     auto text = db.text("shinka", playable_forms::stat_row(species), "EXPLANATION");
     if (species != extra_forms::kuzuhamon) return text;
-    // Keep the template's two MP skill lines in the game's own encoding.
-    // The full name fits the first line here, unlike the narrow level list.
-    text.replace(0, text.find_first_of("\r\n"), extra_forms::name);
+    // The first line tells the player which weapon skill grows fastest.
+    // Keep the original line breaks, arrows and font encoding.
+    if (const auto at = text.find("Raise"); at != std::string::npos) text.replace(at, 5, "Impact");
     return text;
 }
 

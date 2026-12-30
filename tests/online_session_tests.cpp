@@ -3065,11 +3065,29 @@ void chat_session() {
     answer(req0, w::ChatResultCode::done);
     world.run(6.0);
     check(chat_count(s, "lee: hello room") == 1 && chat_count(s, chat::kNotSent) == 0, "the echo in the log, answered");
-    check(s.extra_gestures() && s.own_style() == 0x153 && s.style(1) == 0xD3, "look bits are private and a malformed style is harmless");
+    using dw4::game::GestureAccess;
+    check(s.gesture_access() == GestureAccess::booster && s.own_style() == 0x153 && s.style(1) == 0xD3,
+          "look bits are private and a malformed style is harmless");
     check(s.take_entrances() == std::vector<std::uint32_t>{2} && s.take_entrances().empty(), "an entrance is consumed once");
+    constexpr auto wings = 0x7C01u; // Wings, Arc, Storm Wake, Thunder Gate and R
+    constexpr auto staff = look::staff_extras | look::extras;
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{1, wings | look::self_flags | 0xFFFF0000u}), world.now);
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{2, wings | staff}), world.now);
+    world.hub.send(2, w::Type::chat, w::encode(w::Chat{w::ChatChannel::room, w::Chat::own, 2, "lee", "", "welcome"}), world.now);
+    world.run(.2);
+    check(s.gesture_access() == GestureAccess::staff && s.own_style() == (wings | staff) && s.style(1) == wings,
+          "both members show the extended look, only the local member has private grants");
+    world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{2, staff}), world.now);
+    world.hub.send(2, w::Type::entrance_of, w::encode(w::EntranceOf{2}), world.now);
+    world.run(.2);
+    check(s.gesture_access() == GestureAccess::staff && !look::marks(s.own_style()) && s.take_entrances().empty(),
+          "No look hides even arrivals while the staff gesture grant remains active");
     world.hub.send(2, w::Type::look_of, w::encode(w::LookOf{2, 1}), world.now);
     world.run(.2);
-    check(!s.extra_gestures() && s.own_style() == 1, "an expired look keeps the mode mark");
+    check(s.gesture_access() == GestureAccess::online && s.own_style() == 1, "an expired look keeps the mode mark");
+    check(std::any_of(s.chat_log().lines().begin(), s.chat_log().lines().end(),
+                      [=](const auto& line) { return line.text == "welcome" && line.style == wings; }),
+          "chat remembers the extended public look without its grants");
     bool preserved = false;
     for (const auto& line : s.chat_log().lines())
         if (line.text == "hello room" && line.style == 0x53) preserved = true;
