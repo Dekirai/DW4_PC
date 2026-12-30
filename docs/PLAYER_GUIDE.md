@@ -229,7 +229,7 @@ steps of ten. After 100 the next step returns to zero.
 | Combat | Fight rules, aim help, shield dash, healing, charge bar and weapon window |
 | Gameplay | Menu speed, area changes, digivolution, Security Hole services, banking, fast travel and gear per form |
 | Screen | Widescreen, smooth motion, stat and item details, effect timers and boss results |
-| Players | Name tags, HP and MP numbers and arrows to team members |
+| Players | Name tags, HP and MP numbers, arrows to team members and enemy health |
 | Minimap | Map size, zoom, opacity, area fit and players |
 | Markers | Enemies, bosses, NPCs, save points, items, boxes, objects, exits and spawners |
 | Sound | Overall volume, music, effects and movies |
@@ -552,9 +552,9 @@ stage change is over in about a third of a second of real time.
 | Main stick (walk, menus) | W / A / S / D | Left stick |
 | D-pad (menus, quick panel cursor, switch weapons; Down in the lobby: fast travel) | Arrow keys | D-pad |
 | C-stick (quick panel cursor) | Keypad 8 / 4 / 2 / 6 | Right stick |
-| A (talk, confirm, use the panel's line) | Enter, Space, K | South (Nintendo pads: the A button) |
-| B (cancel) | Backspace, L | East (Nintendo pads: the B button) |
-| X (jump) | J | West (Nintendo pads: the X button) |
+| A (talk, confirm, use the panel's line) | Enter, K, left click | South (Nintendo pads: the A button) |
+| B (block, cancel) | Backspace, L, right click | East (Nintendo pads: the B button) |
+| X (jump) | J, Space | West (Nintendo pads: the X button) |
 | Y | I | North (Nintendo pads: the Y button) |
 | START | Esc, Tab | Start |
 | L / R (disk / technique panel) | Q / E | Left / right trigger (L also on the left shoulder) |
@@ -562,10 +562,11 @@ stage change is over in about a third of a second of real time.
 
 As on the GameCube the three direction inputs are separate: the main stick
 walks, the quick panels (R techniques, L disks) move their cursor with the
-D-pad or the C-stick only, so walking with a panel open never picks another
-line, and menus take the main stick and the D-pad. With the default keys the
+D-pad, C-stick or mouse wheel. Walking with a panel open never picks another
+line. Menus take the main stick and the D-pad. With the default keys the
 left hand walks with WASD and opens the panels with Q / E, the right hand
-picks the line with the arrow keys and Space or Enter uses it.
+picks the line with the arrow keys or mouse wheel. Press Enter or click the
+left mouse button to use it.
 
 **D-pad Up** (keyboard: **B**) opens the gesture wheel while your Digimon
 stands or walks and no panel or menu is open; see [Gestures](#gestures).
@@ -616,9 +617,11 @@ shows why and stays open. A grey name can't be reached now, for example because
 that player is out in a field or has a window open. Friends outside your party
 are listed only in your own area.
 
-**Bindings.** F1 > Controls edits the keyboard and controller bindings, up to
-three inputs per control. In settings.ini, `[keyboard]` holds up to three key
-names per control (`a=Return, Space, K`) and `[gamepad]` up to three SDL
+**Bindings.** F1 > Controls edits the keyboard, mouse and controller bindings.
+Click a keyboard slot, then press a key or the left, right, middle or either
+side mouse button. Right-click a slot to clear it. Mouse buttons and keys share
+the three slots per control. In settings.ini, `[keyboard]` holds up to three
+names per control (`a=Return, K, Mouse Left`) and `[gamepad]` up to three SDL
 controller inputs per control (`l=lefttrigger, leftshoulder`). The controls
 are `a`, `b`, `x`, `y`, `start`, `l`, `r`, `z`, `stick_up` / `stick_down` /
 `stick_left` / `stick_right` (the main stick), `dpad_up` ... `dpad_right` (the
@@ -814,7 +817,8 @@ on the controller to change the field of view, height, distance, sensitivity,
 or vertical direction. Look around with the right stick. When playing on
 the keyboard, move the mouse without holding a button. The pointer stays
 hidden during play. F1 releases it. The view stays where you aimed it
-until you turn it or middle-click to centre it behind your Digimon.
+until you turn it or middle-click to centre it behind your Digimon. Binding
+middle click to a game action disables this shortcut.
 Scenes, vehicles and local groups use the original view.
 
 ## Gestures
@@ -1139,6 +1143,22 @@ stored in three bytes of the save box that the original game never uses
 **Playing together.** Everyone needs release 0.6.0 to play together online or on LAN.
 Older releases can still play offline.
 
+## Enemy health
+
+A red bar above an enemy shows current and maximum HP. To hide it, open
+**Pause > Options > Players > Enemy HP**. Player name tags have their own
+setting. Enemy bars disappear when you open a game window.
+
+## Buying back gear and salvaging items
+
+At a merchant in the shop area choose **Sell > Buyback + X-Data**.
+Buy back a device for the Bits you received during this visit. Closing
+the merchant clears the list. Disk sales and Security Holes are excluded.
+
+Salvaging an identified weapon, core or board destroys it permanently.
+Blue gives 1 X-Data, green 2, yellow 3, orange 4 and pink 5. The full
+amount must fit. Favorites and equipped gear are protected.
+
 ## The X-Data shop: raising values
 
 The X-Data Keeper in the lobby's Central Area raises the values of your
@@ -1296,9 +1316,10 @@ Finish **Very Hard** in your own story. A previous clear counts too. At
 window lets you choose **Very Hard** or **Ultimate**. B takes you back to
 the first window. Randomizer characters stay on the original three difficulties.
 
-Ultimate continues the completed Very Hard story. You keep the open areas,
-can fight the bosses again and can repeat quests. A first-clear reward stays
-claimed. You can choose Very Hard again the next time you start.
+Ultimate starts its own story. Open the areas again and collect their keys.
+Your character keeps its levels, equipment and permanent boosts. Switching
+back to Very Hard restores its own progress. Online, the Ultimate story
+leaderboard records eligible times for the owner of the run.
 
 Enemies have 50% more HP in Death Valley and 150% more in Machine Pit.
 Their blows and spells hit harder. Most enemies give 2.5 to 3.5 times their
@@ -1606,7 +1627,9 @@ website has all of it together.
 
 Name, level and HP / MP bars float over the players' Digimon. Open
 **F1 > Settings > Players** on PC or **General** in the controller menu
-to change them. The same choices are available in `settings.ini`.
+to change them. The separate **Enemy HP bars and numbers** switch shows
+current and maximum HP even with player names off. You can also change it in
+**Pause > Options > Players > Enemy HP** or in `settings.ini`.
 
 ```ini
 [hud]
@@ -1614,6 +1637,7 @@ overhead_labels=auto   ; auto (only with two or more players), all, off
 own_label=true         ; My own name tag: also over your own Digimon, online also while alone
 label_scale=100        ; percent, 50-200 (the size also follows the window height)
 label_numbers=false    ; HP / MP numbers beside the bars
+enemy_health=true      ; enemy HP bars with current and maximum HP
 team_arrows=true       ; arrows to team mates outside the picture (online)
 ```
 
@@ -2824,7 +2848,7 @@ the few keys without a menu entry. Close the game before editing it.
 | `[gameplay]` | `exp_rate`, `damage_dealt`, `damage_taken` (percent, 100 = original), `loading` (`original`, the default, or `fast`), `lobby_travel` (fast travel in the lobby, default `true`; see [Controls](#controls)) |
 | `[randomizer]` | `seed` (0 = off), `drops` (loot per place), `start_weapon`, `enemies` (`off`, `each`, `wave`), `zones` (`off`, `dungeons`); see [Randomizer](#randomizer-rebalancing-and-cheats) |
 | `[graphics]` | `texture_quality` (`original`, `high`, `ultra`), `texture_filter` (`bilinear`, `trilinear`, `anisotropic2` ... `anisotropic16`), `lod_bias`, `sharpening` (`off`, `low`, `high`), `shadow_quality` (`original`, `high`, `ultra`, `soft`), `texture_memory` (MiB) |
-| `[hud]` | `other_looks` (show other players' [booster looks](#discord-booster-looks), default `true`), `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `item_values` (sell price in descriptions, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
+| `[hud]` | `other_looks` (show other players' [booster looks](#discord-booster-looks), default `true`), `overhead_labels` (`auto`, `all`, `off`), `own_label` (your own name tag, default `true`), `label_scale`, `label_numbers`, `enemy_health` (enemy HP bars and numbers, default `true`), `team_arrows` (arrows to team mates, online, default `true`); see [Name tags](#name-tags); `next_level` (`off`, `online`, `everywhere`), `weapon_preview` (the 3D weapon preview in the shops and the inventory: `alone`, the default, `held` or `off`), `charge_bar` (the bar of a held attack, default `true`), `weapon_window` (the weapon window after a [switch](#controls), default `true`), `stat_icons` (icons in status and shops, default `true`), `item_needs` (your value next to an item's needs, default `true`), `item_values` (sell price in descriptions, default `true`), `results` (the [results after a boss](#results-after-a-boss), default `true`); see [Display and graphics](#display-and-graphics) |
 | `[discord]` | `enabled`, `client_id` |
 | `[achievements]` | `enabled`, `popups` (unlock notices) |
 | `[online]` | `net_indicator` (the ping box), `follow_popup` (the question when your party's leader leaves the lobby) |

@@ -403,6 +403,7 @@ void general_labels(Builder& b) {
     b.values(RowKind::stepper, "general.label_scale", "Name tag size", menu::grid(50, 200, 10), settings.label_scale, percent,
              [&view](double v) { ops::set_label_scale(host_ops(view), int(std::lround(v))); });
     b.toggle("general.label_numbers", "HP / MP numbers", settings.label_numbers, [&view](bool on) { ops::set_label_numbers(host_ops(view), on); });
+    b.toggle("general.enemy_health", "Enemy HP bars and numbers", settings.enemy_health, [&view](bool on) { ops::set_enemy_health(host_ops(view), on); });
     comfort_rows(b, ComfortPage::name_tags);
 }
 

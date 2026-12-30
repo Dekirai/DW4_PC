@@ -81,17 +81,21 @@ void keyboard_defaults() {
     pad = state_of(keys_down(settings, {SDL_SCANCODE_W, SDL_SCANCODE_DOWN}));
     check(pad.left_directions.held == pad_direction::positive_y && panel_down(pad) && !panel_up(pad), "Walk + D-pad mixed channels");
     // Buttons as before.
-    check(keys_down(settings, {SDL_SCANCODE_RETURN}).buttons == pad_button::a && keys_down(settings, {SDL_SCANCODE_SPACE}).buttons == pad_button::a,
-          "Enter / Space are not A");
+    check(keys_down(settings, {SDL_SCANCODE_RETURN}).buttons == pad_button::a && keys_down(settings, {SDL_SCANCODE_K}).buttons == pad_button::a,
+          "Enter / K are not A");
+    check(keys_down(settings, {SDL_SCANCODE_SPACE}).buttons == pad_button::x, "Space is not X");
     check(keys_down(settings, {SDL_SCANCODE_E}).buttons == pad_button::r && keys_down(settings, {SDL_SCANCODE_Q}).buttons == pad_button::l,
           "E / Q are not R / L");
     check(keys_down(settings, {SDL_SCANCODE_Z}).buttons == pad_button::z && keys_down(settings, {SDL_SCANCODE_J}).buttons == pad_button::x,
           "Z / J are not Z / X");
     // No default key stands for two controls.
     std::array<int, SDL_SCANCODE_COUNT> uses{};
+    std::array<int, SDL_BUTTON_X2 + 1> clicks{};
     for (const auto& keys : settings.keys)
-        for (const auto code : keys)
-            if (code != SDL_SCANCODE_UNKNOWN) check(++uses[code] == 1, "A default key is bound twice");
+        for (const auto code : keys) {
+            if (code.key != SDL_SCANCODE_UNKNOWN) check(++uses[code.key] == 1, "A default key is bound twice");
+            if (code.mouse) check(++clicks[code.mouse] == 1, "A default mouse button is bound twice");
+        }
 }
 
 void controller_defaults() {
@@ -152,7 +156,104 @@ void controller_defaults() {
 
 Settings parsed(const char* text) { return Settings::parse(IniFile::parse(text)); }
 
-SDL_Scancode key(const Settings& s, PadKey k, std::size_t slot = 0) { return s.keys[std::size_t(k)][slot]; }
+SDL_Scancode key(const Settings& s, PadKey k, std::size_t slot = 0) { return s.keys[std::size_t(k)][slot].key; }
+
+void mouse_input() {
+    Settings settings;
+    std::array<bool, SDL_SCANCODE_COUNT> keys{};
+    auto input = [&](SDL_MouseButtonFlags buttons) { return keyboard_input(settings, keys.data(), buttons); };
+    check(input(SDL_BUTTON_LMASK).buttons == pad_button::a && input(SDL_BUTTON_RMASK).buttons == pad_button::b, "Mouse defaults");
+    check(!mouse_bound(settings, SDL_BUTTON_MIDDLE) && !mouse_bound(settings, 0), "Unbound buttons");
+    keys[SDL_SCANCODE_W] = true;
+    const auto combined = input(SDL_BUTTON_LMASK | SDL_BUTTON_RMASK);
+    check(combined.buttons == (pad_button::a | pad_button::b) && combined.stick_directions == pad_direction::positive_y,
+          "Walking and both buttons together");
+    keys.fill(false);
+    bind_key(settings, std::size_t(PadKey::y), 1, KeyBinding::button(SDL_BUTTON_RIGHT));
+    check(input(SDL_BUTTON_RMASK).buttons == pad_button::y, "Mouse rebind failed to clear the old slot");
+    bind_key(settings, std::size_t(PadKey::x), 2, KeyBinding::button(SDL_BUTTON_MIDDLE));
+    bind_key(settings, std::size_t(PadKey::l), 1, KeyBinding::button(SDL_BUTTON_X1));
+    bind_key(settings, std::size_t(PadKey::r), 1, KeyBinding::button(SDL_BUTTON_X2));
+    check(input(SDL_BUTTON_MMASK | SDL_BUTTON_X1MASK | SDL_BUTTON_X2MASK).buttons == (pad_button::x | pad_button::l | pad_button::r),
+          "Middle and side buttons");
+    settings.store();
+    check(Settings::parse(IniFile::parse(settings.ini().text())).keys == settings.keys, "Mouse bindings did not round-trip");
+    settings = parsed("[keyboard]\na=Space\nb=Backspace, L\nx=J\n");
+    check(keys_down(settings, {SDL_SCANCODE_SPACE}).buttons == pad_button::a && !mouse_bound(settings, SDL_BUTTON_LEFT) &&
+              mouse_bound(settings, SDL_BUTTON_RIGHT), "Mouse migration took a custom key");
+    settings.reset_keys();
+    bind_key(settings, std::size_t(PadKey::b), 2, {});
+    bind_key(settings, std::size_t(PadKey::x), 1, {});
+    settings.store();
+    check(Settings::parse(IniFile::parse(settings.ini().text())).keys == settings.keys, "Cleared mouse or Space binding came back");
+
+    SDL_MouseButtonEvent click{};
+    click.windowID = 1;
+    click.button = SDL_BUTTON_LEFT;
+    check(mouse_button(click, 2) == KeyBinding{}, "Other window's click");
+    click.which = SDL_TOUCH_MOUSEID;
+    check(mouse_button(click, 1) == KeyBinding{}, "Touch click reached the game");
+    click.which = SDL_PEN_MOUSEID;
+    check(mouse_button(click, 1) == KeyBinding{}, "Pen click reached the game");
+    click.which = 1;
+    MousePad mouse;
+    mouse.button(mouse_button(click, 1), true);
+    mouse.button(mouse_button(click, 1), false);
+    PadSample pad{true};
+    mouse.sample(pad, false);
+    check(mouse.buttons() == SDL_BUTTON_LMASK, "Display refresh lost a short click");
+    mouse.sample(pad, true);
+    check(!mouse.buttons(), "Released click stayed down");
+    SDL_MouseWheelEvent wheel{};
+    wheel.windowID = 1;
+    wheel.y = 1;
+    check(!mouse.scroll(wheel, 1), "Closed panel took a scroll");
+    mouse.panel(2, 2);
+    check(!mouse.scroll(wheel, 1), "Status panel took a scroll");
+    mouse.panel(2, 1);
+    check(!mouse.scroll(wheel, 2), "Other window's scroll");
+    wheel.y = 0.5f;
+    mouse.scroll(wheel, 1);
+    mouse.sample(pad, true);
+    check(pad.right.y == 0.f, "Fractional turn took a whole step");
+    mouse.scroll(wheel, 1);
+    mouse.sample(pad, false);
+    check(pad.right.y == 1.f, "Speculative turn missing");
+    OriginalPads pads;
+    const auto step = [&]() {
+        OriginalPads::Samples samples{};
+        samples[0].connected = true;
+        mouse.sample(samples[0], true);
+        check(samples[0].left == PadStick{} && !samples[0].buttons, "Wheel walked or pressed a button");
+        pads.update(samples);
+        return pads.states()[0];
+    };
+    check(panel_up(step()), "Two half-steps did not move up");
+    wheel.y = 2;
+    wheel.direction = SDL_MOUSEWHEEL_FLIPPED;
+    mouse.scroll(wheel, 1);
+    check(!panel_down(step()) && panel_down(step()) && !panel_down(step()) && panel_down(step()), "Two flipped wheel ticks");
+    mouse.scroll(wheel, 1);
+    mouse.panel(2, 0);
+    check(!panel_down(step()), "Old wheel input crossed from disk to tech");
+    mouse.scroll(wheel, 1);
+    mouse.panel(0, 0);
+    check(!panel_down(step()), "Old wheel input crossed to another slot");
+    mouse.scroll(wheel, 1);
+    mouse.panel(-1, -1);
+    check(!panel_down(step()), "Old wheel input survived closing");
+    pad = {true};
+    pad.buttons = pad_button::r;
+    mouse.sample(pad, true);
+    mouse.panel(0, 0);
+    mouse.scroll(wheel, 1);
+    mouse.sample(pad, true);
+    check(pad.right.y < 0.f, "Holding the opener blocked browsing");
+    pad.right.y = 0.f;
+    pad.buttons = pad_button::l;
+    mouse.sample(pad, true);
+    check(pad.right.y == 0.f, "Pending scroll masked a panel switch");
+}
 
 void migration() {
     // The old default layout (one direction input per arrow: "W, Up"):
@@ -173,7 +274,9 @@ void migration() {
               text.find("cstick_up=Keypad 8\n") != std::string::npos,
           "New keyboard names missing");
     check(text.find("dpad_up=dpup\n") != std::string::npos && text.find("stick_up=\n") != std::string::npos, "New gamepad names missing");
-    check(text.find("a=Return, Space, K\n") != std::string::npos, "Buttons changed on save");
+    check(text.find("a=Return, K, Mouse Left\n") != std::string::npos &&
+              text.find("b=Backspace, L, Mouse Right\n") != std::string::npos && text.find("x=J, Space\n") != std::string::npos,
+          "New button defaults missing");
     const auto again = Settings::parse(IniFile::parse(text));
     check(again.keys == s.keys && again.pad == s.pad, "A migrated file does not read back");
 
@@ -511,7 +614,13 @@ void safer_graphics() {
 int main() {
     try {
         safer_graphics();
+        auto hud = parsed("[hud]\noverhead_labels=off\n");
+        check(hud.enemy_health, "Enemy health defaults on even without name tags");
+        hud.enemy_health = false;
+        hud.store();
+        check(!Settings::parse(IniFile::parse(hud.ini().text())).enemy_health, "Enemy health off survives a restart");
         keyboard_defaults();
+        mouse_input();
         controller_defaults();
         migration();
         menu_size();

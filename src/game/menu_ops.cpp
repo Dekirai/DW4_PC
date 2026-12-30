@@ -106,6 +106,11 @@ void set_label_numbers(Target t, bool on) {
     t.changed = true;
 }
 
+void set_enemy_health(Target t, bool on) {
+    t.settings.enemy_health = on;
+    t.changed = true;
+}
+
 void set_next_level(Target t, NextLevelMode mode) {
     t.settings.next_level = next_level_mode_name(mode);
     t.changed = true;

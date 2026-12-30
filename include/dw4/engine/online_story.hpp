@@ -117,11 +117,12 @@ namespace story {
 inline constexpr int kFlags = 1024, kFolder = 12, kCounters = 16;
 inline constexpr int kPhases = 7;   // phase indexes 1-7
 inline constexpr int kKeys = 11;    // flag folder 0-10
-inline constexpr int kDifficulties = 3;
+inline constexpr int kDifficulties = 4;
+inline constexpr int kUltimateClear = 875;
 
 struct WorkingGroup {
     std::int32_t first{}, count{};
-    std::array<std::int32_t, 3> copies{}; // the save room's copy of `first` per difficulty
+    std::array<std::int32_t, kDifficulties> copies{}; // the save room's copy of `first` per difficulty
 };
 
 // The sets (generated tables).
@@ -138,6 +139,7 @@ bool is_additive(std::int32_t counter);
 // The derived copies (never taken from a member): the phase copies, the
 // working set copies and the key copies (0-11) of every difficulty.
 bool is_copy(std::int32_t flag);
+std::int32_t ultimate_script_flag(std::int32_t flag);
 
 // Phase index 0-7 of a story (the furthest flag set; a record has at most one).
 int phase(const RoomStory& story);

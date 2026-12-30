@@ -58,7 +58,7 @@ void draw_label_bar(ImDrawList* list, float x, float y, float width, float heigh
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
                           int players, float scale, bool numbers, ImFont* font, double seconds, LabelStacking* stacking) {
-    if (!list || rule.mode == LabelMode::off) return;
+    if (!list) return;
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;
     const float small_size = 13.0f * scale;
@@ -69,20 +69,36 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         std::snprintf(level, sizeof level, "  %s", level_label(label.level, label.own_level).c_str());
         return std::make_pair(font->CalcTextSizeA(text_size, 1e9f, 0.0f, label.name.c_str()), font->CalcTextSizeA(small_size, 1e9f, 0.0f, level));
     };
-    // The box: the name line over the two bars (the numbers beside them
-    // stick out to the right and are not counted).
+    // The box: the name line over the two bars. Reserve the actual number
+    // extents separately for enemies so the bars stay centred on the player.
     // A note (seamless co-op: "Kim is in the menu") goes on its own line above.
     auto note_size = [&](const OverheadLabel& label) {
         return label.note.empty() ? ImVec2(0, 0) : font->CalcTextSizeA(small_size, 1e9f, 0.0f, label.note.c_str());
     };
+    const float enemy_size = std::max(15.0f, 21.0f * scale);
+    const float enemy_bar = std::max(5.0f, 8.0f * scale);
     const auto boxes = layout_overhead_labels(labels, view, rule, players, [&](const OverheadLabel& label) {
+        if (label.enemy) {
+            const auto extent = font->CalcTextSizeA(enemy_size, 1e9f, 0.0f, label.name.c_str());
+            return std::make_pair(std::max(90.0f * scale, extent.x + 6.0f), extent.y + enemy_bar + 2.0f);
+        }
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
         const float name_width = name_size.x + level_size.x + float(online::look::marks(label.style)) * text_size + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
-    }, {kAwayMarkWidth * scale, kAwayMarkHeight * scale}, stacking);
+    }, {kAwayMarkWidth * scale, kAwayMarkHeight * scale}, stacking, [&](const OverheadLabel& label) {
+        if (!numbers) return std::pair<float, float>{};
+        const auto width = [&](int value, int limit) {
+            char text[48];
+            std::snprintf(text, sizeof text, "%d/%d", value, limit);
+            return font->CalcTextSizeA(small_size, 1e9f, 0.0f, text).x;
+        };
+        const float digits = std::max(width(label.hp, label.max_hp), width(label.mp, label.max_mp));
+        return std::make_pair(bar_width * 0.5f + 4.0f * scale + digits + 2.0f,
+                              std::max(0.0f, small_size - mp_height - 2.0f * scale));
+    });
     // Farthest first, so the nearer tags are drawn over the farther ones.
     std::vector<std::size_t> order(labels.size());
     std::iota(order.begin(), order.end(), std::size_t(0));
@@ -99,6 +115,13 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
             list->AddLine(ImVec2(centre, bottom + 1.0f), ImVec2(box.anchor_x, box.anchor_y), colour(1, 1, 1, 0.45f * alpha), std::max(1.0f, scale));
         if (box.mark_height > 0.0f) away_mark(list, font, ImVec2(centre, box.y + box.mark_height), scale, alpha, seconds);
         if (!box.tag) continue;
+        if (label.enemy) {
+            const auto extent = font->CalcTextSizeA(enemy_size, 1e9f, 0.0f, label.name.c_str());
+            outlined_text(list, font, enemy_size, ImVec2(centre - extent.x * 0.5f, box.y), colour(1, 1, 1, alpha), alpha, label.name.c_str());
+            const float hp = std::clamp(float(label.hp) / float(label.max_hp), 0.0f, 1.0f);
+            bar(list, ImVec2(box.x, bottom - enemy_bar), box.width, enemy_bar, hp, colour(1.0f, 0.23f, 0.18f, alpha), alpha);
+            continue;
+        }
         const float x = centre - bar_width * 0.5f;
         float y = bottom - hp_height - 1.0f - mp_height;
         const float hp_ratio = label.max_hp > 0 ? float(label.hp) / float(label.max_hp) : 0.0f;

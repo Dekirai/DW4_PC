@@ -122,6 +122,7 @@ inline Result option(HostView& view, F1Actions& f, Key key, int delta) {
         return toggle(s.own_label, [&](bool on) { ops::set_own_label(host_ops(view), on); }, parse_label_mode(s.overhead_labels) == LabelMode::off);
     case Key::label_numbers: return toggle(s.label_numbers, [&](bool on) { ops::set_label_numbers(host_ops(view), on); });
     case Key::team_arrows: return comfort(&ComfortOptions::team_arrows);
+    case Key::enemy_health: return toggle(s.enemy_health, [&](bool on) { ops::set_enemy_health(host_ops(view), on); });
     case Key::map_enabled: return map(&MapOptions::enabled);
     case Key::map_fit: return map(&MapOptions::fit);
     case Key::map_size: return scale(&MapOptions::size);

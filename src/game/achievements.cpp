@@ -895,7 +895,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
                     if (ultimate_part_ == 3 && ultimate_solo_ && joined == 1 && step.online_players <= 1) give("ultimate_solo");
                 }
                 // (extra 1: fallen before in this story; that is no second finish.)
-                if (e.extra == 0) story_clear(engine::story_difficulty(e.value));
+                if (e.extra == 0 && !ultimate) story_clear(e.value);
             }
             // (The quest dungeons' bosses have the dungeons' names, but the
             // game itself does not count them for the round of 13 either.)

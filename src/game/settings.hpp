@@ -13,6 +13,7 @@
 #include "dw4/pad.hpp"
 
 #include <SDL3/SDL_gamepad.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
 
 #include <array>
@@ -34,6 +35,23 @@ constexpr bool rollback_available() {
     return false;
 #endif
 }
+
+// Mouse buttons share the same three slots as keyboard keys. Keep the two
+// namespaces separate: a mouse button number is never a keyboard index.
+struct KeyBinding {
+    SDL_Scancode key;
+    std::uint8_t mouse = 0;
+
+    constexpr KeyBinding(SDL_Scancode code = SDL_SCANCODE_UNKNOWN) : key(code) {}
+    static constexpr KeyBinding button(std::uint8_t id) {
+        KeyBinding result;
+        if (id >= SDL_BUTTON_LEFT && id <= SDL_BUTTON_X2) result.mouse = id;
+        return result;
+    }
+    constexpr bool operator==(const KeyBinding&) const = default;
+};
+
+const char* binding_name(KeyBinding binding);
 
 // The GameCube controls a key or controller input can stand for: the
 // buttons, the D-pad and the digital directions of the main stick and the
@@ -206,9 +224,9 @@ struct Settings {
     // (play_options.hpp). A file without the keys (before 0.4.0): the new
     // rules, for a player of the preset Original the console's.
     PlayOptions play;
-    // [keyboard]: up to three keys per control (PadKey).
+    // [keyboard]: up to three keys or mouse buttons per control (PadKey).
     static constexpr std::size_t kKeysPerButton = 3;
-    std::array<std::array<SDL_Scancode, kKeysPerButton>, kPadKeyCount> keys{};
+    std::array<std::array<KeyBinding, kKeysPerButton>, kPadKeyCount> keys{};
     // [gamepad]: up to three controller inputs per control, for every controller.
     std::array<std::array<PadInput, kKeysPerButton>, kPadKeyCount> pad{};
     // [gamepad] the controller families (pad_family.hpp): the Nintendo and
@@ -239,6 +257,7 @@ struct Settings {
     bool other_looks = true;
     int label_scale = 100;
     bool label_numbers = false;
+    bool enemy_health = true; // enemy HP bars and values, independent of player name tags
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,
     // online (only while the engine's online rules are on) or everywhere.
     std::string next_level = "online";

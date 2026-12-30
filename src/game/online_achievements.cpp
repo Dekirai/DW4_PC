@@ -30,7 +30,7 @@ std::filesystem::path pending_file(const std::filesystem::path& profile) {
     return file;
 }
 
-bool is_clear(std::string_view code) { return code == "clear_normal" || code == "clear_hard" || code == "clear_veryhard"; }
+bool is_clear(std::string_view code) { return code == "clear_normal" || code == "clear_hard" || code == "clear_veryhard" || code == "ultimate_daemon"; }
 } // namespace
 
 OnlineAchievements::OnlineAchievements(std::unique_ptr<api::RequestQueue> queue, OnlineAchievementConfig config)
@@ -98,14 +98,11 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
     if (tracker_.profile().stat("bosses") > bosses) next_stats_ = now; // (while this machine still is where the boss fell)
     const int own = std::clamp(step.own_slot, 0, 3);
     const auto& me = step.players[std::size_t(own)];
-    for (const auto& unlock : unlocks) {
-        if (!unlock.def) continue;
-        const auto* online = find_achievement_online(unlock.def->id);
-        if (!online || online->kind != AchievementOnlineKind::event) continue; // the server's own (counters, the character)
+    const auto queue_event = [&](const char* id, bool run) {
         Pending p;
-        p.code = unlock.def->id;
+        p.code = id;
         p.character = config_.character;
-        p.randomizer = unlock.randomizer;
+        p.randomizer = run;
         p.evidence.stage = step.stage;
         if (p.code == "lowlevel_apocalymon") p.evidence.level = me.level;
         // The story character's in-game time: speed goals, and the owner's clears for the speedrun boards (a guest's
@@ -117,7 +114,23 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
         }
         p.not_before = now;
         pending_.push_back(std::move(p));
+    };
+    bool reported_daemon = false;
+    for (const auto& unlock : unlocks) {
+        if (!unlock.def) continue;
+        const auto* online = find_achievement_online(unlock.def->id);
+        if (!online || online->kind != AchievementOnlineKind::event) continue;
+        queue_event(unlock.def->id, unlock.randomizer);
+        reported_daemon |= std::string_view(unlock.def->id) == "ultimate_daemon";
     }
+    // A prior guest victory or another character may already have earned
+    // the achievement. The tracker counts only the first defeat per visit.
+    if (!reported_daemon && step.story_owner && !randomizer && engine::is_ultimate(step.difficulty) &&
+        step.stage.starts_with("stagbs06") && tracker_.profile().stat("bosses") > bosses &&
+        std::any_of(events.begin(), events.end(), [](const auto& e) {
+            return e.kind == engine::PortEvent::Kind::boss_defeated && e.value == engine::kUltimate && e.text == "devl3";
+        }))
+        queue_event("ultimate_daemon", false);
     submit_unlocks(now);
     return unlocks;
 }

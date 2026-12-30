@@ -421,16 +421,18 @@ bool host_event(HostView& view, const SDL_Event& event) {
             view.settings_changed = true;
             return true;
         }
-    if (capture && !capture->gamepad && event.type == SDL_EVENT_KEY_DOWN && event.key.scancode != SDL_SCANCODE_F1) {
-        settings.keys[capture->button][capture->slot] = event.key.scancode;
-        // A key stands for one button only.
-        for (std::size_t b = 0; b < settings.keys.size(); ++b)
-            for (std::size_t k = 0; k < settings.keys[b].size(); ++k)
-                if ((b != capture->button || k != capture->slot) && settings.keys[b][k] == event.key.scancode)
-                    settings.keys[b][k] = SDL_SCANCODE_UNKNOWN;
-        capture.reset();
-        view.settings_changed = true;
-        return true;
+    if (capture && !capture->gamepad) {
+        KeyBinding binding;
+        if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.scancode != SDL_SCANCODE_F1)
+            binding = event.key.scancode;
+        if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && view.window)
+            binding = mouse_button(event.button, SDL_GetWindowID(view.window));
+        if (binding != KeyBinding{}) {
+            bind_key(settings, capture->button, capture->slot, binding);
+            capture.reset();
+            view.settings_changed = true;
+            return true; // do not also click a control under the pointer
+        }
     }
 #ifndef SDL_PLATFORM_ANDROID
     // (A PC test run with Android's menu rules: the menu script's Back key.)
@@ -576,12 +578,27 @@ void update_sdl_and_adapter(HostView& view) {
     }
 }
 
-std::array<HostPadInput, 4> read_live_input(HostView& view) {
+bool game_mouse_free(const HostView& view, const SDL_Event* event) {
+    if (!view.window || view.unfocused || view.show_menu || view.pad_latch || view.results.open() || view.test_run ||
+        (!view.wheel_mouse && SDL_GetMouseFocus() != view.window)) return false;
+    if (!ImGui::GetCurrentContext()) return true;
+    if (ImGui::GetIO().WantCaptureMouse) return false;
+    // WantCaptureMouse describes the previous frame. Also check the point
+    // of a click or scroll that moved onto a floating panel in this one.
+    if (!event || view.wheel_mouse) return true;
+    const auto at = event->type == SDL_EVENT_MOUSE_WHEEL ? ImVec2(event->wheel.mouse_x, event->wheel.mouse_y)
+                                                        : ImVec2(event->button.x, event->button.y);
+    ImGuiWindow *hovered = nullptr, *under_moving = nullptr;
+    ImGui::FindHoveredWindowEx(at, false, &hovered, &under_moving);
+    return !hovered;
+}
+
+std::array<HostPadInput, 4> read_live_input(HostView& view, SDL_MouseButtonFlags buttons) {
     update_controllers(view);
     std::array<HostPadInput, 4> live{};
     // Keyboard: the bound keys of settings.ini [keyboard]; controllers:
     // [gamepad] and the sticks.
-    live[0] = keyboard_input(view.settings, SDL_GetKeyboardState(nullptr));
+    live[0] = keyboard_input(view.settings, SDL_GetKeyboardState(nullptr), buttons);
     if (view.touch_rapid.held()) live[0].buttons |= kRapidHeld;
     for (std::size_t i = 0; i < view.gamepads.size() && i < 4; ++i) {
         HostPadInput pad;
@@ -1032,7 +1049,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         // while it fills this picture.)
         const bool tags_on = !minimized && tag_rule.mode != LabelMode::off;
         const bool arrows_on = !minimized && view.arrows_on() && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
-        if ((tags_on || arrows_on) && !OverheadLabels::hidden(engine, false)) {
+        const bool health_on = !minimized && view.settings.enemy_health && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
+        if ((tags_on || arrows_on || health_on) && !OverheadLabels::hidden(engine, false)) {
             scene.tags_shown = tags_on;
             scene.arrows_shown = arrows_on;
             tag_view.camera = camera;
@@ -1066,22 +1084,31 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             // a window open: its panels may stand in the depth buffer, in
             // front of the own mark, the only one that shows then.
             struct Probed {
-                std::size_t tag{}, first{};
+                OverheadLabel* tag{};
+                std::size_t first{};
                 std::vector<OcclusionProbe> probes;
             };
             std::vector<Probed> probed;
             std::vector<std::array<int, 2>> pixels;
-            for (std::size_t i = 0; tags_on && i < tags.size(); ++i) {
-                const auto& tag = tags[i];
-                if (tag_rule.window || (!tag_shown(tag_rule, tag, labels.players()) && !mark_shown(tag_rule, tag))) continue;
+            const auto probe_tag = [&](OverheadLabel& tag) {
+                if (tag_rule.window || (!tag_shown(tag_rule, tag, labels.players()) && !mark_shown(tag_rule, tag))) return;
                 auto probes = occlusion_probes(tag.head, tag_view);
+                // One central sample per enemy. Desktop reads each pixel
+                // separately. Player tags keep their three-point fade.
+                if (tag.enemy && probes.size() > 1) probes.resize(1);
                 const std::size_t first = pixels.size();
                 for (const auto& probe : probes) pixels.push_back({int(probe.x), height - 1 - int(probe.y)});
-                probed.push_back({i, first, std::move(probes)});
+                probed.push_back({&tag, first, std::move(probes)});
+            };
+            if (tags_on)
+                for (auto& tag : tags) probe_tag(tag);
+            if (health_on) {
+                scene.enemies = enemy_labels(engine, tag_view);
+                for (auto& tag : scene.enemies) probe_tag(tag);
             }
-            const auto depths = tags_on ? renderer->read_depths(pixels, width, height) : std::vector<std::optional<float>>{};
+            const auto depths = !pixels.empty() ? renderer->read_depths(pixels, width, height) : std::vector<std::optional<float>>{};
             for (const auto& entry : probed) {
-                auto& tag = tags[entry.tag];
+                auto& tag = *entry.tag;
                 const bool hidden_now = occluded_in_picture(
                     entry.probes,
                     [&](float x, float y) -> std::optional<float> {
@@ -1090,6 +1117,11 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                         return std::nullopt;
                     },
                     tag_view.camera.projection);
+                if (tag.enemy) {
+                    const bool sampled = !entry.probes.empty() && depths[entry.first].has_value();
+                    tag.occlusion = sampled && !hidden_now ? 0.0f : 1.0f;
+                    continue;
+                }
                 tag.occlusion = labels.ease_occlusion(tag.key, hidden_now);
                 if (hidden_now) view.traced_occlusion.insert(tag.key);
             }
@@ -1232,14 +1264,19 @@ static float tag_scale(const HostView& view, const PresentedScene& scene) {
 }
 
 void draw_tags(HostView& view, const PresentedScene& scene) {
-    if (!scene.tags_shown) return;
+    if (!scene.tags_shown && scene.enemies.empty()) return;
     const auto draw = [&](const std::vector<OverheadLabel>& tags) {
         draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
                              view.settings.label_numbers, view.tag_font,
                              std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), &view.labels.stacking());
     };
     // (A mark takes over from the name tag of its member, the AFK mark too.)
-    if (scene.arrows_shown) draw(view.arrows.unmarked(scene.tags));
+    if (!scene.tags_shown) draw(scene.enemies);
+    else if (!scene.enemies.empty()) {
+        auto all = scene.arrows_shown ? view.arrows.unmarked(scene.tags) : scene.tags;
+        all.insert(all.end(), scene.enemies.begin(), scene.enemies.end());
+        draw(all);
+    } else if (scene.arrows_shown) draw(view.arrows.unmarked(scene.tags));
     else draw(scene.tags);
 }
 
@@ -1844,7 +1881,7 @@ void settings_display_section(HostView& view, bool network) {
                                  : "For one local player, including LAN and online. F3 switches views unless already assigned.");
         if (cfg.view != CameraView::original) {
             ImGui::TextWrapped(on_android ? "Look with the right stick."
-                                          : "Look with the right stick or move the mouse. Middle-click to center. F1 releases the pointer.");
+                                          : "Look with the right stick or mouse. Middle-click centers unless bound. F1 releases the pointer.");
             for (const auto& slider : kCameraSliders) {
                 if (on_android && slider.value == &CameraSettings::mouse) continue;
                 settings_slider(slider.label, cfg.*slider.value, slider.low, slider.high,
@@ -2072,6 +2109,7 @@ void settings_presence_section(HostView& view, const char* discord_status) {
     if (int size = settings.label_scale; settings_slider("Name tag size", size, 50, 200, "%d%%")) ops::set_label_scale(host_ops(view), size);
     if (bool on = settings.label_numbers; settings_toggle("HP / MP numbers on name tags", on)) ops::set_label_numbers(host_ops(view), on);
     settings_help("Display numbers during play, hidden in cutscenes, menus and loading screens.");
+    if (bool on = settings.enemy_health; settings_toggle("Enemy HP bars and numbers", on)) ops::set_enemy_health(host_ops(view), on);
     comfort_checkboxes(view, ComfortPage::name_tags);
     ImGui::SeparatorText("Activity");
 #ifndef SDL_PLATFORM_ANDROID
@@ -2165,8 +2203,9 @@ void settings_keyboard_section(HostView& view) {
 #endif
     auto& settings = view.settings;
     auto& capture = view.capture;
-    if (ImGui::CollapsingHeader("Keyboard (player 1)", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::TextDisabled("Click a key to change it, right-click to clear it.");
+    if (ImGui::CollapsingHeader("Keyboard and mouse (player 1)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::TextDisabled("Click a slot, then press a key or mouse button. Right-click a slot to clear it.");
+        ImGui::TextDisabled("Scroll the mouse wheel to browse your disk or technique panel.");
         ImGui::TextDisabled("As on the GameCube the main stick walks, the D-pad and the C-stick move the");
         ImGui::TextDisabled("quick panels' cursor (L / R), the main stick and the D-pad move menu cursors.");
         ImGui::PushTextWrapPos(0.0f);
@@ -2187,8 +2226,8 @@ void settings_keyboard_section(HostView& view) {
                 for (std::size_t k = 0; k < settings.keys[b].size(); ++k) {
                     ImGui::TableNextColumn();
                     const bool waiting = capture && !capture->gamepad && capture->button == b && capture->slot == k;
-                    const SDL_Scancode code = settings.keys[b][k];
-                    std::string label = waiting ? "press a key..." : code == SDL_SCANCODE_UNKNOWN ? "-" : SDL_GetScancodeName(code);
+                    const auto code = settings.keys[b][k];
+                    std::string label = waiting ? "key / mouse..." : code == KeyBinding{} ? "-" : binding_name(code);
                     label += "##" + std::to_string(b * 8 + k);
                     if (ImGui::Button(label.c_str(), ImVec2(-1, 0))) capture = KeyCapture{b, k};
                     if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {

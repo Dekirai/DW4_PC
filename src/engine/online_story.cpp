@@ -67,16 +67,37 @@ void put_u16(std::vector<std::uint8_t>& out, std::uint32_t v) {
 } // namespace
 
 std::span<const std::int32_t> phase_flags() { return tables::kPhase; }
-std::span<const std::int32_t> phase_copies(int difficulty) { return tables::kPhaseCopies.at(std::size_t(story_difficulty(difficulty))); }
+std::span<const std::int32_t> phase_copies(int difficulty) { return tables::kPhaseCopies.at(std::size_t(difficulty)); }
 std::span<const WorkingGroup> working_groups() { return tables::kWorking; }
 std::span<const std::int32_t> persistent_flags() { return tables::kPersistent; }
-std::int32_t key_copy(int difficulty) { return tables::kKeyCopies.at(std::size_t(story_difficulty(difficulty))); }
+std::int32_t key_copy(int difficulty) { return tables::kKeyCopies.at(std::size_t(difficulty)); }
 std::span<const std::int32_t> additive_counters() { return tables::kCounters; }
 bool is_phase_flag(std::int32_t flag) { return flag_in(sets().phase, flag); }
 bool is_persistent(std::int32_t flag) { return flag_in(sets().persistent, flag); }
 bool is_key(std::int32_t key) { return key >= 0 && key < tables::kKeys; }
 bool is_additive(std::int32_t counter) { return std::find(tables::kCounters.begin(), tables::kCounters.end(), counter) != tables::kCounters.end(); }
 bool is_copy(std::int32_t flag) { return flag_in(sets().copy, flag); }
+
+std::int32_t ultimate_script_flag(std::int32_t flag) {
+    // The title and save room scripts still take their Very Hard branch.
+    // Redirect only the storage slots, never the active story or the unlock
+    // check in the native character selector.
+    if (flag >= tables::kUltimateSources.front() && flag <= tables::kUltimateSources.back()) {
+        const auto& src = tables::kUltimateSources;
+        const auto it = std::lower_bound(src.begin(), src.end(), flag);
+        if (it != src.end() && *it == flag) return kUltimateClear + int(it - src.begin());
+    }
+    if (!is_copy(flag)) return flag;
+    constexpr int vh = 2;
+    for (std::size_t i = 0; i < tables::kPhase.size(); ++i)
+        if (flag == tables::kPhaseCopies[vh][i]) return tables::kPhaseCopies[kUltimate][i];
+    for (const auto& g : tables::kWorking) {
+        const auto offset = flag - g.copies[vh];
+        if (offset >= 0 && offset < g.count) return g.copies[kUltimate] + offset;
+    }
+    const auto key = flag - tables::kKeyCopies[vh];
+    return key >= 0 && key <= tables::kKeys ? tables::kKeyCopies[kUltimate] + key : flag;
+}
 
 int phase(const RoomStory& story) {
     for (int i = kPhases; i >= 1; --i)
@@ -109,7 +130,6 @@ void set_phase(RoomStory& story, int index) {
 } // namespace
 
 void derive_copies(RoomStory& story, int difficulty) {
-    difficulty = story_difficulty(difficulty);
     if (difficulty < 0 || difficulty >= kDifficulties) return;
     const auto d = std::size_t(difficulty);
     for (std::size_t i = 0; i < tables::kPhase.size(); ++i)
@@ -149,7 +169,6 @@ bool played_training(const RoomStory& story) {
 }
 
 void rebase(RoomStory& story, int difficulty) {
-    difficulty = story_difficulty(difficulty);
     if (difficulty < 0 || difficulty >= kDifficulties) return;
     // (Read before the rebase: the stored working set and every difficulty's copies.)
     const bool trained = played_training(story);

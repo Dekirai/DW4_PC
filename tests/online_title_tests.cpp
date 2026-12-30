@@ -391,7 +391,10 @@ CharacterRecord record_for(std::uint32_t unique, const char* name, bool cleared,
     // (flag 77, found by bisecting the 1,024 story flags against the dialog;
     // flag 711 alone does too).
     if (cleared) r.flags[77] = 1;
-    if (ultimate_flag) r.flags[std::size_t(ultimate_flag)] = 1;
+    if (ultimate_flag) {
+        r.flags[std::size_t(ultimate_flag)] = 1;
+        r.flags[88] = r.flags[78] = r.flags[547] = 1; // Very Hard phase 7, first boss and a key
+    }
     if (extra != Extra::none) {
         r.extra = dw4::save::ExtraForm{extra == Extra::active, 7, 111};
         r.extra->skill.fill(1);
@@ -529,6 +532,12 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
         out.unique = sys->players[0].unique;
         out.species = sys->players[0].stats.species;
         out.difficulty = sys->difficulty;
+        if (out.reached && ultimate_flag && (out.difficulty == 2 || out.difficulty == 3)) {
+            const bool vh = out.difficulty == 2;
+            check(engine.flag_on(88) && engine.flag_on(78) && engine.flag_on(547), "retain Very Hard storage");
+            check(engine.flag_on(86) == vh && engine.flag_on(67) == vh && (sys->flag_folder.contains(5) && sys->flag_folder.at(5)) == vh,
+                  "gameStart.lua restores only the selected difficulty's gates, phase and keys");
+        }
     }
     if (out.reached && box == 0 && idle == 0 && extra == Extra::none) save_and_return(engine, driver);
     engine.set_online(dw4::engine::OnlineRules{});

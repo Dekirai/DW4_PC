@@ -16,17 +16,24 @@ the level requirement.
 
 ## Story and records
 
-Ultimate continues the completed Very Hard story. Story scripts, save copies,
-quest doors and boss reward grades all use index 2. A boss can be fought
-again, and previously claimed first-clear rewards stay claimed. Players
-can switch back to Very Hard without losing story or permanent boosts.
+Ultimate starts with its own empty story just like Hard and Very Hard.
+Your character, permanent boosts, shared scenes and completed training carry
+over. Each difficulty keeps its areas, keys, boss progress and story ending.
+The standard story leaderboard has an Ultimate category for the owner's
+eligible clear. A guest can earn the Daemon achievement without submitting
+a time for somebody else's run.
 
-Gameplay, the online and LAN sessions, results, achievements, Discord status
-and Digimon Lexicon places identify Ultimate as difficulty 3. Scripts still
-see 2, so the clear goes to flag 408. The stored character record keeps
-the same layout. A running Ultimate snapshot needs a version that supports
-difficulty 3. A snapshot combining Ultimate with an active Randomizer is
-rejected.
+The engine and relay use difficulty 3. The retail scripts, encounter lists
+and reward grades still follow branch 2. The script bridge maps the storage
+of this branch to unused slots in the existing 1,024 flags. Flags 820–826
+store chapter progress, 827–862 store gates and related state, 863–874
+hold the key copies (slot 11 stays transient), and 875 records the ending.
+Flags 876–893 hold the difficulty-specific quest progress and rewards.
+Shared training and character unlocks retain their original semantics.
+The title selector always checks the actual Very Hard record (408 or 81).
+The census and its generated C++ data define the mappings. Run the story
+vectors on the game and server after any change. An active Randomizer
+cannot load an Ultimate snapshot.
 
 ## Encounters and drops
 

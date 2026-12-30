@@ -16,6 +16,19 @@
 #include <vector>
 
 namespace dw4::game {
+
+const char* binding_name(KeyBinding binding) {
+    switch (binding.mouse) {
+    case SDL_BUTTON_LEFT: return "Mouse Left";
+    case SDL_BUTTON_RIGHT: return "Mouse Right";
+    case SDL_BUTTON_MIDDLE: return "Mouse Middle";
+    case SDL_BUTTON_X1: return "Mouse X1";
+    case SDL_BUTTON_X2: return "Mouse X2";
+    }
+    const char* name = SDL_GetScancodeName(binding.key);
+    return name ? name : "";
+}
+
 namespace {
 
 enum class Channel { button, stick, c_stick };
@@ -26,16 +39,16 @@ struct KeyInfo {
     PadGroup group;
     Channel channel;
     std::uint32_t bit; // pad_button bit or pad_direction bit of the channel
-    std::array<SDL_Scancode, Settings::kKeysPerButton> keys;
+    std::array<KeyBinding, Settings::kKeysPerButton> keys;
 };
 
 // Default keyboard: WASD walk (main stick), the arrow keys are the D-pad and
 // the keypad's 8 / 2 / 4 / 6 the C-stick (both move the quick panels'
 // cursor), the right hand's I / J / K / L the face buttons.
 const std::array<KeyInfo, kPadKeyCount> kKeys{{
-    {"A", "a", PadGroup::buttons, Channel::button, pad_button::a, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_K}},
-    {"B", "b", PadGroup::buttons, Channel::button, pad_button::b, {SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_L}},
-    {"X", "x", PadGroup::buttons, Channel::button, pad_button::x, {SDL_SCANCODE_J}},
+    {"A", "a", PadGroup::buttons, Channel::button, pad_button::a, {SDL_SCANCODE_RETURN, SDL_SCANCODE_K, KeyBinding::button(SDL_BUTTON_LEFT)}},
+    {"B", "b", PadGroup::buttons, Channel::button, pad_button::b, {SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_L, KeyBinding::button(SDL_BUTTON_RIGHT)}},
+    {"X", "x", PadGroup::buttons, Channel::button, pad_button::x, {SDL_SCANCODE_J, SDL_SCANCODE_SPACE}},
     {"Y", "y", PadGroup::buttons, Channel::button, pad_button::y, {SDL_SCANCODE_I}},
     {"Start", "start", PadGroup::buttons, Channel::button, pad_button::start, {SDL_SCANCODE_ESCAPE, SDL_SCANCODE_TAB}},
     {"L", "l", PadGroup::buttons, Channel::button, pad_button::l, {SDL_SCANCODE_Q}},
@@ -73,6 +86,14 @@ std::string key_text(SDL_Scancode code) {
 SDL_Scancode key_code(const std::string& text) {
     if (text.empty()) return SDL_SCANCODE_UNKNOWN;
     return SDL_GetScancodeFromName(text.c_str());
+}
+
+KeyBinding parse_binding(const std::string& text) {
+    for (std::uint8_t id = SDL_BUTTON_LEFT; id <= SDL_BUTTON_X2; ++id) {
+        const auto button = KeyBinding::button(id);
+        if (SDL_strcasecmp(text.c_str(), binding_name(button)) == 0) return button;
+    }
+    return key_code(text);
 }
 
 // The controls that do nothing while the Digimon stands or walks (they only
@@ -176,7 +197,7 @@ PadGroup pad_key_group(PadKey key) { return kKeys[std::size_t(key)].group; }
 
 const char* chat_key_clash(const Settings& settings) {
     for (std::size_t i = 0; i < kPadKeyCount; ++i)
-        for (const SDL_Scancode key : settings.keys[i])
+        for (const auto key : settings.keys[i])
             if (key != SDL_SCANCODE_UNKNOWN && key == settings.chat_key) return kKeys[i].name;
     return nullptr;
 }
@@ -350,18 +371,33 @@ Settings Settings::parse(IniFile document) {
     std::array<bool, kPadKeyCount> keys_from_file{};
     for (std::size_t i = 0; i < kPadKeyCount; ++i)
         if (const auto value = ini.get("keyboard", kKeys[i].ini)) {
-            settings.keys[i] = parse_list<SDL_Scancode>(*value, key_code);
+            settings.keys[i] = parse_list<KeyBinding>(*value, parse_binding);
             keys_from_file[i] = true;
         }
+    // Earlier versions wrote all bindings, including the defaults. Migrate
+    // only unchanged rows, once. A custom Space elsewhere takes precedence
+    // in drop_defaults_in_use, as does a deliberately cleared slot on reload.
+    if (!ini.get_int("keyboard", "mouse_bindings", 0)) {
+        const auto migrate = [&](PadKey control, std::array<KeyBinding, kKeysPerButton> previous) {
+            const auto i = std::size_t(control);
+            if (keys_from_file[i] && settings.keys[i] == previous) {
+                settings.keys[i] = kKeys[i].keys;
+                keys_from_file[i] = false;
+            }
+        };
+        migrate(PadKey::a, {SDL_SCANCODE_RETURN, SDL_SCANCODE_SPACE, SDL_SCANCODE_K});
+        migrate(PadKey::b, {SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_L});
+        migrate(PadKey::x, {SDL_SCANCODE_J});
+    }
     for (int d = 0; d < 4; ++d) {
         const auto value = ini.get("keyboard", kLegacyDirections[d]);
         const auto stick = std::size_t(kLegacyStick[d]);
         if (!value || keys_from_file[stick]) continue;
-        const auto old = parse_list<SDL_Scancode>(*value, key_code);
-        std::array<SDL_Scancode, kKeysPerButton> walk{};
+        const auto old = parse_list<KeyBinding>(*value, key_code);
+        std::array<KeyBinding, kKeysPerButton> walk{};
         std::size_t count = 0;
         for (const auto code : old)
-            if (code != SDL_SCANCODE_UNKNOWN && !arrow_key(code)) walk[count++] = code;
+            if (code != SDL_SCANCODE_UNKNOWN && !arrow_key(code.key)) walk[count++] = code;
         settings.keys[stick] = count ? walk : old;
         keys_from_file[stick] = true;
     }
@@ -490,6 +526,7 @@ Settings Settings::parse(IniFile document) {
     }
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
+    settings.enemy_health = ini.get_bool("hud", "enemy_health", settings.enemy_health);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
     settings.weapon_preview = weapon_look_name(parse_weapon_look(ini.get_or("hud", "weapon_preview", settings.weapon_preview)));
     for (const auto& s : kComfortSwitches) settings.comfort.*s.on = ini.get_bool(s.section, s.key, settings.comfort.*s.on);
@@ -605,11 +642,12 @@ void Settings::store() {
         ini_.remove("keyboard", legacy);
         ini_.remove("gamepad", legacy);
     }
+    ini_.set_int("keyboard", "mouse_bindings", 1);
     for (std::size_t i = 0; i < kPadKeyCount; ++i) {
         std::string value;
         for (const auto code : keys[i]) {
-            const auto name = key_text(code);
-            if (name.empty()) continue;
+            const char* name = binding_name(code);
+            if (!*name) continue;
             if (!value.empty()) value += ", ";
             value += name;
         }
@@ -672,6 +710,7 @@ void Settings::store() {
     ini_.set_bool("hud", "other_looks", other_looks);
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
+    ini_.set_bool("hud", "enemy_health", enemy_health);
     ini_.set("hud", "next_level", next_level);
     ini_.set("hud", "weapon_preview", weapon_preview);
     for (const auto& s : kComfortSwitches) ini_.set_bool(s.section, s.key, comfort.*s.on);

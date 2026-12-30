@@ -8,6 +8,7 @@
 
 #include "dw4/pad.hpp"
 
+#include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 
 #include <array>
@@ -30,7 +31,31 @@ inline constexpr float kStickDeadzone = 0.2f;
 
 // The keyboard through the [keyboard] bindings; `keys` is SDL's keyboard
 // state (SDL_SCANCODE_COUNT entries).
-HostPadInput keyboard_input(const Settings& settings, const bool* keys);
+HostPadInput keyboard_input(const Settings& settings, const bool* keys, SDL_MouseButtonFlags buttons = 0);
+KeyBinding mouse_button(const SDL_MouseButtonEvent& event, SDL_WindowID window);
+void bind_key(Settings& settings, std::size_t control, std::size_t slot, KeyBinding binding);
+bool mouse_bound(const Settings& settings, std::uint8_t id);
+
+// Only physical mouse presses starting in the game window reach this pad.
+// A quick press survives display refreshes until the next local input tick.
+// The wheel sends normal C-stick taps, never writes the panel cursor itself.
+class MousePad {
+  public:
+    void button(KeyBinding binding, bool down);
+    SDL_MouseButtonFlags buttons() const { return held_ | pressed_; }
+    void panel(int slot, int kind);
+    bool browsing() const { return kind_ >= 0; }
+    bool scroll(const SDL_MouseWheelEvent& event, SDL_WindowID window);
+    void sample(PadSample& pad, bool advance);
+
+  private:
+    SDL_MouseButtonFlags held_{}, pressed_{};
+    std::uint32_t previous_{};
+    int slot_ = -1, kind_ = -1;
+    float turns_{};
+    bool release_{};
+};
+
 // A controller through the [gamepad] bindings: its left stick is the main
 // stick and its right stick the C-stick; its D-pad is the D-pad only (unless
 // bound to stick directions).

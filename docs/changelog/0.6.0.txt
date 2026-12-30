@@ -15,14 +15,23 @@ The game's own version is 0.59.0, with online protocol 65 and LAN version 55.
 
 ## Ultimate
 * Cleared Very Hard? Pick Very Hard again at Game Start to find Ultimate. You can also join a friend's
-  Ultimate game online from level 85. Your Very Hard story carries over.
+  Ultimate game online from level 85. Ultimate starts a new story with its own keys and area progress.
+  Your Very Hard progress stays intact. Ultimate has its own story leaderboard.
 * Strength, Defense, Wisdom, Spirit and Speed can reach 99,999 in Ultimate. Bonuses you already earned
   count too. Higher stats give smaller gains in combat. Other difficulties keep the 9,999 limit.
 * Randomizer characters stay on the original three difficulties and sit out timed challenges.
 
+## Combat and shops
+* A red bar shows each enemy's current and maximum HP. Turn it off under Options > Players > Enemy HP.
+* Choose Sell > Buyback + X-Data at a merchant. Buy back gear for the Bits you received until you leave.
+* Salvage unwanted colored weapons, cores and boards for 1 to 5 X-Data. Favorites and equipped gear
+  stay protected. Salvaging is permanent.
+
 ## Camera and characters
 * Press F3 to switch between the original camera and a view behind your Digimon. Look around with the
   right stick or move the mouse freely. Middle-click to face forward. Adjust the view in F1 > Display.
+* Bind mouse buttons in F1 > Controls. Left click attacks, right click blocks and Space jumps.
+  Scroll through the Disk and Tech menus with the mouse wheel.
 * Character shadows have softer edges and follow your movements.
 * Kuzuhamon MM has new gestures, holds weapons more naturally and keeps her pose through jumps and
   charged attacks. Impact takes the place of Raise. Her weapon specialty is Stab.

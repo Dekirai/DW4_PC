@@ -3703,7 +3703,7 @@ bool GameSystem::script_call(Engine& engine, const std::string& method, std::spa
         out = {Lua4Value::number(n)};
         return true;
     }
-    if (method == "SYSgetDifficulty") { out = {Lua4Value::number(story_difficulty(difficulty))}; return true; }
+    if (method == "SYSgetDifficulty") { out = {Lua4Value::number(content_difficulty(difficulty))}; return true; }
     if (method == "PLAYERgetPos") {
         // 802EB4C4 -> 802EE1F0: PLAYERPOINT GETGENERATEPOS through the
         // messenger (80305F58, strings 80424D0C/80424D18), int 0 of the reply

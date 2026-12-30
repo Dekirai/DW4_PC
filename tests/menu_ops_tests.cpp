@@ -5,6 +5,7 @@
 // assignment the PC's F1 menu did before; the choice and stepper arithmetic
 // with a value settings.ini holds that no list has; the gestures' settings and
 // what their buttons show (src/game/gesture_ui).
+#include "dw4/engine/game_options.hpp"
 #include "../src/game/gesture_table.hpp"
 #include "../src/game/gesture_ui.hpp"
 #include "../src/game/menu_choices.hpp"
@@ -144,6 +145,7 @@ void ops_match_direct_assignment() {
     same("own label", [](ops::Target t) { ops::set_own_label(t, false); }, [](Settings& s) { s.own_label = false; });
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });
+    same("enemy health", [](ops::Target t) { ops::set_enemy_health(t, false); }, [](Settings& s) { s.enemy_health = false; });
     same("next level", [](ops::Target t) { ops::set_next_level(t, NextLevelMode::everywhere); }, [](Settings& s) { s.next_level = "everywhere"; });
     same("weapon preview", [](ops::Target t) { ops::set_weapon_preview(t, WeaponLook::held); }, [](Settings& s) { s.weapon_preview = "held"; });
     same("achievements", [](ops::Target t) { ops::set_achievements(t, false); }, [](Settings& s) { s.achievements = false; });
@@ -269,6 +271,13 @@ void own_label_setting() {
 }
 
 void tables() {
+    for (bool online : {false, true}) {
+        int rows = 0;
+        for (const auto& page : dw4::engine::game_options::pages(online))
+            for (const auto& row : page.rows)
+                if (row.key == dw4::engine::game_options::Key::enemy_health && std::string_view(page.title) == "Players") ++rows;
+        check(rows == 1, "Enemy HP is available once on the Players page online and offline");
+    }
     check(std::string(menu::kPresetNames[2]) == "Custom" && std::string(menu::kLoadingNames[1]) == "Fast", "preset and loading labels");
     check(std::size(menu::kMsaaValues) == std::size(menu::kMsaaNames), "MSAA values and names");
     check(std::size(menu::kNextLevelNames) == 3 && std::string(menu::kNextLevelNames[int(NextLevelMode::everywhere)]) == "Everywhere",

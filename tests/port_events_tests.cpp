@@ -5,6 +5,7 @@
 // changes neither the fingerprint nor any engine state the simulation reads.
 // The host's full-folder notice (folder_notice.hpp).
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/online_story.hpp"
 #include "dw4/engine/loot_box.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/lua4.hpp"
@@ -206,10 +207,11 @@ void quest_goals() {
     }
     for (const int q : {7, 8}) {
         start(q == 7 ? "dngq7b2e" : "dngq8b3v", 3);
-        set(444 + q, 0);
-        set(444 + q, 1);
-        check(done() == Done{{q, 3}}, "Ultimate quest uses the Very Hard flag and reports Ultimate");
-        set(444 + q, 0);
+        const auto flag = story::ultimate_script_flag(444 + q);
+        engine.flags()[444 + q] = 1;
+        set(flag, 1);
+        check(done() == Done{{q, 3}} && engine.flag_on(444 + q), "Ultimate quest after the same quest on Very Hard");
+        set(flag, 0);
     }
     // Quest 2: the flag is on from the opening scene.
     start("dngq2b1e", 2);

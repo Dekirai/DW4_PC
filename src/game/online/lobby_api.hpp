@@ -54,7 +54,7 @@ struct AccountInfo {
 struct CharacterInfo {
     bool exists = false;       // false: 404, a new game starts from zero
     std::string name, digimon; // digimon: the form's name as a player reads it
-    int level = 0, clears = 0; // clears: bit 0 Normal, 1 Hard, 2 Very Hard (flags 406-408)
+    int level = 0, clears = 0; // clears: bit 0 Normal, 1 Hard, 2 Very Hard (flags 406-408), 3 Ultimate (875)
     std::int64_t play_seconds = 0;
     std::uint32_t revision = 0;
     bool randomizer = false;

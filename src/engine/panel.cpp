@@ -379,6 +379,13 @@ void PanelManager::display(Engine& engine, PanelRam& ram, List& list) {
     }
 }
 
+int PanelManager::quick_panel_kind(int slot) const {
+    for (const auto& ram : rams_)
+        if (ram->index == slot && ram->running && ram->state == 1 && (ram->kind == 0 || ram->kind == 1) &&
+            !ram->buff_queue && !ram->lists[std::size_t(ram->kind)].fire_request) return ram->kind;
+    return -1;
+}
+
 // 80349474 / 80349B0C: use the selected technique or disk. Returns the
 // cooldown: > 0 used, 0 refused (CURSOR_NG), < 0 used and the panel closes.
 std::optional<int> PanelManager::disk_under_cursor(int slot) const {

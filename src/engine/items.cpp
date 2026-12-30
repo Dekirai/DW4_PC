@@ -8,6 +8,12 @@
 
 namespace dw4::engine {
 namespace {
+// The +values of device_color's five colours, blue to pink.
+struct ColorBand {
+    int low, high;
+};
+constexpr std::array<ColorBand, 5> kColorBands{{{1, 30}, {31, 100}, {101, 500}, {501, 999}, {1000, 1000}}};
+
 // 803B0B9C: equipment rank from player 1's level (1 in 620 draws is rank 5 at
 // low levels; higher levels shift every draw down).
 int roll_rank(int level) {
@@ -51,18 +57,20 @@ Packet text_packet(int slot, std::string argument = {}) {
 }
 } // namespace
 
-Vec3f device_color(const ItemDevice& device) {
-    const Vec3f grey{0.9f, 0.9f, 0.9f};
-    if (device.type >= 3) return grey;
+int device_grade(const ItemDevice& device) {
+    if (device.type < 0 || device.type >= 3) return 0;
     if ((device.type == 0 && device.record == 276) || (device.type == 1 && device.record == 31) ||
         (device.type == 2 && device.record == 44))
-        return grey;
-    if (device.value >= 1000) return {1.0f, 0.0f, 0.9f};
-    if (device.value >= 501) return {1.0f, 0.6f, 0.1f};
-    if (device.value >= 101) return {0.9f, 0.8f, 0.1f};
-    if (device.value >= 31) return {0.4f, 1.0f, 0.6f};
-    if (device.value >= 1) return {0.1f, 0.9f, 1.0f};
-    return grey;
+        return 0;
+    for (int i = int(kColorBands.size()); i > 0; --i)
+        if (device.value >= kColorBands[std::size_t(i - 1)].low) return i;
+    return 0;
+}
+
+Vec3f device_color(const ItemDevice& device) {
+    static const Vec3f colors[] = {{0.9f, 0.9f, 0.9f}, {0.1f, 0.9f, 1.0f}, {0.4f, 1.0f, 0.6f},
+                                   {0.9f, 0.8f, 0.1f}, {1.0f, 0.6f, 0.1f}, {1.0f, 0.0f, 0.9f}};
+    return colors[device_grade(device)];
 }
 
 const char* device_table(const ItemDevice& device) {
@@ -151,12 +159,6 @@ ItemDevice roll_item_device(int table, int record, int level) {
 }
 
 namespace {
-// The +values of device_color's five colours, blue to purple.
-struct ColorBand {
-    int low, high;
-};
-constexpr std::array<ColorBand, 5> kColorBands{{{1, 30}, {31, 100}, {101, 500}, {501, 999}, {1000, 1000}}};
-
 // The level player 1 plays at (the level sync), not his own.
 int event_level(const Engine& engine) {
     const auto* sys = engine.get<GameSystem>();

@@ -405,7 +405,7 @@ void GeneraterManager::drop(Engine& engine, GeneRam& ram, const Vec3f& position,
     const auto* sys = engine.get<GameSystem>();
     const int difficulty = sys ? sys->difficulty : 0;
     if (lists.empty()) return;
-    const auto& data = lists[std::size_t(std::clamp(story_difficulty(difficulty), 0, int(lists.size()) - 1))];
+    const auto& data = lists[std::size_t(std::clamp(content_difficulty(difficulty), 0, int(lists.size()) - 1))];
     if (!data) return;
     const auto bonus = engine.online().enabled ? engine.online().bonus : BonusRates{};
     if (const auto one = roll_drop(data.list(3), bonus.drop)) {
@@ -544,7 +544,7 @@ void GeneraterManager::boss_reward(Engine& engine, GeneRam& ram, const Vec3f& po
     if (row->trigger == BossTrigger::beside_player)
         if (const int slot = nearest_living(*models, *sys, position); slot >= 0)
             if (const auto spot = engine.place_next_to(-1, slot, true)) at = {(*spot)(3, 0), (*spot)(3, 1), (*spot)(3, 2)};
-    const int grade = row->grade[std::size_t(story_difficulty(sys->difficulty))];
+    const int grade = row->grade[std::size_t(content_difficulty(sys->difficulty))];
     constexpr int table_id = 3; // weapon
     const std::string model = "g_000weapon";
     for (const auto& player : sys->players) {

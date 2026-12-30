@@ -447,6 +447,21 @@ void engine_capture() {
     labels.capture(engine, 0);
     check(labels.current().empty() && labels.players() == 1, "player 1 joined, no model");
     check(OverheadLabels::hidden(engine), "no stage: hidden");
+    check(enemy_labels(engine, {}).empty(), "no names or health bars without game data");
+    auto enemy = label(1ULL << 63, {0, 20, 0});
+    enemy.enemy = true;
+    enemy.hp = 35401;
+    enemy.max_hp = 53240;
+    LabelRule quiet{LabelMode::off};
+    check(tag_shown(quiet, enemy, 1) && !tag_shown(quiet, label(0, {}), 1), "health is independent of player names");
+    quiet.window = true;
+    check(!tag_shown(quiet, enemy, 4), "no health in menus");
+    quiet.window = false;
+    enemy.occlusion = 1.0f;
+    check(!tag_shown(quiet, enemy, 4), "no health behind a wall");
+    enemy.occlusion = 0.0f;
+    enemy.hp = 0;
+    check(!tag_shown(quiet, enemy, 1), "no health after defeat");
 }
 
 // Release 0.2.6 (owner decision 19.12): online every other member's tag
@@ -646,6 +661,30 @@ void layout() {
     check(!layout_overhead_labels(tags, view, {LabelMode::off}, 3, size)[0].shown, "off shows none");
     tags[2].hp = 0;
     check(!layout_overhead_labels(tags, view, {LabelMode::all, true, true}, 3, size)[2].shown, "the defeated own player shows none");
+
+    // A lower enemy would usually keep its position and push the player up.
+    // The two centred boxes are clear, but the player's numbers reach into
+    // the enemy's slot on the right.
+    tags = {label(17, {10, -1, 0}), label(0, {})};
+    tags[0].enemy = true;
+    auto digits = [](const OverheadLabel&) { return std::make_pair(110.0f, 7.0f); };
+    LabelStacking previous;
+    previous.order = {17, 0};
+    const auto plain = layout_overhead_labels(tags, view, all, 1, size);
+    boxes = layout_overhead_labels(tags, view, all, 1, size, {}, &previous, digits);
+    check(plain[0].x > plain[1].x + plain[1].width && near(plain[0].y + plain[0].height, plain[0].anchor_y),
+          "the enemy would fit beside bars without numbers");
+    check(boxes[0].shown && boxes[0].y + boxes[0].height < boxes[1].y && near(boxes[1].x, plain[1].x) &&
+          near(boxes[1].y, plain[1].y) && near(boxes[1].width, plain[1].width),
+          "enemy clears the number column without shifting or widening the player");
+    for (int i = 1; i < 17; ++i) {
+        tags.push_back(label(i, {0, -0.5f, 0}));
+        tags.back().enemy = true;
+    }
+    boxes = layout_overhead_labels(tags, view, all, 1, size, {}, &previous, digits);
+    check(boxes[1].shown && near(boxes[1].y, plain[1].y) && previous.order.front() == 0,
+          "a crowd never pushes a player or their name above the screen");
+    for (const auto& box : boxes) check(!box.shown || box.y >= 0.0f, "no clipped enemy numbers at the top");
 }
 
 // Another player at the own Digimon, seen by a camera that looks down as the

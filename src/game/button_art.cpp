@@ -721,6 +721,11 @@ std::string key_cap_label(const std::string& key_name) {
     if (name == "Escape") return "ESC";
     if (name == "Backspace") return "BKSP";
     if (name == "Space") return "SPACE";
+    if (name == "Mouse Left") return "LMB";
+    if (name == "Mouse Right") return "RMB";
+    if (name == "Mouse Middle") return "MMB";
+    if (name == "Mouse X1") return "M4";
+    if (name == "Mouse X2") return "M5";
     if (name == "Delete") return "DEL";
     if (name == "Insert") return "INS";
     if (name == "PageUp") return "PGUP";
@@ -790,7 +795,7 @@ std::uint64_t PromptAtlasCache::signature(const Settings& settings) {
     for (const auto& inputs : settings.pad)
         for (const auto& input : inputs) mix((std::uint64_t(input.kind) << 32) | std::uint32_t(input.code));
     for (const auto& keys : settings.keys)
-        for (const auto code : keys) mix(std::uint64_t(code));
+        for (const auto code : keys) mix((std::uint64_t(code.mouse) << 32) | std::uint32_t(code.key));
     mix(std::uint64_t(settings.nintendo_layout));
     mix(std::uint64_t(settings.gamecube_layout));
     mix(std::uint64_t(settings.menu_buttons));

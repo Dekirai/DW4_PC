@@ -2217,6 +2217,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     bool free_camera = false;
     dw4::game::FollowCamera follow;
     dw4::game::camera_detail::LookPointer look_pointer;
+    dw4::game::MousePad game_mouse;
     dw4::engine::Vec3f free_eye{0, 60, 200};
     float free_yaw = 3.14159265f, free_pitch = -0.2f;
 
@@ -4425,13 +4426,55 @@ int run(const Options& options, dw4::game::Settings& settings) {
             engine_home.before_events();
             dw4::PadStick mouse_motion{};
             bool pad_event = false, recenter = false;
+            const auto mouse_available = [&](const SDL_Event* input = nullptr) {
+                if (free_camera || title_online.active || title_driver.covering() || field_typing || chat_overlay.typing() ||
+                    gesture_wheel.open() || net.in_lobby() || !dw4::game::game_mouse_free(view, input)) return false;
+                if (!online) return true;
+                using Mode = dw4::game::online::Mode;
+                const auto& session = online->session();
+                return (session.mode() == Mode::solo || session.mode() == Mode::sealed) && !online->leave_prompt &&
+                       !session.prompt() && !session.holding_press() && !session.boss_choice() && !session.follow_prompt();
+            };
+            const auto mouse_panel = [&] {
+                const int slot = online || net.active() ? own_slot() : 0;
+                const auto* panels = engine.get<dw4::engine::PanelManager>();
+                const int kind = panels && !engine.held() ? panels->quick_panel_kind(slot) : -1;
+                if (kind >= 0) {
+                    const auto player = dw4::game::gesture_standing(engine, slot);
+                    if (player.present && player.alive && player.control && player.panel && !dw4::game::game_window_open(engine, slot)) {
+                        game_mouse.panel(slot, kind);
+                        return;
+                    }
+                }
+                game_mouse.panel(-1, -1);
+            };
             while (SDL_PollEvent(&event)) {
                 if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
                     continue;
                 // A binding being edited, ImGui, quit, the window size,
                 // controllers, the View button, F1 and F11 (host_view.hpp).
+                // A results panel may close inside host_event. Its click is
+                // still the panel's, even if the pointer now looks free.
+                const bool mouse_event = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_WHEEL;
+                const bool take_mouse = mouse_event && mouse_available(&event);
+                if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WILL_ENTER_BACKGROUND) game_mouse = {};
+                if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && view.window)
+                    game_mouse.button(dw4::game::mouse_button(event.button, SDL_GetWindowID(view.window)), false);
                 if (dw4::game::host_event(view, event)) continue;
+                if (take_mouse) {
+                    const auto window = SDL_GetWindowID(view.window);
+                    if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+                        mouse_panel();
+                        if (game_mouse.scroll(event.wheel, window)) view.pads.key_input();
+                    } else {
+                        const auto button = dw4::game::mouse_button(event.button, window);
+                        if (dw4::game::mouse_bound(settings, button.mouse)) {
+                            game_mouse.button(button, true);
+                            view.pads.key_input();
+                        } else if (button.mouse == SDL_BUTTON_MIDDLE) recenter = true;
+                    }
+                }
                 if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F5) save_state(0);
                 if (event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat && event.key.key == SDLK_F9) load_state(0);
                 if (!free_camera && !title_online.active && !title_driver.covering() && !show_menu && !field_typing &&
@@ -4460,8 +4503,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                             mouse_motion.y += event.motion.yrel;
                         }
                     }
-                    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN && event.button.button == SDL_BUTTON_MIDDLE && view.window &&
-                        event.button.windowID == SDL_GetWindowID(view.window)) recenter = true;
                 }
                 if (event.type == SDL_EVENT_KEY_DOWN && event.key.key == SDLK_F2) {
                     free_camera = !free_camera;
@@ -4542,6 +4583,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // D-pad keys and buttons only set D-pad bits, C-stick keys and a
             // right stick move the C-stick.
             std::array<dw4::HostPadInput, 4> live{};
+            if (!mouse_available()) game_mouse = {};
             if (free_camera) {
                 const bool* keys = SDL_GetKeyboardState(nullptr);
                 const dw4::engine::Vec3f forward{std::sin(free_yaw) * std::cos(free_pitch), std::sin(free_pitch), std::cos(free_yaw) * std::cos(free_pitch)};
@@ -4559,7 +4601,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // the chat's line or a field of the second screen's panels:
                 // the own pads stay neutral, through the normal sealed path,
                 // as with the F1 menu open; chat design 4, plan 1.6.)
-                live = dw4::game::read_live_input(view);
+                live = dw4::game::read_live_input(view, game_mouse.buttons());
                 if (console_after_close > 0) {
                     --console_after_close;
                     char text[64];
@@ -4635,6 +4677,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 gesture_wheel.update(wheel_input); // (every pass: it closes when nobody may have it open)
                 gesture_wheel.filter(live);
+                if (gesture_wheel.open()) game_mouse = {};
                 // The gesture wheel owns its own capture. Leave the pointer free
                 // for interactive panels drawn over the game on the main screen.
                 const bool panels = settings.screen2_overlay &&
@@ -5166,6 +5209,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         follow.suspend();
                     else
                         follow.sample(engine, settings.camera, own_slot(), one_pad, local[0], advance);
+                }
+                // Sample after the follow camera so that the wheel cannot
+                // turn the view. This is the machine's own pad before send,
+                // never a remote pad, a rollback replay or a panel mutation.
+                if (!driven && pad_replay.empty()) {
+                    if (game_mouse.browsing()) mouse_panel();
+                    game_mouse.sample(local[0], advance);
                 }
                 // Track arrival and the current question even in Ask mode.
                 // Enabling Go must not confirm a question already on screen.
@@ -5881,6 +5931,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     follow.reset();
                     fed_press.clear();
                     exit_answer.clear();
+                    game_mouse = {};
                     combat_pads = {};
                     gesture_wheel.close(); // (the gestures went with the engine: hooks.fresh_engine)
                     labels.reset();

@@ -4,6 +4,7 @@
 #include "dw4/engine/port_events.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/online_story.hpp"
 #include "dw4/engine/managers.hpp"
 
 #include <algorithm>
@@ -113,8 +114,9 @@ void port_flag_changed(Engine& engine, std::int32_t flag, int before, int after)
         engine.port_event({PortEvent::Kind::quest_done, -1, flag - 383, difficulty(engine), {}});
     if (flag >= 447 && flag <= 452) {
         const int quest = (flag - 447) % 2 == 0 ? 7 : 8;
-        const int mode = flag >= 451 && difficulty(engine) == 3 ? 3 : (flag - 447) / 2;
-        engine.port_event({PortEvent::Kind::quest_done, -1, quest, mode, {}});
+        engine.port_event({PortEvent::Kind::quest_done, -1, quest, (flag - 447) / 2, {}});
+    } else if (flag == story::ultimate_script_flag(451) || flag == story::ultimate_script_flag(452)) {
+        engine.port_event({PortEvent::Kind::quest_done, -1, flag == story::ultimate_script_flag(451) ? 7 : 8, 3, {}});
     }
 }
 

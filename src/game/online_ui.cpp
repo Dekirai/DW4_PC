@@ -145,7 +145,7 @@ std::string play_time(std::int64_t seconds) {
 
 std::string clears_text(int clears) {
     std::string text;
-    for (int i = 0; i < 3; ++i)
+    for (int i = 0; i < int(std::size(kDifficulties)); ++i)
         if (clears & (1 << i)) text += std::string(text.empty() ? "" : ", ") + kDifficulties[i];
     return text.empty() ? "none yet" : text;
 }

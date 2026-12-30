@@ -4720,6 +4720,8 @@ id	english_hash	translation	flags
 	4dabcb27be4a9135	Zahlen bei den Namen einblenden.
 	031cc3ae280510de	Pfeile
 	3522fc97dbdb02cb	Spieler außerhalb des Bildes anzeigen.
+	60c41252bf518a9d	Gegner-HP
+	8c159a9528f6cdb9	HP-Balken und Werte der Gegner zeigen.
 	4bad6cff07d21781	Minikarte
 	e09e0b9f7ff37071	Globale Karte
 	9516d5e6663048d6	Aus zeigt die Karte im Dungeon.
@@ -4833,3 +4835,25 @@ id	english_hash	translation	flags
 	b4f42e05208fbf69	K. o.  #
 	151813a7d163cc1d	# Spieler
 	aeba53cdb9e569f4	# Spieler
+	6d18ff3e285a6cad	Rückkauf + X-Daten
+	84bd9c9a0dbfa09e	Rückkauf (#)
+	3b3d9186b800a052	Rückkauf
+	153d24e7c9c49060	In X-Daten umwandeln
+	4ec42c4b6a5a581d	Nur bei diesem Besuch
+	9e132af3f64200db	Rückkauf nur bis zum Verlassen.
+	ca1f17426350ec6a	Umwandlung ist endgültig.
+	1d817a47ed35c794	Item endgültig zerstören?
+	a7b1f0fa89602d32	Dieses Item zurückkaufen?
+	a74781ac0ef7b692	# Bits bezahlen
+	f84af967990a5236	# X-Daten erhalten
+	19766ed6ccb2f4a3	Abbrechen
+	983700925f97e682	Geräteordner voll.
+	53ba22c300fceeeb	Zu wenig Bits.
+	0a9b82aa04fefa52	Für # Bits zurückkaufen.
+	a089bcf39dee078c	Nur farbige Ausrüstung.
+	4d9360d338b6b166	Favorit oder angelegt.
+	0d7d5792077e3d78	Zu wenig Platz für X-Daten.
+	039dc0d1b2b4b14e	Dieses Item ist geschützt.
+	c716cbacdc666c6a	X-Daten: #  +#
+	ae5e563b41489eb3	Bit-Limit erreicht.{BR}Nur # Bits passen noch.
+	71e12e4e716d9c2f	Rückkaufliste voll.{BR}Etwas zurückkaufen oder gehen.

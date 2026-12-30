@@ -25,6 +25,29 @@ struct Sale {
 Sale quote(Engine& engine, int player, int index);
 bool sell(Engine& engine, int player, int index);
 
+// One merchant window owns the receipts, including across trips back to Buy.
+// Only the pending item and its actual proceeds are reversible, never a copy
+// of the player's entire folder or wallet.
+enum class Service { sell, buyback, salvage };
+class Merchant {
+public:
+    int count() const { return int(receipts_.size()); }
+    bool full() const { return receipts_.size() >= GameSystem::kFolderDevices; }
+    const ItemDevice* item(int at) const {
+        return at >= 0 && at < count() ? &receipts_[std::size_t(at)].device : nullptr;
+    }
+    Sale offer(Engine& engine, int player, Service service, int at) const;
+    bool confirm(Engine& engine, int player, Service service, int at, std::uint32_t shown, int amount);
+    void finish(Engine& engine, int player);
+
+private:
+    struct Receipt {
+        ItemDevice device;
+        int paid;
+    };
+    std::vector<Receipt> receipts_;
+};
+
 // Folder and bank have different capacities but share the game's sort order.
 void sort_folder(GameSystem::PlayerSlot& player, bool favorites_first);
 void sort_bank(GameSystem::PlayerSlot& player);

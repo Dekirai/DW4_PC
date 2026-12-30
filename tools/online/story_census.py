@@ -86,8 +86,28 @@ WORKING_GROUPS = [
     (82, 1, 807, 808, 809),
     (334, 1, 810, 811, 812),
 ]
+# The port reserves 820..893 in the existing save for Ultimate. Retail Lua
+# selects the Very Hard branch. The engine redirects only its storage slots.
+ULTIMATE_START = 820
+ULTIMATE_KEYS = 863
+ULTIMATE_CLEAR = 875
+# Last boss, quest turn-ins, goal flags, accepted quests and one-time rewards.
+ULTIMATE_SOURCES = [408, *range(440, 447), 451, 452, 473, 474, 479, 512, 513, 556, 561, 570, 588]
+
+def with_ultimate(groups):
+    next_flag = ULTIMATE_START + len(PHASE)
+    for first, count, *bases in groups:
+        if first in PHASE:
+            base = ULTIMATE_START + PHASE.index(first)
+        else:
+            base = next_flag
+            next_flag += count
+        yield first, count, *bases, base
+    assert next_flag == ULTIMATE_KEYS
+
+WORKING_GROUPS = list(with_ultimate(WORKING_GROUPS))
 KEY_COUNT = 11                  # flag folder 0..10 (gameStart.lua restores these)
-KEY_COPIES = [518, 530, 542]    # stagIS12 start.lua copies folder 0..11 to base + key per difficulty
+KEY_COPIES = [518, 530, 542, ULTIMATE_KEYS]    # stagIS12 start.lua copies folder 0..11 to base + key per difficulty
 QUEST_ITEM = 11                 # folder 11: a session value (3.7); its copies 529 / 541 / 553 are never read
 # Derived at each lobby load or not monotone (a script clears them): never merged (8.2). (503 was here until round G,
 # which made every guest of a phase-2 room play the training: docs/SEAMLESS.md 8.8.)
@@ -190,6 +210,12 @@ def census(dec: Path) -> dict:
         for m in FOLDER_SET.finditer(text):
             key_setters[int(m.group(1))].add(stage)
 
+    if set(range(ULTIMATE_START, ULTIMATE_CLEAR + len(ULTIMATE_SOURCES))) & (set(setters) | set(clearers) | set(other_writes)):
+        raise SystemExit("a script uses the Ultimate save range")
+    for target, source in enumerate(ULTIMATE_SOURCES, ULTIMATE_CLEAR):
+        if not setters.get(source) or clearers.get(source) or other_writes.get(source):
+            raise SystemExit(f"unexpected script use of Ultimate source {source}")
+        setters[target].update(setters[source])
     working = working_flags()
     copies = copy_flags()
     phase = set(PHASE)
@@ -233,7 +259,7 @@ def census(dec: Path) -> dict:
             continue
         groups.append({"first": first, "count": count, "copies": cps})
     phase_copies = []
-    for d in range(3):
+    for d in range(len(KEY_COPIES)):
         row = []
         for f in PHASE:
             for first, count, *cps in WORKING_GROUPS:
@@ -299,7 +325,7 @@ def to_cpp(sets: dict) -> str:
         "// which the C# server reads; a ctest compares the two). Do not edit by hand.",
         "// Included by src/engine/online_story.cpp inside namespace dw4::engine::story_tables.",
         f"inline constexpr std::array<std::int32_t, {len(sets['phase'])}> kPhase{{{row(sets['phase'])}}};",
-        f"inline constexpr std::array<std::array<std::int32_t, {len(sets['phase'])}>, 3> kPhaseCopies{{{{",
+        f"inline constexpr std::array<std::array<std::int32_t, {len(sets['phase'])}>, {len(sets['phaseCopies'])}> kPhaseCopies{{{{",
     ]
     for r in sets["phaseCopies"]:
         out.append(f"    {{{row(r)}}},")
@@ -308,6 +334,7 @@ def to_cpp(sets: dict) -> str:
     for g in sets["working"]:
         out.append(f"    {{{g['first']}, {g['count']}, {{{row(g['copies'])}}}}},")
     out.append("}};")
+    out.append(f"inline constexpr std::array<std::int32_t, {len(ULTIMATE_SOURCES)}> kUltimateSources{{{row(ULTIMATE_SOURCES)}}};")
     persistent = sets["persistent"]
     out.append(f"inline constexpr std::array<std::int32_t, {len(persistent)}> kPersistent{{")
     for i in range(0, len(persistent), 16):
@@ -320,7 +347,7 @@ def to_cpp(sets: dict) -> str:
         out.append("    " + row(proof[i:i + 16]) + ",")
     out.append("};")
     out.append(f"inline constexpr std::int32_t kKeys = {sets['keys']};")
-    out.append(f"inline constexpr std::array<std::int32_t, 3> kKeyCopies{{{row(sets['keyCopies'])}}};")
+    out.append(f"inline constexpr std::array<std::int32_t, {len(sets['keyCopies'])}> kKeyCopies{{{row(sets['keyCopies'])}}};")
     out.append(f"inline constexpr std::array<std::int32_t, {len(sets['counters'])}> kCounters{{{row(sets['counters'])}}};")
     return "\n".join(out) + "\n"
 

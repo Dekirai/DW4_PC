@@ -17,6 +17,7 @@ enum class Key {
     map_enabled, map_fit, map_size, map_zoom, map_opacity, map_team, map_online,
     map_enemies, map_bosses, map_npcs, map_saves, map_items, map_boxes, map_objects, map_exits, map_spawners,
     volume, music_volume, effects_volume, movie_volume,
+    enemy_health, // append to preserve existing option tokens
     count
 };
 
@@ -65,6 +66,7 @@ inline constexpr Row kPlayers[] = {
     {Key::own_label, "My name", "Show your own name tag."},
     {Key::label_numbers, "HP and MP", "Show numbers on name tags."},
     {Key::team_arrows, "Team arrows", "Point to players outside the screen."},
+    {Key::enemy_health, "Enemy HP", "Show enemy HP bars and numbers."},
 };
 inline constexpr Row kMinimap[] = {
     {Key::map_enabled, "Global map", "Off uses the dungeon map recorder."},

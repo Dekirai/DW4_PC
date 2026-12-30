@@ -446,8 +446,7 @@ PromptFace prompt_face(PadFamily family, const Settings& settings, PromptControl
     if (family == PadFamily::keyboard) {
         auto first_key = [&](PadKey k) -> std::string {
             for (const auto code : settings.keys[std::size_t(k)])
-                if (code != SDL_SCANCODE_UNKNOWN)
-                    if (const char* name = SDL_GetScancodeName(code); name && *name) return name;
+                if (const char* name = binding_name(code); *name) return name;
             return {};
         };
         switch (control) {

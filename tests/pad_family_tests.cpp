@@ -251,6 +251,10 @@ void pictures_follow_bindings() {
     Settings keys;
     keys.keys[std::size_t(PadKey::a)] = {SDL_SCANCODE_SPACE};
     check(prompt_face(PadFamily::keyboard, keys, PromptControl::a).key == "Space", "rebound key");
+    keys.keys[std::size_t(PadKey::a)] = {KeyBinding::button(SDL_BUTTON_LEFT)};
+    check(prompt_face(PadFamily::keyboard, keys, PromptControl::a).key == "Mouse Left" && key_cap_label("Mouse Left") == "LMB" &&
+              key_cap_label("Mouse Right") == "RMB" && key_cap_label("Mouse Middle") == "MMB" &&
+              key_cap_label("Mouse X1") == "M4" && key_cap_label("Mouse X2") == "M5", "Mouse button prompts");
     check(key_cap_label("Return") == "ENTER" && key_cap_label("Keypad 8") == "8" && key_cap_label("Up") == "^" &&
               key_cap_label("Left Shift") == "SHIFT" && key_cap_label("Escape") == "ESC",
           "key cap labels");

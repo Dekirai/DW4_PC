@@ -91,7 +91,7 @@ void tables_against_the_census() {
     const auto sets = load("data/online/story_sets.json");
     check(sets["format"].str() == std::optional<std::string>("dw4-story-sets/1"), "the census file's format");
     check(ints(sets["phase"]) == std::vector<std::int32_t>(story::phase_flags().begin(), story::phase_flags().end()), "phase flags match the census");
-    for (int d = 0; d < 3; ++d) {
+    for (int d = 0; d < story::kDifficulties; ++d) {
         const auto copies = story::phase_copies(d);
         check(ints(sets["phaseCopies"].items.at(std::size_t(d))) == std::vector<std::int32_t>(copies.begin(), copies.end()),
               "phase copies match the census");
@@ -102,7 +102,7 @@ void tables_against_the_census() {
     for (std::size_t i = 0; i < groups.size(); ++i) {
         const auto& g = sets["working"].items[i];
         check(num(g["first"]) == groups[i].first && num(g["count"]) == groups[i].count, "a working group matches the census");
-        for (int d = 0; d < 3; ++d) check(num(g["copies"].items.at(std::size_t(d))) == groups[i].copies[std::size_t(d)], "a working copy matches");
+        for (int d = 0; d < story::kDifficulties; ++d) check(num(g["copies"].items.at(std::size_t(d))) == groups[i].copies[std::size_t(d)], "a working copy matches");
     }
     check(ints(sets["persistent"]) == std::vector<std::int32_t>(story::persistent_flags().begin(), story::persistent_flags().end()),
           "persistent flags match the census");

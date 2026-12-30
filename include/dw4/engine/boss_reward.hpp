@@ -80,7 +80,7 @@ inline constexpr auto kBossRewards = std::to_array<BossReward>({
 // The row that pays when an enemy of this family falls in this stage, or null.
 // Whether the visit has paid already is GeneraterManager::boss_reward's rule.
 constexpr const BossReward* find_boss_reward(std::string_view stage, std::string_view enemy, int difficulty) {
-    difficulty = story_difficulty(difficulty);
+    difficulty = content_difficulty(difficulty);
     if (difficulty < 0 || difficulty > 2) return nullptr;
     for (const auto& row : kBossRewards)
         if (row.stage == stage && row.enemy == enemy && row.grade[std::size_t(difficulty)] >= 0) return &row;

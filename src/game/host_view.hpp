@@ -349,7 +349,8 @@ std::optional<MenuKeys> player1_menu_keys(HostView& view);
 // its own controller slot (the main stick, the D-pad and the C-stick stay
 // separate inputs, controls.hpp); nothing while pad_latch waits for every
 // button to be up.
-std::array<HostPadInput, 4> read_live_input(HostView& view);
+bool game_mouse_free(const HostView& view, const SDL_Event* event = nullptr);
+std::array<HostPadInput, 4> read_live_input(HostView& view, SDL_MouseButtonFlags buttons = 0);
 // Player 1's live sample as the story loop composes it without input
 // scripts and bots: movement keys push a centred main stick fully.
 engine::PadSample live_pad_sample(const HostPadInput& live);
@@ -408,7 +409,7 @@ struct PresentedScene {
     LabelRule tag_rule{LabelMode::off};
     bool tags_shown = false;   // the name tags
     bool arrows_shown = false; // the arrows to team mates; both read `tags` and `tag_view`
-    std::vector<OverheadLabel> tags;
+    std::vector<OverheadLabel> tags, enemies;
     LabelView tag_view;
 };
 // The picture into the window: smooth motion's blend, the 4:3 screen and the

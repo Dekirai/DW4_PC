@@ -4,6 +4,8 @@
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/fight_rules.hpp"
+#include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/online_story.hpp"
 #include "playable_forms.hpp"
 
 #include <algorithm>
@@ -470,9 +472,14 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
     }
 
     // --- Flags / counters (game RAM) ---
-    if (method == "FLGisOn") return number(flags()[to_int(arg(0))] ? 1 : 0);
+    const auto script_flag = [&] {
+        const auto flag = to_int(arg(0));
+        const auto* sys = get<GameSystem>();
+        return sys && is_ultimate(sys->difficulty) ? story::ultimate_script_flag(flag) : flag;
+    };
+    if (method == "FLGisOn") return number(flags()[script_flag()] ? 1 : 0);
     if (method == "FLGset") {
-        const std::int32_t flag = to_int(arg(0));
+        const std::int32_t flag = script_flag();
         auto& value = flags()[flag];
         const int before = value;
         value = to_int(arg(1)) ? 1 : 0;
@@ -480,7 +487,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         port_flag_changed(*this, flag, before, value); // observe-only (port_events.hpp)
         return {};
     }
-    if (method == "FLGflip") { auto& f = flags()[to_int(arg(0))]; f = f ? 0 : 1; return {}; }
+    if (method == "FLGflip") { auto& f = flags()[script_flag()]; f = f ? 0 : 1; return {}; }
     if (method == "COUNTERset") { counters()[to_int(arg(0))] = to_int(arg(1)); return {}; }
     if (method == "COUNTERget") return number(counters()[to_int(arg(0))]);
 

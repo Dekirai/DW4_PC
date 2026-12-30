@@ -116,7 +116,7 @@ StageMonsters stage_monsters(const Engine& engine) {
     static constexpr int ordinary[4][3]{{13,17,21}, {115,119,123}, {214,218,222}, {307,310,313}};
     static constexpr int boss[4][3]{{97,100,103}, {196,199,202}, {289,292,295}, {348,351,354}};
     const auto* sys = engine.get<GameSystem>();
-    const int difficulty = sys ? std::clamp(story_difficulty(sys->difficulty), 0, 2) : 0;
+    const int difficulty = sys ? std::clamp(content_difficulty(sys->difficulty), 0, 2) : 0;
     const int area = std::clamp(randomizer::stage_tier(stage), 1, 4) - 1;
     if (best < 0) best = ordinary[area][difficulty];
     for (std::size_t i = 0; i < kMonsters; ++i) {

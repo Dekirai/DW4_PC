@@ -241,6 +241,82 @@ void bits(Rig& rig, bool fast) {
     close(rig);
 }
 
+void merchants() {
+    using quick::Service;
+    for (const int kind : {0, 1, 2}) {
+        const int lows[] = {0, 1, 31, 101, 501, 1000};
+        const int highs[] = {0, 30, 100, 500, 999, 1000};
+        for (int i = 0; i < 6; ++i)
+            check(device_grade({kind, 1, false, 0, lows[i]}) == i && device_grade({kind, 1, false, 0, highs[i]}) == i,
+                  "color thresholds match for weapons, cores and boards");
+    }
+    for (const auto& d : {ItemDevice{0, 276}, ItemDevice{1, 31}, ItemDevice{2, 44}, ItemDevice{3, 1}})
+        check(device_grade({d.type, d.record, false, 0, 1000}) == 0, "unidentified gear and chips pay no X-Data");
+
+    Engine e{dw4::MountedResources{}};
+    OnlineRules rules;
+    rules.enabled = true;
+    rules.present = 3;
+    e.set_online(rules);
+    auto& p = e.get<GameSystem>()->players[1];
+    p.joined = true;
+    p.xdata = 9984;
+    quick::Merchant shop;
+    const int values[] = {1, 31, 101, 501, 1000};
+    for (int i = 0; i < 5; ++i) {
+        p.devices.push_back({1, 1, false, 3, values[i]});
+        check(shop.confirm(e, 1, Service::salvage, 0, p.devices[0].pack(), i + 1), "each color pays its grade");
+    }
+    check(p.xdata == 9999 && p.devices.empty() && shop.count() == 0, "X-Data reaches its cap without reversible receipts");
+    const ItemDevice piece{1, 2, false, 5, 1000};
+    p.devices = {piece};
+    p.xdata = 9995;
+    check(!shop.confirm(e, 1, Service::salvage, 0, piece.pack(), 5) && p.xdata == 9995 && p.devices.size() == 1,
+          "never lose an item when not all X-Data fits");
+    p.xdata = 50;
+    p.main_slot[0] = 0;
+    check(!shop.offer(e, 1, Service::salvage, 0).allowed, "equipped slot protects even a stale flag");
+    p.main_slot[0] = -1;
+    p.devices[0].favorite = true;
+    check(!shop.offer(e, 1, Service::salvage, 0).allowed, "favorite cannot be salvaged");
+    p.devices[0].favorite = false;
+    p.devices[0].rank = 2;
+    check(!shop.confirm(e, 1, Service::salvage, 0, piece.pack(), 5) && p.xdata == 50, "changed Mods invalidate confirmation");
+    p.devices[0] = piece;
+    p.bits = 9999998;
+    check(!shop.confirm(e, 1, Service::sell, 0, piece.pack(), 2) && p.devices.size() == 1, "changed payment invalidates sale");
+    check(shop.confirm(e, 1, Service::sell, 0, piece.pack(), 1) && p.bits == 9999999 && shop.count() == 1,
+          "buyback uses actual proceeds");
+    p.bits = 0;
+    check(!shop.confirm(e, 1, Service::buyback, 0, piece.pack(), 1) && p.devices.empty(), "insufficient funds");
+    p.bits = 3;
+    p.devices.resize(GameSystem::kFolderDevices);
+    check(!shop.confirm(e, 1, Service::buyback, 0, piece.pack(), 1) && p.bits == 3 && shop.count() == 1,
+          "a full folder does not spend Bits or lose the receipt");
+    p.devices.clear();
+    check(shop.confirm(e, 1, Service::buyback, 0, piece.pack(), 1) &&
+          !shop.confirm(e, 1, Service::buyback, 0, piece.pack(), 1) && p.bits == 2 &&
+          p.devices.size() == 1 && p.devices.front().pack() == piece.pack(), "the exact item is returned just once");
+    const int price = shop.offer(e, 1, Service::sell, 0).price;
+    check(shop.confirm(e, 1, Service::sell, 0, piece.pack(), price), "resale works");
+    shop.finish(e, 1);
+    check(!shop.confirm(e, 1, Service::buyback, 0, piece.pack(), price) && p.devices.empty(), "no buyback after leaving");
+
+    p.devices = {piece, {0, 266, true, 1, 0, true}, {3, 60, true}, {1, 1, true, 3}, {3, 10, true},
+                 {2, 1, true}, {0, 267, true, 1}, {3, 62, false, 1}, {0, 268, true}};
+    p.power_socket = {1, 6, 8};
+    p.power_pocket[0] = 2;
+    p.main_slot[0] = 3;
+    p.main_pocket[0] = 4;
+    p.sub_slot[0] = 5;
+    auto kept = words(p.devices);
+    kept.erase(kept.begin());
+    check(shop.confirm(e, 1, Service::salvage, 0, piece.pack(), 5) && words(p.devices) == kept &&
+          p.power_socket == std::vector<int>{0, 5, 7} && p.power_pocket[0] == 1 && p.main_slot[0] == 2 &&
+          p.main_pocket[0] == 3 && p.sub_slot[0] == 4 && p.devices[0].favorite && weapon_medals::marked(p.devices[6]),
+          "all surviving copies stay in order with their sockets, Mods, reserve medal and favorite");
+}
+
 void seller(Rig& rig) {
     auto& p = rig.player();
     auto& e = *rig.engine;
@@ -274,8 +350,85 @@ void seller(Rig& rig) {
         for (const auto& event : rig.events)
             if (event.kind == PortEvent::Kind::bits_earned && event.slot == 0) earned += event.value;
     }
-    check(p.devices.size() == before && p.bits == 9999999 && earned == 2, "one sale credits and reports only the two Bits that fit");
+    check(p.devices.size() == before && p.bits == 9999999 && earned == 0, "two Bits credited, reversible sale not yet counted");
+    for (int i = 0; i < 800 && rig.window(); ++i) {
+        rig.step(i % 80 < 3 ? b::b : 0u);
+        for (const auto& event : rig.events)
+            if (event.kind == PortEvent::Kind::bits_earned && event.slot == 0) earned += event.value;
+    }
+    check(!rig.window() && earned == 2, "shop reports only the two Bits that fit on exit");
+}
+
+void shop_services(const std::filesystem::path& data, bool fast) {
+    Rig rig(data, fast ? "fast_merchant" : "merchant");
+    if (fast) rig.engine->cheats().play_rules = play_rule::kQuickMenus | play_rule::kSkipFilm;
+    if (!check(rig.enter("stagml12"), "enter the shop area")) return;
+    auto& p = rig.player();
+    p.bits = 300;
+    p.xdata = 7;
+    const ItemDevice spare{1, 1, false, 2, 501};
+    const int row = int(p.devices.size());
+    p.devices.push_back(spare);
+    const auto first = rig.log.size();
+    rig.keep_prints = true;
+    open(rig, "WPU");
+    rig.press(b::down);
+    rig.press(b::a, 90); // Sell
+    rig.press(b::a, 90); // Devices
+    for (int i = 0; i < row; ++i) rig.press(b::down);
+    rig.press(b::a, 90);
+    if (!fast) rig.press(b::a, 90);
+    rig.press(b::a, 90);
+    check(int(p.devices.size()) == row && p.bits > 300, "sold spare");
+    rig.press(b::b, 100);
+    rig.press(b::down);
+    rig.press(b::down);
+    check(cursor(rig, "i_stmesscr", 3) == 2, "third Sell option reachable");
+    rig.press(b::a, 90);
+    check(cursor(rig, "i_stmesscr", 2) == 0, "buyback offered");
+    rig.press(b::a, 90);
+    rig.press(b::a, 90);
+    check(cursor(rig, "i_stmesscr", 2) == 1, "buyback defaults to cancel");
+    rig.press(b::up);
+    rig.press(b::a, 140);
+    check(int(p.devices.size()) == row + 1 && p.devices.back().pack() == spare.pack() && p.bits == 300, "buyback restores gear");
+    check(cursor(rig, "i_stmesscr", 2) == 1, "empty buyback goes back to salvage");
+    rig.press(b::a, 90);
+    for (int i = 0; i < row; ++i) rig.press(b::down);
+    rig.press(b::a, 90);
+    check(cursor(rig, "i_stmesscr", 2) == 1, "destructive action defaults to cancel");
+    rig.press(b::a, 90);
+    check(int(p.devices.size()) == row + 1 && p.xdata == 7, "cancel leaves the item and X-Data alone");
+    rig.press(b::a, 90);
+    rig.press(b::up);
+    rig.press(b::a, 90);
+    check(int(p.devices.size()) == row && p.xdata == 11 && p.bits == 300, "salvage awards four X-Data for orange");
     close(rig);
+
+    // The test injects the NPC's GENERATE command directly. Re-create that
+    // command, then replay the same pads from the first open frame.
+    Rig replay(data, fast ? "fast_merchant_replay" : "merchant_replay");
+    if (fast) replay.engine->cheats().play_rules = play_rule::kQuickMenus | play_rule::kSkipFilm;
+    if (!check(replay.enter("stagml12"), "re-enter for receipt replay")) return;
+    auto& other = replay.player();
+    other.bits = 300;
+    other.xdata = 7;
+    other.devices.push_back(spare);
+    Packet request;
+    request.ints = {0};
+    request.strings = {"WPU"};
+    replay.engine->messenger().send(*replay.engine, "SUBWND", std::nullopt, -1, "GENERATE", request);
+    int differences = 0, earned = 0;
+    for (auto i = first; i < rig.log.size(); ++i) {
+        const auto& tick = rig.log[i];
+        replay.step(tick.pads, tick.travel);
+        if (replay.engine->net_fingerprint() != tick.print) ++differences;
+        for (const auto& event : replay.events)
+            if (event.kind == PortEvent::Kind::bits_earned) earned += event.value;
+    }
+    check(differences == 0 && !replay.window() && words(other.devices) == words(p.devices) &&
+          other.bits == p.bits && other.xdata == p.xdata && earned == 0,
+          "replaying shop inputs matches every network fingerprint, both currencies and all copies without farming Bits");
 }
 
 void lab(Rig& rig) {
@@ -519,10 +672,13 @@ Timing walk(const std::filesystem::path& data, bool fast) {
 int main(int argc, char** argv) {
     try {
         shared_medal();
+        merchants();
         lists();
         clocks();
         const auto data = test_data(argc, argv);
         if (!data.empty()) {
+            shop_services(data, false);
+            shop_services(data, true);
             medals(data, false);
             medals(data, true);
             restored_lab(data, false);

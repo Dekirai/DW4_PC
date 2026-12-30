@@ -11,9 +11,9 @@ inline constexpr int kUltimate = 3;
 inline constexpr int kMaxDifficulty = kUltimate;
 constexpr bool is_ultimate(int difficulty) { return difficulty == kUltimate; }
 
-// Ultimate reuses the completed Very Hard story. Never address a fourth
-// set of flags, generator lists or rewards. Invalid values stay invalid.
-constexpr int story_difficulty(int difficulty) { return is_ultimate(difficulty) ? 2 : difficulty; }
+// Retail scripts, generator lists and reward grades stop at Very Hard.
+// Story storage uses the actual difficulty, including Ultimate.
+constexpr int content_difficulty(int difficulty) { return is_ultimate(difficulty) ? 2 : difficulty; }
 constexpr bool ultimate_available(bool cleared_very_hard, bool randomizer) { return cleared_very_hard && !randomizer; }
 // Only the five primary attributes. Level-limited guest builds and timed
 // challenges keep the original limit, even with a stronger home build.

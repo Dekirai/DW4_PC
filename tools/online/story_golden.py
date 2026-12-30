@@ -92,10 +92,10 @@ def copies_of(flag: int) -> list[int]:
     out = []
     for i, p in enumerate(PHASE):
         if p == flag:
-            out += [SETS["phaseCopies"][d][i] for d in range(3)]
+            out += [SETS["phaseCopies"][d][i] for d in range(len(SETS['keyCopies']))]
     for g in SETS["working"]:
         if g["first"] <= flag < g["first"] + g["count"]:
-            out += [g["copies"][d] + flag - g["first"] for d in range(3)]
+            out += [g["copies"][d] + flag - g["first"] for d in range(len(SETS['keyCopies']))]
     return out
 
 
@@ -108,7 +108,7 @@ def played_training(f, k, c) -> bool:
     if c[7] > 0:
         return True
     for key in range(KEYS):
-        if k[key] or any(f[SETS["keyCopies"][d] + key] for d in range(3)):
+        if k[key] or any(f[SETS["keyCopies"][d] + key] for d in range(len(SETS['keyCopies']))):
             return True
     return any(f[x] or any(f[y] for y in copies_of(x)) for x in PROOF)
 
@@ -271,6 +271,7 @@ MERGE_CASES = [
     ("phase on very hard", 2, room(), [], {"phase": 1}),
     ("persistent flags OR, never-merged ones refused", 0, room([392], revision=1), [],
      {"flags": [19, 22, 392, 23, 0, 99, 900, 508, 19]}),
+    ("Ultimate copies and first quest hand-in", 3, room([408, 440]), [], {"flags": [67, 876], "folder": [0, 3]}),
     ("hard copies of the working set and the keys", 1, room(), [], {"flags": [67, 89, 334, 426], "folder": [0, 3]}),
     ("keys OR, the quest item refused", 0, room(folder=[1]), [], {"folder": [2, 11, 2, 1]}),
     ("copies are never taken from a member", 0, room(), [], {"flags": [700, 706, 518, 7]}),
@@ -291,6 +292,9 @@ PENDING_CASES = [
 ]
 
 REBASE_CASES = [
+    ("Ultimate starts fresh after Very Hard", 3, room([70, 81, 86, 88, 408, 451, 547], [5])),
+    ("Ultimate resumes its own keys and gates", 3, room([81, 88, 408, 547, 821, 829, 867, 883], [5])),
+    ("Very Hard after Ultimate", 2, room([81, 88, 408, 547, 821, 829, 867, 883], [4])),
     ("hard from its copies", 1, room([3, 702, 19, 706, 8, 742, 518, 532, 404], [0, 11])),
     ("normal from its copies", 0, room([3, 702, 19, 706, 8, 742, 518, 532, 404], [0, 11])),
     ("an empty difficulty clears the working set", 2, room([5, 704, 89, 714, 520, 405], [2])),

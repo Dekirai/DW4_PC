@@ -63,19 +63,24 @@ struct ShopSelect01 : Select {
     }
 };
 
-// ShopSelectB0 (803AA1B0): Devices / Disks to sell, the empty kind greyed.
+using quick_menus::Service;
+Select& merchant_choice(Window& window, Engine& engine, const std::string& title, std::vector<std::string> options);
+
+// ShopSelectB0 (803AA1B0): keep the original two entries and use the third
+// row of the game's own message window for equipment services.
 struct ShopSelectB0 : Select {
     void open(Engine& engine) override {
         remember("STWINFONT29", "font100");
         remember("STWINFONT29", "font000");
         remember("STWINFONT29", "font001");
         text_script(engine, "txt_shop.lua", 1573);
-        for (std::size_t i = 0; i < enabled.size() && i < 2; ++i)
+        text(engine, "STWINFONT29", "font002", "Buyback + X-Data", "LEFT");
+        for (std::size_t i = 0; i < enabled.size() && i < 3; ++i)
             textctl(engine, "STWINFONT29", kLines[i], enabled[i] ? "DEFAULTCOLOR" : "CANCELCOLOR");
         cursor = "i_stmesscr";
-        count = 2;
+        count = 3;
         position = {};
-        initial = 0;
+        initial = enabled.size() == 3 && !enabled[0] && !enabled[1] ? 2 : 0;
         no_cancel = false;
     }
 };
@@ -114,6 +119,8 @@ bool select_idle(Engine& engine, Window& window, const Select& select) {
 // GameSystem::device_may_leave), as an equipped one is.
 // ---------------------------------------------------------------------------
 struct DeviceSell : Window {
+    quick_menus::Merchant* merchant{}; // owned by the enclosing shop window
+    Service service = Service::sell;
     int page{};                       // +84
     int pages = 1;                    // +88
     int line{};                       // +92
@@ -122,10 +129,17 @@ struct DeviceSell : Window {
     std::vector<int> prices;
     std::vector<std::uint32_t> shown_copies;
 
+    int rows(const GameSystem::PlayerSlot& p) const {
+        return service == Service::buyback ? merchant->count() : int(p.devices.size());
+    }
+    const ItemDevice* item(const GameSystem::PlayerSlot& p, int at) const {
+        return service == Service::buyback ? merchant->item(at) : p.device(at);
+    }
+
     // 803A1338
     int page_lines(Engine& engine) {
         auto* p = player_slot(engine);
-        const int size = p ? int(p->devices.size()) : 0;
+        const int size = p ? rows(*p) : 0;
         pages = size % 12 ? size / 12 + 1 : size / 12;
         const int rest = size - 12 * page;
         const int n = rest < 12 ? rest % 12 : 12;
@@ -133,10 +147,10 @@ struct DeviceSell : Window {
         prices.clear();
         shown_copies.clear();
         for (int i = 0; i < n; ++i) {
-            const auto sale = quick_menus::quote(engine, player, i + 12 * page);
+            const auto sale = merchant->offer(engine, player, service, i + 12 * page);
             sellable.push_back(sale.allowed ? 1 : 0);
             prices.push_back(sale.price);
-            shown_copies.push_back(p->devices[std::size_t(i + 12 * page)].pack());
+            shown_copies.push_back(item(*p, i + 12 * page)->pack());
         }
         return n;
     }
@@ -145,13 +159,13 @@ struct DeviceSell : Window {
         auto* p = player_slot(engine);
         auto* db = engine.get<DatabaseManager>();
         if (!p || !db) return;
-        const int size = int(p->devices.size());
+        const int size = rows(*p);
         if (names) {
             for (int i = 0; i < 12; ++i) {
                 const int at = i + 12 * page;
                 const bool shown = at < size && std::size_t(i) < prices.size();
                 if (shown) {
-                    const auto& d = p->devices[std::size_t(at)];
+                    const auto& d = *item(*p, at);
                     std::string name = d.flag ? "\x81\xba" : "\x8a\x71";
                     name += db->text(device_table(d), d.record, "NAME");
                     textset(engine, "STWINFONT14", kLines[i], name);
@@ -169,16 +183,43 @@ struct DeviceSell : Window {
         }
         if (description) {
             const int at = 12 * page + selection;
-            const bool shown = at >= 0 && at < size;
+            const bool shown = at >= 0 && at < size && std::size_t(selection) < prices.size();
             if (shown) {
-                const auto& d = p->devices[std::size_t(at)];
+                const auto& d = *item(*p, at);
                 std::string txt = db->text(device_table(d), d.record, "TXT");
                 if ((d.type == 0 && d.record != 276) || (d.type == 1 && d.record != 31)) txt += char('0' + d.rank);
-                if (const int who = form_change::worn_by(*p, at); who >= 0)
+                const int amount = prices[std::size_t(selection)];
+                if (service != Service::sell) {
+                    // Keep the numeric action on a separate catalog line so
+                    // the item's varying name cannot prevent translation.
+                    txt = db->text(device_table(d), d.record, "NAME");
+                    if (d.value) txt += "  +" + std::to_string(d.value);
+                    if (d.type <= 1) txt += "  Mods: " + std::to_string(d.rank);
+                    std::string action;
+                    if (service == Service::buyback) {
+                        if (p->devices.size() >= GameSystem::kFolderDevices) action = "Device Folder full.";
+                        else if (p->bits < amount) action = "Not enough Bits.";
+                        else action = "Buy back for " + std::to_string(amount) + " Bits.";
+                    } else {
+                        if (!device_grade(d)) action = "Only colored gear can be salvaged.";
+                        else if (d.favorite || d.flag) action = "Favorite or equipped.";
+                        else if (const int who = form_change::worn_by(*p, at); who >= 0) action = "Worn by " + form_name(*db, who);
+                        else if (p->xdata > 9999 - amount) action = "Not enough room for X-Data.";
+                        else if (!sellable[std::size_t(selection)]) action = "This item is protected.";
+                        else action = "X-Data: " + std::to_string(p->xdata) + "  +" + std::to_string(amount);
+                    }
+                    textset(engine, "STWINFONT29", "font001", action);
+                } else if (merchant->full()) {
+                    txt = "Buyback list full.\nBuy back an item or leave the shop.";
+                } else if (const int who = form_change::worn_by(*p, at); who >= 0) {
                     txt += "\nWorn by " + form_name(*db, who);
+                } else if (amount < device_price(engine, d, false) && !d.flag && !d.favorite) {
+                    txt = "Wallet limit.\nOnly " + std::to_string(amount) + " Bits fit.";
+                }
                 textset(engine, "STWINFONT29", "font000", txt);
             }
             switch_line(engine, "STWINFONT29", "font000", shown);
+            if (service != Service::sell) switch_line(engine, "STWINFONT29", "font001", shown);
         }
     }
     void update(Engine& engine) override {
@@ -198,7 +239,7 @@ struct DeviceSell : Window {
             return;
         }
         auto* p = player_slot(engine);
-        if (!p) {
+        if (!p || !merchant || rows(*p) == 0) {
             next_state(2);
             return;
         }
@@ -207,10 +248,14 @@ struct DeviceSell : Window {
             page_lines(engine);
             open_model(engine, "i_stcursorleft", 0, "SQ_HIDE", "SQ_CLOSE", kArrowLeft);
             open_model(engine, "i_stcursorright", 0, pages <= 1 ? "SQ_HIDE" : "SQ_SELECT", "SQ_CLOSE", kArrowRight);
-            remember("STWINFONT29", "font100");
-            text_script(engine, "txt_shop.lua", 1654);
-            remember("STWINFONT13", "font000");
-            text_script(engine, "txt_shop.lua", 1000);
+            if (service == Service::sell) {
+                remember("STWINFONT29", "font100");
+                text_script(engine, "txt_shop.lua", 1654);
+                remember("STWINFONT13", "font000");
+                text_script(engine, "txt_shop.lua", 1000);
+            } else {
+                text(engine, "STWINFONT13", "font000", service == Service::buyback ? "Buy back" : "Salvage for X-Data", "LEFT");
+            }
             for (const char* l : kLines) {
                 text(engine, "STWINFONT14", l, " ", "LEFT");
                 text(engine, "STWINFONT17", l, " ", "RIGHT");
@@ -224,6 +269,11 @@ struct DeviceSell : Window {
         if (sub == 4) {
             if (step == 0) {
                 auto& select = add_child<SelectE1>(engine);
+                if (service != Service::sell) {
+                    const bool back = service == Service::buyback;
+                    select.text(engine, "STWINFONT29", "font100", back ? "Buyback ends on leaving." : "Salvage is permanent.", "LEFT");
+                    select.text(engine, "STWINFONT29", "font001", " ", "LEFT");
+                }
                 selection = line;
                 select.position = kShopList;
                 select.initial = line;
@@ -243,15 +293,17 @@ struct DeviceSell : Window {
                 if (selection == last) {
                     auto* select = find_child<SelectE1>();
                     if (!select || !select_idle(engine, *this, *select)) return;
-                    if (quick_menus::enabled(engine)) {
+                    if (service != Service::buyback && quick_menus::enabled(engine)) {
                         const auto& pad = engine.pads()[std::size_t(engine.pad_reader_slot(player, player))];
                         const int at = 12 * page + selection;
-                        if ((pad.buttons.trigger & pad_button::x) && at >= 0 && at < int(p->devices.size())) {
+                        if ((pad.buttons.trigger & pad_button::x) && at >= 0 && at < int(p->devices.size()) &&
+                            std::size_t(selection) < shown_copies.size() &&
+                            p->devices[std::size_t(at)].pack() == shown_copies[std::size_t(selection)]) {
                             auto& d = p->devices[std::size_t(at)];
                             d.favorite = !d.favorite;
                             page_lines(engine);
                             select->refresh_enabled(engine, sellable);
-                            fill(engine, true, false);
+                            fill(engine, true, true);
                             return;
                         }
                     }
@@ -277,8 +329,8 @@ struct DeviceSell : Window {
             if (parent) list_marker(engine, *parent, line);
             return;
         }
-        // Sub 5: confirm and sell.
-        if (step == 0 && !quick_menus::enabled(engine)) {
+        // Sub 5: confirm exactly the copy and price shown on the list.
+        if (step == 0 && service == Service::sell && !quick_menus::enabled(engine)) {
             shop_message(*this, engine, 1561);
             mark();
             set_step(1);
@@ -286,7 +338,18 @@ struct DeviceSell : Window {
         }
         if (step < 2) {
             if (step == 1 && !child_done()) return;
-            add_child<ShopSelect01>(engine).mode = 1562;
+            if (service == Service::sell) {
+                add_child<ShopSelect01>(engine).mode = 1562;
+            } else if (std::size_t(line) < prices.size()) {
+                const bool back = service == Service::buyback;
+                const auto amount = std::to_string(prices[std::size_t(line)]);
+                auto& choice = merchant_choice(*this, engine, back ? "Buy this item back?" : "Destroy this item forever?",
+                                               {back ? "Pay " + amount + " Bits" : "Get " + amount + " X-Data", "Cancel"});
+                choice.initial = 1;
+            } else {
+                next_state(2);
+                return;
+            }
             mark();
             set_step(2);
             return;
@@ -294,13 +357,12 @@ struct DeviceSell : Window {
         if (!child_done()) return;
         if (selection == 0) {
             const int at = line + 12 * page;
-            const auto* device = p->device(at);
-            if (!device || std::size_t(line) >= shown_copies.size() || device->pack() != shown_copies[std::size_t(line)] ||
-                !quick_menus::sell(engine, player, at)) {
+            if (std::size_t(line) >= shown_copies.size() ||
+                !merchant->confirm(engine, player, service, at, shown_copies[std::size_t(line)], prices[std::size_t(line)])) {
                 next_state(2);
             } else {
                 subwnd(engine, "UPDATE");
-                const int size = int(p->devices.size());
+                const int size = rows(*p);
                 if (size >= 1) {
                     if (at >= size) {
                         if (line) --line;
@@ -321,9 +383,9 @@ struct DeviceSell : Window {
     // after a sale: the lines still show the device before.
     std::optional<WeaponRow> weapon_row(const Engine& engine) const override {
         const auto* p = player_slot(engine);
-        if (state != 1 || !p) return std::nullopt;
-        return make_weapon_row(WeaponRow::Place::prices, player, int(p->devices.size()), page, sub == 4 && step == 2 ? selection : -1,
-                               [&](int i) { return &p->devices[std::size_t(i)]; });
+        if (state != 1 || !p || !merchant) return std::nullopt;
+        return make_weapon_row(WeaponRow::Place::prices, player, rows(*p), page, sub == 4 && step == 2 ? selection : -1,
+                               [&](int i) { return item(*p, i); });
     }
 };
 
@@ -504,50 +566,67 @@ struct DiskSell : Window {
 // beNDMWShopCtrlSell (8039F6E0): Devices or Disks, the empty kind greyed.
 // ---------------------------------------------------------------------------
 struct ShopSell : Window {
-    int empty{}; // +40 on entry: 1 no devices, 2 no disks
+    quick_menus::Merchant* merchant{};
     void update(Engine& engine) override {
         if (close_states(engine)) return;
         auto* p = player_slot(engine);
-        if (!p) {
+        if (!p || !merchant) {
             next_state(2);
             return;
         }
-        if (state == 0) {
-            next_state(1);
-            const bool devices = !p->devices.empty();
-            const bool disks = std::any_of(p->disks.begin(), p->disks.end(), [](const auto& d) { return d.count > 0; });
-            if (devices || disks) {
-                empty = !devices ? 1 : !disks ? 2 : 0;
-                set_sub(0);
-            } else {
-                set_sub(3);
-            }
-        }
+        if (state == 0) next_state(1);
         switch (sub) {
         case 0:
             if (step == 0) {
+                const bool devices = !p->devices.empty();
+                const bool disks = std::any_of(p->disks.begin(), p->disks.end(), [](const auto& d) { return d.count > 0; });
+                if (!devices && !disks && !merchant->count()) {
+                    set_sub(3);
+                    return;
+                }
                 auto& kind = add_child<ShopSelectB0>(engine);
-                if (empty == 2) kind.enabled = {1, 0};
-                else if (empty == 1) kind.enabled = {0, 1};
+                kind.enabled = {devices, disks, devices || merchant->count() > 0};
                 mark();
                 set_step(1);
             }
             if (!child_done()) return;
             textctl(engine, "STWINFONT29", "font000", "DEFAULTCOLOR");
             textctl(engine, "STWINFONT29", "font001", "DEFAULTCOLOR");
-            if (selection == 1) set_sub(2);
+            textctl(engine, "STWINFONT29", "font002", "DEFAULTCOLOR");
+            if (selection == 2) set_sub(4);
+            else if (selection == 1) set_sub(2);
             else if (selection == 0) set_sub(1);
             else next_state(2);
             return;
-        case 1:
-        case 2:
+        case 4:
             if (step == 0) {
-                if (sub == 1) add_child<DeviceSell>(engine);
-                else add_child<DiskSell>(engine);
+                auto& choice = merchant_choice(*this, engine, "This visit only",
+                                               {"Buy back (" + std::to_string(merchant->count()) + ")", "Salvage for X-Data"});
+                choice.enabled = {merchant->count() > 0, !p->devices.empty()};
+                choice.initial = merchant->count() ? 0 : 1;
                 mark();
                 set_step(1);
             }
-            if (child_done()) next_state(0);
+            if (!child_done()) return;
+            textctl(engine, "STWINFONT29", "font000", "DEFAULTCOLOR");
+            textctl(engine, "STWINFONT29", "font001", "DEFAULTCOLOR");
+            set_sub(selection == 0 ? 5 : selection == 1 ? 6 : 0);
+            return;
+        case 1:
+        case 2:
+        case 5:
+        case 6:
+            if (step == 0) {
+                if (sub == 2) add_child<DiskSell>(engine);
+                else {
+                    auto& list = add_child<DeviceSell>(engine);
+                    list.merchant = merchant;
+                    list.service = sub == 5 ? Service::buyback : sub == 6 ? Service::salvage : Service::sell;
+                }
+                mark();
+                set_step(1);
+            }
+            if (child_done()) set_sub(sub >= 5 ? 4 : 0);
             return;
         case 3:
             if (step == 0) {
@@ -568,6 +647,7 @@ struct ShopSell : Window {
 // beNDMWShopCtrl50 (803967A8): the disk shop, buy conItem 0..9 or sell.
 // ---------------------------------------------------------------------------
 struct ShopDisk : Window {
+    quick_menus::Merchant merchant;
     int line{};     // +84
     int record{};   // +88
     int held{};     // +92
@@ -587,6 +667,7 @@ struct ShopDisk : Window {
         for (const char* l : {"font020", "font010", "font021"}) switch_line(engine, "STWINFONT32", l, false);
     }
     void update(Engine& engine) override {
+        if (state == 2) merchant.finish(engine, player);
         if (close_states(engine)) return;
         auto* p = player_slot(engine);
         auto* db = engine.get<DatabaseManager>();
@@ -737,7 +818,7 @@ struct ShopDisk : Window {
             return;
         case 4: // sell
             if (step == 0) {
-                add_child<ShopSell>(engine);
+                add_child<ShopSell>(engine).merchant = &merchant;
                 mark();
                 set_step(1);
             }
@@ -1028,7 +1109,9 @@ struct ShopSales : Window {
 
 // beNDMWShopDevice (803A6914): the weapon (6), armor (7) and chip (8) shops.
 struct ShopDevice : Window {
+    quick_menus::Merchant merchant;
     void update(Engine& engine) override {
+        if (state == 2) merchant.finish(engine, player);
         if (close_states(engine)) return;
         if (state == 0) next_state(1);
         if (sub == 0) {
@@ -1045,7 +1128,7 @@ struct ShopDevice : Window {
         }
         if (step == 0) {
             if (sub == 1) add_child<ShopSales>(engine).mode = mode;
-            else add_child<ShopSell>(engine);
+            else add_child<ShopSell>(engine).merchant = &merchant;
             mark();
             set_step(1);
         }
@@ -1527,6 +1610,13 @@ struct PortChoice : Select {
         no_cancel = false;
     }
 };
+
+Select& merchant_choice(Window& window, Engine& engine, const std::string& title, std::vector<std::string> options) {
+    auto& choice = window.add_child<PortChoice>(engine);
+    choice.text(engine, "STWINFONT29", "font100", title, "LEFT");
+    choice.texts = std::move(options);
+    return choice;
+}
 
 // 12,345 (the port's own texts).
 std::string grouped(long value) {

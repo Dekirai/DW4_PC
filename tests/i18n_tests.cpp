@@ -498,6 +498,8 @@ void test_shipped() {
     check(fan.shipped && fan.rejected == 0 && fan.skipped == 0 && fan.accepted > 4000,
           "The committed game.tsv is in the shipped form and every row is accepted: " + std::to_string(fan.accepted) + " accepted, " +
               std::to_string(fan.rejected) + " rejected");
+    check(fan.catalog->resolve(u"Enemy HP").has_value() && fan.catalog->resolve(u"Show enemy HP bars and numbers.").has_value(),
+          "The enemy health option and its hint are translated");
     const auto travel = fan.catalog->resolve(u"Go to the destination.");
     check(travel && !travel->text.empty(), "The fan translation has the travel dialog's line (its rendered picture)");
     // The panel after a boss is one picture in the game's font: a text without a row would stand in it in English.

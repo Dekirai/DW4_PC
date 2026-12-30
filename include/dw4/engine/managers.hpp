@@ -77,6 +77,8 @@ void add_ultimate_bonus(const Engine& engine, ItemDevice& device);
 // higher number of Mods stay. One draw for the value, one for a chance of Mods,
 // one more for their number. Does nothing with rates.boss 0.
 void add_boss_bonus(const Engine& engine, ItemDevice& device, const BonusRates& rates);
+// Grey 0, blue to pink 1..5. X-Data salvage uses the same bands as the name.
+int device_grade(const ItemDevice& device);
 // 803B07E0: the name color of a device by its value (grey for chips and the
 // placeholder records).
 Vec3f device_color(const ItemDevice& device);
@@ -2431,6 +2433,7 @@ public:
     // open disk panel, 8 the gate disk; none while it is closed or shows
     // another list.)
     std::optional<int> disk_under_cursor(int slot) const;
+    int quick_panel_kind(int slot) const; // 0 technique, 1 disk, -1 no browsable panel
 
 private:
     struct List {

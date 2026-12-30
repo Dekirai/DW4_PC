@@ -362,6 +362,23 @@ void ultimate_retry() {
     step.stage = "stagbs06";
     step.difficulty = 3;
     const PortEvent daemon[] = {{Kind::boss_defeated, -1, 3, 0, "devl3"}};
+    Harness again(config);
+    auto visit = step;
+    for (int n = 0; n < 3; ++n) {
+        ++visit.stage_serial;
+        visit.story_owner = n != 0;
+        again.sync->observe(visit, daemon, AchievementGate::open, false, 1, 1);
+        again.sync->observe(visit, daemon, AchievementGate::open, false, 1, 1);
+        int count = 0;
+        for (const auto& p : again.take("/achievements/unlock")) {
+            const auto payload = body(p);
+            check(payload["code"].str() != "clear_veryhard", "a fourth clear is not a third clear");
+            if (payload["code"].str() != "ultimate_daemon") continue;
+            check((payload["evidence"]["igtMs"].i64().value_or(0) > 0) == visit.story_owner, "only the owner's Ultimate time");
+            ++count;
+        }
+        check(count == 1, "one Ultimate entry per visit, including after a guest clear");
+    }
     h.sync->observe(step, daemon, AchievementGate::open, false, 1, 1);
     h.sync->pass(1);
     const auto reports = [&] {

@@ -293,8 +293,41 @@ bool label_visible(const LabelRule& rule, bool own, int players) {
     return rule.online || !rule.own || rule.mode == LabelMode::all || players >= 2;
 }
 
+std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const LabelView& view) {
+    std::vector<OverheadLabel> result;
+    const auto* models = engine.get<engine::ModelCtrlManager>();
+    const auto* actions = engine.get<engine::ActionManager>();
+    if (!models || !actions) return result;
+    std::uint64_t id = 1ULL << 63;
+    for (const auto& model : models->rams()) {
+        ++id;
+        if (!model->generated || model->category != "ENEMY" || !model->node || model->record < 0 ||
+            model->hp <= 0 || model->max_hp <= 0 || model->seq_name == "SQ_HIDE" || model->seq_name == "SQ_SILENT" ||
+            model->seq_name.starts_with("SQ_ERAS") || model->seq_name == "SQ_DEAD" || model->seq_name == "SQ_DDMG" ||
+            !actions->drawn(model->node)) continue;
+        const auto& node = *model->node;
+        const auto& m = node.matrix;
+        const engine::Vec3f feet{m(3, 0), m(3, 1), m(3, 2)};
+        const auto point = project_label(feet, view, 0.25f);
+        if (!point || label_fade(point->distance) <= 0.01f) continue;
+        const auto top = player_pose_top(engine, model->info_name, model->index, node);
+        const auto head = head_point(node, -1, top);
+        if (!project_label(head, view, 0.0f)) continue;
+        auto& tag = result.emplace_back();
+        tag.key = id;
+        tag.enemy = true;
+        tag.feet = feet;
+        tag.head = head;
+        tag.hp = model->hp;
+        tag.max_hp = model->max_hp;
+        tag.name = std::to_string(tag.hp) + " / " + std::to_string(tag.max_hp);
+    }
+    return result;
+}
+
 bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players) {
     if (rule.window || label.mark_only || (label.hp <= 0 && !label.capsule)) return false;
+    if (label.enemy) return label.max_hp > 0 && label.occlusion < 1.0f;
     return label_visible(rule, label.own, players);
 }
 
@@ -643,7 +676,8 @@ void keep_order(std::vector<std::size_t>& order, const std::vector<OverheadLabel
 
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
                                              const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
-                                             std::pair<float, float> mark, LabelStacking* stacking) {
+                                             std::pair<float, float> mark, LabelStacking* stacking,
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& player_numbers) {
     std::vector<LabelBox> boxes(labels.size());
     std::vector<float> distance(labels.size());
     std::vector<std::size_t> order;
@@ -685,6 +719,18 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
         return boxes[a].anchor_y != boxes[b].anchor_y ? boxes[a].anchor_y > boxes[b].anchor_y : distance[a] < distance[b];
     });
     if (stacking) keep_order(order, labels, boxes, stacking->order);
+    // Keep the players' original stacking order and positions. Even a nearer
+    // enemy must move above a team mate, never push their name off screen.
+    std::vector<std::pair<float, float>> extra;
+    if (std::ranges::any_of(order, [&](auto i) { return labels[i].enemy; })) {
+        std::stable_partition(order.begin(), order.end(), [&](auto i) { return !labels[i].enemy; });
+        if (player_numbers) {
+            extra.resize(labels.size());
+            for (const auto i : order)
+                if (!labels[i].enemy && boxes[i].tag) extra[i] = player_numbers(labels[i]);
+        }
+    }
+    const float top = (view.window_height - view.wide_y - view.wide_height) / std::max(view.scale_y, 1e-3f);
     const auto pair_of = [&](std::size_t a, std::size_t b) { return std::minmax({labels[a].key, labels[b].key}); };
     std::vector<std::pair<std::uint64_t, std::uint64_t>> pairs;
     std::vector<std::size_t> placed;
@@ -698,8 +744,13 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
                 // (Two that stacked in the last picture stay so until they stand clear sideways.)
                 const bool stacked = stacking && std::ranges::find(stacking->pairs, pair_of(i, j)) != stacking->pairs.end();
                 const float side = stacked ? kStackHold * std::min(box.height, other.height) : 0.0f;
-                const bool overlap = box.x < other.x + other.width + side && other.x < box.x + box.width + side &&
-                                     box.y < other.y + other.height + gap && other.y < box.y + box.height + gap;
+                float right = other.x + other.width, bottom = other.y + other.height;
+                if (labels[i].enemy && !extra.empty()) {
+                    right = std::max(right, other.anchor_x + extra[j].first);
+                    bottom += extra[j].second;
+                }
+                const bool overlap = box.x < right + side && other.x < box.x + box.width + side &&
+                                     box.y < bottom + gap && other.y < box.y + box.height + gap;
                 if (overlap) {
                     box.y = other.y - box.height - gap;
                     moved = true;
@@ -708,7 +759,8 @@ std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& l
             }
             if (!moved) break;
         }
-        placed.push_back(i);
+        if (labels[i].enemy && box.y < top) box.shown = false;
+        else placed.push_back(i);
     }
     if (stacking) {
         stacking->order.clear();

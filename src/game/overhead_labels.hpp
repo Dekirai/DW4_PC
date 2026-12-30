@@ -241,7 +241,10 @@ struct OverheadLabel {
     bool away{};
     bool mark_only{};
     std::uint32_t style{};
+    bool enemy{};
 };
+// Presentation only. Never feed these labels to presence or team arrows.
+std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const LabelView& view);
 // Whether a label's tag shows on this machine: label_visible, HP left (or a
 // capsule), no window open here (rule.window) and not `mark_only`.
 bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players);
@@ -420,11 +423,14 @@ struct LabelBox {
 // its place, the other moves up. With `stacking` (read and written) two of
 // them change places only once the upper one's head is the lower by more than
 // kStackHold of a label's height, and a stacked pair comes apart sideways only
-// once its boxes are that far clear of each other.
+// once its boxes are that far clear of each other. Place enemies last, also
+// keeping them clear of the player's numbers (right from the box centre and
+// below its bottom). Those extents never change the placement of player tags.
 inline constexpr float kStackHold = 0.3f;
 std::vector<LabelBox> layout_overhead_labels(const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule, int players,
                                              const std::function<std::pair<float, float>(const OverheadLabel&)>& size,
-                                             std::pair<float, float> mark = {}, LabelStacking* stacking = nullptr);
+                                             std::pair<float, float> mark = {}, LabelStacking* stacking = nullptr,
+                                             const std::function<std::pair<float, float>(const OverheadLabel&)>& player_numbers = {});
 
 } // namespace dw4::game
 

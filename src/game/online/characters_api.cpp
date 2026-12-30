@@ -55,7 +55,7 @@ std::optional<Box> box_of(const json::Value& v) {
     b.level = small(v["level"], 0, 1, 9999);
     if (const auto& active = v["activeForm"]; small(active["id"], -1, 0, 255) == engine::extra_forms::kuzuhamon)
         b.extra_level = small(active["level"], 0, 1, 9999);
-    b.clears = small(v["clears"], 0, 0, 7);
+    b.clears = small(v["clears"], 0, 0, 15);
     b.play_seconds = count(v["playSeconds"]);
     b.revision = small(v["revision"], 0, 1, 0x7FFFFFFF);
     b.last_saved_at = v["lastSavedAt"].str().value_or("");

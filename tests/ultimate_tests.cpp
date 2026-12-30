@@ -34,9 +34,9 @@ void check(bool ok, const std::string& reason) {
 
 void rules() {
     check(ultimate_available(true, false) && !ultimate_available(false, false) && !ultimate_available(true, true), "unlock");
-    check(story_difficulty(3) == 2 && story_difficulty(4) == 4 && story::key_copy(3) == story::key_copy(2), "story index");
+    check(content_difficulty(3) == 2 && content_difficulty(4) == 4 && story::key_copy(3) != story::key_copy(2), "story index");
     for (int d = 0; d < 3; ++d)
-        check(story_difficulty(d) == d && enemy_factors(d, "stagbs06") == EnemyFactors{} && attribute_limit(d) == 9999, "legacy mode");
+        check(content_difficulty(d) == d && enemy_factors(d, "stagbs06") == EnemyFactors{} && attribute_limit(d) == 9999, "legacy mode");
     check(attribute_limit(3) == 99999 && attribute_limit(3, 85) == 9999 && attribute_limit(3, 0, true) == 9999, "cap");
     check(!ultimate::active(2, 0, false) && !ultimate::active(3, 85, false) && !ultimate::active(3, 0, true) &&
           ultimate::active(3, 0, false), "only uncapped Ultimate builds use the extended range");
@@ -57,13 +57,34 @@ void rules() {
         check(curve(10001) < curve(50000) && curve(50000) < curve(99999), "late investments matter");
     RoomStory vh;
     vh.flags[408] = vh.flags[70] = vh.flags[86] = vh.flags[std::size_t(story::training_flag())] = vh.folder[5] = 1;
-    auto u = vh;
     story::derive_copies(vh, 2);
-    story::derive_copies(u, 3);
-    check(vh == u && !u.flags[409], "Ultimate must not use a fourth copy");
-    u.folder[5] = 0;
+    auto u = vh;
     story::rebase(u, 3);
-    check(u == vh && u.folder[5], "keys round trip");
+    check(story::phase(u) == 0 && !u.folder[5] && !u.flags[70] && u.flags[408] && !u.flags[story::kUltimateClear],
+          "no Very Hard progress on first entry");
+    u.flags[2] = u.flags[67] = u.folder[4] = 1;
+    story::derive_copies(u, 3);
+    auto back = u;
+    story::rebase(back, 2);
+    check(story::phase(back) == 7 && back.folder[5] && !back.folder[4] && back.flags[70] && !back.flags[67], "Very Hard remains intact");
+    story::rebase(back, 3);
+    check(back == u, "Ultimate resumes at its own checkpoint");
+    for (int f = 0; f < story::kFlags; ++f) {
+        const int to = story::ultimate_script_flag(f);
+        if (to == f) continue;
+        check((story::is_copy(f) && story::is_copy(to)) || (story::is_persistent(f) && story::is_persistent(to) && to >= 875 && to <= 893), "remap only story storage");
+        check(story::ultimate_script_flag(to) == to, "no double remapping");
+    }
+    for (int i = 0; i < story::kPhases; ++i)
+        check(story::ultimate_script_flag(story::phase_copies(2)[i]) == story::phase_copies(3)[i], "phase script mapping");
+    for (const auto& g : story::working_groups())
+        for (int i = 0; i < g.count; ++i) check(story::ultimate_script_flag(g.copies[2] + i) == g.copies[3] + i, "gate script mapping");
+    for (int k = 0; k < story::kFolder; ++k)
+        check(story::ultimate_script_flag(story::key_copy(2) + k) == story::key_copy(3) + k, "key script mapping");
+    int target = 876;
+    for (int source : {440, 441, 442, 443, 444, 445, 446, 451, 452, 473, 474, 479, 512, 513, 556, 561, 570, 588})
+        check(story::ultimate_script_flag(source) == target++, "independent quest and reward");
+    check(story::ultimate_script_flag(408) == story::kUltimateClear && story::is_persistent(story::kUltimateClear), "Daemon clear");
     constexpr EnemyFactors valley{150, 200, 125, 250}, dry{175, 250, 140, 250}, jungle{200, 300, 150, 300}, pit{250, 350, 175, 350};
     for (const char* stage : {"stag0101", "dng101b1", "stagbs01"}) check(enemy_factors(3, stage) == valley, stage);
     for (const char* stage : {"stag0202", "dng204b1", "stagbs02"}) check(enemy_factors(3, stage) == dry, stage);
