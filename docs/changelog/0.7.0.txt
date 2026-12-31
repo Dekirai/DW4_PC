@@ -8,6 +8,12 @@ The game's own version is 0.60.0, with online protocol 66 and LAN version 56.
   difficulty. Ask for an invitation and check everyone's progress before leaving.
 
 ## Combat and display
+* From level 114, all 17 Digimon gain extra Strength, Defense, Wisdom, Spirit
+  and Speed on Ultimate at their own rates. Earned levels and boosts count.
+  HP, MP, resistances and skills stay the same. Level sync and timed runs
+  suspend the bonus.
+* Clearing Very Hard still unlocks Ultimate. Level 113 is a good time to
+  start because you can equip the last tier of regular Boards.
 * Regular enemies on Ultimate have more HP. The first Goburimon has 7,200 HP
   and still gives 1,500 EXP solo. Ordinary enemy spells hit harder on Ultimate
   outside timed challenges. Spirit and elemental resistance still help.
@@ -24,6 +30,9 @@ The game's own version is 0.60.0, with online protocol 66 and LAN version 56.
   warnings for incoming attacks.
 
 ## Website
+* Preview your Ultimate stats with your current gear under Character on your
+  profile. Compare forms without gear under Digivolutions. The wiki explains
+  the extra growth.
 * Search by item in the Lexicon to find known enemies and areas that can drop it.
 * Each character has a private journey of milestones and personal bests. You can
   share it separately for each character on a public profile.

@@ -86,6 +86,47 @@ X-Data limits stay the same. The Data Keeper still charges for the boosts
 already bought or found on this form. A negative item modifier cannot
 create room to buy ineffective boosts after the underlying value caps.
 
+Level 113 is a gearing recommendation. The 14 regular Board families
+have level requirements of 1, 61 and 113. A new Board can change several
+attributes at once. For example, Beast at 113 adds 3,600 Strength but
+subtracts 1,312 each from Wisdom and Spirit. Clearing Very Hard still
+unlocks Ultimate even if you have not reached that level.
+
+All 17 forms use the same level curve with their own five growth rates.
+The extra points start at level 114 in ordinary Ultimate play. For each
+attribute, interpolate between the two adjacent entries, multiply by that
+form's growth rate, divide by 100 and round once to the nearest point
+(half up). Add the result to ordinary growth before applying the cap.
+A capped guest or a timed run receives zero extra points. Switching forms
+or difficulty recalculates the bonus without writing to the save's
+permanent boost counts.
+
+The website shows Ultimate values separately because the saved character
+alone does not identify the live difficulty. On your profile, expand
+**Ultimate attributes** under **Character** to see the values with your
+last saved equipment. Under **Digivolutions**, each form you have reached
+shows its regular and Ultimate values without equipment.
+
+| Level | Extra points at rate 100 | Dorumon Strength with /bestequip |
+|---|---:|---:|
+| 113 | 0 | 7,305 |
+| 200 | 625 | 9,000 |
+| 300 | 2,132 | 11,000 |
+| 500 | 4,295 | 14,000 |
+| 750 | 6,318 | 17,000 |
+| 999 | 8,344 | 20,000 |
+
+The last column is a measured test loadout without X-Data or temporary
+buffs. It includes equipment. At level 999 the same command produces the
+following values. Different equipment and permanent investments can
+change them further.
+
+| Form | Strength | Defense | Wisdom | Spirit | Speed |
+|---|---:|---:|---:|---:|---:|
+| Dorumon | 20,000 | 16,544 | 10,788 | 12,799 | 8,383 |
+| Kuzuhamon MM | 19,005 | 19,556 | 13,830 | 12,819 | 10,409 |
+| Susanoomon | 23,058 | 19,551 | 11,818 | 12,829 | 12,441 |
+
 Only combat applies diminishing returns to very high attributes. A stat at
 or below the threshold has its full effect. For an excess of x points, the
 added effect is x times the span divided by x plus the span, rounded to the
@@ -120,18 +161,21 @@ arenas. A repeated death event in the same visit counts once.
 
 Run dw4_ultimate_tests with the extracted game-data directory as its first
 argument. Without that argument the test runs the rules checks only.
-With data it loads Death Valley's first field, four regional dungeons and
-six boss arenas through the engine. It checks a live wave, creates
-synthetic WarGreymon builds, applies real weapon and Core rows, recalculates
-stats, checks card encoding and level sync, and compares real EXP and
-status calculations.
+With data it loads Death Valley's first field, four regional dungeons,
+six boss arenas and the lobby through the engine. It checks all 17 forms
+at the six levels above, including the Data Keeper preview and /bestequip.
+It also checks that level sync and Boss Rush suspend the extra growth.
+For combat it checks a live wave, creates synthetic WarGreymon builds,
+applies real weapon and Core rows, recalculates stats, checks card encoding
+and compares real EXP and status calculations.
 
 Each result uses 512 samples with a fixed seed and the game's own hit,
 critical, damage and variance functions. The ordinary build uses 70% of
 the Skill limit, a light Slash weapon, Brave Core and no Mods. The geared
 build uses the Skill limit, heavy Slash, three distinct weapon Mods and
 bonuses of half the level. Both use the highest allowed grade in the
-selected lines. The game's equipment checks validate every layout.
+selected lines. Neither wears a Board. The game's equipment checks
+validate every layout.
 Each build trains one weapon Skill and the Skill for the attack Tech in
 rows 25 through 29. Other Skills start at one. Separate stress tests at
 level 200 use permanent boosts to target 10,001, 50,000 or 99,999 in all
@@ -168,20 +212,25 @@ and 31. Both have power 130. The actual choice of attack can differ.
 | Enemy or dungeon | Level | Ultimate HP | VH contacts | Ultimate contacts | Geared contacts | Physical hits taken | Spells taken |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Goburimon | 85 | 7,200 | 30 | 89 | 47 | 4.6 | 3.5 |
+| Goburimon | 100 | 7,200 | 26 | 77 | 38 | 8.0 | 4.3 |
+| Goburimon | 113 | 7,200 | 23 | 70 | 33 | 11.7 | 5.5 |
+| Goburimon | 999 | 7,200 | 8 | 11 | 7 | 155.5 | 263.8 |
 | Death Valley | 100 | 7,755 | 30 | 89 | 42 | 7.6 | 4.2 |
-| Dry Land | 120 | 9,861 | 31 | 94 | 39 | 9.0 | 5.0 |
-| Venom Jungle | 150 | 13,568 | 31 | 112 | 60 | 10.8 | 6.1 |
-| Machine Pit | 160 | 16,161 | 32 | 136 | 62 | 8.5 | 5.0 |
+| Dry Land | 120 | 9,861 | 31 | 92 | 39 | 8.9 | 5.3 |
+| Venom Jungle | 150 | 13,568 | 31 | 103 | 57 | 11.6 | 8.1 |
+| Machine Pit | 160 | 16,161 | 32 | 122 | 59 | 9.0 | 7.1 |
 | Apokarimon | 85 | 17,083 | 168 | 252 | 148 | 3.7 | 4.0 |
-| Apokarimon | 160 | 17,083 | 103 | 154 | 84 | 16.5 | 13.0 |
-| MaloMyotismon | 160 | 24,311 | 123 | 216 | 113 | 12.4 | 10.6 |
-| Lucemon | 160 | 33,432 | 155 | 310 | 169 | 9.2 | 9.0 |
-| Daemon I | 200 | 53,240 | 225 | 450 | 251 | 10.3 | 9.2 |
-| Daemon II | 200 | 44,486 | 191 | 382 | 216 | 9.8 | 9.2 |
-| Daemon III | 200 | 54,752 | 235 | 470 | 269 | 9.4 | 9.1 |
-| Daemon III | 300 | 54,752 | 185 | 370 | 238 | 12.5 | 13.4 |
-| Daemon III | 500 | 54,752 | 155 | 310 | 197 | 18.2 | 22.2 |
-| Daemon III | 999 | 54,752 | 109 | 218 | 135 | 27.2 | 41.7 |
+| Apokarimon | 113 | 17,083 | 133 | 199 | 101 | 9.6 | 7.7 |
+| Apokarimon | 160 | 17,083 | 103 | 138 | 79 | 18.2 | 18.3 |
+| MaloMyotismon | 160 | 24,311 | 123 | 193 | 106 | 13.7 | 15.0 |
+| Lucemon | 160 | 33,432 | 155 | 277 | 158 | 10.1 | 12.6 |
+| Daemon I | 200 | 53,240 | 225 | 377 | 224 | 12.0 | 15.6 |
+| Daemon II | 200 | 44,486 | 191 | 319 | 193 | 11.4 | 15.5 |
+| Daemon III | 200 | 54,752 | 235 | 395 | 240 | 10.9 | 15.4 |
+| Daemon III | 300 | 54,752 | 185 | 244 | 175 | 18.9 | 41.0 |
+| Daemon III | 500 | 54,752 | 155 | 164 | 122 | 32.4 | 99.3 |
+| Daemon III | 750 | 54,752 | 128 | 124 | 93 | 48.2 | 173.0 |
+| Daemon III | 999 | 54,752 | 109 | 101 | 76 | 51.7 | 197.3 |
 
 ### Starting at level 85
 
@@ -224,13 +273,13 @@ Each other column starts from the same original build. The last column
 shows the total X-Data needed for that one attribute to reach 99,999,
 including the equipped bonuses.
 
-| Attribute | Original | +313 | At 10,001 | At 99,999 | Total cost to 99,999 |
-|---|---:|---:|---:|---:|---:|
-| Strength | 135.1 | 131.8 | 102.6 | 40.1 | 37,203,400 |
-| Defense | 29.8 | 31.4 | 44.6 | 67.0 | 37,301,000 |
-| Wisdom | 209.6 | 203.4 | 119.7 | 48.1 | 38,575,400 |
-| Spirit | 41.7 | 48.5 | 187.9 | 283.1 | 38,836,600 |
-| Speed | 97 | 89 | 45 | 36 | 38,113,000 |
+| Attribute | Original | +313 | At 99,999 | Total cost to 99,999 |
+|---|---:|---:|---:|---:|
+| Strength | 76.1 | 75.3 | 40.1 | 32,864,600 |
+| Defense | 52.2 | 52.5 | 67.0 | 33,629,800 |
+| Wisdom | 113.9 | 112.1 | 48.1 | 35,237,800 |
+| Spirit | 197.4 | 199.8 | 283.1 | 35,165,400 |
+| Speed | 43 | 43 | 36 | 34,107,800 |
 
 Strength measures weapon attempts to defeat Daemon and Wisdom measures
 Tech contacts. Defense and Spirit measure how many physical hits and

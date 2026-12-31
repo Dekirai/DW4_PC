@@ -17,6 +17,26 @@ constexpr int spell_damage(int damage, int max_hp) {
     return damage + std::min(damage / 2, std::max(0, max_hp / 3 - damage) / 2);
 }
 
+// Extra natural growth after the first level that can equip gamma Boards.
+// The curve is for a growth rate of 100. Apply each form's own rate and
+// round only once per stat. No permanent boost counter is changed.
+constexpr int growth_bonus(int level, int grow) {
+    struct Point { int level, extra; };
+    constexpr Point curve[]{{113, 0}, {200, 625}, {300, 2132}, {500, 4295}, {750, 6318}, {999, 8344}};
+    if (level <= curve[0].level || grow <= 0) return 0;
+    level = std::min(level, 999);
+    auto left = curve[0];
+    for (const auto right : curve) {
+        if (level <= right.level) {
+            const int width = right.level - left.level;
+            const int scaled = left.extra * width + (right.extra - left.extra) * (level - left.level);
+            return int((std::int64_t(scaled) * grow + 50 * width) / (100 * width));
+        }
+        left = right;
+    }
+    return 0;
+}
+
 // Only combat consumes these effective values. The saved boosts, equipment,
 // status page, shop and synchronized guests keep the ordinary stat path.
 constexpr bool active(int difficulty, int level_cap, bool timed) {

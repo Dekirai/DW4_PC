@@ -56,7 +56,11 @@ const LevelRow& level_row(int level) {
 int grown_value(int level, bool health, int grow, int initial, int upcnt, int cap) {
     const auto& row = level_row(level);
     const int base = (level - row.origin) * (health ? row.hp_slope : row.attr_slope) + (health ? row.hp_base : row.attr_base);
-    return std::min(base * grow / 100 + upcnt + initial, cap);
+    // Only the five primary stats of an uncapped Ultimate character
+    // have the higher attribute limit. Preserve the retail growth rounding
+    // and add the bonus exactly once, also in the Data Keeper preview.
+    const int extra = !health && cap > 9999 ? ultimate::growth_bonus(level, grow) : 0;
+    return std::min(base * grow / 100 + extra + upcnt + initial, cap);
 }
 
 // The one system generator (beSystem +0x30), seeded at boot.
@@ -1168,7 +1172,7 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     // of the cap in their place, but none that helps the player: the smaller
     // penalties of a lower Board would. Defence and spirit are left out, or a
     // fighter whose own Board takes all his spirit falls to a single spell.
-    auto values = derive(*db, player, 0, 0, attribute_limit(difficulty, 0, engine.timed_run().active()));
+    auto values = derive(*db, player, 0, 0, attribute_limit(difficulty, stats.level_cap, engine.timed_run().active()));
     const int real_max_hp = values.max_hp, real_max_mp = values.max_mp;
     auto real_wazalist = values.wazalist;
     if (stats.level_cap > 0) {

@@ -40,6 +40,18 @@ void rules() {
     check(attribute_limit(3) == 99999 && attribute_limit(3, 85) == 9999 && attribute_limit(3, 0, true) == 9999, "cap");
     check(!ultimate::active(2, 0, false) && !ultimate::active(3, 85, false) && !ultimate::active(3, 0, true) &&
           ultimate::active(3, 0, false), "only uncapped Ultimate builds use the extended range");
+    for (int grow : {90, 100, 110, 120, 130, 140}) {
+        int previous = 0;
+        for (int level = 1; level <= 999; ++level) {
+            const int bonus = ultimate::growth_bonus(level, grow);
+            check(level <= 113 ? bonus == 0 : bonus > previous, "Ultimate growth starts after level 113");
+            previous = bonus;
+        }
+        check(previous == (8344 * grow + 50) / 100 && ultimate::growth_bonus(1000, grow) == previous, "maximum growth");
+    }
+    check(ultimate::growth_bonus(114, 110) == 8 && ultimate::growth_bonus(150, 100) == 266 &&
+          ultimate::growth_bonus(287, 95) == 1839 && ultimate::growth_bonus(412, 123) == 4112 &&
+          ultimate::growth_bonus(571, 140) == 6817 && ultimate::growth_bonus(998, 90) == 7502, "growth interpolation and rounding");
     int last = 10000;
     for (int n = 1; n <= 99999; ++n) {
         check(ultimate::offense(n) >= ultimate::offense(n - 1) && (n > 9999 || ultimate::offense(n) == n), "offense curve");
@@ -182,19 +194,90 @@ int enemy(const Engine& engine, const DatabaseManager& db, Arena arena) {
 
 auto attributes(const GameSystem::Stats& s) { return std::array{s.tsuyosa, s.mamori, s.kashikosa, s.seishin, s.subayasa}; }
 
+void choose_form(GameSystem::PlayerSlot& p, int level, int form) {
+    p = GameSystem::PlayerSlot{};
+    p.joined = true;
+    const bool extra = form == extra_forms::kuzuhamon;
+    p.digimon = extra ? extra_forms::actor : extra_forms::original_models.at(std::size_t(form));
+    p.base_isuse[form] = 1;
+    p.stats.species = form;
+    p.stats.level = level;
+    p.stats.exp = GameSystem::level_start_exp(level);
+    p.stats.ready = true;
+}
+
+void growth(Engine& engine) {
+    auto& sys = *engine.get<GameSystem>();
+    auto& p = sys.players[0];
+    const auto& db = *engine.get<DatabaseManager>();
+    constexpr const char* rates[]{"STR_GROW", "AC_GROW", "INT_GROW", "MND_GROW", "DEX_GROW"};
+    struct Sample { int level, extra, dorumon_strength; };
+    constexpr Sample samples[]{{113, 0, 7305}, {200, 625, 9000}, {300, 2132, 11000},
+                               {500, 4295, 14000}, {750, 6318, 17000}, {999, 8344, 20000}};
+    for (int form = 0; form < extra_forms::count; ++form) {
+        const int row = form == extra_forms::kuzuhamon ? extra_forms::stat_source : form;
+        for (const auto [level, extra, strength] : samples) {
+            const auto context = " form " + std::to_string(form) + " level " + std::to_string(level);
+            choose_form(p, level, form);
+            sys.store_species(0);
+            sys.difficulty = 2;
+            sys.recalc_player(engine, 0);
+            const auto base = attributes(p.stats);
+            const auto resist = p.stats.resist;
+            const int hp = p.max_hp, mp = p.max_mp;
+            for (int d : {0, 1, 3}) {
+                sys.difficulty = d;
+                sys.recalc_player(engine, 0);
+                const auto actual = attributes(p.stats);
+                const auto preview = sys.form_stats(engine, 0, form);
+                for (std::size_t i = 0; i < base.size(); ++i) {
+                    const int rate = db.number("shinka", row, rates[i]).value();
+                    const int expected = base[i] + (d == 3 ? (extra * rate + 50) / 100 : 0);
+                    check(actual[i] == expected && preview[i + 2] == expected, rates[i] + context);
+                }
+                check(preview[0] == hp && preview[1] == mp && p.max_hp == hp && p.max_mp == mp && p.stats.resist == resist,
+                      "unchanged HP, MP and resistances" + context);
+            }
+            if (level == 999) {
+                const auto full = attributes(p.stats);
+                sys.set_level_cap(engine, 0, 125, 125);
+                const auto synced = attributes(p.stats);
+                sys.difficulty = 2;
+                sys.recalc_player(engine, 0);
+                check(synced == attributes(p.stats) && synced != full, "no growth during level sync" + context);
+                sys.difficulty = 3;
+                sys.set_level_cap(engine, 0, 0, 0);
+                check(attributes(p.stats) == full, "restore growth after sync" + context);
+            }
+            check(gear::best_equip(engine, 0, -1) == StaffResult::applied, "/bestequip" + context);
+            const auto equipped = attributes(p.stats);
+            if (form == 3) check(p.stats.tsuyosa == strength, "Dorumon /bestequip STR " + std::to_string(p.stats.tsuyosa) + context);
+            if (level != 999) continue;
+            std::cout << "bestequip" << context;
+            for (const int v : equipped) std::cout << ' ' << v;
+            std::cout << '\n';
+            const auto skills = p.stats.skill;
+            for (std::size_t i = 0; i < equipped.size(); ++i) p.upcnt[i + 2] = 313;
+            sys.store_species(0);
+            const auto invested = p.upcnt;
+            sys.recalc_player(engine, 0);
+            sys.recalc_player(engine, 0);
+            for (std::size_t i = 0; i < equipped.size(); ++i)
+                check(attributes(p.stats)[i] == equipped[i] + 313, "one additive X-Data purchase" + context);
+            check(p.stats.skill == skills && p.upcnt == invested && p.base_upcnt[std::size_t(form)] == invested,
+                  "growth preserves skills and investments" + context);
+        }
+    }
+}
+
 // Standard WarGreymon, best affordable light Slash and Brave Core, no
 // passive Board. Calculate the permanent boosts from the geared totals.
 void equip(Engine& engine, int level, int target, bool geared = false, int percent = 70, bool ranged = false, int form = 6) {
     auto& sys = *engine.get<GameSystem>();
     auto& p = sys.players[0];
     auto& db = *engine.get<DatabaseManager>();
-    p = GameSystem::PlayerSlot{};
-    p.joined = true;
+    choose_form(p, level, form);
     const bool extra = form == extra_forms::kuzuhamon;
-    p.digimon = extra ? extra_forms::actor : extra_forms::original_models.at(std::size_t(form));
-    p.stats.species = form;
-    p.stats.level = level;
-    p.stats.ready = true;
     const int skill = GameSystem::skill_limit(level) * (geared ? 100 : percent) / 100;
     int weapon = 25, core = 0;
     for (int r = 25; r < 50; ++r)
@@ -387,7 +470,8 @@ void options(Engine& engine, int row, int physical, int magic, int level, int sk
     int paid = 0;
     if (boost) {
         const auto initial = attributes(s);
-        const int addition = target ? target - initial[std::size_t(boost - 2)] : 313; // one wallet
+        // A high-level Ultimate build can already exceed a benchmark.
+        const int addition = target ? std::max(0, target - initial[std::size_t(boost - 2)]) : 313; // one wallet
         p.upcnt[std::size_t(boost)] = addition;
         paid = boost_total(BoostStat(boost), 0, addition);
         sys.recalc_player(engine, 0);
@@ -524,6 +608,8 @@ void simulate(const std::filesystem::path& data, Arena arena) {
     sys.difficulty = 3;
     engine.cheats().fast_loading = true;
     engine.cheats().play_rules = play_rule::kOnline;
+    if (std::string_view(arena.stage) == "stagml11")
+        for (int f : {4, 67, 406, 501, 502, 610}) engine.flags()[f] = 1;
     engine.request_stage(arena.stage);
     // The database is ready at the end of the load. A save-safe frame
     // may never occur in an arena until the player has left it again.
@@ -533,7 +619,23 @@ void simulate(const std::filesystem::path& data, Arena arena) {
         if (!engine.held()) engine.traverse_scene();
     }
     check(engine.load_end_frame() && engine.stage_name() == arena.stage && sys.difficulty == 3, std::string("loading ") + arena.stage);
-    if (engine.stage_name() == "stag0101") field_wave(engine, pads);
+    if (engine.stage_name() == "stagml11") {
+        sys.difficulty = 2;
+        equip(engine, 125, 0);
+        const auto regular = attributes(sys.players[0].stats);
+        sys.difficulty = 3;
+        sys.recalc_player(engine, 0);
+        check(attributes(sys.players[0].stats) != regular, "growth above the entry level");
+        engine.flags()[408] = 1;
+        check(engine.begin_timed_run({timed::Kind::finals, 1, 3, 125, 1}), "start Ultimate Boss Rush");
+        sys.recalc_player(engine, 0);
+        check(attributes(sys.players[0].stats) == regular, "no growth in timed runs");
+        return;
+    }
+    if (engine.stage_name() == "stag0101") {
+        field_wave(engine, pads);
+        growth(engine);
+    }
     const auto& db = *engine.get<DatabaseManager>();
     const int physical = attack(db, 0), magic = attack(db, 1), row = enemy(engine, db, arena);
     std::cout << "attacks " << arena.stage << ' ' << physical << ' ' << db.number("eneatk", physical, "TSUYOSA").value_or(0)
@@ -553,7 +655,7 @@ void simulate(const std::filesystem::path& data, Arena arena) {
     }
     for (int d : {2, 3}) {
         sys.difficulty = d;
-        for (int level : {85, 87, 100, 120, 150, 160, 200, 300, 500, 999}) {
+        for (int level : {85, 87, 100, 113, 120, 150, 160, 200, 300, 500, 750, 999}) {
             battle(engine, row, physical, magic, level, 0);
             battle(engine, row, physical, magic, level, 0, true);
         }
@@ -564,8 +666,10 @@ void simulate(const std::filesystem::path& data, Arena arena) {
         }
         options(engine, row, physical, magic, 85, 0, true);
         options(engine, row, physical, magic, 999, 100, false);
-        for (int boost = 2; boost <= 6; ++boost)
+        for (int boost = 2; boost <= 6; ++boost) {
+            if (d == 3) options(engine, row, physical, magic, 200, 100, false, boost, 10001);
             for (int target : {0, 10001, 99999}) options(engine, row, physical, magic, 999, 100, false, boost, target);
+        }
         if (engine.stage_name() == "stag0101" || engine.stage_name() == "stagbs01" || engine.stage_name() == "stagbs06")
             for (int form = 0; form < extra_forms::count; ++form)
                 if (form != 6) options(engine, row, physical, magic, engine.stage_name() == "stagbs06" ? 200 : 85, 55, false, 0, 0, form);
@@ -580,6 +684,7 @@ int main(int argc, char** argv) {
             std::cout << "battle stage model row difficulty level target STR DEF SPI DEX HP enemyHP hits swings blows physicalAttempts spells weapon exp scriptedHP scriptedHits\n";
             std::cout << "build stage difficulty level skillPercent weapon attribute target cost attacks close tech techContacts useMP maxMP blows hitsIn512 fatalIn512 spells charged label\n";
             for (const auto& arena : arenas) simulate(argv[1], arena);
+            simulate(argv[1], {"stagml11", -1, ""});
         } else std::cout << "Ultimate battle samples skipped (DW4_TEST_DATA missing)\n";
         std::cout << "Ultimate checks passed\n";
         return 0;

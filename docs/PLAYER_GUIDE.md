@@ -1362,6 +1362,13 @@ Very Hard EXP. Equipment they drop gets two rolls for its bonus and keeps
 the higher one. An extra roll can raise it to yellow from level 100, orange
 from level 500 or purple at level 999.
 
+Level 113 is a useful starting point because you can equip the last tier
+of regular Boards. You can start earlier if you have cleared Very Hard.
+From level 114, all 17 forms gain extra Strength, Defense, Wisdom, Spirit
+and Speed on Ultimate. Each form keeps its own growth rates. Levels you
+already earned count, and the bonus costs no X-Data. Level sync and
+timed runs suspend it.
+
 Your five main attributes can reach **99,999** each, including gear and
 buffs. Permanent boosts stay on your save when you switch back. Lower
 difficulties and level limits can temporarily reduce the values you play with.
@@ -1881,6 +1888,12 @@ players, your online preferences (who may whisper you, whose party invites you
 get, where you play is shown to whom, the default visibility), your profile,
 your sessions, the cloud save (download or delete) and the deletion of the
 account. Its privacy page lists what the server stores and for how long.
+
+On the website, open **Ultimate attributes** under **Character** on your
+profile to preview the five main attributes with your last saved gear.
+Under **Digivolutions**, expand a form you have reached to compare its
+regular and Ultimate values without equipment. The wiki explains when
+the extra growth applies.
 
 With several characters your profile shows the one you play or played
 last, with a strip that leads to the others. *Account > Online
@@ -2734,7 +2747,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   game page hosts and joins as the PC's does.
 - Release 0.7.0 uses LAN version 56.
   If the host still has 0.5.1, your game says "The host's game is older than
-  yours: the host needs an update to play together (LAN version 55, the
+  yours: the host needs an update to play together (LAN version 56, the
   host's 54)."
 
 ## Content mods
