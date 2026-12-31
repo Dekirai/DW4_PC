@@ -330,8 +330,9 @@ players), `-Pdw4.embedForm=false` (`DW4_EMBED_KUZUHAMON`: no model inside
 libmain.so; the game reads the APK's asset `kuzuhamon.dw4form`, RELEASE.md
 section 1a), `-Pdw4.onlineDev=true` (`DW4_ONLINE_DEV`: test builds only,
 "Online and LAN play since protocol 51"), `-Pdw4.rollbackProbe=true`
-(debug and profile builds only, "The rollback arena probe"), `-Pdw4.rollback=true`
-(the same builds only, the arena in the game itself: [ROLLBACK_D1.md](ROLLBACK_D1.md)).
+(debug and profile builds only, "The rollback arena probe"), `-Pdw4.rollback=false`
+(omit rollback for comparison in a development build). The release includes the
+arena. Players can opt in under [Online](#optional-rollback-in-online-co-op).
 `buildToolsVersion` is pinned to
 34.0.0 (AGP 8.7.3's default) and lint's release checks are off
 (`checkReleaseBuilds false`: `com.android.tools.lint:lint-gradle:31.7.3` is

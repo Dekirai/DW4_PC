@@ -2514,9 +2514,11 @@ machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at
 yellow or red by how the link holds up; F1 > Settings can hide it, F1 > Online
 shows the details.
 
-**Rollback (experimental, Windows x64).** Turn it on under F1 > Settings >
-Players > Online and restart the game. With a controller, look under Online.
-The setting starts off. You can change it independently of your friends.
+**Rollback (experimental, Windows x64 and Android).** On Windows, open
+F1 > Settings > Players > Online. On Android or with a controller, open
+the menu and choose **Online > Rollback (experimental)**. Fully close the
+game and restart it. Returning to the title screen alone keeps the old
+setting. Rollback starts off. You and your friends can choose independently.
 
 While you share a stage online, the game can show your move before the
 server sends everyone's inputs back. It assumes the other players keep
@@ -2525,10 +2527,10 @@ may jump a little. You may briefly see a hit or hear an effect that the
 server never confirms. The confirmed game decides who gets an item, how
 much damage a hit does and what you keep when you save.
 
-The indicator still shows the network delay. On a busy PC the game may
+The indicator still shows the network delay. On a busy device the game may
 predict fewer frames or return to waiting for the server. If corrections
-bother you, switch Rollback off and restart. Solo play, LAN and Android
-keep their usual controls.
+bother you, switch Rollback off and restart. Solo play and LAN keep
+their usual controls.
 
 Every online session writes `saves/online.log` (the versions and protocols,
 the input delay and why it changed, the link every ten seconds, the game's
