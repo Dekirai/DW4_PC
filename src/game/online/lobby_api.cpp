@@ -196,6 +196,7 @@ std::optional<AccountInfo> parse_account(const HttpResponse& response) {
     a.email = text_of((*v)["email"]);
     a.must_change_password = flag_of((*v)["mustChangePassword"]);
     a.created_at = text_of((*v)["createdAt"]);
+    a.tester = text_of((*v)["role"]) == "tester";
     if (a.name.empty()) return std::nullopt;
     return a;
 }

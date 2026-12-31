@@ -316,7 +316,7 @@ ResultsScene results_scene(const engine::Engine& engine, const LocalSlots& slots
         // (SQ_CLOSE: it goes. Then SQ_ERAS: it stays there undrawn until the stage ends.)
         if (ram->info_name.starts_with("i_bosshp"))
             scene.boss_bar |= !ram->seq_name.starts_with("SQ_CLOSE") && !ram->seq_name.starts_with("SQ_ERAS") && (!actions || !ram->node || actions->drawn(ram->node));
-        else if (ram->info_name == "i_timenm0" || ram->info_name == "i_questnm1") scene.clock = true;
+        else if (ram->info_name == "i_questnm1" || (ram->info_name == "i_timenm0" && !engine.timed_run().active())) scene.clock = true;
     }
     return scene;
 }

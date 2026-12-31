@@ -29,7 +29,9 @@ store chapter progress, 827–862 store gates and related state, 863–874
 hold the key copies (slot 11 stays transient), and 875 records the ending.
 Flags 876–893 hold the difficulty-specific quest progress and rewards.
 Shared training and character unlocks retain their original semantics.
-The title selector always checks the actual Very Hard record (408 or 81).
+The title selector checks the Very Hard record (408 or 81) for regular
+characters. Online test accounts get access from their session role.
+The shortcut leaves the clear flags untouched.
 The census and its generated C++ data define the mappings. Run the story
 vectors on the game and server after any change. An active Randomizer
 cannot load an Ultimate snapshot.
@@ -39,19 +41,28 @@ cannot load an Ultimate snapshot.
 All percentages use the Very Hard row for that encounter. Each land includes
 its final boss. All three parts of Zone X belong to Machine Pit.
 
-| Area | Enemy HP | Physical strength | Spell damage stat | EXP |
-|---|---:|---:|---:|---:|
-| Death Valley | 150% | 200% | 125% | 250% |
-| Dry Land | 175% | 250% | 140% | 250% |
-| Venom Jungle and quest dungeons | 200% | 300% | 150% | 300% |
-| Machine Pit | 250% | 350% | 175% | 350% |
-| Zone X, all three parts | 200% | 350% | 175% | 350% |
+| Area | Regular HP | Boss HP | Physical strength | Spell damage stat | EXP |
+|---|---:|---:|---:|---:|---:|
+| Death Valley | 300% | 150% | 200% | 125% | 250% |
+| Dry Land | 300% | 175% | 250% | 140% | 250% |
+| Venom Jungle and quest dungeons | 360% | 200% | 300% | 150% | 300% |
+| Machine Pit | 420% | 250% | 350% | 175% | 350% |
+| Zone X, all three parts | — | 200% | 350% | 175% | 350% |
+
+Regular HP uses 1.2 times the regional EXP multiplier before party, rare
+enemy and event bonuses. The first Goburimon goes from 2,400 HP and 600
+EXP on Very Hard to 7,200 HP and 1,500 EXP on Ultimate.
+
+Outside timed challenges, regular enemies get a bonus on direct magical
+damage after mitigation. Hits up to one sixth of maximum HP gain 50%.
+Above that point the bonus tapers to zero at one third of maximum HP.
+Already larger hits stay unchanged. Bosses retain their own damage rules.
 
 Power Down reduces the original strength before scaling. Spell scaling affects
 damage only. The enemy's original Wisdom still determines status chances and
 durations. Enemy defense, speed, resistances and the HP percentage of
 proportional attacks stay as on Very Hard. Two scripts provide fixed HP
-directly. The mummy in record 124 gets 4,791 HP for its 2,738 HP spawn, and
+directly. The mummy in record 124 gets 8,214 HP for its 2,738 HP spawn, and
 the first Daemon body in record 362 gets 53,240 HP for its 26,620 HP spawn.
 Scripts carrying forward an enemy's remaining HP keep that amount.
 
@@ -137,8 +148,13 @@ fight rules enabled. These figures cannot predict clear times.
 
 ### Results with extracted data
 
-The test ran 1,108 comparisons, using 512 samples for each. The live
-GENE-14 wave produced a Numemon with 3,654 current and maximum HP. For
+For Tyrannomon's fire attack (70020), the test holds fire resistance at
+2,290 for comparison. Mean damage over 512 samples was 4,081 at 400
+Spirit, 1,813 at 900 and 741 at 2,200, with both 20,000 and 30,000 HP.
+With zero resistance and 20,000 HP those figures were 8,235, 5,186 and
+2,245. These are controlled examples. Actual equipment changes the result.
+
+The live GENE-14 wave produced a Numemon with 7,308 current and maximum HP. For
 the field comparison the test picks the strongest ordinary Goburimon
 from the field's generators. The four dungeon examples use enemy rows
 21, 123, 222 and 313. Daemon I uses the HP given by its script.
@@ -151,11 +167,11 @@ and 31. Both have power 130. The actual choice of attack can differ.
 
 | Enemy or dungeon | Level | Ultimate HP | VH contacts | Ultimate contacts | Geared contacts | Physical hits taken | Spells taken |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Goburimon | 85 | 3,600 | 30 | 44 | 24 | 4.6 | 4.3 |
-| Death Valley | 100 | 3,877 | 30 | 45 | 21 | 7.6 | 6.3 |
-| Dry Land | 120 | 5,752 | 31 | 55 | 23 | 9.0 | 7.4 |
-| Venom Jungle | 150 | 7,538 | 31 | 62 | 33 | 10.8 | 9.1 |
-| Machine Pit | 160 | 9,620 | 32 | 81 | 37 | 8.5 | 7.6 |
+| Goburimon | 85 | 7,200 | 30 | 89 | 47 | 4.6 | 3.5 |
+| Death Valley | 100 | 7,755 | 30 | 89 | 42 | 7.6 | 4.2 |
+| Dry Land | 120 | 9,861 | 31 | 94 | 39 | 9.0 | 5.0 |
+| Venom Jungle | 150 | 13,568 | 31 | 112 | 60 | 10.8 | 6.1 |
+| Machine Pit | 160 | 16,161 | 32 | 136 | 62 | 8.5 | 5.0 |
 | Apokarimon | 85 | 17,083 | 168 | 252 | 148 | 3.7 | 4.0 |
 | Apokarimon | 160 | 17,083 | 103 | 154 | 84 | 16.5 | 13.0 |
 | MaloMyotismon | 160 | 24,311 | 123 | 216 | 113 | 12.4 | 10.6 |
@@ -179,16 +195,16 @@ The last column counts uses from a full MP bar, with no recovery.
 
 | Enemy | Skill % | Melee | Charged | Ranged | Close | Tech contacts | MP cost | Uses |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Goburimon | 35 | 121 | 97 | 97 | 72 | 42 | 96 | 118 |
-| Goburimon | 55 | 62 | 49 | 52 | 45 | 30 | 216 | 52 |
-| Goburimon | 70 | 54 | 43 | 44 | 41 | 24 | 384 | 29 |
+| Goburimon | 35 | 242 | 193 | 193 | 144 | 83 | 96 | 118 |
+| Goburimon | 55 | 124 | 99 | 104 | 91 | 59 | 216 | 52 |
+| Goburimon | 70 | 109 | 87 | 87 | 83 | 48 | 384 | 29 |
 | Apokarimon | 35 | 804 | 641 | 630 | 415 | 291 | 96 | 118 |
 | Apokarimon | 55 | 456 | 360 | 378 | 279 | 208 | 216 | 52 |
 | Apokarimon | 70 | 350 | 279 | 286 | 241 | 167 | 384 | 29 |
 
-The starter pistol with one Skill point takes about 150 close shots for
+The starter pistol with one Skill point takes about 300 close shots for
 Goburimon and 896 for Apokarimon. This suggests upgrading before joining.
-At 55% Skill, all 17 forms take about 58–75 melee attempts for Goburimon
+At 55% Skill, all 17 forms take about 116–151 melee attempts for Goburimon
 and 424–553 for Apokarimon. Apokarimon's reference attack takes about
 2.7–4.3 physical contacts or 2.6–5.8 magic contacts to defeat them. No
 single physical contact in those samples emptied a full HP bar.

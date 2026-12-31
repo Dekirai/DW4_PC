@@ -460,6 +460,8 @@ HostPadInput pad_input(const HostView& view, SDL_Gamepad* pad);
 // Overhead name tags over the picture, under the menus.
 void draw_tags(HostView& view, const PresentedScene& scene);
 void draw_attack_warnings(HostView& view, const PresentedScene& scene, engine::Engine& engine);
+struct CombatReadout;
+void draw_combat_meter(HostView& view, const PresentedScene& scene, engine::Engine& engine, CombatReadout readout);
 // The picture's place on the window in ImGui units.
 HudFrame hud_frame(const PresentedScene& scene);
 // The arrows to team mates (team_arrows.hpp), after the tags: they keep

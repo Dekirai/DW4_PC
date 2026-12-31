@@ -4,6 +4,19 @@
 
 namespace dw4::engine::ultimate {
 
+// Only ordinary encounters scale with regional EXP. Retain the original
+// Ultimate ratios for bosses, the train and special scripted EXP rows.
+bool ordinary(std::string_view stage, std::string_view model, int record);
+EnemyFactors encounter(int difficulty, std::string_view stage, std::string_view model, int record);
+
+// Add up to half of a mitigated magic hit. Taper the bonus between a
+// sixth and a third of a full health bar. No floor and no extra damage
+// on an already dangerous hit. More Spirit always helps before rounding.
+constexpr int spell_damage(int damage, int max_hp) {
+    if (damage <= 0 || max_hp <= 0) return damage;
+    return damage + std::min(damage / 2, std::max(0, max_hp / 3 - damage) / 2);
+}
+
 // Only combat consumes these effective values. The saved boosts, equipment,
 // status page, shop and synchronized guests keep the ordinary stat path.
 constexpr bool active(int difficulty, int level_cap, bool timed) {

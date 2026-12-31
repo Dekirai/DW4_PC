@@ -149,6 +149,7 @@ OnlineRun::OnlineRun(std::unique_ptr<online::HttpWorker> http, OnlineRoom room, 
     config.data_hash = data_hash;
     config.settings_hash = 0; // (protocol 49: the hello's settings hash is sent as 0, 19.17.3)
     config.own_name = room_.account;
+    config.test_account = room_.role == "tester";
     config.box = std::uint8_t(std::clamp(room_.box, 1, 4));
     // The toasts' stage names (19.5.6: "Kim is in Ancient Ruins B2": the
     // place, without its region).

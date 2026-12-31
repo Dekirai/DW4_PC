@@ -10,8 +10,6 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/igb_document.hpp"
 #include "dw4/packages.hpp"
-#include "dw4/textures.hpp"
-#include "dw4/resources.hpp"
 
 #include <stb_image_write.h>
 
@@ -440,39 +438,6 @@ const LexiconModelSource* lexicon_model_source(int kind) { return a_kind(kind) ?
 
 struct LexiconPictures::Impl {
     Worker worker;
-    std::array<GlRenderer::FigureTexture, 4> partners{};
-    bool farm_asked{}, farm_loaded{};
-    void load_farm(GlRenderer& renderer, const engine::Engine& engine) {
-        if (!farm_asked || farm_loaded) return;
-        farm_loaded = true;
-        constexpr std::array names{"agumon.png", "vmon.png", "girumon.png", "dorumon.png"};
-        const auto& resources = engine.resources();
-        // The same bottom-up RGBA renders used by the partner selection window.
-        for (const char* path : {"stagis20/separate/aus_pack.igb", "stagis20/separate/usa_pack.igb"}) {
-            const auto* record = resources.catalog().find(path);
-            if (!record || !record->location) continue;
-            try {
-                const auto doc = read_igb_document(resources.read(path));
-                for (const auto& texture : list_igb_textures(doc)) {
-                    const auto it = std::find(names.begin(), names.end(), texture.name);
-                    if (it == names.end() || !texture.supported) continue;
-                    auto& target = partners[std::size_t(it - names.begin())];
-                    if (target.id) continue;
-                    auto im = decode_igb_texture(doc, texture.reference_index);
-                    int peak = 0;
-                    for (std::size_t n = 0; n + 3 < im.rgba.size(); n += 4)
-                        if (im.rgba[n + 3]) peak = std::max({peak, int(im.rgba[n]), int(im.rgba[n + 1]), int(im.rgba[n + 2])});
-                    if (peak == 0) continue;
-                    for (std::size_t n = 0; n < im.rgba.size(); ++n)
-                        if (n % 4 != 3) im.rgba[n] = std::uint8_t(std::min(255, (int(im.rgba[n]) * 255 + peak / 2) / peak));
-                    renderer.load_figure(im.rgba.data(), int(im.width), int(im.height), target);
-                }
-            } catch (const std::exception&) {
-                // Optional artwork. A damaged or modified pack still leaves a usable text menu.
-            }
-        }
-    }
-
     std::filesystem::path folder; // empty: nothing is kept
     bool gone{};                  // no OpenGL call any more
     std::uint64_t passes = 1;
@@ -885,18 +850,7 @@ void LexiconPictures::met(int kind) {
 }
 
 void LexiconPictures::pass(GlRenderer& renderer, const engine::Engine& engine, double seconds) {
-    if (!impl_->gone) {
-        impl_->load_farm(renderer, engine);
-        impl_->pass(renderer, engine, seconds);
-    }
-}
-
-std::optional<LexiconPicture> LexiconPictures::partner(int pen) {
-    if (impl_->gone || pen < 0 || pen >= 4) return std::nullopt;
-    impl_->farm_asked = true;
-    const auto& pic = impl_->partners[std::size_t(pen)];
-    if (!pic.id) return std::nullopt;
-    return shown(pic);
+    if (!impl_->gone) impl_->pass(renderer, engine, seconds);
 }
 
 std::optional<LexiconPicture> LexiconPictures::small(int kind) {
@@ -921,8 +875,6 @@ void LexiconPictures::context_lost(bool for_good) {
     // (Every texture went with the context, the renderer has forgotten its
     // own; what is asked for is made or read again.)
     impl_->gone = for_good;
-    impl_->farm_loaded = false;
-    impl_->partners = {};
     for (auto& picture : impl_->small) picture.texture = {}, picture.failed = false;
     impl_->large.texture = {};
     impl_->large.drawn = false;

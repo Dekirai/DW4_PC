@@ -70,7 +70,6 @@ enum class Screen {
     home,             // logged in: Play, Settings, Account, Log out, the world's counts
     settings,         // Online > Settings (the online preferences)
     friends,          // account friends and requests, at home or during play
-    farm,             // the signed-in account only
     quests,           // per-account daily and weekly progress
     confirm,          // "the offline game ends"
     starting,         // the request and the session start
@@ -145,6 +144,7 @@ public:
     // The session token of the login (empty: logged out): other panels that
     // talk to the server for this account (the cloud backup) can share it.
     const std::string& token() const { return token_; }
+    bool test_account() const { return info_ && info_->tester; }
     const std::optional<api::AccountInfo>& account_info() const { return info_; }
     // The character Play starts (nothing until the list arrived; without `exists`: a new one).
     const std::optional<api::CharacterInfo>& character() const { return character_; }
@@ -187,11 +187,6 @@ public:
     // GET /world: "Online now: <n> players, <m> instances" (nothing yet: none).
     const std::optional<api::WorldCounts>& world_counts() const { return counts_; }
     std::uint64_t counts_serial() const { return counts_serial_; } // counts the answers that arrived
-    const std::optional<farm::Board>& farm_board() const { return farm_; }
-    const std::string& farm_error() const { return farm_error_; }
-    bool farm_ready() const;
-    void refresh_farm();
-    void farm_action(const farm::Row& row, std::int64_t revision);
     const std::optional<api::QuestBoard>& quests() const { return quests_; }
     const std::string& quest_error() const { return quest_error_; }
     bool can_refresh_quests() const;
@@ -264,7 +259,7 @@ public:
 private:
     enum class Call {
         status, me, characters, take, give_back, erase, bring_back, login, register_account, recover, logout, logout_all, change_password, reset_character, world, prefs, put_prefs,
-        farm, quests, enter, leave, friends, friend_action
+        quests, enter, leave, friends, friend_action
     };
     struct Pending {
         std::uint64_t id = 0;
@@ -318,9 +313,6 @@ private:
     std::string recovery_code_, recover_name_;
 
     std::optional<api::WorldCounts> counts_;
-    std::optional<farm::Board> farm_;
-    std::string farm_error_;
-    double farm_at_ = -1e9;
     std::optional<api::QuestBoard> quests_;
     std::string quest_error_;
     double quests_at_ = -1e9;

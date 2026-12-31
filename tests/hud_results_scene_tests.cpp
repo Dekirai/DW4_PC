@@ -5,6 +5,7 @@
 // the HUD; where its two items stand in the draw list; and that a play with it
 // has the same fingerprints as the same pads without it.
 #include "comfort_rig.hpp"
+#include "hud_challenge_clock.hpp"
 #include "hud_results.hpp"
 
 #include <algorithm>
@@ -280,6 +281,9 @@ void quest_clock(const std::filesystem::path& data) {
                                                 std::to_string(message) + " pictures)");
     for (int i = 0; i < 900 && !(overlay.scene.clock && overlay.scene.control); ++i) rig.step();
     check(overlay.scene.clock, "quest: its clock stands");
+    const auto before = overlay.items.size();
+    hide_quest_clock(*rig.engine, overlay.items);
+    check(overlay.items.size() == before, "quest: the original clock remains outside timed challenges");
     overlay.panel.offer(invented(RunMoment::after_message, 1), overlay.now);
     rig.idle(80);
     const HudFrame frame{{0, 0, 640, 480}, {0, 0, 640, 480}};

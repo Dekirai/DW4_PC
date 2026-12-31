@@ -3143,6 +3143,15 @@ std::size_t chat_count(const Session& s, const std::string& text) {
     return n;
 }
 void chat_session() {
+    {
+        World isolated;
+        auto& user = guest_of_nine(isolated, 2, [](SessionConfig& config) { config.test_account = true; });
+        check(user.session->chat_enter("/help", isolated.now), "test accounts can request their command list");
+        isolated.run(0.2);
+        check(isolated.hub.chat_sends.size() == 1 && isolated.hub.chat_sends[0].second.text == "/help" &&
+                  chat_count(*user.session, chat::kGestureHelp) == 0,
+              "only the server supplies test account help");
+    }
     World world;
     auto& b = guest_of_nine(world);
     auto& s = *b.session;
@@ -3259,6 +3268,7 @@ void chat_session() {
     }
     // A line waiting for its answer goes again with its req after a reconnect.
     s.chat_enter("/help", world.now);
+    check(chat_count(s, chat::kGestureHelp) == 1, "regular accounts retain local gesture help");
     world.run(0.1);
     check(world.hub.chat_sends.size() == 6 && world.hub.chat_sends[5].second.channel == S::command && world.hub.chat_sends[5].second.text == "/help",
           "a command line");

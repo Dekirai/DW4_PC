@@ -11,6 +11,7 @@
 #include "dw4/lua4.hpp"
 #include "event_notice.hpp"
 #include "folder_notice.hpp"
+#include "hud_combat_meter.hpp"
 
 #include <array>
 #include <cctype>
@@ -33,6 +34,52 @@ bool same_stage(const std::string& name, const std::string& stage) {
     for (std::size_t i = 0; i < name.size(); ++i)
         if (std::tolower(static_cast<unsigned char>(name[i])) != std::tolower(static_cast<unsigned char>(stage[i]))) return false;
     return true;
+}
+
+void combat_meter() {
+    using Kind = PortEvent::Kind;
+    dw4::game::CombatMeter meter;
+    dw4::game::CombatMeter::Owner owner{9, 0, 123, 2, 1};
+    const auto wait = [&](int steps, bool running = true) {
+        while (steps-- > 0) meter.step(owner, running, {});
+    };
+    wait(600);
+    check(meter.readout().player == 2 && !meter.readout().seconds, "no timing before the local player's first credit");
+    const std::vector<PortEvent> first{
+        {Kind::damage_dealt, 0, 800, 900, {}}, {Kind::exp_earned, 0, 400, 0, {}},
+        {Kind::damage_dealt, 1, 975, 44000, {}}, {Kind::practice_damage, 1, 26, 900, {}},
+        {Kind::exp_earned, 1, 1001, 0, {}}, {Kind::bits_earned, 1, 5000, 0, {}}};
+    meter.step(owner, true, first);
+    wait(600, false);
+    wait(58);
+    check(!meter.readout().seconds, "no extrapolation during the first second, pauses do not advance time");
+    wait(1);
+    const auto now = meter.readout();
+    check(now.seconds == 1 && now.dps == 1000 && now.exp_per_minute == 60000,
+          "only local effective damage and actual EXP credit, no overkill, partner or wallet");
+    wait(1740);
+    const std::vector<PortEvent> share{{Kind::exp_earned, 1, 1500, 0, {}}};
+    meter.step(owner, true, share);
+    wait(1799);
+    check(meter.readout().seconds == 60 && !meter.readout().dps && meter.readout().exp_per_minute == 1500,
+          "the first award ages out while the later party share still counts");
+    wait(1800);
+    check(!meter.readout().seconds && !meter.readout().exp_per_minute, "a full idle minute starts a fresh encounter");
+    const auto test_reset = [&](auto& key) {
+        meter.step(owner, true, first);
+        wait(59);
+        check(meter.readout().dps == 1000, "fresh encounter");
+        ++key;
+        wait(60);
+        check(!meter.readout().dps && !meter.readout().seconds, "no carry into another visit, character, form or slot");
+    };
+    test_reset(owner.visit);
+    test_reset(owner.undone);
+    test_reset(owner.character);
+    test_reset(owner.form);
+    test_reset(owner.slot);
+    meter.reset();
+    check(!meter.readout().player, "switching off hides the meter");
 }
 
 void off_by_default() {
@@ -537,6 +584,7 @@ void event_notices() {
 int main() {
     try {
         off_by_default();
+        combat_meter();
         flags_and_scripts();
         story_bosses();
         enemies();

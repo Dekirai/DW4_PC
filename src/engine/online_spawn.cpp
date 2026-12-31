@@ -8,7 +8,7 @@
 // net fingerprint. The queue, the staff-safe rule and the wait for a player
 // who stands are online_staff.cpp's, the spots spawn_spots' (online_travel.cpp).
 #include "dw4/engine/engine.hpp"
-#include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
 
@@ -241,7 +241,8 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
     if (spots.empty()) return done(StaffResult::no_space, 0);
     const int row = stage.row[std::size_t(op.a)];
     const auto* sys = get<GameSystem>();
-    const int hp = enemy_value(db->number("enemy", row, "HPMAX").value_or(1), enemy_factors(sys ? sys->difficulty : 0, stage_name_).hp);
+    const int hp = enemy_value(db->number("enemy", row, "HPMAX").value_or(1),
+                               ultimate::encounter(sys ? sys->difficulty : 0, stage_name_, model, row).hp);
     for (std::size_t i = 0; i < spots.size(); ++i) {
         auto& ram = *models_left[i];
         Packet generate; // (as GeneraterManager::spawn, with the matrix a player's GENERATE takes)

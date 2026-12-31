@@ -109,6 +109,11 @@ struct PortEvent {
         option_changed,
         // A at the Save Keeper in the online lobby. No card write requested.
         save_keeper,
+        // Local combat meter only. The actual award after the party split,
+        // equipment and event rates. Never infer EXP from a level or save edit.
+        exp_earned,
+        // As damage_dealt for a staff spawn. Keep this out of boss results.
+        practice_damage,
     };
     Kind kind{};
     std::int32_t slot = -1;

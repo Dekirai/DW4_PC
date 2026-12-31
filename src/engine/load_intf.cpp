@@ -818,7 +818,8 @@ void LoadIntf2Manager::update_ctrl(Engine& engine, PanelRam& ram, SaveCommon& co
                         if (sys) sys->difficulty_max = 0;
                         engine.run_script("hostLoad.lua"); // LISsetDifficultMax from the story flags
                         unlocked = sys ? sys->difficulty_max : 0;
-                        cleared = engine.flag_on(408) || engine.flag_on(81);
+                        cleared = engine.flag_on(408) || engine.flag_on(81) ||
+                                  (engine.online().enabled && engine.title_test_account);
                         if (cleared) unlocked = kUltimate;
                     }
                     if (unlocked > 0) {

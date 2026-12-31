@@ -22,6 +22,8 @@ constexpr int attribute_limit(int difficulty, int level_cap = 0, bool timed = fa
 }
 
 // Integer percentages. The stage keys are the engine's lower-case names.
+// These base HP rates are for bosses and scripted exceptions. For wave
+// health use ultimate::encounter with the actual record and stage.
 // Boss rooms belong to their land, including all three parts of Zone X.
 struct EnemyFactors {
     int hp = 100, strength = 100, wisdom = 100, experience = 100;

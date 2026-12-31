@@ -48,6 +48,7 @@ struct AccountInfo {
     std::string name, email;
     bool must_change_password = false;
     std::string created_at;    // ISO 8601 as the server sends it
+    bool tester = false;
 };
 // The online character's summary (what the account screen shows; the
 // character lane builds the virtual card from the same answer's record).

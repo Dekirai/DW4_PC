@@ -65,7 +65,7 @@ inline HudLayout clamp_layout(HudLayout layout) {
 
 struct Visibility {
     int own = 100, team = 100;
-    bool reduce_flashes = false, warnings = false;
+    bool reduce_flashes = false, warnings = false, combat_meter = false;
     bool operator==(const Visibility&) const = default;
 };
 inline int effect_level(int v) { return ((std::clamp(v, 25, 100) + 12) / 25) * 25; }

@@ -35,7 +35,6 @@
 #include "pal_import_job.hpp"
 #include "achievement_view.hpp"
 #include "achievements.hpp"
-#include "digifarm.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
@@ -87,6 +86,7 @@
 #include "run_step.hpp"
 #include "run_totals_link.hpp"
 #include "run_tracker.hpp"
+#include "hud_combat_meter.hpp"
 #include "online/cpu_gate.hpp"
 #include "dw4/engine/sim_selftest.hpp"
 #include "dw4/sim_math.hpp"
@@ -1371,6 +1371,7 @@ std::filesystem::path program_dir() { return dw4::game::app_root(); }
 std::unique_ptr<dw4::game::OnlineAchievements> make_online_achievements(dw4::game::OnlineRun& online, bool created, bool test_run,
                                                                         const std::filesystem::path& online_folder) {
     const auto& room = online.room();
+    if (room.role == "tester") return {}; // No account achievements or statistics uploads for balance tests.
     auto worker = std::make_unique<dw4::game::online::HttpWorker>(room.endpoint, std::string("DW4_PC/") + DW4_PC_VERSION);
     worker->set_token(room.token);
     dw4::game::OnlineAchievementConfig config;
@@ -2036,7 +2037,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         room.endpoint = http->endpoint();
         const auto rate = calibrate(100000, 0.5);
         auto online_card = std::make_shared<dw4::save::CardStore>();
-        const auto use_online_card = [&engine, online_card] {
+        const auto use_online_card = [&engine, online_card, tester = room.role == "tester"] {
+            engine.title_test_account = tester;
             engine.set_card_store(*online_card);
             engine.set_card_setting(0, {});
             dw4::engine::CardSetting absent;
@@ -2910,6 +2912,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::LexiconTexts lexicon_texts;
         dw4::game::LexiconNotices lexicon_notices;
         dw4::game::RunTracker run_tracker;
+        dw4::game::CombatMeter combat_meter;
         bool timed_assisted = false;
         dw4::game::TimedBest timed_previous;
         dw4::game::RunTotalsLink run_totals; // (online: every member's own row of the result)
@@ -3296,9 +3299,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // online ones either); test runs: DW4_ACHIEVEMENTS for both.
             const bool local_on = achievements_on();
             const bool online_on = online_achievements && online && !engine.replay() && (local_on || !options.smoke_frames);
-            if (!local_on && !online_on && !counts_on) return;
+            const bool meter_on = settings.visibility.combat_meter && !engine.replay() && (!online || online->session().own_step());
+            if (!meter_on && combat_meter.readout().player) combat_meter.reset();
+            if (!local_on && !online_on && !counts_on && !meter_on) return;
             last_gate = achievement_gate();
             auto step = achievement_step();
+            if (meter_on) {
+                const int slot = own_slot();
+                if (!step.live || slot < 0 || slot >= 4 || !step.players[std::size_t(slot)].joined) {
+                    combat_meter.reset();
+                } else {
+                    const auto& player = step.players[std::size_t(slot)];
+                    const auto* windows = engine.get<dw4::engine::SubWindowManager>();
+                    // A shared pause freezes combat. A personal co-op window does not.
+                    const bool running = engine.pad_input_enabled() && !engine.demo().running_unscoped() &&
+                                         !(windows && windows->shared_window_open());
+                    combat_meter.step({step.stage_serial, step.stage_undone, player.unique, player.species, slot}, running, events);
+                }
+            }
             if (counts_on) observe_counts(step, events);
             if (!online && counts_on) dw4::game::observe_finals(step, engine.timed_run(), timed_assisted);
             const auto unlocked = local_on ? achievements.observe(step, events, last_gate, randomized(), unix_now())
@@ -4051,7 +4069,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_bits(slot, bits);
         };
         f1.achievements = &achievements;
-        f1.save_farm = save_profile;
         f1.achievement_notes = [&] {
             std::vector<dw4::game::InfoLine> lines;
             if (!achievements_on()) lines.push_back({dw4::game::InfoTone::warn, "Achievements are switched off (Settings)."});
@@ -5772,7 +5789,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // (card_written), the weapon window or the full-folder notice
                 // (folder_notice.hpp), or the game options window want them.
                 if (const bool collect = achievements_on() || trace_events || gear_enabled() || net.active() || (!net.active() && randomizer_settings().active()) ||
-                                             online || window || !options.smoke_frames || view.comfort(&dw4::game::ComfortOptions::weapon_window);
+                                             online || window || !options.smoke_frames || settings.visibility.combat_meter ||
+                                             view.comfort(&dw4::game::ComfortOptions::weapon_window);
                     engine.port_events_enabled() != collect)
                     engine.set_port_events(collect);
                 // Seamless co-op, a defeated local member (SEAMLESS.md 4.1,
@@ -6992,8 +7010,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Reopen on pending invitations and decisions even if a
                     // secondary online page was last visible.
                     if (lobby && (lobby->screen() == dw4::game::online::Screen::friends ||
-                                  lobby->screen() == dw4::game::online::Screen::quests ||
-                                  lobby->screen() == dw4::game::online::Screen::farm) &&
+                                  lobby->screen() == dw4::game::online::Screen::quests) &&
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
                 }
@@ -7038,6 +7055,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open(), scene.status_layout);
                 if (!title_driver.covering()) dw4::game::draw_attack_warnings(view, scene, engine);
                 view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
+                if (!title_driver.covering()) dw4::game::draw_combat_meter(view, scene, engine, combat_meter.readout());
                 // (Not beside an online question in the middle of the screen.)
                 if (online && (online->session().prompt() || online->session().follow_prompt())) view.arrows.reset();
                 else dw4::game::draw_team_arrows(view, scene, engine);
@@ -7656,18 +7674,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     if (ImGui::BeginTabItem("Achievements", nullptr, tab_flags("Achievements"))) {
                         const auto& profile = achievements.profile();
-                        if (ImGui::CollapsingHeader("Offline DigiFarm")) {
-                            ImGui::TextWrapped("Eggs come from tracked defeats. Bring food from the grove and crystals from the mine.");
-                            for (const auto& row : dw4::game::farm::rows(dw4::game::farm::offline(profile))) {
-                                ImGui::PushID(row.pen);
-                                if (row.action.empty()) ImGui::TextUnformatted(row.label.c_str());
-                                else if (ImGui::Button(row.label.c_str())) {
-                                    dw4::game::farm::act(achievements, row);
-                                    save_profile();
-                                }
-                                ImGui::PopID();
-                            }
-                        }
                         const auto all = dw4::game::achievement_count(profile);
                         ImGui::Text("%zu of %zu unlocked", all.done, all.total);
                         if (const auto random = dw4::game::achievement_randomizer_count(profile)) {

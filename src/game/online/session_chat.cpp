@@ -78,7 +78,7 @@ chat::Action Session::chat_submit(std::string_view typed, double now) {
     const bool help = parsed.channel == w::ChatSendChannel::command && chat::lower(parsed.text) == "/help";
     chat_pending_.push_back(std::move(pending));
     // (A line of its own, whatever the relay answers and whether it does.)
-    if (help) {
+    if (help && !config_.test_account) {
         chat_system(chat::kGestureHelp, now);
         chat_system("Quest groups: /lfg, /lfg post, /lfg join NAME, /lfg check or /lfg close.", now);
     }

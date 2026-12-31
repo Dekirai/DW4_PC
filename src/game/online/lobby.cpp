@@ -1,4 +1,5 @@
 #include "lobby.hpp"
+#include "dw4/engine/difficulty.hpp"
 
 #include "character.hpp"
 #include "character_texts.hpp"
@@ -128,7 +129,7 @@ constexpr ScreenName kScreens[] = {
     {Screen::registered, "registered"}, {Screen::recover, "recover"}, {Screen::recovered, "recovered"},
     {Screen::account, "account"},   {Screen::change_password, "password"}, {Screen::reset_character, "reset"}, {Screen::home, "home"},
     {Screen::settings, "settings"}, {Screen::confirm, "confirm"},   {Screen::starting, "starting"}, {Screen::playing, "playing"},
-    {Screen::friends, "friends"}, {Screen::quests, "quests"}, {Screen::farm, "farm"}, {Screen::characters, "characters"},
+    {Screen::friends, "friends"}, {Screen::quests, "quests"}, {Screen::characters, "characters"},
     {Screen::new_mode, "new-mode"}, {Screen::create_character, "create-character"},
     {Screen::erase_character, "erase"}, {Screen::bring_back, "bring-back"},
 };
@@ -205,10 +206,7 @@ void OnlineLobby::set_screen(Screen screen) {
 
 void OnlineLobby::go(Screen screen) {
     if (screen == screen_) return;
-    if (screen == Screen::farm) {
-        if (!logged_in()) return;
-        refresh_farm();
-    }
+    if (test_account() && (screen == Screen::quests || screen == Screen::friends)) return;
     if (screen == Screen::quests) {
         if (!logged_in()) return;
         refresh_quests();
@@ -288,7 +286,10 @@ bool OnlineLobby::newer_version() const {
     return !status_.current_version.empty() && !api::version_at_least(config_.client_version, status_.current_version);
 }
 
-int OnlineLobby::max_difficulty() const { return character_ ? api::unlocked_difficulty(*character_) : 0; }
+int OnlineLobby::max_difficulty() const {
+    if (test_account()) return engine::kUltimate;
+    return character_ ? api::unlocked_difficulty(*character_) : 0;
+}
 
 int OnlineLobby::chosen_box() const {
     if (!characters_) return pick_ ? pick_ : 1;
@@ -384,7 +385,6 @@ void OnlineLobby::update(double now, bool shown) {
     }
     if (!busy()) busy_text_.clear();
     if (!shown || gate_ != Gate::open) return;
-    if (screen_ == Screen::farm && now - farm_at_ >= 15.0) refresh_farm();
     if (screen_ == Screen::quests && now - quests_at_ >= 10.0) refresh_quests();
     if (screen_ == Screen::friends && ((!friends_ && friends_error_.empty()) || now - friends_at_ >= 10.0))
         refresh_friends();
@@ -629,12 +629,6 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         }
         return;
     }
-    case Call::farm:
-        farm_at_ = now_;
-        if (screen_ == Screen::farm && handle_common(response, true)) return;
-        farm_ = api::parse_farm(response);
-        farm_error_ = farm_ ? farm_->notice : "Could not load the farm. Refresh to check the latest state.";
-        return;
     case Call::quests:
         quests_at_ = now_;
         if (screen_ == Screen::quests && handle_common(response, true)) return;
@@ -747,10 +741,6 @@ void OnlineLobby::become_logged_out(const std::string& why) {
         forget_token(config_.folder, account_);
         remove_account(config_.folder);
     }
-    std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::farm; });
-    farm_.reset();
-    farm_error_.clear();
-    farm_at_ = -1e9;
     std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::quests; });
     quests_.reset();
     quest_error_.clear();
@@ -1014,17 +1004,6 @@ bool OnlineLobby::can_refresh_friends() const {
     // Default server limit: one GET per two seconds. Count from the reply
     // because a slow login or a save may have delayed the HTTP worker.
     return logged_in() && !friends_busy() && now_ - friends_at_ >= 2.1;
-}
-
-bool OnlineLobby::farm_ready() const {
-    return logged_in() && !in_flight(Call::farm);
-}
-void OnlineLobby::refresh_farm() {
-    if (farm_ready() && now_ - farm_at_ >= 2.0) send(Call::farm, api::farm_request());
-}
-void OnlineLobby::farm_action(const farm::Row& row, std::int64_t revision) {
-    if (screen_ != Screen::farm || !farm_ready() || !farm_ || farm_->revision != revision || row.action.empty()) return;
-    send(Call::farm, api::farm_move(revision, row.pen, row.action));
 }
 
 bool OnlineLobby::can_refresh_quests() const {

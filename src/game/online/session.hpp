@@ -145,6 +145,7 @@ struct SessionConfig {
     // Round J (6.13): a checkpoint's compression (the app's zstd); unset:
     // the bytes go raw. A payload starts with its codec byte (0 raw, 1 this).
     std::function<std::vector<std::uint8_t>(std::span<const std::uint8_t>)> compress, decompress;
+    bool test_account = false; // presentation only, the server authorizes commands
     std::uint32_t checkpoint_period = 600; // STATEHASH at the first state-safe tick at or after every multiple
 };
 

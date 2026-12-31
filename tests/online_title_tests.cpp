@@ -463,7 +463,7 @@ void save_and_return(dw4::engine::Engine& engine, const TitleDriver& driver) {
 // character) and the online rules; `idle` steps before the driver starts;
 // `player` answers the dialog as a player would when the driver hands it over.
 Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<int> difficulty, bool cleared,
-            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr, Extra extra = Extra::none, int ultimate_flag = 0) {
+            const std::function<std::uint32_t(const TitleView&, int)>& player = nullptr, Extra extra = Extra::none, int ultimate_flag = 0, bool tester = false) {
     Drive out;
     const auto folder = std::filesystem::temp_directory_path() / ("dw4_title_tests_" + std::to_string(box) + "_" + std::to_string(idle));
     std::filesystem::create_directories(folder);
@@ -486,6 +486,7 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
     rules.present = 0b0001;
     rules.kuzuhamon = extra == Extra::none ? 0 : 0b0001;
     engine.set_online(rules);
+    engine.title_test_account = tester;
     engine.set_split_identity(0);
     engine.set_view_slot(0);
     engine.request_stage("stagis10");
@@ -533,6 +534,8 @@ Drive drive(const std::filesystem::path& data, int box, int idle, std::optional<
         out.unique = sys->players[0].unique;
         out.species = sys->players[0].stats.species;
         out.difficulty = sys->difficulty;
+        if (out.reached && tester)
+            for (int id : {406, 407, 408, 81, 875}) check(!engine.flag_on(id), "test access awards no clears");
         if (out.reached && ultimate_flag && (out.difficulty == 2 || out.difficulty == 3)) {
             const bool vh = out.difficulty == 2;
             check(engine.flag_on(88) && engine.flag_on(78) && engine.flag_on(547), "retain Very Hard storage");
@@ -687,6 +690,10 @@ void with_data(const std::filesystem::path& data) {
         };
         const auto r = drive(data, 1, 0, std::nullopt, true, player, Extra::none, 408);
         check(r.reached && confirms == 1 && r.difficulty == 3, "choose Ultimate with a single confirmation");
+    }
+    {
+        const auto r = drive(data, 1, 0, 3, false, nullptr, Extra::none, 0, true);
+        check(r.reached && r.dialog && r.difficulty == 3, "test account without clears starts Ultimate");
     }
     // The difficulty dialog of a box with the story's end: a test run's
     // answer (Hard), and the player's (down, A) while the loading screen

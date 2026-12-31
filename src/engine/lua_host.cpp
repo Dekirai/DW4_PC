@@ -670,10 +670,9 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             // and the number the game shows for it (MDLdspDamage follows with
             // the same one).
             if (port_events_enabled() && context && to_int(arg(0)) < 0 && context->shooter_name.starts_with('p') && context->shooter >= 0 &&
-                context->shooter < 4 && model->category == "ENEMY" && port_enemy(model->info_name) && !model->staff_spawned &&
-                !model->battle.has(battle::echo))
-                port_event({PortEvent::Kind::damage_dealt, context->shooter, hp_before - model->hp, -to_int(arg(0)), model->info_name,
-                            hp_before > 0 && model->hp == 0});
+                context->shooter < 4 && model->category == "ENEMY" && port_enemy(model->info_name) && !model->battle.has(battle::echo))
+                port_event({model->staff_spawned ? PortEvent::Kind::practice_damage : PortEvent::Kind::damage_dealt, context->shooter,
+                            hp_before - model->hp, -to_int(arg(0)), model->info_name, hp_before > 0 && model->hp == 0});
             // The hit script selects SQ_DDMG before BLTcalcEXPUp. At zero
             // HP that sequence clears the icon in status_sequence_check.
             if (port_events_enabled() && context && model->hp == 0 && model->status && model->status->timer[10] != 0)

@@ -608,6 +608,8 @@ void pickups(Rig& rig) {
 void experience(Rig& rig) {
     auto& engine = rig.engine;
     auto* sys = rig.sys;
+    const bool collecting = engine.port_events_enabled();
+    engine.set_port_events(true);
     const auto saved = sys->players;
     // One K.O. by slot 1 (alone: 0) for `members` players: everybody's gain.
     const auto gains = [&](int members, const BonusRates& rates) {
@@ -622,9 +624,14 @@ void experience(Rig& rig) {
             p.stats.next_exp = std::numeric_limits<int>::max(); // no level up
         }
         const int killer = members > 1 ? 1 : 0;
+        (void)engine.take_port_events();
         const int shown = sys->experience_up(engine, killer, 0);
         std::array<int, 4> out{};
         for (int s = 0; s < 4; ++s) out[std::size_t(s)] = sys->players[std::size_t(s)].stats.exp;
+        std::array<int, 4> reported{};
+        for (const auto& e : engine.take_port_events())
+            if (e.kind == PortEvent::Kind::exp_earned) reported.at(std::size_t(e.slot)) += e.value;
+        check(reported == out, "the meter gets each player's final award after the party split, event and difficulty");
         check(shown == out[std::size_t(killer)], "the number on the screen is the killer's gain");
         return out;
     };
@@ -653,6 +660,7 @@ void experience(Rig& rig) {
     }
     sys->difficulty = prior;
     sys->players = saved;
+    engine.set_port_events(collecting);
 }
 
 // Every step from a checkpoint with drops, a pickup and the event in it: the

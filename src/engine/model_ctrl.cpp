@@ -1,5 +1,5 @@
 #include "dw4/engine/managers.hpp"
-#include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/quick_menus.hpp"
@@ -819,7 +819,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.record = packet.ints[0];
             ram.hp = ram.max_hp = std::max(1, packet.ints[1]);
             if (const auto* sys = engine.get<GameSystem>(); sys && is_ultimate(sys->difficulty) && ram.category == "ENEMY")
-                ram.hp = ram.max_hp = scripted_enemy_hp(enemy_factors(sys->difficulty, engine.stage_name()), ram.info_name, ram.record, ram.hp);
+                ram.hp = ram.max_hp = scripted_enemy_hp(
+                    ultimate::encounter(sys->difficulty, engine.stage_name(), ram.info_name, ram.record), ram.info_name, ram.record, ram.hp);
         }
         if (ram.max_hp == 0) ram.hp = ram.max_hp = 100;
         ram.muteki = 0;

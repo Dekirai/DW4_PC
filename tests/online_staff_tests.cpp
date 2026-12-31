@@ -30,6 +30,7 @@
 // fourth run the numbers of level, skill, heal and HP / MP, are in the
 // player's own scale.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/gear.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
@@ -762,6 +763,67 @@ void same_runs(const Run& a, const Run& b, std::size_t min_steps, std::size_t mi
     check(hashes > min_hashes && hash_differ == 0, "and its tick state hashes");
     check(b.results == a.results, "the same results at the same frames");
     check(b.staff_end == a.staff_end, "the same staff state at the end");
+}
+
+// /bestequip on the guest. The viewer's identity must not influence the
+// suggested gear. An ordinary grant and a busy delivery must not equip it.
+void script_equip(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, Run&, bool) {
+    pads[0].connected = pads[1].connected = true;
+    if (frame < kBatch || frame > kBatch + 3) return;
+    auto* sys = engine.get<GameSystem>();
+    auto& p = sys->players[1];
+    auto& host = sys->players[0];
+    auto* actor = engine.get<ModelCtrlManager>()->find(p.digimon, 1);
+    check(actor && engine.staff_safe(1, true), "Auto Equip: a live guest");
+    const auto* hand = p.power_socket.empty() ? nullptr : p.device(p.power_socket[0]);
+    check(hand && hand->type == 0, "Auto Equip: the guest starts armed");
+    const int weapon = hand->record;
+    constexpr int automatic = 0x10;
+    if (frame == kBatch) {
+        p.devices = {{0, weapon, true, 0, 0, true}};
+        p.power_socket = {0, -1, -1};
+        p.main_slot = p.sub_slot = {-1};
+        p.power_pocket.assign(5, -1);
+        p.main_pocket.assign(5, -1);
+        sys->recalc_player(engine, 1);
+        check(gear::check(engine, p, gear::current(p)).empty(), "Auto Equip: the wearer's own starter fits");
+        host.devices.resize(36, ItemDevice{0, weapon});
+        host.bank_devices.clear();
+        engine.online_staff(op_of(601, 1, StaffOpKind::give_device, 0, weapon, 10)); // ordinary /giveitem
+        engine.online_staff(op_of(602, 1, StaffOpKind::give_device, 3, 0, 0, automatic)); // no chips
+        engine.online_staff(op_of(603, 1, StaffOpKind::give_device, 0, weapon, 1, automatic)); // no +N
+        engine.online_staff(op_of(604, 1, StaffOpKind::give_device, 0, weapon, 0, automatic + 1)); // no Mods
+        engine.online_staff(op_of(605, 0, StaffOpKind::give_device, 1, 0, 0, automatic)); // full bag
+    } else if (frame == kBatch + 1) {
+        check(p.devices.size() == 2 && !p.devices[1].flag && p.power_socket[1] == -1, "ordinary gift stays in the bag");
+        check(host.bank_devices.size() == 1 && host.bank_devices[0].rank == 0 && !host.bank_devices[0].flag,
+              "full bag: the rank-zero device went into the bank");
+        actor->panel_open = true;
+        engine.online_staff(op_of(606, 1, StaffOpKind::give_device, 1, 0, 0, automatic));
+    } else if (frame == kBatch + 2) {
+        check(p.devices.size() == 3 && !p.devices[2].flag && p.power_socket[1] == -1, "open panel: only deliver");
+        actor->panel_open = false;
+        actor->seq_name = "SQ_WAIT";
+        const auto grant = op_of(607, 1, StaffOpKind::give_device, 0, weapon, 0, automatic);
+        engine.online_staff(grant);
+        engine.online_staff(grant);
+    } else {
+        check(p.devices.size() == 4 && p.devices[3].rank == 0 && p.devices[3].flag && p.power_socket[0] == 0 &&
+                  p.power_socket[1] == 1 && p.power_socket[2] == 3 && gear::current(p) == gear::suggest(engine, p),
+              "one delivery, favorite before +10 and new weapon, the same gear as the Device Folder");
+        const auto saved = record_of(engine, 1);
+        check(saved.power_socket[2] == 3 && saved.devices[3] == int(p.devices[3].pack()), "the next save sees the new socket");
+    }
+}
+
+void staff_equip(const std::filesystem::path& data) {
+    const auto a = host_run(data, script_equip, kBatch + 40);
+    check(a.results.size() == 7 && is(a, 601, StaffResult::applied) && is(a, 602, StaffResult::invalid) &&
+              is(a, 603, StaffResult::invalid) && is(a, 604, StaffResult::invalid) &&
+              is(a, 605, StaffResult::applied) && result_of(a, 605)->done.where == std::uint8_t(StaffWhere::bank) &&
+              is(a, 606, StaffResult::applied) && is(a, 607, StaffResult::applied, kBatch + 3),
+          "Auto Equip: the ordinary delivery results and one live grant for the repeated op id");
+    same_runs(a, restored_run(data, a, script_equip, kBatch + 40, 1), 500, 10);
 }
 
 void staff_ops(const std::filesystem::path& data) {
@@ -1672,6 +1734,7 @@ int main(int argc, char** argv) {
         if (!data.empty() && std::filesystem::exists(data)) {
             std::cout << "staff ops with the game data in " << data << '\n';
             staff_ops(data);
+            staff_equip(data);
             staff_ops_b(data);
             hub_teleport(data);
             staff_ops_c(data);

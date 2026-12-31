@@ -159,7 +159,7 @@ void hits(const std::filesystem::path& data) {
     const int whole = crate->hp;
     world.strike(0, 60, crate);
     check(crate->hp < whole && world.hits().empty(), "a structure gives no event");
-    // One that /spawn made counts for nobody.
+    // One that /spawn made counts only for a local practice reading.
     for (int i = 0; i < 1200 && enemy.generated; ++i) world.step();
     check(!enemy.generated, "it is gone");
     world.make(400);
@@ -168,7 +168,10 @@ void hits(const std::filesystem::path& data) {
         if (enemy.muteki == 0.0f) world.strike(0, 60);
         world.step();
     }
-    check(enemy.hp < 400 && world.hits().empty(), "a monster of /spawn gives no event");
+    int practice = 0;
+    for (const auto& event : world.events)
+        if (event.kind == PortEvent::Kind::practice_damage && event.slot == 0) practice += event.value;
+    check(enemy.hp < 400 && practice == 400 - enemy.hp && world.hits().empty(), "practice HP loss never reaches the boss results");
 }
 
 // The form beside the original's sixteen fights with an original actor's scripts: its hits and its defeats count as anybody's,

@@ -11,6 +11,7 @@
 #include "dw4/save_data.hpp"
 #include "../src/engine/playable_forms.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cinttypes>
 #include <cstdio>
@@ -151,6 +152,33 @@ void in_use(Game& g) {
           "the save holds what was changed");
 }
 
+// /settech uses the ordinary skill operation. The learned and playable MP
+// lists must change at the same tick as the saved form, in both directions.
+void tech_ranks(Game& g) {
+    auto& p = g.p;
+    const auto has = [&](int row) {
+        return std::ranges::find(p.wazalist, row) != p.wazalist.end() &&
+               std::ranges::find(p.real_wazalist, row) != p.real_wazalist.end();
+    };
+    constexpr int dorumon = 3, blast = 6;
+    p.base_isuse[dorumon] = 1;
+    g.put(dorumon, 61, 1);
+    check(has(5), "Dorumon starts with Petty Ice");
+    check(applied(g.run("Dorumon blast max", StaffOpKind::skill, dorumon, blast, 1580), 1580) &&
+              has(8) && !has(5) && g.sys.make_record(g.engine, slot).base_skill[dorumon][blast] == 1580,
+          "level 61 Blast advances Ice and saves the skill");
+    g.put(form, 113, 1);
+    const auto before = p.wazalist;
+    check(applied(g.run("Kuzuhamon blast max", StaffOpKind::skill, form, blast, 2560), 2560) && has(29),
+          "level 113 Blast learns the last Impact rank");
+    const auto saved = g.sys.make_record(g.engine, slot);
+    check(saved.extra && saved.extra->skill[blast] == 2560 && saved.base_skill[dorumon][blast] == 1580,
+          "the two forms keep separate skill values");
+    check(applied(g.run("Kuzuhamon blast down", StaffOpKind::skill, form, blast, 1), 1) &&
+              p.wazalist == before && p.real_wazalist == before,
+          "lowering Blast also removes the higher ranks immediately");
+}
+
 void refused(Game& g) {
     using K = StaffOpKind;
     auto& other = g.sys.players[0];
@@ -177,6 +205,7 @@ int main(int argc, char** argv) {
         not_in_use(game);
         in_use(game);
         refused(game);
+        tech_ranks(game);
         game.engine.set_online(OnlineRules{});
         std::cout << "extra_form_staff: " << checks << " checks passed\n";
         return 0;

@@ -691,6 +691,11 @@ void display_layout(Builder& b) {
         next.warnings = on;
         ops::set_visibility(host_ops(view), next);
     }).desc = "Warn about incoming hits near you. Instant and moving attacks can evade detection.";
+    b.toggle("layout.meter", "DPS and EXP per minute", visibility.combat_meter, [&view](bool on) {
+        auto next = view.settings.visibility;
+        next.combat_meter = on;
+        ops::set_visibility(host_ops(view), next);
+    }).desc = "Your damage per second and EXP per minute over the last 60 seconds of play in this area.";
     b.section(kHudProfiles[index]);
     b.info("0% means left or top, 100% right or bottom. Auto uses the usual position.");
     b.action("layout.reset", "Reset this layout", [&view, index] { ops::set_hud_layout(host_ops(view), index, {}); });
@@ -1314,7 +1319,6 @@ void achievements_root(Builder& b) {
            std::string("Offline achievements stay on ") + kThisMachine +
                ". Cheats, rebalancing and a save state loaded in the running stage pause them; runs with the randomizer count separately. " +
                std::string(kOnlineAchievementAbout));
-    b.link("achievements.farm", "Offline DigiFarm", "farm", "Hatch Digi-Eggs, feed partners and send them on expeditions");
     b.link("achievements.results", "Results", "results", "After a boss, since the program started");
     for (int category = 0; category <= int(AchievementCategory::multiplayer); ++category) {
         const auto cat = AchievementCategory(category);
@@ -1695,8 +1699,12 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.settings", "Settings", [&lobby] { lobby.go(Screen::settings); }).locked = wait;
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
+    if (lobby.test_account()) {
+        b.info("Test account. All difficulties are open. Play solo or host an admin. Use /help in chat for test commands.");
+        b.info("Your runs stay off leaderboards. Trading and public profiles are disabled.");
+        return;
+    }
     b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
-    b.action("online.home.farm", "DigiFarm", [&lobby] { lobby.go(Screen::farm); }).locked = wait;
     b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
     b.action("online.home.look", "Choose a look", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc =
         "Choose your look on the website. Available to boosters, moderators and administrators.";
@@ -1711,61 +1719,6 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     world_counts(b, lobby);
     b.info("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts you into an "
            "instance of that area: a running one you may join, or a new one you host.");
-}
-
-void farm_page(Builder& b, online::OnlineLobby* lobby) {
-    auto* local = b.a.achievements;
-    if (lobby) {
-        if (!lobby->farm_error().empty()) b.info(lobby->farm_error(), InfoTone::warn);
-        if (!lobby->farm_board()) {
-            b.action("farm.refresh", "Refresh DigiFarm", [lobby] { lobby->refresh_farm(); }).locked =
-                lobby->farm_ready() ? "" : "Loading farm...";
-            return;
-        }
-    } else if (!local) return;
-    const auto board = lobby ? *lobby->farm_board() : farm::offline(local->profile());
-    auto& st = b.st;
-    const int i = std::clamp(st.farm_pen, 0, 3);
-    const auto& pen = board.pens[i];
-    b.section(std::string(lobby ? "Online DigiFarm" : "Offline DigiFarm") + "   /   LV " + std::to_string(board.tier + 1));
-    b.choice("farm.pen", "Partner", {"Agumon", "Veemon", "Guilmon", "Dorumon"}, i,
-        [&st](int index) { st.farm_pen = std::clamp(index, 0, 3); });
-    b.page.step = [&st, i](int d) { st.farm_pen = (i + (d < 0 ? 3 : 1)) % 4; };
-    auto& card = b.add(RowKind::portrait, "farm.card", farm::names[i]);
-    card.tile = pen.level ? std::string(1, farm::names[i][0]) : "?";
-    if (pen.level) {
-        card.picture = [pictures = b.a.lexicon_pictures, i](int, int) {
-            return pictures ? pictures->partner(i) : std::nullopt;
-        };
-        card.value = "LV " + std::to_string(pen.level) + "   /   Energy " + std::to_string(pen.energy) + " of 3";
-        if (!pen.route) card.desc = "At home. Feed once to restore all energy. Each trip raises your partner up to LV 10.";
-        else card.desc = std::string(farm::routes[pen.route]) + " - " +
-            (pen.until <= board.now ? "Back with supplies!" : std::to_string((pen.until - board.now + 59) / 60) + " min left");
-    } else {
-        card.value = i == 3 ? "Rare Digi-Egg" : "Digi-Egg";
-        card.desc = board.kills < farm::eggs[i] ? "Defeat " + std::to_string(farm::eggs[i] - board.kills) +
-            " more enemies to find this egg." : "Ready to hatch. Your new partner starts with full energy.";
-    }
-    card.facts = {{"Food", std::to_string(board.food), LexiconFact::Look::count},
-                  {"Crystals", std::to_string(board.crystals), LexiconFact::Look::count},
-                  {"Enemies defeated", std::to_string(board.kills), LexiconFact::Look::count}};
-    for (const auto& row : farm::rows(board)) {
-        if (row.action.empty() || (row.pen != i && row.action != "upgrade")) continue;
-        auto& action = b.action("farm." + std::to_string(row.pen) + "." + row.action, row.label,
-            [lobby, local, row, revision = board.revision, save = b.a.save_farm] {
-                if (lobby) lobby->farm_action(row, revision);
-                else {
-                    farm::act(*local, row);
-                    if (save) save();
-                }
-            });
-        if (lobby && !lobby->farm_ready()) action.locked = "Updating farm...";
-        if (row.action == "mine") action.desc = "Bring back crystals to shorten future expeditions.";
-        if (row.action == "grove") action.desc = "Bring back food for all your partners.";
-    }
-    if (lobby) b.action("farm.refresh", "Refresh DigiFarm", [lobby] { lobby->refresh_farm(); }).locked =
-        lobby->farm_ready() ? "" : "Updating farm...";
-    if (board.tier < 3) b.info("Next farm upgrade at " + std::to_string((board.tier + 1) * 10) + " crystals. Save one energy or one food for the grove.");
 }
 
 void lobby_quests(Builder& b, online::OnlineLobby& lobby) {
@@ -2075,12 +2028,10 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
         off.confirm = confirm("Go offline?", "The online game ends and you return to the title; your online character is saved first.", {"Go offline", "Stay"},
                               {[&lobby] { lobby.request_leave(); }, {}}, 1);
     }
-    if (lobby.logged_in() && !(live && live->leave_prompt))
+    if (lobby.logged_in() && !lobby.test_account() && !(live && live->leave_prompt))
         b.action("online.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
-    if (lobby.logged_in() && !(live && live->leave_prompt)) {
-        b.action("online.farm", "DigiFarm", [&lobby] { lobby.go(Screen::farm); }).locked = wait;
+    if (lobby.logged_in() && !lobby.test_account() && !(live && live->leave_prompt))
         b.action("online.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
-    }
     st.online_leave_prompt = live && live->leave_prompt;
     if (!focus.empty()) {
         st.nav.request_focus("online", focus, true);
@@ -2179,7 +2130,6 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::bring_back: lobby_bring_back(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;
     case Screen::settings: lobby_settings(b, lobby, s); break;
-    case Screen::farm: farm_page(b, &lobby); break;
     case Screen::quests: lobby_quests(b, lobby); break;
     case Screen::friends:
         lobby_footer(b, lobby);
@@ -2674,7 +2624,8 @@ void online_root(Builder& b) {
             b.link("online.chat", "Chat", "chat",
                    st.platform == MenuPlatform::android ? "The chat box and its lines." : "The chat box, its lines and the chat key.");
         // P2: the party's page while a world session runs.
-        if (a.online_ui && a.online_ui->party.active) {
+        const auto* lobby = a.online_lobby ? a.online_lobby() : nullptr;
+        if (a.online_ui && a.online_ui->party.active && !(lobby && lobby->test_account())) {
             const PartyFacts& f = a.online_ui->party;
             const std::string desc = f.invite        ? f.invite_text
                                      : f.party != 0  ? std::to_string(f.rows.size()) + " members" + (f.leader ? "; you lead it." : ".")
@@ -3025,7 +2976,6 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (const char* t = sub_title(id)) return t;
     if (id.rfind("player.", 0) == 0) return "Player " + id.substr(7);
     if (root == "achievements" && id.rfind("cat.", 0) == 0) return achievement_category_name(AchievementCategory(std::atoi(id.c_str() + 4)));
-    if (root == "achievements" && id == "farm") return "DigiFarm";
     if (root == "achievements" && is_results_page(id)) return results_title(id);
     if (root == "lexicon") return lexicon_title(id);
     if (root == "online" && id.rfind("card.", 0) == 0) return "Player card";
@@ -3153,7 +3103,6 @@ void build_page(State& st, HostView& view, Page& page) {
         else page.valid = false;
     } else if (root == "achievements") {
         if (sub.empty()) achievements_root(b);
-        else if (sub == "farm") farm_page(b, nullptr);
         else if (sub.rfind("cat.", 0) == 0) achievements_category(b, std::atoi(sub.c_str() + 4));
         else if (sub == "results") results_page(b, sub2);
         else page.valid = false;

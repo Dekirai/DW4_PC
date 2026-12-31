@@ -1143,26 +1143,6 @@ stored in three bytes of the save box that the original game never uses
 **Playing together.** Everyone needs release 0.7.0 to play together online or on LAN.
 Older releases can still play offline.
 
-## DigiFarm
-
-In the controller menu open **Achievements > Offline DigiFarm** or, when signed in,
-**Online > DigiFarm**. Select a partner with left and right or the shoulder buttons.
-Your offline farm belongs to your local profile. All characters on one online account
-share a separate farm with the **DigiFarm** page on the website. Refresh after changing
-the farm on another device.
-
-Agumon is ready right away. Defeat 50 enemies for Veemon, 150 for Guilmon and
-300 for Dorumon. Select **Hatch** to get a partner with three energy points.
-These partners live on the farm. Hatching one does not unlock a playable form.
-
-* Berry Grove costs one energy and takes five minutes. It supplies food.
-* Crystal Mine costs two energy and takes twenty minutes. It supplies crystals.
-  Keep enough food or energy for another trip to the grove.
-* Collect the supplies when a partner returns. Each trip raises its level by one,
-  up to level 10. Higher levels bring back more supplies. One food refills energy.
-* Spend 10, 20 and 30 crystals to reach farm levels 2, 3 and 4. Each upgrade
-  cuts a further tenth off the original trip times. Supplies stay on the farm.
-
 ## Quest groups
 
 Accept a Digi-Elf quest in the lobby and select your difficulty. Open **Online >
@@ -1361,8 +1341,11 @@ Your character keeps its levels, equipment and permanent boosts. Switching
 back to Very Hard restores its own progress. Online, the Ultimate story
 leaderboard records eligible times for the owner of the run.
 
-Enemies have 50% more HP in Death Valley and 150% more in Machine Pit.
-Their blows and spells hit harder. Most enemies give 2.5 to 3.5 times their
+Compared with Very Hard, regular enemies have 3 times as much HP in Death
+Valley and Dry Land, 3.6 times in Venom Jungle and quest dungeons, and 4.2
+times in Machine Pit. Bosses use separate values. The first Goburimon has
+7,200 HP and gives 1,500 EXP solo before bonuses. Bring Spirit and elemental
+resistance against enemy spells. Most enemies give 2.5 to 3.5 times their
 Very Hard EXP. Equipment they drop gets two rolls for its bonus and keeps
 the higher one. An extra roll can raise it to yellow from level 100, orange
 from level 500 or purple at level 999.

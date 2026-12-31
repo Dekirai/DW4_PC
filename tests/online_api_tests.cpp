@@ -32,25 +32,6 @@ void check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-void farm_contract() {
-    const auto get = api::farm_request();
-    check(get.path == "/farm" && get.method == "GET" && get.authorized, "farm is private");
-    const auto move = api::farm_move(27, 1, "grove");
-    check(move.method == "POST" && move.path == "/farm" && move.authorized &&
-          move.body == R"({"revision":27,"pen":1,"action":"grove"})", "farm action carries the observed revision");
-    HttpResponse response;
-    response.status = 200;
-    response.body = R"({"revision":28,"now":1000,"kills":70,"notice":"","farm":{"food":3,"tier":0,"crystals":1,"pens":[
-        {"level":1,"energy":3,"route":0,"until":0},{"level":2,"energy":2,"route":1,"until":1300},
-        {"level":0,"energy":0,"route":0,"until":0},{"level":0,"energy":0,"route":0,"until":0}]}})";
-    const auto board = api::parse_farm(response);
-    check(board && board->pens[1].route == 1 && board->pens[1].until == 1300 && board->revision == 28, "read the server clock and farm");
-    response.body.replace(response.body.find("1300"), 4, "0");
-    check(!api::parse_farm(response), "no trip without a deadline");
-    response.body = "{}";
-    check(!api::parse_farm(response), "reject missing pens");
-}
-
 void json_reader() {
     const auto v = json::parse(R"({"a":1,"b":[true,false,null],"c":{"d":"x\"y\\z\u00e9\ud83d\ude00"},"e":-12.5e1,"big":18446744073709551615})");
     check(v.has_value(), "parses");
@@ -488,7 +469,6 @@ void pins() {
 
 int main() {
     try {
-        farm_contract();
         json_reader();
         settings();
         api_calls();

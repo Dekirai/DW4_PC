@@ -47,6 +47,7 @@ enum class HudZone : std::uint8_t {
     results,      // the results after a boss (hud_results.hpp), top centre
     panels,       // the second screen's panels as a window over the game (screen2.hpp), wherever the player put it
     warning,      // attack cues for local players
+    combat_meter, // local DPS and EXP per minute
     count
 };
 

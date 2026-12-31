@@ -92,8 +92,31 @@ void rules() {
     for (const char* stage : {"stag0404", "dng411b2"}) check(enemy_factors(3, stage) == pit, stage);
     constexpr EnemyFactors daemon{200, 350, 175, 350};
     for (const char* stage : {"stagbs04", "stagbs05", "stagbs06"}) check(enemy_factors(3, stage) == daemon, stage);
+    const auto goblin = ultimate::encounter(3, "stag0101", "e_goburi", 8);
+    check(enemy_value(2400, goblin.hp) == 7200 && enemy_exp_rate(goblin, 8, 100) * 6 == 1500, "Goblin Pass budget");
+    for (int d : {0, 1, 2}) check(ultimate::encounter(d, "stag0101", "e_goburi", 8) == EnemyFactors{}, "lower tiers");
+    check(ultimate::encounter(3, "stag0201", "e_tyrano", 156).hp == 300 &&
+          ultimate::encounter(3, "dngq8b3v", "e_goburi", 8).hp == 360 &&
+          ultimate::encounter(3, "dng412b4", "e_mecha5", 347).hp == 420, "HP follows the regional EXP rate");
+    check(ultimate::encounter(3, "dng411b3", "e_mecha5", 345) == pit &&
+          ultimate::encounter(3, "dng308b3", "e_mecha4", 250) == jungle &&
+          ultimate::encounter(3, "dng205b3", "e_anomalo", 202) == dry &&
+          ultimate::encounter(3, "stagbs06", "f_devl3", 368) == daemon, "boss encounters keep their current factors");
+    check(ultimate::encounter(3, "stag0101", "g_box", 0) == valley &&
+          ultimate::encounter(3, "stag0203", "e_mecha1", 54) == dry &&
+          ultimate::encounter(3, "dngq8b3v", "e_nume", 637) == jungle, "special records");
+    check(ultimate::spell_damage(0, 20000) == 0 && ultimate::spell_damage(2700, 20000) == 4050 &&
+          ultimate::spell_damage(5000, 18000) == 5500 && ultimate::spell_damage(7000, 20000) == 7000, "spell taper");
+    for (int hp : {1, 100, 15392, 20000, 30000, 99999}) {
+        for (int d = 1; d <= hp; ++d) {
+            const int adjusted = ultimate::spell_damage(d, hp);
+            check(adjusted >= d && adjusted <= d + d / 2 && adjusted >= ultimate::spell_damage(d - 1, hp) &&
+                  (d < hp / 3 || adjusted == d), "magic mitigation remains monotone");
+        }
+    }
     check(enemy_value(27376, daemon.hp) == 54752 && enemy_value(99, dry.hp) == 173, "HP and rounding");
-    check(scripted_enemy_hp(dry, "e_mummy", 124, 2738) == 4791 && scripted_enemy_hp(dry, "e_mummy", 124, 2737) == 2737, "mummy");
+    check(scripted_enemy_hp(ultimate::encounter(3, "stag0201", "e_mummy", 124), "e_mummy", 124, 2738) == 8214 &&
+          scripted_enemy_hp(ultimate::encounter(3, "stag0201", "e_mummy", 124), "e_mummy", 124, 2737) == 2737, "mummy");
     check(scripted_enemy_hp(daemon, "f_devl1", 362, 26620) == 53240 && scripted_enemy_hp(daemon, "f_devl1", 362, 53240) == 53240, "Daemon");
     check(enemy_exp_rate(pit, 313, 200) == 700 && enemy_exp_rate(pit, 313, 400) == 1000, "combined event cap");
     for (int row : {54, 636, 637}) check(enemy_exp_rate(pit, row, 200) == 200, "EXP exception");
@@ -282,7 +305,7 @@ void battle(Engine& engine, int row, int physical, int magic, int level, int tar
     equip(engine, level, target, geared);
     const auto& p = sys.players[0];
     const auto& s = p.stats;
-    const auto factors = enemy_factors(sys.difficulty, engine.stage_name());
+    const auto factors = ultimate::encounter(sys.difficulty, engine.stage_name(), db.text("enemy", row, "MODEL"), row);
     const int hp = enemy_value(db.number("enemy", row, "HPMAX").value_or(0), factors.hp);
     check(hp > 0 && p.max_hp > 0 && s.tsuyosa > 0, "empty combatant");
     fight::generator().seed(0x600D0000u + std::uint32_t(row));
@@ -374,7 +397,8 @@ void options(Engine& engine, int row, int physical, int magic, int level, int sk
             check(after[std::size_t(i)] == std::min(expected, attribute_limit(sys.difficulty)), "one attribute at a time");
         }
     }
-    const int hp = enemy_value(db.number("enemy", row, "HPMAX").value_or(0), enemy_factors(sys.difficulty, engine.stage_name()).hp);
+    const int hp = enemy_value(db.number("enemy", row, "HPMAX").value_or(0),
+                               ultimate::encounter(sys.difficulty, engine.stage_name(), db.text("enemy", row, "MODEL"), row).hp);
     fight::generator().seed(0x600D0000u + std::uint32_t(row));
     Trial strike, near_shot, charged, incoming, fire;
     int strikes = 0, one_hit = 0;
@@ -447,12 +471,47 @@ void field_wave(Engine& engine, std::array<dw4::PadSample, 4>& pads) {
                 if (!enemy || !enemy->generated || enemy->hp <= 0) continue;
                 const int raw = db->number("enemy", enemy->record, "HPMAX").value();
                 std::cout << "live " << wave.enemy << " row " << enemy->record << " HP " << enemy->hp << '/' << enemy->max_hp << '\n';
-                check(raw > 0 && enemy->hp == enemy->max_hp && enemy->hp == raw * 150 / 100, "Ultimate field wave HP");
+                check(raw > 0 && enemy->hp == enemy->max_hp && enemy->hp == raw * 3, "Ultimate field wave HP");
                 return;
             }
         }
     }
     throw std::runtime_error("missing field wave");
+}
+
+// Tyrannomon fire (Dry Land), using a fixed resistance for apples-to-apples
+// comparisons. The original report did not include equipment resistances.
+void tyrannomon(Engine& engine) {
+    auto& sys = *engine.get<GameSystem>();
+    const auto& db = *engine.get<DatabaseManager>();
+    check(db.text("enemy", 156, "MODEL") == "e_tyrano" && db.number("eneatk", 20, "TYPE") == 1 &&
+          db.number("eneatk", 20, "TSUYOSA") == 145, "Tyrannomon fire row");
+    auto stats = sys.players[0].stats;
+    stats.resist.fill(0);
+    for (int resistance : {0, 2290}) {
+        stats.resist[0] = resistance;
+        for (int hp : {20000, 30000}) {
+            int previous = 100000;
+            for (int spirit : {400, 900, 2200}) {
+                stats.seishin = spirit;
+                fight::generator().seed(113);
+                int sum = 0;
+                for (int i = 0; i < Trial::samples; ++i) {
+                    const int hit = fight::enemy_damage(engine, stats, hp, 156, 70020).damage;
+                    check(hit > 0 && hit < hp, "fire remains survivable with the test boards");
+                    sum += hit;
+                }
+                const int mean = sum / Trial::samples;
+                check(mean < previous, "Spirit reduces actual fire damage");
+                if (resistance == 2290) {
+                    const int expected = spirit == 400 ? 4047 : spirit == 900 ? 1798 : 735;
+                    check(mean >= expected * 97 / 100 && mean <= expected * 103 / 100, "Tyrannomon fire with resistance");
+                }
+                previous = mean;
+                std::cout << "tyrannomon hp " << hp << " res " << resistance << " spirit " << spirit << " mean " << mean << '\n';
+            }
+        }
+    }
 }
 
 void simulate(const std::filesystem::path& data, Arena arena) {
@@ -488,6 +547,10 @@ void simulate(const std::filesystem::path& data, Arena arena) {
     std::cout << "max-dex-bp " << arena.stage << ' ' << chance << '\n';
     check(chance >= 500 && chance <= 1000, "reference attack remains relevant at maximum DEX");
     status_and_rewards(engine, row, physical);
+    if (engine.stage_name() == "dng204b1") tyrannomon(engine);
+    if (engine.stage_name() == "stag0101") {
+        check(row == 8 && db.number("enemy", row, "HPMAX") == 2400 && db.number("enemy", row, "EXP") == 600, "Goburimon VH row");
+    }
     for (int d : {2, 3}) {
         sys.difficulty = d;
         for (int level : {85, 87, 100, 120, 150, 160, 200, 300, 500, 999}) {

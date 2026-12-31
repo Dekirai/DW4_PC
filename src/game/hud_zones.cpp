@@ -96,7 +96,7 @@ void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudF
             if (name.starts_with("i_bosshp"))
                 zones.report(HudZone::boss, ram->node ? boss_bar_box(frame, ram->node->matrix(3, 0), ram->node->matrix(3, 1)) : boss_bar_box(frame));
             else if (name == "i_questnm0") counters = true;
-            else if (name == "i_timenm0" || name == "i_questnm1") quest = true;
+            else if (name == "i_questnm1" || (name == "i_timenm0" && !engine.timed_run().active())) quest = true;
         }
     }
     const float reach = panel ? kOpenPanelZone : counters ? kCounterPanelZone : kPanelZone;

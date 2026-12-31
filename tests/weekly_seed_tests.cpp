@@ -190,8 +190,14 @@ struct Probe {
             start(e, name);
             std::string first;
             bool done = false, switched = false, hit = false;
+            bool returned = false;
             std::string stuck;
-            for (int tick = 0; tick < 4800; ++tick) {
+            // A full Ultimate wave can take more than 4800 ticks (Cursed
+            // Dungeon GENE-15 has ten Mecha5). Extend only on actual damage
+            // to this generator's members. Keep a hard limit even on healing.
+            constexpr int stall = 4800;
+            int deadline = stall;
+            for (int tick = 0; tick < deadline; ++tick) {
                 if (e.pending_stage() || e.timed_run().phase != t::Phase::fight)
                     throw std::runtime_error("premature exit at " + context + " to " +
                         std::string(e.pending_stage().value_or("none")) + " HP " + std::to_string(rig.player().hp) +
@@ -228,6 +234,7 @@ struct Probe {
                         if (own != body && !actor->on_ground) continue;
                         const int hp = actor->hp;
                         shoot(rig, *actor);
+                        if (actor->hp < hp) deadline = std::min(tick + stall, 4 * stall);
                         if (own != body) {
                             switched = true;
                             if (actor->hp < hp) hit = true;
@@ -235,7 +242,24 @@ struct Probe {
                     }
                 }
                 for (const auto& status : generators->status()) {
-                    if (status.name == name && status.done && status.clears > 0) done = true;
+                    if (status.name != name) continue;
+                    done = status.done && status.clears > 0;
+                    if (returned) require(!status.alive && status.clears <= 1, "wave repeated after re-entry at " + context);
+                    // In Cursed Dungeon (60801, Ultimate), following the last
+                    // Raremon can take the bot back across matg12's boundary.
+                    // Its STOP lets the defeated enemies disappear but holds
+                    // gene12.lua until a player steps into the room again.
+                    if (!done && !returned && status.stopped && status.filled && !status.alive && name.starts_with("GENE-")) {
+                        const auto mat = "matg" + name.substr(5);
+                        const auto script = mat + ".lua";
+                        const auto where = e.get<eng::MatCtrlManager>()->mat_centre(mat);
+                        if (where && e.script_mentions(script, name) && e.script_mentions(script, "START")) {
+                            stand(rig, *where);
+                            returned = true;
+                        }
+                    }
+                    if (tick + 1 == deadline) stuck += " stopped " + std::to_string(status.stopped) + " filled " +
+                        std::to_string(status.filled) + " alive " + std::to_string(status.alive) + " re-entered " + std::to_string(returned);
                 }
                 if (done) break;
                 const bool scene = rig.window() || !e.pad_input_enabled() ||

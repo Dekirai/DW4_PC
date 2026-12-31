@@ -544,8 +544,12 @@ void home(online::OnlineLobby& lobby) {
     if (button("Account", !lobby.busy())) lobby.go(Screen::account);
     ImGui::SameLine();
     if (button("Log out", !lobby.busy())) lobby.logout();
+    if (lobby.test_account()) {
+        wrapped("Test account. All difficulties are open. Play solo or host an admin. Use /help in chat for test commands.");
+        wrapped_disabled("Your runs stay off leaderboards. Trading and public profiles are disabled.");
+        return;
+    }
     if (button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
-    if (button("DigiFarm", !lobby.busy())) lobby.go(Screen::farm);
     if (button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
     if (button("Choose a look (website)")) online::open_website(online::WebPage::look, lobby.account());
     if (button("Player trade (website)")) online::open_website(online::WebPage::trade, lobby.account());
@@ -556,25 +560,6 @@ void home(online::OnlineLobby& lobby) {
                             counts->instances == 1 ? "instance" : "instances");
     wrapped_disabled("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts "
                      "you into an instance of that area: a running one you may join, or a new one you host.");
-}
-
-void farm_screen(online::OnlineLobby& lobby) {
-    if (button("Back")) {
-        lobby.back();
-        return;
-    }
-    ImGui::SameLine();
-    if (button("Refresh farm", lobby.farm_ready())) lobby.refresh_farm();
-    if (!lobby.farm_error().empty()) wrapped_colored(kWarn, lobby.farm_error());
-    if (!lobby.farm_board()) return;
-    ImGui::SeparatorText("DigiFarm");
-    ImGui::TextWrapped("Defeat enemies to find eggs. Send partners for food or crystals. Each trip raises them up to LV 10.");
-    for (const auto& row : farm::rows(*lobby.farm_board())) {
-        ImGui::PushID(row.pen);
-        if (row.action.empty()) wrapped(row.label.c_str());
-        else if (button(row.label.c_str(), lobby.farm_ready())) lobby.farm_action(row, lobby.farm_board()->revision);
-        ImGui::PopID();
-    }
 }
 
 void quest_screen(online::OnlineLobby& lobby) {
@@ -1051,8 +1036,8 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     if (const auto& counts = lobby.world_counts())
         ImGui::TextDisabled("Online now: %d %s, %d %s", counts->players, counts->players == 1 ? "player" : "players", counts->instances,
                             counts->instances == 1 ? "instance" : "instances");
-    if (lobby.logged_in() && button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
-    if (s.chat.active && ImGui::CollapsingHeader("Quest groups")) {
+    if (lobby.logged_in() && !lobby.test_account() && button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
+    if (!lobby.test_account() && s.chat.active && ImGui::CollapsingHeader("Quest groups")) {
         wrapped("Accept the same quest in the lobby and match the difficulty. Listing shows your name, quest, mode and group size.");
         if (button("Find groups")) s.chat_ask.send.emplace_back("/lfg");
         if (button("List my quest for 5 minutes")) s.chat_ask.send.emplace_back("/lfg post");
@@ -1066,9 +1051,8 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
             ImGui::PopID();
         }
     }
-    if (lobby.logged_in() && button("DigiFarm", !lobby.busy())) lobby.go(Screen::farm);
-    if (lobby.logged_in() && button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
-    website_buttons(lobby);
+    if (lobby.logged_in() && !lobby.test_account() && button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
+    if (!lobby.test_account()) website_buttons(lobby);
     if (live && live->leave_prompt) prompt_text("Go offline? (you held {B} + {X} + {START})", false, ImGui::GetColorU32(kAccent));
     if (!s.leave_asked && !(live && live->leave_prompt)) {
         if (live && live->active) {
@@ -1920,7 +1904,6 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     case Screen::bring_back: bring_back_screen(lobby, state); break;
     case Screen::home: home(lobby); break;
     case Screen::settings: settings_screen(lobby, state); break;
-    case Screen::farm: farm_screen(lobby); break;
     case Screen::quests: quest_screen(lobby); break;
     case Screen::friends: friends_screen(lobby, state); break;
     case Screen::confirm: confirm(lobby); break;

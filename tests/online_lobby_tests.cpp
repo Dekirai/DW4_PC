@@ -87,6 +87,8 @@ void api_calls() {
     const auto a = parse_account(answer(200, R"({"id":9,"username":"kim","email":null,"role":"player","status":"active",
         "mustChangePassword":true,"profilePublic":false,"createdAt":"2026-10-01T00:00:00Z","lastLoginAt":null})"));
     check(a && a->id == 9 && a->name == "kim" && a->email.empty() && a->must_change_password, "account");
+    const auto tester = parse_account(answer(200, R"({"id":10,"username":"practice","role":"tester"})"));
+    check(tester && tester->tester && !a->tester, "only an explicit test account gets the practice selector");
     const auto none = parse_character(problem(404, "no_online_character", "There is no online character yet."));
     check(none && !none->exists && unlocked_difficulty(*none) == 0, "no online character: Normal only");
     const auto c = parse_character(answer(200, R"({"revision":4,"record":"AA==","summary":{"unique":1,"digimon":"Agumon","speciesRow":0,

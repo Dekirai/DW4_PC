@@ -18,7 +18,6 @@
 //                                         fastLoading (always true), randomizer {enabled, seed, drops, enemies, zones},
 //                                         lastBox
 //   PUT  /me/online-prefs              any subset of the same -> the stored object
-#include "../digifarm.hpp"
 #include "http.hpp"
 #include "room_settings.hpp"
 
@@ -30,10 +29,6 @@
 #include <vector>
 
 namespace dw4::game::online::api {
-
-HttpRequest farm_request();
-HttpRequest farm_move(std::int64_t revision, int pen, const std::string& action);
-std::optional<farm::Board> parse_farm(const HttpResponse& response);
 
 struct Quest {
     std::string title;

@@ -541,6 +541,7 @@ Settings Settings::parse(IniFile document) {
     settings.visibility.team = effect_level(ini.get_int("hud", "team_effects", 100));
     settings.visibility.reduce_flashes = ini.get_bool("hud", "reduce_flashes", false);
     settings.visibility.warnings = ini.get_bool("hud", "attack_warnings", false);
+    settings.visibility.combat_meter = ini.get_bool("hud", "combat_meter", false);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
     settings.weapon_preview = weapon_look_name(parse_weapon_look(ini.get_or("hud", "weapon_preview", settings.weapon_preview)));
     for (const auto& s : kComfortSwitches) settings.comfort.*s.on = ini.get_bool(s.section, s.key, settings.comfort.*s.on);
@@ -742,6 +743,7 @@ void Settings::store() {
     ini_.set_int("hud", "team_effects", effect_level(visibility.team));
     ini_.set_bool("hud", "reduce_flashes", visibility.reduce_flashes);
     ini_.set_bool("hud", "attack_warnings", visibility.warnings);
+    ini_.set_bool("hud", "combat_meter", visibility.combat_meter);
     ini_.set("hud", "next_level", next_level);
     ini_.set("hud", "weapon_preview", weapon_preview);
     for (const auto& s : kComfortSwitches) ini_.set_bool(s.section, s.key, comfort.*s.on);

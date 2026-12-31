@@ -1,5 +1,7 @@
 #include "host_view.hpp"
+#include "hud_challenge_clock.hpp"
 #include "hud_display.hpp"
+#include "hud_combat_meter.hpp"
 #include "rollback_picture.hpp"
 #include "dw4/engine/preview.hpp"
 #include "extra_form_view.hpp"
@@ -886,6 +888,7 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
         picture.view.previous_view = std::nullopt;
     }
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
+    hide_quest_clock(engine, picture.items);
     picture.at_eye = overrides && overrides->camera && !overrides->eye_hidden.empty();
     view.crowns.add(engine, picture.items, picture.camera);
     if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
@@ -1296,6 +1299,48 @@ HudFrame hud_frame(const PresentedScene& scene) {
     const ImVec2 dpi = ImGui::GetIO().DisplayFramebufferScale;
     const auto box = [&](const Viewport& v) { return viewport_box(v.x, v.y, v.width, v.height, scene.height, dpi.x, dpi.y); };
     return {box(scene.wide), box(scene.screen)};
+}
+
+void draw_combat_meter(HostView& view, const PresentedScene& scene, engine::Engine& engine, CombatReadout readout) {
+    view.zones.report(HudZone::combat_meter, {});
+    if (!view.settings.visibility.combat_meter || !readout.player || (view.show_menu && !view.menu_on_screen2) ||
+        OverheadLabels::hidden(engine) || engine.timed_run().summary()) return;
+    const auto area = hud_frame(scene).wide;
+    if (area.empty()) return;
+    const float unit = std::clamp(area.height() / 640.0f, 0.6f, 3.0f);
+    auto* const font = ImGui::GetFont();
+    const float size = 16 * unit;
+    const auto width = [&](const char* text) { return font->CalcTextSizeA(size, 10000, 0, text).x; };
+    const std::string player = "P" + std::to_string(readout.player);
+    const std::string period = std::to_string(readout.seconds) + " / 60 s";
+    const auto dps = std::to_string(readout.dps), exp = std::to_string(readout.exp_per_minute);
+    const float w = std::max(176 * unit, width("EXP/min") + std::max(width(dps.c_str()), width(exp.c_str())) + 36 * unit);
+    const float h = 74 * unit, gap = 10 * unit;
+    if (w + 2 * gap > area.width()) return;
+    // Let the ping, boss bar, map and chat choose first. Leave the centre
+    // free for combat, even if neither edge has room this frame.
+    const auto occupied = view.zones.boxes();
+    for (const float x : {area.left + gap, area.right - gap - w}) {
+        const float top = area.top + (engine.timed_run().active() ? 94 * unit : gap);
+        for (float y = top; y + h < area.top + area.height() * 0.65f; y += 12 * unit) {
+            const HudBox box{x, y, x + w, y + h};
+            if (std::any_of(occupied.begin(), occupied.end(), [&](const HudBox& used) { return box.overlaps(used); })) continue;
+            auto* const draw = ImGui::GetBackgroundDrawList();
+            const auto ink = IM_COL32(241, 247, 255, 255), cyan = IM_COL32(111, 226, 255, 255);
+            draw->AddRectFilled({x, y}, {x + w, y + h}, IM_COL32(6, 15, 37, 218), 5 * unit);
+            draw->AddRectFilled({x, y + h - 2 * unit}, {x + w * float(readout.seconds) / 60, y + h}, cyan);
+            const auto row = [&](int line, const char* label, const char* value, ImU32 colour) {
+                const float ty = y + (6 + 21 * line) * unit;
+                draw->AddText(font, size, {x + gap, ty}, colour, label);
+                draw->AddText(font, size, {x + w - gap - width(value), ty}, colour, value);
+            };
+            row(0, player.c_str(), period.c_str(), cyan);
+            row(1, "DPS", dps.c_str(), ink);
+            row(2, "EXP/min", exp.c_str(), ink);
+            view.zones.report(HudZone::combat_meter, box);
+            return;
+        }
+    }
 }
 
 void draw_attack_warnings(HostView& view, const PresentedScene& scene, engine::Engine& engine) {
@@ -1917,6 +1962,8 @@ void settings_hud_section(HostView& view) {
         settings_help("Soften hit flashes and bright full-screen overlays.");
         settings_toggle("Attack warnings", options.warnings);
         settings_help("Warn about incoming hits near you. Instant and moving attacks can evade detection.");
+        settings_toggle("DPS and EXP per minute", options.combat_meter);
+        settings_help("Your damage per second and EXP per minute over the last 60 seconds of play in this area.");
         if (options != settings.visibility) ops::set_visibility(host_ops(view), options);
         ImGui::Separator();
     }

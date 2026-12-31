@@ -1,5 +1,5 @@
 #include "dw4/engine/boss_reward.hpp"
-#include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/play_rule.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -828,7 +828,8 @@ void GeneraterManager::start_work(Engine& engine, GeneRam& ram, int live_players
         ram.enemy_name = db->text("enemy", ram.enemy_record, "MODEL");
         ram.enemy_max_hp = db->number("enemy", ram.enemy_record, "HPMAX").value_or(1);
         if (const auto* sys = engine.get<GameSystem>(); sys && is_ultimate(sys->difficulty) && port_enemy(ram.enemy_name))
-            ram.enemy_max_hp = enemy_value(ram.enemy_max_hp, enemy_factors(sys->difficulty, engine.stage_name()).hp);
+            ram.enemy_max_hp = enemy_value(ram.enemy_max_hp,
+                ultimate::encounter(sys->difficulty, engine.stage_name(), ram.enemy_name, ram.enemy_record).hp);
     }
     // Randomizer: whether this wave's enemies are swapped (and, one
     // family per wave, which one).

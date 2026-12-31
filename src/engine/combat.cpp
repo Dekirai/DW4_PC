@@ -1,5 +1,7 @@
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/ultimate_combat.hpp"
+#include "dw4/engine/randomizer.hpp"
+#include "dw4/engine/timed_run.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/fight_rules.hpp"
@@ -14,6 +16,23 @@
 #include <random>
 
 namespace dw4::engine {
+bool ultimate::ordinary(std::string_view stage, std::string_view model, int record) {
+    if (record < 0 || record == 54 || record == 636 || record == 637 || stage.starts_with("stagbs")) return false;
+    const auto* family = randomizer::family(model);
+    if (!family || family->boss) return false;
+    // The same Mecha Rogue models also appear outside their boss rooms.
+    for (const auto& arena : timed::story)
+        if (arena.stage == stage && arena.model == model) return false;
+    return true;
+}
+
+EnemyFactors ultimate::encounter(int difficulty, std::string_view stage, std::string_view model, int record) {
+    auto factors = enemy_factors(difficulty, stage);
+    if (is_ultimate(difficulty) && ordinary(stage, model, record))
+        factors.hp = factors.experience * 6 / 5;
+    return factors;
+}
+
 namespace {
 // 804EAD24..804EAE10: level rows (upper level, origin, HP/MP base, HP/MP slope,
 // attribute base, attribute slope). The first upper bound >= level applies.
@@ -304,6 +323,11 @@ FightResult enemy_damage(Engine& engine, const GameSystem::Stats& stats, int max
             if (resist <= 1000) damage = damage * ((1000 - resist) / 20 + 50) / 100;
             else if (resist <= 4200) damage = damage * ((5000 - resist) / 80) / 100;
             else damage = damage / 10;
+        }
+        if (system && is_ultimate(system->difficulty) && !engine.timed_run().active()) {
+            const auto* db = engine.get<DatabaseManager>();
+            if (db && ultimate::ordinary(engine.stage_name(), db->text("enemy", enemy_record, "MODEL"), enemy_record))
+                damage = ultimate::spell_damage(damage, max_hp);
         }
         const int attack_critical = database(engine, "eneatk", attack, "CHIMEIRITSU");
         if (damage != 0 && attack_critical != 0) {
@@ -1294,6 +1318,7 @@ int GameSystem::experience_up(Engine& engine, int killer, int enemy_record, int 
         if (rate != 100) exp = int(std::int64_t(exp) * rate / 100);
         if (slot == killer) killer_gain = exp;
         stats.exp += exp;
+        if (exp > 0) engine.port_event({PortEvent::Kind::exp_earned, slot, exp, 0, {}});
         // (DW4_TRACE_EXP: what tools/online_test computes an event's EXP from.)
         static const bool traced = std::getenv("DW4_TRACE_EXP") != nullptr;
         if (traced)

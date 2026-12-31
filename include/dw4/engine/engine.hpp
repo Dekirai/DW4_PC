@@ -1252,6 +1252,9 @@ public:
     // net. Never raised offline. Like title_game_start: not in a snapshot or
     // the fingerprint, read by nothing in the simulation.
     bool common_rebuilt = false;
+    // Local title selector only. The relay checks its own account role on
+    // admission. Never save this on a card or send it in a checkpoint.
+    bool title_test_account = false;
     // The host has taken note of title_game_start and common_rebuilt.
     void clear_game_start() {
         if (!title_game_start && !common_rebuilt) return;

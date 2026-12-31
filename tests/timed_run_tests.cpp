@@ -1,4 +1,5 @@
 #include "comfort_rig.hpp"
+#include "../src/game/hud_challenge_clock.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "../src/game/timed_hud.hpp"
 #include "dw4/engine/online_membership.hpp"
@@ -140,6 +141,31 @@ template<class F> bool wait(Rig& rig, F done, int limit = 4000) {
 
 bool fight(Rig& rig, int intermediate = 0);
 
+void challenge_clock(Rig& rig) {
+    auto& e = *rig.engine;
+    const auto* numbers = e.get<eng::NumberCtrlManager>();
+    auto shown = [&] {
+        const auto* clock = e.get<eng::ModelCtrlManager>()->find("i_timenm0", 0);
+        return clock && clock->generated && clock->node;
+    };
+    for (int i = 0; i < 900 && !shown(); ++i) rig.step(i % 40 < 3 ? b::a : 0u);
+    if (!check(numbers && shown(), "weekly Cave scripts still start their own clock")) return;
+    rig.idle(90);
+    std::vector<eng::DrawItem> picture;
+    eng::FrameCamera camera;
+    eng::Vec4f clear;
+    e.render(picture, camera, clear);
+    const auto visible = [&](const char* key) {
+        const auto* node = numbers->geometry_node(key, 0);
+        return node && std::any_of(picture.begin(), picture.end(), [=](const auto& item) { return item.node == node; });
+    };
+    check(visible("timenm0") && visible("timenm1"), "weekly Cave picture has the original minutes and seconds");
+    const auto before = e.net_fingerprint();
+    dw4::game::hide_quest_clock(e, picture);
+    check(!visible("timenm0") && !visible("timenm1") && visible("hpnm"), "only the challenge HUD shows a time, HP remains");
+    check(e.net_fingerprint() == before && e.timed_run().total() > 0, "hiding the duplicate clock leaves the simulation unchanged");
+}
+
 void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t difficulty) {
     Rig rig(data, "timed_weekly");
     auto& e = *rig.engine;
@@ -178,6 +204,7 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
         });
     };
     if (!check(load(rules.first()), "first floor hands back control")) return;
+    if (course == 1) challenge_clock(rig);
     check(!e.joinable(), "late join disabled even before the boss room");
     const auto snapshot = eng::decode_snapshot(e.snapshot_bytes(eng::SnapshotForm::raw));
     check(!snapshot.timed_run.home && snapshot.timed_run.rules == rules && !snapshot.flags.contains(385),
