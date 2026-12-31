@@ -68,8 +68,8 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol; 56 since the Undead Yard randomizer fix).
-constexpr std::uint32_t kLanProtocol = 56;
+// This build's LAN protocol (netplay.cpp kProtocol, 57 since the boat and train shortcuts).
+constexpr std::uint32_t kLanProtocol = 57;
 constexpr std::uint8_t kHello = 1, kReject = 8, kGesture = 9;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
@@ -199,9 +199,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 56).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 57).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 56).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 57).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -233,7 +233,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 56");
+          "LAN protocol 57");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -289,7 +289,7 @@ void earlier_host(std::uint32_t host_protocol) {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 56, the host's " + who + ").",
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 57, the host's " + who + ").",
           "the guest's text for the " + who + " host: \"" + error + "\"");
     check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
@@ -627,6 +627,8 @@ int main() {
         earlier_host(54);
         old_guest(55, "GDJEB2", "a guest without the Undead Yard randomizer fix");
         earlier_host(55);
+        old_guest(56, "GDJEB2", "a guest without the boat and train shortcuts");
+        earlier_host(56);
         same_build();
         nobody_hosting();
         host_cancels();

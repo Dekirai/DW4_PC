@@ -91,6 +91,9 @@ WORKING_GROUPS = [
 ULTIMATE_START = 820
 ULTIMATE_KEYS = 863
 ULTIMATE_CLEAR = 875
+# Shared, independent of difficulty. Completed rides on Normal and the
+# last real cage rescue (prevents inferring a clear from a later sinking).
+RIDE_SETTERS = {894: "stag0103", 895: "stag0203", 896: "stag0103"}
 # Last boss, quest turn-ins, goal flags, accepted quests and one-time rewards.
 ULTIMATE_SOURCES = [408, *range(440, 447), 451, 452, 473, 474, 479, 512, 513, 556, 561, 570, 588]
 
@@ -216,6 +219,10 @@ def census(dec: Path) -> dict:
         if not setters.get(source) or clearers.get(source) or other_writes.get(source):
             raise SystemExit(f"unexpected script use of Ultimate source {source}")
         setters[target].update(setters[source])
+    for flag, stage in RIDE_SETTERS.items():
+        if flag in setters or flag in clearers or flag in other_writes:
+            raise SystemExit(f"a script uses ride marker {flag}")
+        setters[flag].add(stage)
     working = working_flags()
     copies = copy_flags()
     phase = set(PHASE)

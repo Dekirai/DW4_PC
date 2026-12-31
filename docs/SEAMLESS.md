@@ -1559,6 +1559,13 @@ decides for them.
 
 ### 6.12 Versions and determinism across machines
 
+**Unreleased** builds use online protocol 67 and LAN 57 for ride shortcuts.
+After the same input an older game could load the ride while the rest of the
+group loads the destination. The relay therefore requires 67 for entry and
+reconnect. The message layouts stay the same.
+
+**Signed release 0.7.0**
+
 Protocol 66, LAN 56 and snapshot 52 agree on the score for an Undead Yard
 wave with replacement enemies. An enemy from a different stage uses its
 own hit script. When that script omits the quest score, the game credits

@@ -36,6 +36,10 @@ giving tick state 50001. Release 0.6.0 keeps these numbers and uses the
 space reserved for timed runs. Release 0.7.0 uses snapshot 52 and tick state
 52001 for shared battle variants and Randomizer quest credit in Undead Yard.
 
+**Unreleased** builds with boat and train shortcuts use online protocol 67,
+LAN 57, snapshot 52 and tick state 52002. These builds cannot share a session
+with the signed 0.7.0 packages.
+
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
 | 0.2.1 (18.11.2026) | 0.46.0 | 50 | 43 | Windows zip (`scripts/package_windows.ps1`), by hand |

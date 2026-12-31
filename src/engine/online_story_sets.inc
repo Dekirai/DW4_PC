@@ -23,7 +23,7 @@ inline constexpr std::array<WorkingGroup, 11> kWorking{{
     {334, 1, {810, 811, 812, 862}},
 }};
 inline constexpr std::array<std::int32_t, 19> kUltimateSources{408, 440, 441, 442, 443, 444, 445, 446, 451, 452, 473, 474, 479, 512, 513, 556, 561, 570, 588};
-inline constexpr std::array<std::int32_t, 129> kPersistent{
+inline constexpr std::array<std::int32_t, 132> kPersistent{
     19, 20, 22, 35, 49, 67, 68, 69, 70, 82, 83, 89, 90, 91, 92, 93,
     94, 95, 96, 97, 98, 99, 320, 321, 322, 323, 324, 325, 326, 327, 329, 330,
     331, 332, 333, 334, 335, 383, 392, 393, 394, 395, 396, 397, 398, 399, 400, 401,
@@ -32,12 +32,12 @@ inline constexpr std::array<std::int32_t, 129> kPersistent{
     451, 452, 469, 470, 471, 472, 473, 474, 476, 479, 501, 502, 503, 505, 506, 507,
     509, 510, 511, 512, 513, 556, 557, 558, 561, 570, 576, 582, 588, 595, 875, 876,
     877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887, 888, 889, 890, 891, 892,
-    893,
+    893, 894, 895, 896,
 };
 inline constexpr std::int32_t kTrainingFlag = 503;
-inline constexpr std::array<std::int32_t, 26> kTrainingProof{
+inline constexpr std::array<std::int32_t, 29> kTrainingProof{
     20, 49, 67, 68, 69, 70, 83, 89, 90, 91, 92, 93, 94, 95, 96, 97,
-    98, 333, 383, 406, 407, 408, 505, 506, 507, 875,
+    98, 333, 383, 406, 407, 408, 505, 506, 507, 875, 894, 895, 896,
 };
 inline constexpr std::int32_t kKeys = 11;
 inline constexpr std::array<std::int32_t, 4> kKeyCopies{518, 530, 542, 863};

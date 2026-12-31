@@ -95,7 +95,7 @@ struct Harness {
         // four-character flow exercises the actual 0.4.0 version gate.
         if (r.path == "/status")
             return answer(200, R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-                "client":{"minimumVersion":"0.60.0","currentVersion":"0.60.0","minimumProtocol":66,"currentProtocol":66},
+                "client":{"minimumVersion":"0.60.0","currentVersion":"0.60.0","minimumProtocol":67,"currentProtocol":67},
                 "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})");
         if (r.path == "/auth/login") return answer(200, R"({"token":"T","account":{"id":5,"username":"kim"}})");
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","mustChangePassword":false})");
@@ -114,15 +114,15 @@ struct Harness {
         if (refuse) return *std::exchange(refuse, std::nullopt);
         const auto body = json::parse(r.body.empty() ? "{}" : r.body);
         if (r.path == "/world/enter") {
-            check(body && (*body)["protocol"].i64() == 66 && (*body)["clientVersion"].str() == "0.60.0",
-                  "world entry sends protocol 66 and game version 0.60.0");
+            check(body && (*body)["protocol"].i64() == 67 && (*body)["clientVersion"].str() == "0.60.0",
+                  "world entry sends protocol 67 and game version 0.60.0");
             const int box = int((*body)["box"].i64().value_or(0));
             auto& s = slots[std::size_t(box - 1)];
             if ((*body)["character"].i64().value_or(0) != s.character) return problem(409, "character_replaced", "This box holds another character now.");
             last_box = box;
             const std::string run = s.kind == "light" ? R"({"seed":123,"rules":2,"options":265})" :
                                     s.kind == "full" ? R"({"seed":456,"rules":2,"options":281})" : R"({"seed":0,"rules":0,"options":0})";
-            return answer(200, R"({"characterRun":)" + run + R"(,"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":66,"box":)" +
+            return answer(200, R"({"characterRun":)" + run + R"(,"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":67,"box":)" +
                                    std::to_string(answer_box ? answer_box : box) + R"(,"character":)" +
                                    std::to_string(answer_character ? answer_character : s.character) + R"(,"prefs":{"defaultVisibility":"friends"}})");
         }
@@ -470,7 +470,7 @@ void list_missing() {
     HttpResponse older;
     older.status = 404;
     check(characters_api::list_failed_text(older, dw4::game::kOnlineProtocol) ==
-              "The server runs another version of the game's online protocol (this game's is 66): the game or the server needs an update.",
+              "The server runs another version of the game's online protocol (this game's is 67): the game or the server needs an update.",
           "the update hint names the current protocol");
     // A previous development client's hint still names that client's protocol.
     check(characters_api::list_failed_text(older, 62) == "The server runs another version of the game's online protocol (this game's is 62): the game or the server needs an update.",

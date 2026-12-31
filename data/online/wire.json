@@ -1,8 +1,8 @@
 {
   "format": "dw4-wire/1",
   "source": "tests/online_wire_tests.cpp (dw4_online_wire_tests --write)",
-  "protocol": 66,
-  "minimum": 66,
+  "protocol": 67,
+  "minimum": 67,
   "types": {
     "0x01": "INPUT",
     "0x02": "LOG",
@@ -105,8 +105,8 @@
     "storyLines": 32
   },
   "settingsHash": {
-    "chosen": {"text": "DW4R2-settings/2;protocol=66;data=123;difficulty=1;camera=1;light=0;rand=4242,2,25;fast=1", "hash": "0x07e6637bea517b64"},
-    "default": {"text": "DW4R2-settings/2;protocol=66;data=123;difficulty=0;camera=0;light=1;rand=0,0,0;fast=1", "hash": "0xa3e574b0c5eeff14"}
+    "chosen": {"text": "DW4R2-settings/2;protocol=67;data=123;difficulty=1;camera=1;light=0;rand=4242,2,25;fast=1", "hash": "0xf432f704f75b2b15"},
+    "default": {"text": "DW4R2-settings/2;protocol=67;data=123;difficulty=0;camera=0;light=1;rand=0,0,0;fast=1", "hash": "0xfb32d021be5e395d"}
   },
   "reservedNames": ["admin", "administrator", "anonymous", "dw4", "dw4_pc", "dw4online", "guest", "host", "mod", "moderator", "null", "official", "root", "server", "staff", "support", "system", "undefined"],
   "vectors": {

@@ -96,7 +96,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     World world;
     auto& hub = world.hub;
     auto& a = world.add("kim", 1, [](SessionConfig& config) {
-        config.protocol = 66;
+        config.protocol = 67;
         config.plan_new_instance = true;
     });
     a.input = press_in({{"stagis10", 30}}, fake::kExitButton);

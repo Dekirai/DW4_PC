@@ -141,7 +141,8 @@ namespace dw4::game {
 // 64 (0.5.0): the server chooses a character's run. A guest knows and accepts the host's rules before taking a seat.
 // 65 (0.6.0): Ultimate and timed runs.
 // 66: Randomizer quest counters and Ultimate boss and rare enemy state (snapshot 52).
-inline constexpr std::uint32_t kOnlineProtocol = 66;
+// 67: repeat boat and train trips can lead straight to the destination.
+inline constexpr std::uint32_t kOnlineProtocol = 67;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and
