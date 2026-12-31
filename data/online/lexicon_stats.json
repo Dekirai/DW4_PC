@@ -12,14 +12,14 @@
     "lex.kills.02": 9, "lex.at.02.n": 1
   },
   "kinds": {
-    "02": {"kills": 3, "crowned": 1, "n": 3, "first": 1766530000},
+    "02": {"kills": 3, "crowned": 1, "fell": 10, "n": 3, "first": 1766530000},
     "05": {"wins": 1, "n": 32, "first": 1766531000},
     "10": {"h": 24576, "first": 1766532000},
     "34": {"v": 34359738368, "u": 34359738368, "first": 1766533000}
   },
   "answer": {"kinds": 4},
   "stored": {
-    "lex.kills.02": 3, "lex.crowned.02": 1, "lex.at.02.n": 3, "lex.first.02": 1766530000,
+    "lex.kills.02": 3, "lex.crowned.02": 1, "lex.fell.02": 10, "lex.at.02.n": 3, "lex.first.02": 1766530000,
     "lex.wins.05": 1, "lex.at.05.n": 32, "lex.first.05": 1766531000,
     "lex.at.10.h": 24576, "lex.first.10": 1766532000,
     "lex.at.34.v": 34359738368, "lex.at.34.u": 34359738368, "lex.first.34": 1766533000

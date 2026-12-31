@@ -18,7 +18,7 @@
         "character": 9000000001, "record": "<record>", "playSeconds": 120,
         "context": {
           "players": 1, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 0, "protocol": 66,
-          "clientVersion": "0.59.0"
+          "clientVersion": "0.60.0"
         },
         "staffOps": []
       }
@@ -29,7 +29,7 @@
         "character": 9000000001, "record": "<record>", "extraForm": "<extra>", "playSeconds": 130,
         "context": {
           "players": 2, "randomizer": false, "cheats": false, "rebalanced": false, "saveStateLoaded": false, "difficulty": 1, "protocol": 66,
-          "clientVersion": "0.59.0"
+          "clientVersion": "0.60.0"
         },
         "staffOps": [41, 42],
         "baseDigest": "abababababababababababababababababababababababababababababababab",
@@ -38,11 +38,11 @@
     },
     "enter": {
       "method": "POST", "path": "/world/enter",
-      "body": { "box": 2, "character": 9000000001, "protocol": 66, "dataHash": 18446744073709551615, "clientVersion": "0.59.0" }
+      "body": { "box": 2, "character": 9000000001, "protocol": 66, "dataHash": 18446744073709551615, "clientVersion": "0.60.0" }
     },
     "ticket": {
       "method": "POST", "path": "/world/ticket",
-      "body": { "box": 2, "character": 9000000001, "protocol": 66, "dataHash": 18446744073709551615, "clientVersion": "0.59.0" }
+      "body": { "box": 2, "character": 9000000001, "protocol": 66, "dataHash": 18446744073709551615, "clientVersion": "0.60.0" }
     }
   },
   "answers": {

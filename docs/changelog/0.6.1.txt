@@ -1,0 +1,22 @@
+Changelog (31.12.2026) - DW4_PC 0.6.1
+
+This update is required for online play. Everyone on LAN needs the same version too.
+The game's own version is 0.60.0, with online protocol 66 and LAN version 56.
+
+## Fixes
+* Randomizer enemies now count towards the Undead Yard quest, including kills by your party.
+  Each player who accepted the quest can turn it in after the team meets the goal.
+* On Windows, if the first server check stalls, the game tries again on a fresh connection.
+  If that check also times out, you can retry from the menu.
+
+## Challenges and records
+* Beat the Clock is a new gold achievement. Finish The Finals in Boss Rush in under ten
+  minutes of combat, alone or with a team. Online runs count once approved.
+* The website's Bits earned leaderboard tracks the Bits you have earned over time.
+  Spending Bits won't lower your score.
+* The Digimon Lexicon now lists possible drops by area and difficulty in the game and on
+  the website. The wiki also explains how to unlock Kuzuhamon MM.
+
+## Android
+* Try optional rollback on supported Android devices. The usual input delay mode remains
+  available if your device cannot use rollback.

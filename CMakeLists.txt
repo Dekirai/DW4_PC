@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.59.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.60.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.6.0")
+set(DW4_PC_RELEASE "0.6.1")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -95,13 +95,13 @@ endif()
 # process-wide statics host memory (include/dw4/host_alloc.hpp) and open the
 # engine's heap at its entries (include/dw4/state_scope.hpp):
 # - DW4_ROLLBACK: the contract in the game itself (src/game/engine_home.hpp);
-#   dw4_game replaces operator new. The Windows x64 player can opt into
+#   dw4_game replaces operator new. Windows x64 and Android players can opt into
 #   the arena for online sessions in F1. Development clients also read
 #   DW4_ROLLBACK=1, including unattended runs.
 # - DW4_ROLLBACK_PROBE: the prototype's measurement probe
 #   (tests/rollback_probe.cpp). Test builds only.
 # Without either no source compiles differently.
-option(DW4_ROLLBACK "Enable optional rollback in the game on Windows x64" OFF)
+option(DW4_ROLLBACK "Enable optional rollback in the game on Windows x64 or Android" OFF)
 option(DW4_ROLLBACK_PROBE "Rollback arena prototype and probe (test builds only)" OFF)
 if(DW4_ROLLBACK OR DW4_ROLLBACK_PROBE)
   target_compile_definitions(dw4_engine PUBLIC DW4_ROLLBACK_ARENA=1)
@@ -638,7 +638,8 @@ if(BUILD_TESTING)
   target_include_directories(dw4_lexicon_view_tests PRIVATE src/game)
   target_link_libraries(dw4_lexicon_view_tests PRIVATE dw4_engine)
   add_test(NAME lexicon_view COMMAND dw4_lexicon_view_tests)
-  add_executable(dw4_lexicon_texts_tests tests/lexicon_texts_tests.cpp src/game/lexicon_texts.cpp src/game/lexicon_data.cpp src/game/presence_data.cpp)
+  add_executable(dw4_lexicon_texts_tests tests/lexicon_texts_tests.cpp src/game/lexicon_texts.cpp src/game/lexicon_loot.cpp
+    src/game/lexicon_data.cpp src/game/presence_data.cpp)
   target_include_directories(dw4_lexicon_texts_tests PRIVATE src/game)
   target_link_libraries(dw4_lexicon_texts_tests PRIVATE dw4_engine)
   add_test(NAME lexicon_texts COMMAND dw4_lexicon_texts_tests "${DW4_TEST_DATA}" "${CMAKE_CURRENT_SOURCE_DIR}/data/lang/de/game.tsv")
@@ -940,7 +941,7 @@ if(DW4_BUILD_APP)
   # The Digimon Lexicon and the results after a boss (0.3.2): the list, the
   # counting, the kinds' pictures and texts, the panel, both menus' pages.
   target_sources(dw4_game PRIVATE src/game/lexicon_data.cpp src/game/lexicon.cpp src/game/lexicon_sight.cpp
-    src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
+    src/game/lexicon_pictures.cpp src/game/lexicon_view.cpp src/game/lexicon_texts.cpp src/game/lexicon_loot.cpp src/game/f1_lexicon.cpp src/game/console_lexicon.cpp
     src/game/run_tracker.cpp src/game/run_step.cpp src/game/run_totals_link.cpp src/game/hud_results.cpp src/game/f1_results.cpp src/game/console_results.cpp
     src/game/best_times.cpp)
   if(WIN32)
