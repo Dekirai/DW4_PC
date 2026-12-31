@@ -349,7 +349,10 @@ void integrity_reports() {
 
 void endpoints() {
     const auto release = release_endpoint();
-#ifndef DW4_ONLINE_USE_DOMAIN
+#ifdef DW4_LOCAL_TEST_ONLY
+    check(release.url() == "https://127.0.0.1:39761/api/v1" && release.development && release.pinned &&
+              release.pins.empty(), "the local kit has no public fallback or default pin");
+#elif !defined(DW4_ONLINE_USE_DOMAIN)
     check(release.host == "88.198.52.221" && release.port == 8443 && release.base_path == "/api/v1" && release.pinned && !release.development,
           "the hard-coded IP endpoint, pinned");
     check(release.url() == "https://88.198.52.221:8443/api/v1", "url");

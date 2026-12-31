@@ -41,14 +41,20 @@ void site_and_pages() {
     check(web_page_url(domain, WebPage::trade) == "https://dw4.example/dw4online/account/trade", "trading preserves the path base");
     check(web_page_url(domain, WebPage::profile, "a-b") == "https://dw4.example/dw4online/u/a-b", "a name of the server's shape stays as it is");
     const auto release = release_endpoint();
+    const auto site = public_website();
+#ifdef DW4_LOCAL_TEST_ONLY
+    check(site == "http://127.0.0.1:39760" && website_for(release) == site &&
+              web_page_url(release, WebPage::leaderboards) == site + "/leaderboards",
+          "the local kit opens only its loopback website");
+#else
     check(web_page_url(release, WebPage::leaderboards).find("/api/") == std::string::npos &&
               web_page_url(release, WebPage::leaderboards).rfind("https://", 0) == 0,
           "the release site: https, no API path");
-    const auto site = public_website();
     check(site.rfind("https://", 0) == 0 && site.size() > 18 && site.substr(site.size() - 10) == "/dw4online" &&
               site.find(':', 8) == std::string::npos,
           "the public website: https on the default port, under /dw4online");
     check(website_for(release) == site, "a release build opens the public website, not the API's direct port");
+#endif
     auto local = endpoint("127.0.0.1", 5281, "/api/v1");
     local.development = true;
     check(website_for(local) == "https://127.0.0.1:5281", "a development build opens its local test server");
