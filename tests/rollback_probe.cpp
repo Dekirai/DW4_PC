@@ -251,7 +251,15 @@ void unit_escapes() {
     if (escape::data_supported() && !escape::supported()) {
         // Static data only (Android): a static that keeps arena memory, pointers and a changed word.
         escape::RootScan scan(*heap);
-        check(scan.run().empty() && scan.scanned() > 100000, "unit: no pointer into the arena in the library's static data at the start");
+        check(scan.run().empty(), "unit: no pointer into the arena in the library's static data at the start");
+#if defined(DW4_ANDROID_STANDALONE_PROBE)
+        // The standalone executable omits SDL, the menus and the renderer.
+        // Its entire writable image can be smaller than libmain.so's check.
+        // The four planted roots below verify which segments were visited.
+        check(scan.scanned() > 0, "unit: the standalone probe scanned its writable image");
+#else
+        check(scan.scanned() > 100000, "unit: the complete application's writable segments were scanned");
+#endif
         {
             ArenaScope scope(heap);
             check(planted_static(50) == 5, "unit: the planted static");
@@ -416,6 +424,9 @@ void unit_checks() {
         delete kept;
     }
 
+    // Both 4 KiB and 16 KiB Android kernels are possible.
+    constexpr std::size_t sample_count = 600000;
+    const std::size_t min_pages = (sample_count * sizeof(std::uint32_t) + arena->page_size() - 1) / arena->page_size();
     // The swap test (a backend that can page the arena out, Android): written
     // pages that went to swap still count as written; a restore and a commit
     // on swapped pages give the right contents.
@@ -423,7 +434,7 @@ void unit_checks() {
         std::vector<std::uint32_t>* v = nullptr;
         {
             ArenaScope scope(heap);
-            v = new std::vector<std::uint32_t>(600000, 7); // (about 2.3 MB, 586 pages)
+            v = new std::vector<std::uint32_t>(sample_count, 7);
         }
         arena->commit();
         {
@@ -434,7 +445,7 @@ void unit_checks() {
         if (arena->page_out()) {
             const auto restored_pages = arena->restore();
             const auto swapped1 = arena->swapped_seen();
-            check(restored_pages >= 586, "unit: the restore found every written page after the page-out (" + std::to_string(restored_pages) + ")");
+            check(restored_pages >= min_pages, "unit: the restore found every written page after the page-out (" + std::to_string(restored_pages) + ")");
             check(std::all_of(v->begin(), v->end(), [](std::uint32_t x) { return x == 7; }), "unit: the restore after the page-out brings the data back");
             {
                 ArenaScope scope(heap);
@@ -449,7 +460,7 @@ void unit_checks() {
             }
             arena->page_out();
             arena->restore();
-            check(committed_pages >= 586 && std::all_of(v->begin(), v->end(), [](std::uint32_t x) { return x == 11; }),
+            check(committed_pages >= min_pages && std::all_of(v->begin(), v->end(), [](std::uint32_t x) { return x == 11; }),
                   "unit: a commit and a restore on paged-out pages");
             check(arena->collect() == 0 && arena->dirty_pages() == 0, "unit: nothing dirty after the swap test");
             emit("rollback probe swap test: " + std::to_string(swapped1 - swapped0) + " of " + std::to_string(restored_pages) +
@@ -467,7 +478,7 @@ void unit_checks() {
         std::vector<std::uint32_t>* v = nullptr;
         {
             ArenaScope scope(heap);
-            v = new std::vector<std::uint32_t>(600000, 7);
+            v = new std::vector<std::uint32_t>(sample_count, 7);
         }
         arena->commit();
         bool same = true;
@@ -479,14 +490,14 @@ void unit_checks() {
             }
             if (round % 2) arena->page_out();
             arena->restore();
-            same &= v->size() == 600000 && std::all_of(v->begin(), v->end(), [&](std::uint32_t x) { return x == std::uint32_t(7 + round); });
+            same &= v->size() == sample_count && std::all_of(v->begin(), v->end(), [&](std::uint32_t x) { return x == std::uint32_t(7 + round); });
             same &= arena->differing_pages() == 0;
             {
                 ArenaScope scope(heap);
                 for (auto& x : *v) x = std::uint32_t(8 + round);
             }
             if (round % 2) arena->page_out();
-            same &= arena->commit() >= 586 && arena->differing_pages() == 0;
+            same &= arena->commit() >= min_pages && arena->differing_pages() == 0;
         }
         check(same, "unit: restore and commit with kept pages");
         check(arena->collect() == 0, "unit: kept pages do not count as host writes");
@@ -511,10 +522,23 @@ void unit_checks() {
         std::string error;
         try {
             auto plain = StateArena::create(std::size_t(8) << 20);
-            plain->commit();
-            auto* p = static_cast<unsigned char*>(plain->heap()->allocate(100, 16));
+            const auto page = plain->page_size();
+            auto* p = static_cast<volatile unsigned char*>(plain->heap()->allocate(3 * page, 16));
+            plain->keep_hot(true);
             p[0] = 1;
-            works = plain->collect() > 0;
+            p[page] = 2;
+            plain->commit();
+            works = true;
+            for (int round = 0; round < 10; ++round) {
+                p[0] = 10;
+                p[page] = 20;
+                p[2 * page] = 30;
+                plain->restore();
+                works &= p[0] == 1 && p[page] == 2 + round && p[2 * page] == 0;
+                p[page] = static_cast<unsigned char>(3 + round);
+                plain->commit();
+            }
+            plain->reset();
         } catch (const std::exception& e) {
             error = e.what();
         }
@@ -543,7 +567,7 @@ void unit_checks() {
     // of a first write, the drop (restore), the refault of a read after it, and the commit (copy + drop).
     {
         auto bench = StateArena::create(std::size_t(64) << 20);
-        const std::size_t page = bench->page_size(), pages = 4096;
+        const std::size_t page = bench->page_size(), pages = (std::size_t(16) << 20) / page;
         auto* b = static_cast<unsigned char*>(bench->heap()->allocate(pages * page, 4096));
         bench->commit();
         volatile unsigned sum = 0;
@@ -1883,8 +1907,8 @@ void run_stage(const Options& opt, Scenario sc) {
 
 } // namespace
 
-#ifdef __ANDROID__
-// (Android: called by the debug APK's --rollback-probe mode, src/rollback/android_probe_entry.cpp.)
+#if defined(__ANDROID__) && !defined(DW4_ANDROID_STANDALONE_PROBE)
+// Called by the debug APK's --rollback-probe mode, src/rollback/android_probe_entry.cpp.
 int dw4_rollback_probe_main(int argc, char** argv) {
 #else
 int main(int argc, char** argv) {

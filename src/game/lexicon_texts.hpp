@@ -23,6 +23,8 @@ class GameTextCatalog;
 
 namespace dw4::game {
 
+struct LexiconLoot;
+
 struct LexiconText { // UTF-8, line breaks as "\n"
     std::string type, attack, description;
 };
@@ -50,6 +52,8 @@ public:
     // Null while it is on its way, and for a kind without a card. The first
     // call reads it.
     const LexiconText* of(const engine::Engine& engine, int kind);
+    // On the same worker, one place at a time. Null while loading.
+    const LexiconLoot* loot(const engine::Engine& engine, int place);
 
 private:
     struct Impl;

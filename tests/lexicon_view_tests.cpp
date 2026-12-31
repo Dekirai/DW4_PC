@@ -154,12 +154,21 @@ void entries() {
     equal(fact(boss, "Won"), "2", "a boss");
     equal(fact(boss, "Defeated by you"), "(none)", "a boss shows only its wins");
     equal(boss.unknown, "1 more place unknown", "one place missing");
+    check(boss.places[0].locked.empty(), "a boss win reveals its loot");
+    check(page.places[0].step(0, 1) == 2 && page.places[0].step(0, -1) == 2, "skip unseen lists in both directions");
     // A boss in one place, an ordinary enemy in the others: both numbers.
     put(book, LexiconStat::first, 24, kNoon);
     put(book, LexiconStat::kills, 24, 9);
+    put(book, LexiconStat::at_ultimate, 24, (1LL << 11) | (1LL << 26));
+    const auto before = lexicon_entry_page(book, 24, LexiconOrder::story);
+    check(before.places.size() == 2 && before.places[0].locked.starts_with("1 more") && !before.places[1].locked.empty(),
+          "a mixed kind has two separate requirements");
     equal(fact(lexicon_entry_page(book, 24, LexiconOrder::story), "Won"), "(none)", "Mecha Rogue 04, only met as an ordinary enemy");
     put(book, LexiconStat::wins, 24, 1);
     const auto both = lexicon_entry_page(book, 24, LexiconOrder::story);
+    check(!both.places[0].locked.empty() && both.places[1].locked.empty(), "a boss win applies to the boss place only");
+    put(book, LexiconStat::fell, 24, 10);
+    check(lexicon_entry_page(book, 24, LexiconOrder::story).places[0].locked.empty(), "helpers unlock a normal list too");
     equal(fact(both, "Won") + ", " + fact(both, "Defeated by you"), "1, 9", "Mecha Rogue 04, won and defeated");
     equal(row_of(lexicon_list(book, LexiconOrder::story), 24).unit, "defeated", "its row counts the defeats");
     // Every place met: no line about others.

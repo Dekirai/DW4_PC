@@ -1,5 +1,7 @@
 #include "web_export.hpp"
 
+#include "lexicon_data.hpp"
+#include "lexicon_loot.hpp"
 #include "texture_pack.hpp"
 #include "web_stat_check.hpp"
 
@@ -30,6 +32,7 @@
 #include <set>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -110,6 +113,38 @@ void json_string(std::ostream& out, std::string_view text) {
         }
     }
     out << '"';
+}
+
+// Only the private game data export contains the names. The website gates
+// them by the visitor's account book, just as the game's menus do.
+std::string export_lexicon_loot(const MountedResources& resources) {
+    const LexiconLootSource source(resources);
+    std::map<int, LexiconLoot> by_place;
+    for (const auto& place : lexicon_places()) by_place.emplace(place.id, source.read(resources, place.id));
+    std::ostringstream out;
+    out << R"({"format":1,"rows":[)";
+    bool first = true;
+    for (const auto& kind : lexicon_kinds()) {
+        for (const auto& [place, page] : by_place) {
+            for (int d = 0; d < 4; ++d) {
+                for (const auto& item : page.for_kind(kind.id, d)) {
+                    if (!first) out << ',';
+                    first = false;
+                    out << R"({"kind":)" << kind.id << R"(,"place":)" << place << R"(,"difficulty":)" << d
+                        << R"(,"last":)" << (item.last ? "true" : "false") << R"(,"group":)";
+                    json_string(out, item.group);
+                    out << R"(,"band":)";
+                    json_string(out, item.band);
+                    out << R"(,"name":)";
+                    json_string(out, item.name);
+                    out << '}';
+                }
+            }
+        }
+    }
+    if (first) throw std::runtime_error("no loot lists found");
+    out << "]}\n";
+    return out.str();
 }
 
 // A string cell: 7-bit ASCII byte for byte (keys such as MODEL_NAME compare
@@ -616,6 +651,11 @@ int export_web(const std::filesystem::path& data, const std::filesystem::path& f
         }
         out << "}}\n";
         write_data("data/game_data.json", out.str());
+    }
+    try {
+        write_data("data/lexicon_loot.json", export_lexicon_loot(resources));
+    } catch (const std::exception& e) {
+        problems.push_back(std::string("lexicon loot: ") + e.what());
     }
     // The status values' reference (WEB_PROFILE 4.1): only with the tables the check reads.
     if (missing.empty()) {

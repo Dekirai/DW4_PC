@@ -180,21 +180,19 @@ if (buildAbis.isEmpty() || !knownAbis.containsAll(buildAbis)) {
 // src/rollback/android_probe_entry.cpp). Never a release build: a run that
 // asks for one with the property stops.
 def rollbackProbe = ((project.findProperty('dw4.rollbackProbe') ?: 'false') as String) == 'true'
-// The rollback arena in the game itself (docs/ROLLBACK_D1.md):
-// -Pdw4.rollback=true builds the same two APKs with the CMake option
-// DW4_ROLLBACK. The arena then waits for DW4_ROLLBACK=1 (dw4args' --env).
-def rollback = ((project.findProperty('dw4.rollback') ?: 'false') as String) == 'true'
-def rollbackArguments = (rollback ? ['-DDW4_ROLLBACK=ON'] : []) + (rollbackProbe ? ['-DDW4_ROLLBACK_PROBE=ON'] : [])
-if (rollback) {
-    logger.lifecycle('DW4_ROLLBACK: ON (debug and profile builds only; the rollback arena in the game, not for players yet)')
-}
+// Build the same online prediction path as Windows. The player's switch
+// defaults to off. A development APK can omit the arena for comparisons.
+def rollback = ((project.findProperty('dw4.rollback') ?: 'true') as String) == 'true'
+def rollbackArguments = ["-DDW4_ROLLBACK=${rollback ? 'ON' : 'OFF'}".toString(),
+                         "-DDW4_ROLLBACK_PROBE=${rollbackProbe ? 'ON' : 'OFF'}".toString()]
+logger.lifecycle("DW4_ROLLBACK: ${rollback ? 'ON (optional, off at first start)' : 'OFF'}")
 if (rollbackProbe) {
     logger.lifecycle('DW4_ROLLBACK_PROBE: ON (debug and profile builds only; the rollback arena probe, never for players)')
 }
-if (rollback || rollbackProbe) {
+if (!rollback || rollbackProbe) {
     gradle.taskGraph.whenReady { graph ->
         if (graph.allTasks.any { it.name.toLowerCase().contains('release') }) {
-            throw new GradleException("${rollback ? 'dw4.rollback' : 'dw4.rollbackProbe'}=true builds only debug and profile APKs, never a release")
+            throw new GradleException("Release APKs require optional rollback without the measurement probe")
         }
     }
 }
@@ -222,7 +220,7 @@ android {
             cmake {
                 arguments(*(['-DANDROID_STL=c++_static',
                               "-DFETCHCONTENT_SOURCE_DIR_SDL3=${forwardSlashes(sdlSource)}".toString(),
-                              '-DFETCHCONTENT_FULLY_DISCONNECTED=ON'] + fetchContentDirs + jobPoolArguments + onlineArguments + releaseArguments))
+                              '-DFETCHCONTENT_FULLY_DISCONNECTED=ON'] + fetchContentDirs + jobPoolArguments + onlineArguments + releaseArguments + rollbackArguments))
                 // The game as libmain.so (cmake/android.cmake).
                 targets 'dw4_game'
             }
@@ -264,13 +262,6 @@ android {
         // another project's key), and checks the certificate against
         // android/release_certificate.txt (docs/RELEASE.md). Gradle never
         // sees the key or its password.
-        debug {
-            externalNativeBuild {
-                cmake {
-                    arguments(*rollbackArguments)
-                }
-            }
-        }
         release {
             minifyEnabled false
         }
@@ -290,7 +281,7 @@ android {
             matchingFallbacks = ['debug']
             externalNativeBuild {
                 cmake {
-                    arguments(*(['-DCMAKE_BUILD_TYPE=RelWithDebInfo'] + rollbackArguments))
+                    arguments '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
                 }
             }
         }

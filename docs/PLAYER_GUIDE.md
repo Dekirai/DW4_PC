@@ -265,7 +265,7 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 125 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
+| **Achievements** | The 126 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
 | **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
@@ -1140,7 +1140,7 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everyone needs release 0.6.0 to play together online or on LAN.
+**Playing together.** Everyone needs release 0.6.1 to play together online or on LAN.
 Older releases can still play offline.
 
 ## Enemy health
@@ -1285,7 +1285,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.6.0 for new save states. A state remembers the Randomizer settings
+Use 0.6.1 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -1359,6 +1359,9 @@ one opens the menu. Your difficulty sets the level limit for the whole
 team, including the leader. The limits are 26 on Normal, 55 on Hard, 90
 on Very Hard and 125 on Ultimate. You start each arena with full HP
 and MP and have eight seconds between fights to change your loadout.
+For **Beat the Clock**, finish The Finals in less than ten minutes of combat.
+The breaks between fights do not count. Solo and team runs qualify. Online,
+the server must approve the time first.
 
 **Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
 and rules for the week. See the online standings on the website. Your
@@ -1537,7 +1540,7 @@ with the achievements or the panel switched off, too.
 
 ## Achievements
 
-There are 125 achievements in twelve groups (story, bosses, challenges,
+There are 126 achievements in twelve groups (story, bosses, challenges,
 levels, forms, techniques, collection, equipment, quests, combat, time,
 together). The F1 menu's Achievements tab and the controller menu's
 Achievements page list them with the date of each unlock and the progress of
@@ -1610,10 +1613,19 @@ the controller menu as a category of its own.
   it. Bosses you had defeated before the Lexicon came
   have the day of their achievement; where no day is known it is the day of
   the update.
-- **Places.** You see where you have met it and on which difficulty, and how
-  many places are still missing, but not which.
+- **Places and loot** shows where you have met that kind and on which
+  difficulties. Select a place to see its drops. Each list opens after you
+  meet the enemy there on that difficulty and see ten of its kind fall.
+  The ten can be in different places and your teammates can land the last
+  hit. For a boss, one win is enough.
+- **Loot** groups the original drops by item type and rates them as
+  *always*, *common*, *uncommon* or *rare*. *Last in wave* means only
+  the last enemy in a group can drop it. The lists cover all floors and
+  party sizes. Events and the Randomizer can change what you get. Ultimate
+  uses the Very Hard base lists before bonuses.
 - On a controller L1 and R1 in an entry go to the previous and the next one
-  you have found.
+  you have found. On a loot page they switch between difficulties where
+  you have met that enemy. You can also tap the difficulty buttons.
 - A small notice names a new kind when you meet it, never during a boss
   fight. It goes with *Unlock notices* in the settings.
 
@@ -2550,7 +2562,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.6.0 uses client version 0.59.0 and online protocol 65.
+- Release 0.6.1 uses client version 0.60.0 and online protocol 66.
   If you see "Update required", update the game before connecting again.
   The Android version
   plays online, LAN and the cloud backup with the same rules and the same
@@ -2560,6 +2572,9 @@ profile lists them all. They count for the achievement points like any other.
   server needs a newer version of the game" means: download the newest
   release. "A newer version of the game is available. This one still works
   with the server." is only a hint.
+- If the initial connection stalls on Windows, leave the panel open. After
+  12 seconds the game starts a second check on a new connection. If both time
+  out, choose *Try again*. The check sends no account credentials.
 - "The server does not answer. Check the connection and try again." and "The
   server is in maintenance." come with a *Try again* button.
 - "Server restart in 60 s." in the game (then 30 s and 10 s; from 600 s on for
@@ -2680,7 +2695,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.6.0 uses LAN version 55.
+- Release 0.6.1 uses LAN version 56.
   If the host still has 0.5.1, your game says "The host's game is older than
   yours: the host needs an update to play together (LAN version 55, the
   host's 54)."

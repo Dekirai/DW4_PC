@@ -1,8 +1,11 @@
 #include "f1_lexicon.hpp"
 
 #include "host_view.hpp"
+#include "lexicon_loot.hpp"
 #include "lexicon_texts.hpp"
 #include "lexicon_view.hpp"
+
+#include "dw4/engine/engine.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -52,6 +55,7 @@ void right_text(ImDrawList& draw, float right, float y, float size, ImU32 col, c
 // The open entry of the tab, 0: the list; the row the list comes back to.
 int g_open = 0;
 int g_reveal = 0;
+int g_place = -1, g_difficulty = 0;
 bool g_opened = false; // just now: a controller's cursor goes to Back
 
 void draw_list(F1Actions& actions, const AchievementProfile& book) {
@@ -124,9 +128,10 @@ void draw_list(F1Actions& actions, const AchievementProfile& book) {
     }
 }
 
-// One line of the entry: dim words at the left, the value at the right edge.
-void fact_line(const std::string& label, const std::string& value, const ImVec4& col) {
-    ImGui::TextDisabled("%s", label.c_str());
+// Secondary labels are dim. Item names are the main text of a loot row.
+void fact_line(const std::string& label, const std::string& value, const ImVec4& col, bool item = false) {
+    if (item) ImGui::TextUnformatted(label.c_str());
+    else ImGui::TextDisabled("%s", label.c_str());
     const float width = ImGui::CalcTextSize(value.c_str()).x;
     ImGui::SameLine();
     const float room = ImGui::GetContentRegionAvail().x;
@@ -135,9 +140,63 @@ void fact_line(const std::string& label, const std::string& value, const ImVec4&
     ImGui::TextColored(col, "%s", value.c_str());
 }
 
+void draw_loot(F1Actions& actions, const LexiconPage& page, const LexiconMetPlace& place, bool keys) {
+    if (g_opened && ImGui::GetIO().NavVisible) ImGui::SetKeyboardFocusHere();
+    g_opened = false;
+    if (ImGui::Button("Back##loot") ||
+        (keys && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))) {
+        g_place = -1;
+        g_opened = true;
+        ImGui::SetScrollY(0.0f);
+        return;
+    }
+    ImGui::SameLine();
+    ImGui::TextWrapped("%s - %s", page.name.c_str(), place.name.c_str());
+    if (keys && ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false)) g_difficulty = place.step(g_difficulty, -1);
+    if (keys && ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) g_difficulty = place.step(g_difficulty, 1);
+    for (int i = 0; i < 4; ++i) {
+        const auto d = std::size_t(i);
+        const char* text = kLexiconDifficulties[d];
+        const auto& style = ImGui::GetStyle();
+        const float width = ImGui::CalcTextSize(text).x + style.FramePadding.x * 2;
+        if (i && ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <= ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x)
+            ImGui::SameLine();
+        ImGui::BeginDisabled(!place.seen[d]);
+        ImGui::PushStyleColor(ImGuiCol_Button, style.Colors[i == g_difficulty ? ImGuiCol_ButtonActive : ImGuiCol_Button]);
+        if (ImGui::Button(text)) g_difficulty = i;
+        ImGui::PopStyleColor();
+        ImGui::EndDisabled();
+    }
+    const auto* loot = actions.lexicon_texts && actions.engine ? actions.lexicon_texts().loot(actions.engine(), place.id) : nullptr;
+    if (!loot || loot->failed) {
+        ImGui::TextDisabled("%s", loot ? "Could not read the loot lists." : "Reading the loot lists...");
+        return;
+    }
+    const auto& rows = loot->for_kind(g_open, g_difficulty);
+    if (rows.empty()) {
+        ImGui::TextWrapped("%s", place.chests ? kLexiconChests : kLexiconNoDrops);
+        return;
+    }
+    ImGui::TextWrapped("%s", actions.engine().cheats().randomizer.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    std::string group;
+    for (const auto& item : rows) {
+        if (item.group != group) {
+            group = item.group;
+            ImGui::SeparatorText(group.c_str());
+        }
+        fact_line(item.menu_name() + (item.last ? " (last in wave)" : ""), item.band, item.band == "always" ? kCrown : kValue, true);
+    }
+}
+
 void draw_entry(F1Actions& actions, const LexiconPage& page) {
     const int kind = g_open;
     const bool keys = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive();
+    if (g_place >= 0) {
+        for (const auto& place : page.places)
+            if (place.id == g_place && place.locked.empty() && place.seen[std::size_t(g_difficulty)])
+                return draw_loot(actions, page, place, keys);
+        g_place = -1; // the current book has no such list
+    }
     if (g_opened && ImGui::GetIO().NavVisible) ImGui::SetKeyboardFocusHere();
     g_opened = false;
     bool back = ImGui::Button("Back##lexicon");
@@ -185,11 +244,21 @@ void draw_entry(F1Actions& actions, const LexiconPage& page) {
                   : fact.look == LexiconFact::Look::crown ? kCrown
                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     ImGui::EndGroup();
-    ImGui::SeparatorText("Places");
+    ImGui::SeparatorText("Places and loot");
     for (const auto& place : page.places) {
-        ImGui::TextUnformatted(place.name.c_str());
+        ImGui::PushID(place.id);
+        ImGui::BeginDisabled(!place.locked.empty());
+        if (ImGui::Button(place.name.c_str())) {
+            g_place = place.id;
+            g_difficulty = place.step(-1, 1);
+            g_opened = true;
+            ImGui::SetScrollY(0.0f);
+        }
+        ImGui::EndDisabled();
         ImGui::SameLine();
         fact_line(place.region, place.difficulties, kValue);
+        if (!place.locked.empty()) ImGui::TextDisabled("%s", place.locked.c_str());
+        ImGui::PopID();
     }
     if (!page.unknown.empty()) ImGui::TextDisabled("%s", page.unknown.c_str());
 }
@@ -228,6 +297,7 @@ void draw_lexicon_tab(HostView& view, F1Actions& actions, int flags) {
     // (A test run's DW4_MENU_SECTION=kind.NN opens an entry.)
     if (view.menu_section.rfind("kind.", 0) == 0) {
         g_open = std::atoi(view.menu_section.c_str() + 5);
+        g_place = -1;
         view.menu_section.clear();
     }
     const auto& book = actions.lexicon_book();
@@ -237,6 +307,7 @@ void draw_lexicon_tab(HostView& view, F1Actions& actions, int flags) {
     } else {
         // (Another book: the online account's, with the entry not in it.)
         g_open = 0;
+        g_place = -1;
         draw_list(actions, book);
     }
     ImGui::EndTabItem();

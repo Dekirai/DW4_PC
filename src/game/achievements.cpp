@@ -67,6 +67,7 @@ constexpr AchievementDef kAchievements[] = {
     {"rush_finals", "The Final Bell", "Complete The Finals in Boss Rush.", C::challenge},
     {"rush_veryhard", "Trial by Fire", "Complete The Finals on Very Hard.", C::challenge},
     {"rush_no_fall", "Still Standing", "Complete The Finals without anyone falling.", C::challenge},
+    {"rush_under_ten", "Beat the Clock", "Complete The Finals in under 10 minutes of combat.", C::challenge},
     {"weekly_first", "Week One", "Complete a weekly challenge online.", C::challenge},
     {"weekly_ten", "Ten Weeks Strong", "Complete weekly challenges in 10 different weeks.", C::challenge},
     // Levels.
@@ -212,6 +213,7 @@ constexpr AchievementOnline kOnline[] = {
     {"rush_finals", OK::stat, 1, "rush_finals", false, true, true},
     {"rush_veryhard", OK::stat, 1, "rush_veryhard", false, true, true},
     {"rush_no_fall", OK::stat, 1, "rush_no_fall", false, true, true},
+    {"rush_under_ten", OK::stat, 1, "rush_under_ten", false, true, true},
     {"weekly_first", OK::stat, 1, "challenge_weeks", false, true},
     {"weekly_ten", OK::stat, 10, "challenge_weeks", false, true},
     {"lv_10", OK::state, 10},
@@ -737,11 +739,14 @@ AchievementProfile::Character& AchievementTracker::character(const AchievementPl
 void observe_finals(AchievementStep& step, const engine::timed::State& run, bool assisted) {
     step.finals_difficulty = -1;
     step.finals_no_fall = false;
+    step.finals_under_ten = false;
     if (!run.summary() || !run.cleared || run.invalid || assisted || run.wait != 599 ||
         run.rules.kind != engine::timed::Kind::finals || run.rules.course != 1 || run.rules.difficulty > engine::kMaxDifficulty)
         return;
     step.finals_difficulty = run.rules.difficulty;
     step.finals_no_fall = run.falls == 0;
+    const auto ms = engine::timed::milliseconds(run.total());
+    step.finals_under_ten = ms > 0 && ms < 600000;
 }
 
 std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep& step, std::span<const engine::PortEvent> events,
@@ -834,6 +839,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         give("rush_finals");
         if (step.finals_difficulty == 2) give("rush_veryhard");
         if (step.finals_no_fall) give("rush_no_fall");
+        if (step.finals_under_ten) give("rush_under_ten");
     }
 
     // In-game time: the profile's minutes.

@@ -3,11 +3,13 @@
 // (DW4_TEST_DATA or the first argument; never in the repository) all 26 cards
 // of the disc in English and in German. Without the data that part is skipped.
 #include "lexicon_data.hpp"
+#include "lexicon_loot.hpp"
 #include "lexicon_texts.hpp"
 
 #include "dw4/i18n/game_text.hpp"
 #include "dw4/resources.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -28,6 +30,8 @@ void equal(const std::string& got, const std::string& want, const std::string& w
 }
 
 void characters() {
+    equal(LexiconDrop{"Weapons", "Example α", "common"}.menu_name(), "Example Alpha", "grades in the menu font");
+    equal(LexiconDrop{"Key items", "MRδ04 ID", "always"}.menu_name(), "MR Delta 04 ID", "a grade inside a key's name");
     equal(lexicon_plain(u"Mutant Digimon "), "Mutant Digimon", "a space at the end");
     equal(lexicon_plain(u"One \r\ntwo\r\n"), "One\ntwo", "the game's line breaks");
     equal(lexicon_plain(u"1\u30422\u3044"), "1/2;", "the cells of '/' and ';'");
@@ -60,8 +64,28 @@ std::string file_text(const std::string& path) {
     return text.str();
 }
 
+void loot(const dw4::MountedResources& resources) {
+    const LexiconLootSource source(resources);
+    const auto goblin_pass = source.read(resources, 1);
+    const auto& normal = goblin_pass.for_kind(1, 0);
+    const auto has = [](const auto& rows, std::string_view name, std::string_view band, bool last = false) {
+        return std::any_of(rows.begin(), rows.end(), [&](const auto& item) {
+            return item.name.starts_with(name) && item.band == band && item.last == last;
+        });
+    };
+    check(has(normal, "Bits", "common") && has(normal, "HP Disk", "common"), "Goburimon's common finds");
+    check(has(normal, "Battle Hawk α", "common"), "one weapon grade keeps its whole name");
+    check(has(normal, "Raise Disk", "rare"), "Goburimon's rare find");
+    check(normal != goblin_pass.for_kind(1, 1), "difficulty changes the list");
+    check(goblin_pass.for_kind(1, 3) == goblin_pass.for_kind(1, 2), "Ultimate's base list is Very Hard");
+    check(has(source.read(resources, 5).for_kind(5, 0), "Blosso ID", "always"), "Blossomon's key");
+    check(has(source.read(resources, 26).for_kind(24, 0), "MR", "always", true), "Vine Tunnel's last enemy key");
+    check(source.read(resources, 35).for_kind(34, 0).empty(), "no invented drops for Daemon");
+}
+
 void disc(const std::string& data, const std::string& german_file) {
     const auto resources = dw4::MountedResources::open(data);
+    loot(resources);
     const auto german = dw4::i18n::GameTextCatalog::parse(file_text(german_file));
     check(german.accepted > 1000, "the German catalog loads: " + german_file);
     int cards = 0, none = 0, translated = 0;

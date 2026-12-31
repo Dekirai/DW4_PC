@@ -63,7 +63,13 @@ struct LexiconMetPlace {
     int id{};
     std::string name, region;  // "Goblin Pass", "Death Valley"
     std::string difficulties;  // "Normal, Very Hard"
+    std::array<bool, 4> seen{};
+    std::string locked;
+    bool chests{};
+
+    int step(int difficulty, int direction) const; // skip unseen difficulties
 };
+inline constexpr std::array kLexiconDifficulties = {"Normal", "Hard", "Very Hard", "Ultimate"};
 
 struct LexiconPage {
     bool found{}; // false: nothing else is filled in, there is no page

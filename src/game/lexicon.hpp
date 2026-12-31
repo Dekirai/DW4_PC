@@ -32,7 +32,7 @@
 
 namespace dw4::game {
 
-// So many of a kind must fall before its loot is known (a later release).
+// So many of a kind must fall before its loot is known.
 inline constexpr int kLexiconFell = 10;
 
 enum class LexiconStat { kills, crowned, wins, fell, first, at_normal, at_hard, at_very_hard, at_ultimate };
@@ -119,7 +119,8 @@ struct LexiconReport {
     std::int64_t kills{}, crowned{}, wins{}; // growth
     std::array<std::uint64_t, 4> places{};   // the whole mask where it changed, else 0
     std::int64_t first{};                    // where it changed, else 0
-    bool empty() const { return !kills && !crowned && !wins && !places[0] && !places[1] && !places[2] && !places[3] && !first; }
+    std::int64_t fell{};                     // capped total, never an increment
+    bool empty() const { return !kills && !crowned && !wins && !places[0] && !places[1] && !places[2] && !places[3] && !first && !fell; }
     bool operator==(const LexiconReport&) const = default;
 };
 // What the server has not confirmed yet, by kind; the confirmed values stand

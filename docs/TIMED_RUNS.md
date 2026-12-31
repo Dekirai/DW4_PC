@@ -8,6 +8,8 @@ In the Home Server lobby press D-pad Down for Fast Travel. Turn to **Challenges*
 * **All bosses** runs All Story Bosses. This adds nine dungeon battles in story order. The group starts at the entrance to each boss fight.
 * **Weekly** uses the online server's choice of dungeon, difficulty, level limit and seed. The weekly event has its own quest items and objective. Finish the dungeon's objective to end the attempt. In Forbidden Shrine and Captive Dungeon, even a single fall ends the run. In other courses a team can continue while one player survives.
 
+**Beat the Clock** requires a finish in The Finals in strictly less than 10 minutes of counted combat. Solo and team runs qualify. A fall does not disqualify the team. The longer All bosses course and Weekly do not count. Online the approved time determines the award for each participant.
+
 Clear Normal to lead Boss Rush on any of the first three difficulties. Your current difficulty sets the level limit. It is 26 on Normal, 55 on Hard, 90 on Very Hard and 125 on Ultimate. The cap applies to everybody including the leader. A lower-level character stays at their own level. Each arena starts with full HP and MP. Between fights you have eight seconds to change weapons. The clock pauses during the entrance and after a victory. The clock keeps running in the in-game menu. Offline, F1 pauses the game by default.
 
 To enter an Ultimate challenge, clear Very Hard first. Offline and on LAN the host selects the difficulty. Online every participant needs their own Very Hard clear. An Ultimate weekly challenge can set its level limit as high as 125. The other weekly difficulties allow up to 99.

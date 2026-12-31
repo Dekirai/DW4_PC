@@ -32,6 +32,19 @@ option(DW4_ANDROID_DET "Build the game as the headless executable dw4_det (det r
 set(BUILD_TESTING OFF)
 if(NOT DW4_ANDROID_APP)
   set(DW4_BUILD_APP OFF)
+  # Standalone NDK check for adb shell, never part of libmain.so or the APK.
+  # Drive the same four-member tape as on Windows with the Android allocator.
+  if(DW4_ROLLBACK)
+    add_executable(dw4_rollback_frontier_tests EXCLUDE_FROM_ALL tests/rollback_frontier_tests.cpp
+      src/game/engine_home.cpp src/rollback/arena_new.cpp)
+    target_include_directories(dw4_rollback_frontier_tests PRIVATE src/game)
+    target_compile_options(dw4_rollback_frontier_tests PRIVATE ${DW4_ANDROID_FP_FLAGS})
+    target_link_libraries(dw4_rollback_frontier_tests PRIVATE dw4_rollback dw4_online)
+    add_executable(dw4_rollback_probe EXCLUDE_FROM_ALL tests/rollback_probe.cpp src/rollback/arena_new.cpp)
+    target_compile_definitions(dw4_rollback_probe PRIVATE DW4_ANDROID_STANDALONE_PROBE=1)
+    target_compile_options(dw4_rollback_probe PRIVATE ${DW4_ANDROID_FP_FLAGS})
+    target_link_libraries(dw4_rollback_probe PRIVATE dw4_rollback)
+  endif()
   return()
 endif()
 

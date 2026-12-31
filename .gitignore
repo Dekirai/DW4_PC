@@ -32,6 +32,7 @@ __pycache__/
 *.png
 # The website's game data export (--export-web): the owner's own disc, never in the repository.
 game_data.json
+lexicon_loot.json
 stat_check.json
 preview.html
 /web_export/

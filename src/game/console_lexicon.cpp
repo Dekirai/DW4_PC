@@ -4,9 +4,13 @@
 #include "console_builder.hpp"
 
 #include "lexicon_data.hpp"
+#include "lexicon_loot.hpp"
 #include "lexicon_texts.hpp"
 #include "lexicon_view.hpp"
 
+#include "dw4/engine/engine.hpp"
+
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 
@@ -19,6 +23,61 @@ std::string entry_page(int kind) {
     return id;
 }
 std::string entry_row(int kind) { return "lexicon." + entry_page(kind); }
+
+std::string loot_id(int kind, int place, int d) {
+    return "loot." + std::to_string(kind) + "." + std::to_string(place) + "." + std::to_string(d);
+}
+
+void loot_page(Builder& b, const AchievementProfile& book, int kind, int id, int d) {
+    // Validate every frame: a bookmarked page can reopen in a different
+    // account's book, or after leaving an online game.
+    const auto entry = lexicon_entry_page(book, kind, lexicon_page_order());
+    const auto place = std::find_if(entry.places.begin(), entry.places.end(), [id](const auto& p) { return p.id == id; });
+    if (place == entry.places.end() || !place->locked.empty() || d < 0 || d > 3 || !place->seen[std::size_t(d)]) {
+        b.page.valid = false;
+        return;
+    }
+    b.section(entry.name + " - " + place->name);
+    auto& buttons = b.add(RowKind::cells, "lexicon.difficulty", kLexiconDifficulties[std::size_t(d)]);
+    // NavCore remembers a cell by row id across pages. Start on this
+    // list's difficulty, then leave the cursor free to move until A.
+    if (b.st.nav.focus_id.empty()) b.st.nav.cells[buttons.id] = d;
+    const auto show = [&st = b.st, kind, id](int next) {
+        st.nav.cells["lexicon.difficulty"] = next;
+        st.nav.replace_page(loot_id(kind, id, next));
+        st.reveal = true;
+    };
+    constexpr std::array labels = {"N", "H", "VH", "U"};
+    for (int i = 0; i < 4; ++i) {
+        auto& cell = buttons.cells.emplace_back();
+        cell.label = labels[std::size_t(i)];
+        if (!place->seen[std::size_t(i)])
+            cell.locked = std::string("Meet it here on ") + kLexiconDifficulties[std::size_t(i)] + " first.";
+        else cell.run = [show, i] { show(i); };
+    }
+    if (const int next = place->step(d, 1); next != d)
+        b.page.step = [show, prev = place->step(d, -1), next](int dir) { show(dir < 0 ? prev : next); };
+    const auto* loot = b.a.lexicon_texts && b.a.engine ? b.a.lexicon_texts().loot(b.a.engine(), id) : nullptr;
+    if (!loot || loot->failed) {
+        b.info(loot ? "Could not read the loot lists." : "Reading the loot lists...");
+        return;
+    }
+    const auto& rows = loot->for_kind(kind, d);
+    if (rows.empty()) {
+        b.info(place->chests ? kLexiconChests : kLexiconNoDrops);
+        return;
+    }
+    b.info(b.a.engine().cheats().randomizer.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    std::string group;
+    int number = 0;
+    for (const auto& item : rows) {
+        if (item.group != group) b.section(group = item.group);
+        Row& r = b.add(RowKind::entry, "lexicon.item." + std::to_string(++number), item.menu_name());
+        r.no_ok = r.right_value = true;
+        r.right = item.band;
+        if (item.last) r.note = "Last in wave";
+    }
+}
 
 // ---- The list: the head with the order's button, a row a kind. X is the
 // button on every row. A kind nobody met has a row like the others, so the
@@ -94,13 +153,14 @@ void kind_page(Builder& b, const AchievementProfile& book, int kind) {
     const Layout& layout = b.st.layout[b.st.last_place];
     card.focus_portrait = entry.places.empty() || (layout.valid && (layout.width < 300 || layout.view < 330));
     card.no_ok = true;
-    b.section("Places");
+    b.section("Places and loot");
     for (const auto& place : entry.places) {
-        Row& r = b.add(RowKind::entry, "lexicon.place." + std::to_string(place.id), place.name);
+        Row& r = b.add(RowKind::link, "lexicon.place." + std::to_string(place.id), place.name);
         r.note = place.region;
-        r.right = place.difficulties;
-        r.right_value = true;
-        r.no_ok = true;
+        r.desc = place.difficulties;
+        r.locked = place.locked;
+        r.target = loot_id(kind, place.id, place.step(-1, 1));
+        r.from_top = true;
     }
     if (!entry.unknown.empty()) b.info(entry.unknown);
     if (entry.next) {
@@ -122,12 +182,16 @@ void lexicon_page(Builder& b, const std::string& sub) {
         return;
     }
     const auto& book = b.a.lexicon_book();
+    int kind{}, place{}, difficulty{};
     if (sub.empty()) list_page(b, book);
     else if (sub.rfind("kind.", 0) == 0) kind_page(b, book, std::atoi(sub.c_str() + 5));
+    else if (std::sscanf(sub.c_str(), "loot.%2d.%2d.%1d", &kind, &place, &difficulty) == 3)
+        loot_page(b, book, kind, place, difficulty);
     else b.page.valid = false;
 }
 
 std::string lexicon_title(const std::string& sub) {
+    if (sub.rfind("loot.", 0) == 0) return "Loot";
     const auto* kind = sub.rfind("kind.", 0) == 0 ? lexicon_kind(std::atoi(sub.c_str() + 5)) : nullptr;
     return kind ? kind->name : "Lexicon";
 }

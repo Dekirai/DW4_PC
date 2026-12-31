@@ -200,6 +200,10 @@ std::map<int, LexiconReport> lexicon_report(const AchievementProfile& book) {
         report.kills = growth(LexiconStat::kills, entry.kills);
         report.crowned = growth(LexiconStat::crowned, entry.crowned);
         report.wins = growth(LexiconStat::wins, entry.wins);
+        // A helper may witness a fall before meeting the kind. Wait until
+        // it is found, then publish the whole progress (also for old books).
+        const auto fell = std::min<std::int64_t>(entry.fell, kLexiconFell);
+        if (entry.found() && growth(LexiconStat::fell, fell)) report.fell = fell;
         // (These two are won once a stage visit: one win a batch, what piled
         // up goes out with the next ones.)
         if (kind.win_at_defeat) report.wins = std::min<std::int64_t>(report.wins, 1);
@@ -218,6 +222,7 @@ void lexicon_confirm(AchievementProfile& book, const std::map<int, LexiconReport
         if (report.kills) confirmed(LexiconStat::kills) += report.kills;
         if (report.crowned) confirmed(LexiconStat::crowned) += report.crowned;
         if (report.wins) confirmed(LexiconStat::wins) += report.wins;
+        if (report.fell) confirmed(LexiconStat::fell) = report.fell;
         for (std::size_t d = 0; d < report.places.size(); ++d)
             if (report.places[d]) confirmed(kPlaceStats[d]) = std::int64_t(report.places[d]);
         if (report.first) confirmed(LexiconStat::first) = report.first;
@@ -235,6 +240,7 @@ std::string lexicon_report_json(const std::map<int, LexiconReport>& reports) {
         add("kills", report.kills);
         add("crowned", report.crowned);
         add("wins", report.wins);
+        add("fell", report.fell);
         for (std::size_t d = 0; d < report.places.size(); ++d) add(kPlaceNames[d], std::int64_t(report.places[d]));
         add("first", report.first);
         char key[16];

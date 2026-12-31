@@ -3616,7 +3616,39 @@ next start showed the notice of the crash before it and cleared the marker.
 The test folder, the crash folder and `dw4args.allow` were removed, the
 emulator stopped.
 
-## The rollback arena probe (test builds, 22.12.2026)
+## Optional rollback in online co-op
+
+Open the console menu, choose **Online** and enable **Rollback (experimental)**
+on its main page. Fully quit and reopen the game. A trip back to the title
+screen keeps the current engine. Use the same switch and restart to turn it
+off. New and existing profiles start with prediction off unless they opt in.
+Friends can keep their own setting. This does not change solo or LAN controls.
+
+The client uses the same confirmed inputs, prediction clock, correction and
+cost guard as Windows ([ROLLBACK_E.md](ROLLBACK_E.md)). On a busy device
+it can shorten or pause prediction. Enable the connection indicator to see
+the current lead. A partner can move abruptly when an estimate is corrected.
+Only confirmed results reach saves.
+
+Gradle enables `DW4_ROLLBACK` on arm64-v8a and x86_64. The release script
+checks the native cache and builds the matching `dw4_det` with that code.
+The measurement probe is excluded. A debug or profile build can still use
+`-Pdw4.rollback=false` for a comparison.
+
+For the four-player test, configure the NDK as for `dw4_det` with
+`-DDW4_ANDROID_APP=OFF -DDW4_ROLLBACK=ON` instead of `-DDW4_ANDROID_DET=ON`.
+Build target `dw4_rollback_frontier_tests`, copy that one executable into a
+private test directory under `/data/local/tmp` on the test emulator and run
+it from there with `TMPDIR` set to that directory. Its first argument is the
+path to the tester's disc or extracted game data, the optional second argument
+is the first route's tick count. The second route runs with dump access
+disabled. The test compares every confirmed step against ordinary play
+without contacting a server. In the same NDK build the standalone target
+`dw4_rollback_probe` with `--unit` tests the allocator, swap and restricted
+page tracking without game data. These tests cover the Android native code. Run separate
+on-device checks for frame pacing, both displays and touch input.
+
+## The rollback arena probe (test builds)
 
 `-Pdw4.rollbackProbe=true` puts the rollback prototype (docs/SEAMLESS.md
 6.13.6) into a debug or profile APK: the memfd state arena
@@ -3631,23 +3663,22 @@ The results are in the app's folder, `rbprobe/results.txt`, and
 `rbprobe/exit.txt` appears with the exit code when the run is over. `--unit`
 runs only the checks that need no game data.
 
-What the backend relies on, checked on the emulator (API 33, kernel 5.15,
-x86_64) inside the app; not yet run on arm64:
+The Android backend uses two views of a private memory file.
 
-- **`/proc/self/pagemap` in a release app.** The file has mode 0400 and
-  belongs to root when the process is not dumpable, which is the case for
-  every app that is not debuggable: a plain `open()` is refused. The backend
-  sets `PR_SET_DUMPABLE` for the time of the `open()` and takes it back; the
-  open file keeps working. A debug build never shows the problem, so
-  `--unit` makes the process not dumpable first.
+- **Page tracking.** Where the process can read its own pagemap, scan it
+  for private pages. If the file cannot be opened, the first page fails
+  the initial check or a read fails, compare the live pages to the last
+  confirmed copy. This costs extra memory bandwidth. Neither path changes
+  the process' permissions or dumpability. Setup checks the allocator, commit,
+  restore and reset before placing the first engine. If setup fails, a
+  notice appears and standard online play stays available.
 - **Swap.** A written page that zram has taken (bit 62) counts as written.
   `--pageout-every N` pages both views out (`MADV_PAGEOUT`) before the restore
   of every N-th trial.
-- **Where the tracking costs time.** Restore and commit are cheap (pagemap
-  scan, `MADV_DONTNEED`, copies); most of the price is the page fault of the
+- **Where the tracking costs time.** With pagemap, much of the cost is the page fault of the
   first write to each page afterwards, inside the simulation step. The probe
   prints both, with and without those faults.
-- **`StateArena::keep_hot`** (off by default, `--keep-hot` measures it) keeps
+- **`StateArena::keep_hot`** (on in the game, `--keep-hot` measures it in the probe) keeps
   the pages written in nearly every tick private and copies them instead,
   which removes nearly all of those faults. The price: a write from outside
   the arena scope into such a page is not noticed, so the host-write checks run

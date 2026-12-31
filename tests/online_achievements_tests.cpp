@@ -508,7 +508,8 @@ void lexicon_kinds_batches() {
     };
     const auto whole = [&](const json::Value& kinds, int kills) {
         const auto& kind = kinds["01"];
-        return kinds.members.size() == 1 && kind.members.size() == 3 && kind["kills"].i64() == kills && kind["n"].i64() == 2 && kind["first"].i64() == 1000;
+        return kinds.members.size() == 1 && kind.members.size() == 4 && kind["kills"].i64() == kills && kind["fell"].i64() == 1 &&
+               kind["n"].i64() == 2 && kind["first"].i64() == 1000;
     };
     check(whole(batch(200, R"({"totals":{},"unlocked":[]})"), 1), "what was counted");
     check(whole(batch(422, R"({"code":"stat_out_of_range"})"), 1), "a server that does not know the field confirms nothing");

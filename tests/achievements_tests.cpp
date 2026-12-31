@@ -64,7 +64,7 @@ std::vector<AchievementUnlock> see(AchievementTracker& tracker, const Achievemen
 
 void rule_list() {
     const auto list = achievement_list();
-    check(list.size() == 125, "125 achievements: " + std::to_string(list.size()));
+    check(list.size() == 126, "126 achievements: " + std::to_string(list.size()));
     std::set<std::string> ids, titles, hidden;
     for (const auto& def : list) {
         check(ids.insert(def.id).second, std::string("unique id ") + def.id);
@@ -263,12 +263,15 @@ void story_runs() {
         run.cleared = attempt != 5;
         run.wait = 599;
         run.invalid = attempt == 3;
+        // 35,964 ticks give 599,999 ms. The next tick crosses ten minutes.
+        run.ticks[0] = attempt == 0 ? 0 : attempt == 1 ? 35965 : 35964;
         step.shared_story = attempt == 7;
         observe_finals(step, run, attempt == 6);
         const auto got = see(tracker, step);
         check(has(got, "rush_finals") == (attempt < 3 || attempt == 8), "unassisted local Finals only");
         check(has(got, "rush_veryhard") == (attempt == 0 || attempt == 2), "Finals on Very Hard");
         check(has(got, "rush_no_fall") == (attempt == 0 || attempt == 1 || attempt == 8), "Finals without falls");
+        check(has(got, "rush_under_ten") == (attempt == 2 || attempt == 8), "positive Finals time strictly below ten minutes");
         check(!has(got, "weekly_first") && !has(got, "weekly_ten"), "weeks belong to the server");
     }
     // Daemon can already have fallen on Very Hard. The two Ultimate challenges
@@ -714,7 +717,7 @@ void online_only_entries() {
         ++only;
         check(!tracker.unlocked(o.id), std::string("only the server unlocks ") + o.id);
     }
-    check(only == 17, "17 entries with server-owned counters");
+    check(only == 18, "18 entries with server-owned counters");
     check(tracker.unlocked("boss_1000") && tracker.unlocked("sig_all") && tracker.unlocked("form_four_100"), "the others are there");
 }
 
@@ -927,7 +930,7 @@ void counters_and_state() {
 void online_catalogue(const std::string& json_file) {
     const auto list = achievement_list();
     const auto online = achievement_online_list();
-    check(online.size() == list.size() && list.size() == 125, "125 achievements, each with its online form");
+    check(online.size() == list.size() && list.size() == 126, "126 achievements, each with its online form");
     std::set<std::string> server_stats, written_by_server;
     for (const auto& c : achievement_online_counters()) server_stats.insert(c.server_stat);
     check(server_stats.count("weapons_fused") == 1, "the fusions go to the server");
@@ -956,7 +959,7 @@ void online_catalogue(const std::string& json_file) {
         check(*achievement_category_key(def.category), "a server category: " + id);
     }
     check(written_by_server == std::set<std::string>{"challenge_weeks", "event_seconds", "follows_done", "friends_made", "full_bosses", "guest_bosses", "quest_streak",
-                                                     "quests_daily", "quests_weekly", "rush_finals", "rush_no_fall", "rush_veryhard", "trades_done"},
+                                                     "quests_daily", "quests_weekly", "rush_finals", "rush_no_fall", "rush_under_ten", "rush_veryhard", "trades_done"},
           "the server's own counters");
     check(find_achievement_online("weapon_yellow")->goal == 101 && find_achievement_online("set_green")->goal == 31, "the colours' first values");
     check(find_achievement_online("speed_normal")->goal == 8 * 3600 && find_achievement_online("speed_fast")->goal == 4 * 3600,

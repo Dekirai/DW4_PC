@@ -289,6 +289,9 @@ private:
     Screen screen_ = Screen::welcome;
     std::vector<Screen> history_;
     Gate gate_ = Gate::unknown;
+    double checking_since_ = -1;
+    bool status_retry_ = false;
+    std::string status_error_;
     api::ServerStatus status_;
     std::vector<Pending> inflight_;
     std::string busy_text_, error_, info_text_;

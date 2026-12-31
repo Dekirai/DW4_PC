@@ -967,7 +967,7 @@ try {
         "set ""JAVA_HOME=$javaHome""",
         "set ""ANDROID_HOME=$sdk""",
         "set ""ANDROID_SDK_ROOT=$sdk""",
-        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true -Pdw4.onlineDev=false -Pdw4.embedForm=$(if ($FromGitHub) { 'false' } else { 'true' }) $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
+        "call $(ConvertTo-CmdArgument (Join-Path $repoRoot 'android\gradlew-dw4.cmd')) --offline --no-daemon --max-workers=1 -Pdw4.nativeJobs=$Jobs $(ConvertTo-CmdArgument "-Pdw4.abis=$($apkAbis -join ',')") -Pdw4.build=$Build -Pdw4.commit=$commit $(ConvertTo-CmdArgument "-Pdw4.pinsFile=$PinsFile") -Pdw4.requirePins=true -Pdw4.onlineDev=false -Pdw4.rollback=true -Pdw4.rollbackProbe=false -Pdw4.embedForm=$(if ($FromGitHub) { 'false' } else { 'true' }) $(ConvertTo-CmdArgument "-Pdw4.depsDir=$DepsDir") assembleRelease")
     $gradleLog = Get-Content -Raw -LiteralPath (Join-Path $logDir 'android_gradle.log')
     if ($gradleLog -match 'Downloading ') { Stop-Release 'Gradle downloaded something (the release builds offline)' }
     # The online client's development override (DW4_ONLINE_DEV: a loopback test server) stays out of the APK, as the
@@ -981,11 +981,11 @@ try {
             ForEach-Object { Get-Item -LiteralPath $_ } | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
         if ($abiCache.Count -eq 0) { Stop-Release "no CMake cache of the native release build for $abi under android\app\.cxx\RelWithDebInfo" }
         $cacheLines = Get-Content -LiteralPath $abiCache[0].FullName
-        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'DW4_ROLLBACK:BOOL=OFF', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
+        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
             if ($cacheLines -notcontains $expected) { Stop-Release "$($abiCache[0].FullName) lacks $expected" }
         }
     }
-    Write-Log "   native release build: DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, the commit (Gradle's log and the CMake cache of $($apkAbis -join ', '))"
+    Write-Log "   native release build: DW4_ONLINE_DEV=OFF, DW4_ONLINE_REQUIRE_PINS=ON, DW4_ROLLBACK=ON, DW4_ROLLBACK_PROBE=OFF, the commit (Gradle's log and the CMake cache of $($apkAbis -join ', '))"
     if (-not (Test-Path -LiteralPath $apkUnsigned)) { Stop-Release "no $apkUnsigned" }
     if ($FromGitHub) {
         # The same commit, NDK and SDK give the same files wherever they are built (docs/RELEASE.md, "The compiler"). So the
@@ -1109,7 +1109,7 @@ try {
         $toolchain = (Join-Path $ndkDir 'build\cmake\android.toolchain.cmake').Replace('\', '/')
         $configure = @($sdkCmake, '-S', $repoRoot, '-B', $dir, '-G', 'Ninja', "-DCMAKE_MAKE_PROGRAM=$($sdkNinja.Replace('\', '/'))",
             "-DCMAKE_TOOLCHAIN_FILE=$toolchain", "-DANDROID_ABI=$Abi", "-DANDROID_PLATFORM=android-$minSdk", '-DANDROID_STL=c++_static',
-            '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DDW4_ANDROID_DET=ON') + $releaseDefinitions + $fetchContent
+            '-DCMAKE_BUILD_TYPE=RelWithDebInfo', '-DDW4_ANDROID_DET=ON', '-DDW4_ROLLBACK=ON', '-DDW4_ROLLBACK_PROBE=OFF') + $releaseDefinitions + $fetchContent
         # (Each line in its own parentheses: PowerShell's comma binds tighter than +.)
         Assert-IdleStep "det_build_$Abi" @(
             ((Join-CmdLine $configure) + ' || exit /b 1'),

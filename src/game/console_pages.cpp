@@ -2599,7 +2599,7 @@ void online_root(Builder& b) {
     // request disappears the next focusable row inherits focus. A global
     // toggle there would route B to the sidebar instead of back to Home.
     const bool root = !lobby || lobby->screen() == Screen::welcome || lobby->screen() == Screen::home || lobby->screen() == Screen::playing;
-    if (root && rollback_available() && b.st.platform == MenuPlatform::pc) {
+    if (root && rollback_available()) {
         Row& r = b.toggle("online.rollback", ops::kRollbackLabel, view.settings.rollback,
                           [&view](bool on) { ops::set_rollback(host_ops(view), on); });
         r.badge = "Next start";
@@ -3020,7 +3020,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "results") results_page(b, sub2);
         else page.valid = false;
     } else if (root == "lexicon") {
-        lexicon_page(b, sub);
+        lexicon_page(b, sub2.empty() ? sub : sub2);
     } else if (root == "online") {
         if ((sub.empty() || sub == "party") && b.a.online_ui && b.a.online_ui->party.asking_rules() &&
             st.nav.modal.kind == ModalKind::none) {

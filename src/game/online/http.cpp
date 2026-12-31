@@ -168,7 +168,7 @@ HttpResponse HttpWorker::perform_platform(const HttpRequest& request) {
         for (DWORD avail = 0; !request.best_effort && WinHttpQueryDataAvailable(req, &avail) && avail;) {
             std::string chunk(avail, '\0');
             DWORD read = 0;
-            if (!WinHttpReadData(req, chunk.data(), avail, &read)) break;
+            if (!WinHttpReadData(req, chunk.data(), avail, &read) || read == 0) break;
             out.body.append(chunk, 0, read);
             if (out.body.size() > kHttpBodyLimit) break; // answers are small; a runaway body stops here
         }

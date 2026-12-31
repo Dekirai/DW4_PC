@@ -1,6 +1,7 @@
 #include "lexicon_texts.hpp"
 
 #include "lexicon_data.hpp"
+#include "lexicon_loot.hpp"
 
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/igb_view.hpp"
@@ -110,8 +111,10 @@ struct LexiconTexts::Impl {
     std::mutex mutex;
     std::condition_variable wake;
     std::unique_ptr<const MountedResources> resources; // set once, before the first kind is wanted
-    std::vector<int> wanted;
+    struct Request { int id; bool loot; };
+    std::vector<Request> wanted;
     std::map<int, std::optional<LexiconCard>> read; // (nullopt: on its way, unreadable or none)
+    std::map<int, std::optional<LexiconLoot>> drops;
     bool stop{};
     std::thread thread;
     LexiconText shown;
@@ -124,6 +127,12 @@ struct LexiconTexts::Impl {
         wake.notify_all();
         if (thread.joinable()) thread.join();
     }
+    void queue(const engine::Engine& engine, Request request) {
+        if (!resources) resources = std::make_unique<const MountedResources>(engine.resources());
+        wanted.push_back(request);
+        if (!thread.joinable()) thread = std::thread([this] { run(); });
+        wake.notify_all();
+    }
     void run() {
         // (Below the game's own threads, as the weapon preview's worker.)
 #ifdef _WIN32
@@ -131,21 +140,35 @@ struct LexiconTexts::Impl {
 #else
         (void)setpriority(PRIO_PROCESS, 0, 5); // (0: this thread alone, on Linux and Android)
 #endif
+        std::unique_ptr<LexiconLootSource> source;
         std::unique_lock lock(mutex);
         for (;;) {
             wake.wait(lock, [this] { return stop || !wanted.empty(); });
             if (stop) return;
-            const int kind = wanted.back(); // (what is looked at now first)
+            const auto [id, loot] = wanted.back(); // (what is looked at now first)
             wanted.pop_back();
             lock.unlock();
+            if (loot) {
+                LexiconLoot result;
+                try {
+                    if (!source) source = std::make_unique<LexiconLootSource>(*resources);
+                    result = source->read(*resources, id);
+                } catch (const std::exception& error) {
+                    std::fprintf(stderr, "lexicon: loot at place %d: %s\n", id, error.what());
+                    result.failed = true;
+                }
+                lock.lock();
+                drops[id] = std::move(result);
+                continue;
+            }
             std::optional<LexiconCard> card;
             try {
-                card = read_lexicon_card(*resources, kind);
+                card = read_lexicon_card(*resources, id);
             } catch (const std::exception& error) {
-                std::fprintf(stderr, "lexicon: the card of kind %d: %s\n", kind, error.what());
+                std::fprintf(stderr, "lexicon: the card of kind %d: %s\n", id, error.what());
             }
             lock.lock();
-            read[kind] = std::move(card);
+            read[id] = std::move(card);
         }
     }
 };
@@ -163,12 +186,18 @@ const LexiconText* LexiconTexts::of(const engine::Engine& engine, int id) {
         impl_->shown = lexicon_text(*it->second, engine.display_text(), id);
         return &impl_->shown;
     }
-    if (!impl_->resources) impl_->resources = std::make_unique<const MountedResources>(engine.resources());
     impl_->read.try_emplace(id);
-    impl_->wanted.push_back(id);
-    if (!impl_->thread.joinable()) impl_->thread = std::thread([impl = impl_.get()] { impl->run(); });
-    impl_->wake.notify_all();
+    impl_->queue(engine, {id, false});
     return nullptr;
+}
+
+const LexiconLoot* LexiconTexts::loot(const engine::Engine& engine, int place) {
+    if (place < 0 || place >= kLexiconPlaces) return nullptr;
+    if (!impl_) impl_ = std::make_unique<Impl>();
+    std::lock_guard lock(impl_->mutex);
+    const auto [it, added] = impl_->drops.try_emplace(place);
+    if (added) impl_->queue(engine, {place, true});
+    return it->second ? &*it->second : nullptr;
 }
 
 } // namespace dw4::game

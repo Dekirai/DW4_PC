@@ -25,10 +25,12 @@
 
 namespace dw4::game {
 
-// EngineHome needs the Windows x64 arena and a build without iterator
-// debugging. The probe alone does not provide an online session.
+// The probe alone does not provide an online session. Only offer the
+// switch on platforms with an arena backend in the game.
 constexpr bool rollback_available() {
-#if defined(DW4_ROLLBACK) && defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__)) && !defined(_M_ARM64EC) && \
+#if defined(DW4_ROLLBACK) && defined(__ANDROID__) && (defined(__aarch64__) || defined(__x86_64__))
+    return true;
+#elif defined(DW4_ROLLBACK) && defined(_WIN64) && (defined(_M_X64) || defined(__x86_64__)) && !defined(_M_ARM64EC) && \
     (!defined(_ITERATOR_DEBUG_LEVEL) || _ITERATOR_DEBUG_LEVEL == 0)
     return true;
 #else

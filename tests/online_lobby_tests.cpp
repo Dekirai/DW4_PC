@@ -16,6 +16,9 @@
 #include "online/token_store.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cstdint>
 #include <cstdlib>
 #include <deque>
@@ -339,7 +342,94 @@ void friends(const std::filesystem::path& root) {
     check(!lobby.logged_in() && !lobby.friends() && !lobby.friends_online(), "logout discards late presence answers");
 }
 
+void status_deadlines(const std::filesystem::path& root) {
+    Harness h(root / "watchdog");
+    h.lobby->open();
+    auto old = h.queue->done.front();
+    h.queue->done.clear();
+    old.second = answer(200, R"({"maintenance":true,"client":{"minimumProtocol":44}})");
+    h.lobby->update(100000, true);
+    h.lobby->update(100011.99, true);
+    check(h.queue->sent.size() == 1, "no early retry on an absolute clock");
+    h.lobby->update(100012, true);
+    check(h.queue->sent.size() == 2 && h.lobby->gate() == Gate::checking, "one fresh attempt");
+    h.queue->done.push_back(old);
+    h.lobby->update(100013, true);
+    check(h.lobby->gate() == Gate::open, "late maintenance cannot replace a successful retry");
+    h.lobby->open();
+    h.queue->done.clear();
+    h.lobby->update(100014, true);
+    h.lobby->update(100026, true);
+    auto late = h.queue->done.front();
+    h.queue->done.clear();
+    h.lobby->update(100038, true);
+    check(h.lobby->gate() == Gate::unreachable && !h.lobby->busy() && h.queue->sent.size() == 4, "manual retry after two timeouts");
+    h.queue->done.push_back(late);
+    h.lobby->update(100039, true);
+    check(h.lobby->gate() == Gate::unreachable, "obsolete success cannot start a login");
+    h.lobby->open();
+    h.lobby->update(100040, true);
+    check(h.lobby->gate() == Gate::open && h.queue->sent.size() == 5, "manual retry works without restarting the game");
+    h.lobby->open();
+    h.queue->done.clear();
+    h.lobby->update(100041, false);
+    h.lobby->update(100054, false);
+    check(h.lobby->gate() == Gate::unreachable && h.queue->sent.size() == 6, "no background retry after leaving");
+    for (const auto& [r, token] : h.queue->sent)
+        check(r.path == "/status" && r.method == "GET" && !r.authorized && token.empty(), "only anonymous status attempts");
+}
+
+#ifdef _WIN32
+std::atomic<int> probes{};
+std::atomic<bool> release_first{};
+HttpResponse held_status(const HttpsExchange& e) {
+    if (e.request->authorized || !e.token.empty() || e.request->path != "/status") return answer(403);
+    if (++probes == 1) {
+        while (!release_first) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return answer(503);
+    }
+    return answer(200, kStatus);
+}
+
+void independent_status() {
+    using namespace std::chrono_literals;
+    struct Reset {
+        ~Reset() { release_first = true; set_https_backend(nullptr); }
+    } reset;
+    set_https_backend(held_status);
+    ServerEndpoint local;
+    local.host = "127.0.0.1";
+    local.pins = {"test"};
+    auto q = worker_queue(local, "test");
+    q->set_token("test-only");
+    const auto first = q->submit(api::status_request());
+    const auto end = std::chrono::steady_clock::now() + 5s;
+    while (!probes && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(1ms);
+    check(probes == 1, "first check reached the held transport");
+    const auto second = q->submit(api::status_request());
+    const auto third = q->submit(api::status_request());
+    const auto read = [&] {
+        while (std::chrono::steady_clock::now() < end) {
+            if (auto result = q->poll()) return *result;
+            std::this_thread::sleep_for(1ms);
+        }
+        throw std::runtime_error("another status request was blocked");
+    };
+    auto rejected = read();
+    check(rejected.first == third && !rejected.second.ok(), "at most two status workers");
+    auto ready = read();
+    check(ready.first == second && ready.second.ok() && probes == 2, "fresh status completes despite the first hanging");
+    release_first = true;
+    auto stale = read();
+    check(stale.first == first && stale.second.status == 503, "distinct ids even after a late answer");
+}
+#endif
+
 void gates(const std::filesystem::path& root) {
+    status_deadlines(root);
+#ifdef _WIN32
+    independent_status();
+#endif
     {
         LobbyConfig c;
         c.not_set_up = true;

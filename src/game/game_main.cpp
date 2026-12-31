@@ -2643,6 +2643,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::SerialMark log_serial; // the stage load input_log starts at (stage_mark)
         std::string state_message;
         auto message_until = std::chrono::steady_clock::now();
+#if defined(__ANDROID__) && defined(DW4_ROLLBACK)
+        if (home_options.enabled && !engine_home.enabled()) {
+            state_message = "Rollback unavailable on this device. Using standard online controls.";
+            message_until += std::chrono::seconds(8);
+        }
+#endif
         // DW4_STATE_TEST=N (test runs): save at frame N, run to the end, load
         // and run again, comparing every frame's fingerprint.
         const int state_test = options.smoke_frames && std::getenv("DW4_STATE_TEST") ? std::atoi(std::getenv("DW4_STATE_TEST")) : 0;

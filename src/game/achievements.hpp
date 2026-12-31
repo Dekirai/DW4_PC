@@ -167,6 +167,7 @@ struct AchievementStep {
     bool fixed_signatures{}; // rules 2 never move signatures, except the offline whole-table option
     int finals_difficulty = -1;
     bool finals_no_fall{};
+    bool finals_under_ten{};
 };
 
 // An offline result only. The server checks its own clock and falls online.

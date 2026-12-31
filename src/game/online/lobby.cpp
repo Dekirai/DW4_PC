@@ -5,8 +5,12 @@
 #include "token_store.hpp"
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <fstream>
+#include <future>
 #include <system_error>
+#include <thread>
 
 namespace dw4::game::online {
 
@@ -14,13 +18,70 @@ namespace {
 
 class WorkerQueue final : public HttpQueue {
 public:
-    WorkerQueue(ServerEndpoint endpoint, std::string user_agent) : worker_(std::move(endpoint), std::move(user_agent)) {}
+    WorkerQueue(ServerEndpoint endpoint, std::string user_agent) : agent_(std::move(user_agent)), worker_(std::move(endpoint), agent_) {}
     void set_token(std::string token) override { worker_.set_token(std::move(token)); }
-    std::uint64_t submit(HttpRequest request) override { return worker_.submit(std::move(request)); }
-    std::optional<std::pair<std::uint64_t, HttpResponse>> poll() override { return worker_.poll(); }
+    std::uint64_t submit(HttpRequest request) override {
+#ifdef _WIN32
+        // A system proxy or TLS call can outlive WinHTTP's individual timeouts.
+        // Only the anonymous GET may use a separate session. Account operations
+        // stay ordered on worker_, even if an old status check never returns.
+        if (request.path == "/status" && request.method == "GET" && !request.authorized && request.body.empty() &&
+            request.headers.empty()) {
+            const auto id = next_probe_++;
+            for (auto& probe : probes_) {
+                if (probe.result.valid()) continue;
+                // No reference to the lobby, its token or the game's lifetime.
+                // Unlike std::async, dropping this future never joins a blocked call.
+                std::packaged_task<HttpResponse()> task([ep = worker_.endpoint(), agent = agent_] {
+                    HttpWorker transport(ep, agent);
+                    return transport.wait(transport.submit(api::status_request()));
+                });
+                probe.id = id;
+                probe.result = task.get_future();
+                try {
+                    std::thread(std::move(task)).detach();
+                } catch (const std::system_error&) {
+                    probe.result = {};
+                    refused_ = id;
+                }
+                return id;
+            }
+            refused_ = id;
+            return id;
+        }
+#endif
+        return worker_.submit(std::move(request));
+    }
+    std::optional<std::pair<std::uint64_t, HttpResponse>> poll() override {
+#ifdef _WIN32
+        if (refused_) {
+            HttpResponse unavailable;
+            unavailable.error = "status worker unavailable";
+            return std::pair{std::exchange(refused_, 0), std::move(unavailable)};
+        }
+        for (auto& probe : probes_) {
+            if (!probe.result.valid() || probe.result.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
+            try {
+                return std::pair{probe.id, probe.result.get()};
+            } catch (const std::exception&) {
+                return std::pair{probe.id, HttpResponse{}};
+            }
+        }
+#endif
+        return worker_.poll();
+    }
 
 private:
+    std::string agent_;
     HttpWorker worker_;
+#ifdef _WIN32
+    struct Probe {
+        std::uint64_t id{};
+        std::future<HttpResponse> result;
+    };
+    std::array<Probe, 2> probes_;
+    std::uint64_t next_probe_ = std::uint64_t{1} << 63, refused_{};
+#endif
 };
 
 constexpr const char* kAccountFile = "account.txt"; // the remembered account's name (the token beside it is DPAPI)
@@ -194,6 +255,9 @@ void OnlineLobby::open() {
         return;
     }
     if (in_flight(Call::status)) return;
+    checking_since_ = -1;
+    status_retry_ = false;
+    status_error_.clear();
     gate_ = Gate::checking;
     send(Call::status, api::status_request());
 }
@@ -202,8 +266,8 @@ std::string OnlineLobby::gate_text() const {
     switch (gate_) {
     case Gate::unknown:
     case Gate::open: return {};
-    case Gate::checking: return "Connecting to the server...";
-    case Gate::unreachable: return "The server does not answer. Check the connection and try again.";
+    case Gate::checking: return status_retry_ ? "Connecting to the server... (2/2)" : "Connecting to the server...";
+    case Gate::unreachable: return status_error_.empty() ? "The server does not answer. Check the connection and try again." : status_error_;
     case Gate::maintenance: return "The server is in maintenance." + (status_.motd.empty() ? std::string() : " " + status_.motd);
     case Gate::outdated: {
         std::string text = "Update required: the server needs a newer version of the game";
@@ -298,6 +362,22 @@ void OnlineLobby::update(double now, bool shown) {
         inflight_.erase(found);
         handle(call, done->second);
     }
+    if (gate_ == Gate::checking) {
+        if (checking_since_ < 0) checking_since_ = now;
+        if (now - checking_since_ >= 12.0) {
+            // Forget this id before the retry. A late reply cannot close an
+            // already open lobby or trigger a second remembered login.
+            std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::status; });
+            if (shown && !status_retry_) {
+                status_retry_ = true;
+                checking_since_ = now;
+                send(Call::status, api::status_request());
+            } else {
+                gate_ = Gate::unreachable;
+                status_error_ = "Server check timed out. Try again.";
+            }
+        }
+    }
     if (!busy()) busy_text_.clear();
     if (!shown || gate_ != Gate::open) return;
     if (screen_ == Screen::quests && now - quests_at_ >= 10.0) refresh_quests();
@@ -333,6 +413,9 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         const auto status = api::parse_status(response);
         if (!status) {
             gate_ = Gate::unreachable;
+            if (response.pin_mismatch) status_error_ = "The server certificate did not match. Check for a game update.";
+            else if (response.error == "status worker unavailable")
+                status_error_ = "Windows could not start another server check. Restart the game and try again.";
             return;
         }
         status_ = *status;

@@ -442,6 +442,18 @@ void report(const std::string& file) {
     check(lexicon_report_json(extra) == R"({"34":{"u":34359738368}})", "an Ultimate sighting alone is reportable");
     lexicon_confirm(ultimate, extra);
     check(lexicon_report(ultimate).empty() && ultimate.stat("sent.lex.at.34.u") == 34359738368LL, "confirmed Ultimate sighting");
+    AchievementProfile helper;
+    helper.record("lex.fell.02", 6);
+    check(lexicon_report(helper).empty(), "no hint for an unseen enemy");
+    helper.record("lex.first.02", 1766530000);
+    auto first = lexicon_report(helper);
+    check(first.at(2).fell == 6, "the first meeting includes prior falls");
+    helper.record("lex.fell.02", 7);
+    lexicon_confirm(helper, first);
+    const auto rest = lexicon_report(helper);
+    check(lexicon_report_json(rest) == R"({"02":{"fell":10}})", "falls are capped totals and never personal kills");
+    lexicon_confirm(helper, rest);
+    check(lexicon_report(helper).empty(), "confirmed the last fall");
     // The two that are won at their defeat: one win a batch, the rest with the next ones.
     for (const int kind : {15, 33}) {
         AchievementProfile met;

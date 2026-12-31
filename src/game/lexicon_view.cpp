@@ -73,6 +73,14 @@ LexiconOrder lexicon_next_order(LexiconOrder order) {
 
 std::string lexicon_order_text(LexiconOrder order) { return std::string("Order: ") + lexicon_order_name(order); }
 
+int LexiconMetPlace::step(int difficulty, int direction) const {
+    for (int i = 0; i < 4; ++i) {
+        difficulty = (difficulty + direction + 4) % 4;
+        if (seen[std::size_t(difficulty)]) return difficulty;
+    }
+    return -1;
+}
+
 LexiconPage lexicon_entry_page(const AchievementProfile& book, int id, LexiconOrder order) {
     LexiconPage page;
     const auto* kind = lexicon_kind(id);
@@ -88,13 +96,22 @@ LexiconPage lexicon_entry_page(const AchievementProfile& book, int id, LexiconOr
     if (entry.crowned > 0) page.facts.push_back({"With a crown", grouped_number(entry.crowned), Look::crown});
     if (only_boss(*kind) || entry.wins > 0) page.facts.push_back({"Won", grouped_number(entry.wins), Look::count});
     page.facts.push_back({"First met", lexicon_date(entry.first), Look::plain});
-    const auto met = entry.met_places();
+    const auto met = entry.met_places() & kind->places;
     for (const auto& place : lexicon_places()) {
         if (!(met >> place.id & 1)) continue;
-        LexiconMetPlace line{place.id, place.name, place.region, {}};
+        LexiconMetPlace line;
+        line.id = place.id;
+        line.name = place.name;
+        line.region = place.region;
+        line.chests = id == 9 || id == 18 || id == 27 || id == 34;
+        if (kind->boss_places >> place.id & 1) {
+            if (!entry.wins) line.locked = "Win the fight to reveal the loot.";
+        } else if (const auto n = kLexiconFell - std::max(entry.fell, entry.kills); n > 0) {
+            line.locked = std::to_string(n) + " more must fall before its loot is known.";
+        }
         for (std::size_t d = 0; d < entry.places.size(); ++d) {
-            static constexpr const char* names[] = {"Normal", "Hard", "Very Hard", "Ultimate"};
-            if (entry.places[d] >> place.id & 1) line.difficulties += (line.difficulties.empty() ? "" : ", ") + std::string(names[d]);
+            line.seen[d] = entry.places[d] >> place.id & 1;
+            if (line.seen[d]) line.difficulties += (line.difficulties.empty() ? "" : ", ") + std::string(kLexiconDifficulties[d]);
         }
         page.places.push_back(std::move(line));
     }

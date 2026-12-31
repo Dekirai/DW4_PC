@@ -23,6 +23,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+#ifdef __ANDROID__
+#include <fstream>
+#include <sys/prctl.h>
+#endif
 
 namespace {
 using dw4::engine::Engine;
@@ -423,9 +427,18 @@ int main(int argc, char** argv) {
             return 77;
         }
         run(data, std::uint32_t(ticks), 2);
+#ifdef __ANDROID__
+        // This is a standalone test process. Exercise the restricted case
+        // of a release APK on the second route. Never grant dump access.
+        require(prctl(PR_SET_DUMPABLE, 0, 0, 0, 0) == 0, "could not restrict dump access", 0);
+        std::cout << "restricted process: pagemap " << (std::ifstream("/proc/self/pagemap") ? "readable" : "denied") << std::endl;
+#endif
         // Keep the original route too. Longer excursions leave a player
         // temporarily unavailable. The exact mask must agree at every tick.
         run(data, 1200, 8);
+#ifdef __ANDROID__
+        require(prctl(PR_GET_DUMPABLE, 0, 0, 0, 0) == 0, "arena changed dump access", 0);
+#endif
     } catch (const std::exception& e) {
         std::cerr << "FAIL rollback frontier: " << e.what() << '\n';
         return 1;

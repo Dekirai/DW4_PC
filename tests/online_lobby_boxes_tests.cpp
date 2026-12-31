@@ -55,7 +55,7 @@ struct Harness {
         LobbyConfig config;
         config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 777;
-        config.client_version = "0.59.0";
+        config.client_version = "0.60.0";
         config.folder = folder;
         config.server_key = "127.0.0.1:54200";
         lobby = std::make_unique<OnlineLobby>(std::move(q), config);
@@ -95,7 +95,7 @@ struct Harness {
         // four-character flow exercises the actual 0.4.0 version gate.
         if (r.path == "/status")
             return answer(200, R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-                "client":{"minimumVersion":"0.59.0","currentVersion":"0.59.0","minimumProtocol":66,"currentProtocol":66},
+                "client":{"minimumVersion":"0.60.0","currentVersion":"0.60.0","minimumProtocol":66,"currentProtocol":66},
                 "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})");
         if (r.path == "/auth/login") return answer(200, R"({"token":"T","account":{"id":5,"username":"kim"}})");
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","mustChangePassword":false})");
@@ -114,8 +114,8 @@ struct Harness {
         if (refuse) return *std::exchange(refuse, std::nullopt);
         const auto body = json::parse(r.body.empty() ? "{}" : r.body);
         if (r.path == "/world/enter") {
-            check(body && (*body)["protocol"].i64() == 66 && (*body)["clientVersion"].str() == "0.59.0",
-                  "world entry sends protocol 66 and game version 0.59.0");
+            check(body && (*body)["protocol"].i64() == 66 && (*body)["clientVersion"].str() == "0.60.0",
+                  "world entry sends protocol 66 and game version 0.60.0");
             const int box = int((*body)["box"].i64().value_or(0));
             auto& s = slots[std::size_t(box - 1)];
             if ((*body)["character"].i64().value_or(0) != s.character) return problem(409, "character_replaced", "This box holds another character now.");
