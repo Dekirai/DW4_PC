@@ -94,7 +94,7 @@ Value contract() {
 
 void requests(const Value& all) {
     character_api::Context alone, two;
-    alone.protocol = two.protocol = 65;
+    alone.protocol = two.protocol = 66;
     alone.client_version = two.client_version = "0.59.0";
     two.players = 2;
     two.difficulty = 1;
@@ -116,8 +116,8 @@ void requests(const Value& all) {
         {"history", chars::history_request(2)},
         {"create", character_api::put_request(without_extra(), 0, 120, alone, {}, which)},
         {"update", character_api::put_request(with_extra(), 7, 130, two, ops, which, digest("ab"), digest("cd"))},
-        {"enter", api::world_enter_request(2, 65, 18446744073709551615ull, "0.59.0", kNumber)},
-        {"ticket", api::world_ticket_request(65, 18446744073709551615ull, "0.59.0", 2, kNumber)},
+        {"enter", api::world_enter_request(2, 66, 18446744073709551615ull, "0.59.0", kNumber)},
+        {"ticket", api::world_ticket_request(66, 18446744073709551615ull, "0.59.0", 2, kNumber)},
     };
     for (const auto& [name, wanted] : all["requests"].members) check(built.contains(name), "a request nobody builds: " + name);
     for (const auto& [name, r] : built) {
@@ -139,7 +139,7 @@ void requests(const Value& all) {
     check(character_api::get_request(false).path == "/online-character", "the old address");
     const auto old = json::parse(character_api::put_request(without_extra(), 7, 130, two).body);
     check(old && old->find("character") == nullptr, "the old upload names no character");
-    const auto enter = json::parse(api::world_enter_request(1, 65, 7, "0.59.0").body);
+    const auto enter = json::parse(api::world_enter_request(1, 66, 7, "0.59.0").body);
     check(enter && enter->find("character") == nullptr, "no number, no field");
 }
 

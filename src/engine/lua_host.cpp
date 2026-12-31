@@ -43,6 +43,54 @@ double to_number(const Lua4Value& value, double fallback = 0) {
 std::vector<Lua4Value> number(double value) { return {Lua4Value::number(value)}; }
 std::vector<Lua4Value> string_result(std::string value) { return {Lua4Value::string(std::move(value))}; }
 
+// Undead Yard's own hit scripts score a kill after awarding EXP. A family
+// borrowed by the enemy shuffle uses its ordinary hit script instead. Keep
+// that family's hit reactions and supply just the missing score on death.
+struct YardHit {
+    int slot;
+    std::uint32_t life;
+    int before;
+};
+
+std::optional<YardHit> borrowed_yard_hit(Engine& engine, std::string_view script) {
+    const auto& stage = engine.stage_name();
+    if (stage != "dngq2b1e" && stage != "dngq2b2e" && stage != "dngq2b2h") return {};
+    const auto* hit = engine.model_context();
+    if (!hit || hit->shooter < 0 || hit->shooter >= 4 || !hit->shooter_name.starts_with('p') ||
+        !engine.enemy_run().enemies() || !engine.randomizer_donor(hit->name) || script != "hit_" + hit->name + ".lua") return {};
+    const auto* waves = engine.get<GeneraterManager>();
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* enemy = models ? models->find(hit->name, hit->index) : nullptr;
+    // Staff summons and extra enemies a model creates (e.g. Infermon's
+    // copies) are not members of the wave the quest asks us to defeat.
+    if (!enemy || !enemy->generated || enemy->hp <= 0 || enemy->category != "ENEMY" || enemy->staff_spawned ||
+        !waves || !waves->lists_enemy(hit->name, hit->index)) return {};
+    return YardHit{hit->shooter, enemy->life, engine.counter(3 + hit->shooter)};
+}
+
+void score_yard_hit(Engine& engine, const YardHit& hit, Lua4Vm* globals) {
+    const auto* context = engine.model_context();
+    auto* models = engine.get<ModelCtrlManager>();
+    const auto* enemy = context && models ? models->find(context->name, context->index) : nullptr;
+    if (!enemy || enemy->life != hit.life || enemy->hp != 0 || engine.counter(3 + hit.slot) != hit.before) return;
+    // hit_e_mecha1.lua and its peers: each player's own count and the
+    // total of all four slots, including anyone who has left the party.
+    std::int64_t total = 1;
+    for (int i = 3; i <= 6; ++i) {
+        const auto kills = engine.counter(i);
+        if (kills < 0) return;
+        total += kills;
+    }
+    if (total > INT32_MAX) return;
+    engine.counters()[3 + hit.slot] = hit.before + 1;
+    Packet own, team;
+    own.ints.push_back(hit.before + 1);
+    team.ints.push_back(std::int32_t(total));
+    engine.messenger().send(engine, "NUMBERCTRL", "questnm0", hit.slot, "SETVALUE", own);
+    if (globals) globals->set_global("g_counter_total", Lua4Value::number(double(total)));
+    engine.messenger().send(engine, "NUMBERCTRL", "questnm1", 0, "SETVALUE", team);
+}
+
 } // namespace
 
 void Engine::install_lua() {
@@ -180,10 +228,12 @@ bool Engine::run_script(std::string_view name) {
                     matches.push_back(data);
                     break;
                 }
+    std::optional<YardHit> yard_hit;
     if (matches.empty())
         for (const auto& data : donor_scripts_)
             if (data.str(2) == name) {
                 matches.push_back(data);
+                if (!staff && name.starts_with("hit_e_")) yard_hit = borrowed_yard_hit(*this, name);
                 break;
             }
     for (const auto& data : matches) {
@@ -247,6 +297,9 @@ bool Engine::run_script(std::string_view name) {
         }
     }
     if (!ran) note("script not found: " + std::string(name));
+    // Lua globals are writable only between root invocations. The script's
+    // scratch total is recomputed from the counters on every use.
+    if (ran && yard_hit) score_yard_hit(*this, *yard_hit, script_depth_ == 0 ? lua_.get() : nullptr);
     // Online: the overrides of func.lua's globals (install_online_lua).
     if (ran && online_.enabled && name == "func.lua") install_online_lua();
     return ran;

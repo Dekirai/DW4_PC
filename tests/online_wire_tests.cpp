@@ -1829,7 +1829,7 @@ int main(int argc, char** argv) {
         const std::filesystem::path file = args.empty() ? std::filesystem::path(DW4_SOURCE_DIR) / "data/online/wire.json" : std::filesystem::path(args.back());
         contract.load(read_text(file), write);
         const auto timed = json::parse(read_text(std::filesystem::path(DW4_SOURCE_DIR) / "data/online/timed_runs.json"));
-        check(timed && (*timed)["protocol"].u64() == 65, "timed runs contract");
+        check(timed && (*timed)["protocol"].u64() == dw4::game::kOnlineProtocol, "timed runs contract");
         const auto& caps = (*timed)["rushCaps"].items;
         check(caps.size() == dw4::engine::timed::caps.size(), "one Boss Rush cap per difficulty");
         for (std::size_t i = 0; i < caps.size(); ++i)

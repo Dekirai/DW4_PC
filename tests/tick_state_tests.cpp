@@ -93,7 +93,7 @@ void refusals() {
     // model; the level sync's order and the player slots' caps). A header of
     // this build decodes; one of layout 3 (an older build's checkpoint) is
     // refused in the header, so it never reaches a section reader.
-    check(tick_state_version() == 50001u, "tick layout 1 of snapshot 50 (online protocol 64)");
+    check(tick_state_version() == 51001u, "tick layout 1 of snapshot 51 (online protocol 66)");
     auto header = [](std::uint32_t version) {
         std::vector<std::uint8_t> bytes(64, 0); // (form 0, an empty stage, frame, K, topology and sections 0)
         const std::uint32_t words[2] = {0x54345744u, version}; // "DW4T", the version (little endian)

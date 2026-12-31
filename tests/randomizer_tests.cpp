@@ -1,7 +1,8 @@
 // The randomizer's seeds, enemy pools, loading zone table, the bond of a
 // seed to a save (randomizer.ini) and the spoiler log, without game data.
 // With it (argument 1 or DW4_TEST_DATA): every family a stage can borrow and
-// its attack effects hang in the scene, and a borrowed enemy enters visibly.
+// its attack effects hang in the scene, a borrowed enemy enters visibly,
+// and its defeat counts in Undead Yard.
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -24,6 +25,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -454,14 +456,15 @@ struct Stage {
     ModelCtrlManager* models{};
     Stage(const std::filesystem::path& data, const std::string& stage, std::uint32_t seed)
         : Stage(data, stage, rnd::legacy_run(seed, false, 1, 0)) {}
-    Stage(const std::filesystem::path& data, const std::string& stage, rnd::Run run) : engine(data) {
+    Stage(const std::filesystem::path& data, const std::string& stage, rnd::Run run, int members = 1) : engine(data) {
         engine.set_card_root(files.path);
         engine.cheats().fast_loading = true;
         engine.cheats().randomizer = run;
         models = engine.get<ModelCtrlManager>();
         auto* sys = engine.get<GameSystem>();
         sys->direct_start = true;
-        sys->players[0].joined = true;
+        sys->ninzu = members;
+        for (int i = 0; i < members; ++i) sys->players[std::size_t(i)].joined = true;
         engine.request_stage(stage);
         for (int i = 0; i < 3000 && (engine.stage_name() != stage || !engine.stage_active() || engine.loading()); ++i) step();
         check(engine.stage_active() && !engine.loading(), stage + " loads");
@@ -681,6 +684,84 @@ void borrowed_entry(const std::filesystem::path& data) {
         check(enemy && enemy->generated && shown.contains(enemy->node), name + " enters dng412b4 visibly (" + (enemy ? enemy->seq_name : "") + ")");
     }
 }
+
+// Undead Yard's own hit scripts update both the killer's score and the
+// party total. A foreign family's ordinary hit script has no such block.
+// Use a real generator so the engine knows which monster it replaced.
+void yard_score(const std::filesystem::path& data) {
+    const auto play = [&](rnd::Run run, bool borrowed, int shooter = 0, bool lethal = true) {
+        Stage stage(data, "dngq2b1e", run, shooter + 1);
+        auto& e = stage.engine;
+        const std::string what = "Undead Yard seed " + std::to_string(run.seed) + ", slot " + std::to_string(shooter) + ": ";
+        e.flags()[377] = 1;
+        e.set_pad_input_enabled(true);
+        std::array<dw4::PadSample, 4> pads{};
+        for (int i = 0; i <= shooter; ++i) pads[std::size_t(i)].connected = true;
+        for (int f = 0; f < 2500; ++f) {
+            pads[0].buttons = f % 16 == 3 ? dw4::pad_button::a : 0;
+            e.step(pads);
+            if (!e.held()) e.traverse_scene();
+            if (e.flag_on(385) && e.counter(0) > 0 && !e.demo().running()) break;
+        }
+        check(e.counter(2) == 902 && e.counter(0) > 0, what + "the quest is running");
+        Packet start;
+        start.strings.emplace_back("GENE-01");
+        e.messenger().send(e, "GENERATER", std::nullopt, -1, "START", start);
+        ModelCtrlManager::ModelRam* target = nullptr;
+        for (int f = 0; f < 400 && !target; ++f) {
+            stage.step();
+            for (const auto& wave : e.get<GeneraterManager>()->waves())
+                if (wave.name == "GENE-01" && !wave.members.empty())
+                    target = stage.models->find(wave.models.at(0), wave.members[0]);
+        }
+        check(target && target->generated, what + "GENE-01 spawned a monster");
+        const std::string script = "hit_" + target->info_name + ".lua";
+        check(e.randomizer_donor(target->info_name) == borrowed && e.script_mentions(script, "g_counter_total") != borrowed,
+              what + "expected " + (borrowed ? "a borrowed" : "a local") + " monster, got " + target->info_name);
+        // Keep another slot's previous kills. Reading only the killer's
+        // number would miss a stale party HUD or a reset of the other slots.
+        e.counters()[3] = 12;
+        e.counters()[4] = 7;
+        const auto number = [&](std::string_view name, int slot) {
+            const Messenger::PortOnly scope(e.messenger());
+            Packet value;
+            e.messenger().send(e, "NUMBERCTRL", name, slot, "GETVALUE", value);
+            return value.integer(0, -1);
+        };
+        const int first = number("questnm0", 0), total = number("questnm1", 0);
+        auto& player = e.get<GameSystem>()->players[std::size_t(shooter)];
+        player.stats.meichuritsu = player.stats.tsuyosa = 1000;
+        target->hp = lethal ? 1 : 10000;
+        ModelScriptContext hit;
+        hit.category = "ENEMY";
+        hit.name = target->info_name;
+        hit.index = target->index;
+        hit.shooter = shooter;
+        hit.shooter_name = player.digimon;
+        hit.bullet_kind = 10000;
+        e.push_model_context(std::move(hit));
+        const bool ran = e.run_script(script);
+        e.pop_model_context();
+        if (!lethal) {
+            check(ran && target->hp > 0 && target->hp < 10000, what + script + " hit without defeating the target");
+            check(e.counter(3) == 12 && e.counter(4) == 7 && number("questnm0", 0) == first && number("questnm1", 0) == total,
+                  what + "no score on a nonlethal hit");
+            return;
+        }
+        check(ran && target->hp <= 0, what + script + " defeated the target");
+        check(e.counter(3) == 12 + (shooter == 0) && e.counter(4) == 7 + (shooter == 1) && !e.counter(5) && !e.counter(6),
+              what + script + " must credit exactly one kill to the shooter");
+        check(number("questnm0", shooter) == (shooter == 0 ? 13 : 8) && number("questnm1", 0) == 20,
+              what + script + " updates the shooter's HUD and the party total");
+        if (shooter == 1) check(number("questnm0", 0) == first, what + "the first player's HUD stays unchanged");
+    };
+    play({}, false);
+    constexpr rnd::Run light{924, rnd::kRulesPlaces, rnd::kPresetLight};
+    play(light, true);
+    play(light, true, 1);
+    play(light, true, 0, false);
+    play({1053, rnd::kRulesPlaces, rnd::option::enemies_each}, true);
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -700,6 +781,7 @@ int main(int argc, char** argv) {
             missing_donor(data);
             borrowed_bodies(data);
             borrowed_entry(data);
+            yard_score(data);
         } else {
             std::cout << "borrowed enemies skipped (no game data: DW4_TEST_DATA)\n";
         }

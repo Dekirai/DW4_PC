@@ -1559,6 +1559,14 @@ decides for them.
 
 ### 6.12 Versions and determinism across machines
 
+Protocol 66, LAN 56 and snapshot 51 agree on the score for an Undead Yard
+wave with replacement enemies. An enemy from a different stage uses its
+own hit script. When that script omits the quest score, the game credits
+the killer once on death and updates the party total. Protocol 65 (0.6.0)
+leaves this score unchanged, so the two builds cannot share a session.
+Use the matching relay with minimum protocol 66. The reward and quest
+acceptance rules are unchanged.
+
 **Versions.** The online protocol (`kOnlineProtocol`,
 `src/game/online_run.hpp`), the LAN protocol (`netplay.cpp`) and the snapshot
 version change with every simulation change. The server names the newest and
