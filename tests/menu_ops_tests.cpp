@@ -132,8 +132,9 @@ void ops_match_direct_assignment() {
         // The groups' volumes: no key while a group stays at 100 (a file
         // stays as it was), what was written reads back, values out of
         // range are clamped.
-        const std::string fresh = stored(Settings{});
-        check(fresh.find("music") == std::string::npos && fresh.find("effects") == std::string::npos && fresh.find("movies") == std::string::npos,
+        // Visibility settings also contain the word "effects". Only audio keys set a group volume.
+        const auto fresh = dw4::IniFile::parse(stored(Settings{}));
+        check(!fresh.get("audio", "music") && !fresh.get("audio", "effects") && !fresh.get("audio", "movies"),
               "no group volume keys at 100");
         Settings s;
         s.music_volume = 40;

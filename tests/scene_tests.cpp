@@ -562,7 +562,11 @@ void test_fast_loading_snapshot() {
     std::uint32_t version = 0;
     std::memcpy(&version, bytes.data(), sizeof version);
     check(version == dw4::engine::snapshot_version(), "A snapshot starts with its version number");
-    version -= 2;
+    for (auto supported : {43u, 50u, 51u}) {
+        auto old = dw4::engine::encode_snapshot_as(snapshot, supported);
+        check(dw4::engine::decode_snapshot(old).stage == snapshot.stage, "Load a supported older snapshot");
+    }
+    version = 42; // The oldest supported layout is 43, irrespective of the current writer.
     std::memcpy(bytes.data(), &version, sizeof version);
     bool refused = false;
     try {
