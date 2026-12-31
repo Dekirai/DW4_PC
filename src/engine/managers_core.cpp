@@ -1181,6 +1181,9 @@ bool StageCtlManager::command(Engine& engine, Ram&, std::string_view command, Pa
             // target as named: a stage group's barrier target, remapped
             // already, docs/SEAMLESS.md 19.30.7. No script sends an int here.)
             const bool as_named = !packet.ints.empty() && packet.ints[0] == 1;
+            if (!as_named && (engine.stage_name() == "stag0103" || engine.stage_name() == "stag0203"))
+                if (const auto* points = engine.get<PlayerPointManager>())
+                    engine.ride_arrival(target, points->point_no());
             if (engine.cheats().zone_shuffle() && !as_named)
                 if (auto* points = engine.get<PlayerPointManager>()) {
                     std::string lower = target;

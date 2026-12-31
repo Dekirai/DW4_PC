@@ -7,6 +7,7 @@
 
 #include "f1_actions.hpp"
 #include "host_view.hpp"
+#include "menu_choices.hpp"
 #include "menu_ops.hpp"
 
 #include <algorithm>
@@ -107,6 +108,14 @@ inline Result option(HostView& view, F1Actions& f, Key key, int delta) {
     case Key::stat_icons: return comfort(&ComfortOptions::stat_icons);
     case Key::item_needs: return comfort(&ComfortOptions::item_needs);
     case Key::item_values: return comfort(&ComfortOptions::item_values);
+    case Key::drop_mod_slots: {
+        constexpr int count = int(std::size(menu::kDropModNames));
+        const int current = s.drop_mod_slots + 1;
+        return choice(menu::kDropModNames[current], [&] {
+            const int next = (current + (delta < 0 ? count - 1 : 1)) % count;
+            ops::set_drop_mod_slots(host_ops(view), next - 1);
+        });
+    }
     case Key::technique_values: return comfort(&ComfortOptions::technique_values);
     case Key::status_time: return comfort(&ComfortOptions::status_time);
     case Key::status_time_others: return comfort(&ComfortOptions::status_time_others);

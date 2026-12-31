@@ -500,6 +500,8 @@ void test_shipped() {
               std::to_string(fan.rejected) + " rejected");
     check(fan.catalog->resolve(u"Enemy HP").has_value() && fan.catalog->resolve(u"Show enemy HP bars and numbers.").has_value(),
           "The enemy health option and its hint are translated");
+    check(fan.catalog->resolve(u"Mod slots").has_value() && fan.catalog->resolve(u"Show Mod slots on drops from this count.").has_value(),
+          "The drop Mod count option and its hint are translated");
     const auto travel = fan.catalog->resolve(u"Go to the destination.");
     check(travel && !travel->text.empty(), "The fan translation has the travel dialog's line (its rendered picture)");
     // The panel after a boss is one picture in the game's font: a text without a row would stand in it in English.

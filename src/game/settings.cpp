@@ -527,6 +527,7 @@ Settings Settings::parse(IniFile document) {
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.enemy_health = ini.get_bool("hud", "enemy_health", settings.enemy_health);
+    settings.drop_mod_slots = std::clamp(ini.get_int("hud", "drop_mod_slots", settings.drop_mod_slots), -1, 5);
     for (std::size_t i = 0; i < settings.layouts.size(); ++i) {
         auto& layout = settings.layouts[i];
         for (const auto& c : kHudComponents) {
@@ -726,6 +727,7 @@ void Settings::store() {
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set_bool("hud", "enemy_health", enemy_health);
+    ini_.set_int("hud", "drop_mod_slots", drop_mod_slots);
     for (std::size_t i = 0; i < layouts.size(); ++i) {
         const auto layout = clamp_layout(layouts[i]);
         const char* section = kHudSections[i];

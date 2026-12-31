@@ -46,7 +46,8 @@ namespace {
 // order in the online rules, and per player slot its cap, its own maxima and
 // its own technique list.
 // Snapshot 50 starts a new tick series. Its run and reserved length are in the shared Cheats archive.
-constexpr std::uint32_t kTickLayout = 1;
+// 2: the consecutive unanimous hold on the river and train.
+constexpr std::uint32_t kTickLayout = 2;
 constexpr std::uint32_t kMagic = 0x54345744; // "DW4T"
 
 // Section tags (fixed order).
@@ -486,6 +487,8 @@ void Engine::tick_engine(TickArchive& a, std::optional<std::uint8_t> authorized_
     a.io(applied_lateness_);
     a.io(world_delta_);
     a.io(pad_input_enabled_);
+    a.io(ride_hold_);
+    if (a.reading() && ride_hold_ >= kRideHold) throw TickStateError("engine", "invalid ride hold");
     {
         auto pads = pads_.states();
         a.io(pads);

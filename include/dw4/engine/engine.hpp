@@ -637,6 +637,14 @@ public:
     // whose own level is not above the cap.
     LevelCap wanted_level_cap(int slot) const;
     const timed::State& timed_run() const { return timed_run_; }
+    // The party votes by holding Down together during a completed ride.
+    // A stage snapshot starts before voting. Tick checkpoints can be mid-vote.
+    static constexpr int kRideHold = 60;
+    struct RideVote {
+        int riders{}, holding{}, progress{};
+    };
+    RideVote ride_vote() const;
+    void ride_arrival(std::string_view target, int point);
     randomizer::Run enemy_run() const {
         if (timed_run_.active() && timed_run_.rules.enemies)
             return {timed_run_.rules.enemies, randomizer::kRulesPlaces, randomizer::option::enemies_wave};
@@ -1159,7 +1167,8 @@ public:
     // the save state's pad log; a caller that names none leaves it closed.
     // `repairs` is false only for a step of a save state a game up to 0.56.0
     // made: it replays as that game computed it (repairs()).
-    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = true);
+    void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = true,
+              bool ride_shortcuts = true);
     bool legacy_controls() const { return legacy_controls_; }
     // The simulation's repairs of 0.3.2 hold in every step played: the status
     // effects end with their model, the last boss's mechas find their merge
@@ -1811,6 +1820,10 @@ private:
     timed::Lobby timed_lobby_;
     void timed_stage();
     void timed_step(const std::array<PadSample, 4>& samples);
+    void ride_step();
+    void ride_rescue();
+    bool ride_shortcuts_ = true; // off in steps recorded before the shortcut existed
+    std::uint8_t ride_hold_{};
     void timed_clean();
     randomizer::Run creation_run_;
     bool lan_session_{};

@@ -35,6 +35,9 @@ inline constexpr std::uint8_t kStepTravel = 4;
 // In every version: the step ran with the repairs of 0.3.2 (Engine::repairs).
 // 0.3.1 wrote none, so its states replay as they were played.
 inline constexpr std::uint8_t kStepRepairs = 8;
+// Previous replays may contain Down on a boat or train. Never turn those
+// presses into a vote or grant new story flags during replay.
+inline constexpr std::uint8_t kStepRideShortcuts = 32;
 inline constexpr std::uint32_t kStateFileVersion = 2, kStateFileTravel = 3; // ordinary and travel logs (run changes use 4)
 // 0.3.1 reads up to version 2 and must refuse what it cannot replay: a step
 // with the permission, or a stage that was entered at an arrival point only

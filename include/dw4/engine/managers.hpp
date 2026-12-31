@@ -2196,6 +2196,8 @@ public:
     // status work along (Engine::repairs).
     void release_status(Engine& engine, ModelRam& ram);
     const std::vector<std::unique_ptr<ModelRam>>& rams() const { return rams_; }
+    // Let the HUD skip looking for label owners while no item is in reach.
+    bool has_item_label() const { return std::find(item_labels_.begin(), item_labels_.end(), true) != item_labels_.end(); }
     // The model info has a sequence of that name (randomizer: a swapped
     // enemy's entry sequence).
     bool has_sequence(std::string_view model, std::string_view sequence) const;

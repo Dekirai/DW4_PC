@@ -6,6 +6,48 @@
 
 namespace dw4::game {
 
+std::u16string drop_mod_label(const engine::ItemDevice& device, int minimum) {
+    // Same two types and unknown records as the folder's Mods line.
+    if (minimum < 0 || device.rank < minimum || device.rank > 5 || device.record < 0) return {};
+    if (!((device.type == 0 && device.record != 276) || (device.type == 1 && device.record != 31))) return {};
+    return {u'(', char16_t(u'0' + device.rank), u')'};
+}
+
+void DropModsHud::collect(const HudContext& hud, int minimum, std::vector<HudInsert>& inserts) {
+    if (minimum < 0) return;
+    const auto* models = hud.engine.get<engine::ModelCtrlManager>();
+    if (!models || !models->has_item_label()) return;
+
+    // Match the owner of the actual pickup prompt, including when several
+    // drops overlap. Online the picture already excludes other players' lines.
+    std::array<std::u16string, 4> labels;
+    bool any = false;
+    for (const auto& ram : models->rams()) {
+        if (ram->item_label < 0 || ram->item_label >= int(labels.size()) || !ram->generated ||
+            (ram->item_table != 3 && ram->item_table != 4)) continue;
+        auto& label = labels[std::size_t(ram->item_label)];
+        label = drop_mod_label(ram->item_device, minimum);
+        any |= !label.empty();
+    }
+    if (!any) return;
+
+    value_line::names(hud, [&](const auto& name, const auto& font, const auto& line) {
+        if (line.layer != "ITNAMEFONT" || line.name.size() != 6 || !line.name.starts_with("font0")) return;
+        const auto slot = std::size_t(line.name.back() - '0');
+        if (slot >= labels.size() || labels[slot].empty() || name.geometry->positions.empty()) return;
+        const auto& label = labels[slot];
+        if (missing_glyph(font, label)) return;
+        // Measure the translated name where it stands. Keep the name's
+        // original size and colour, including the blink of its quality tier.
+        const auto& glyphs = counts_[slot].get(font, label);
+        const float h = font.line_height > 0 ? font.line_height : 0.28f;
+        const float x = value_line::ink_width(*name.geometry) + 0.17f * h;
+        const auto tint = minimum > 0 ? engine::Vec4f{1, 0.83f, 0.28f, 1} : engine::Vec4f{0.78f, 0.95f, 1, 1};
+        auto out = panel_text(name, glyphs, font, x, 0.05f * h, 0.9f, tint, 0x4D4F4400ULL + slot);
+        inserts.push_back({name.node, std::move(out)});
+    });
+}
+
 void ItemValuesHud::collect(const HudContext& hud, std::vector<HudInsert>& inserts) {
     const auto* windows = hud.engine.get<engine::SubWindowManager>();
     const auto device = windows ? windows->described_device(hud.engine, hud.engine.view_slot()) : std::nullopt;

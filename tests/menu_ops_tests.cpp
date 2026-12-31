@@ -157,6 +157,16 @@ void ops_match_direct_assignment() {
     same("label scale", [](ops::Target t) { ops::set_label_scale(t, 150); }, [](Settings& s) { s.label_scale = 150; });
     same("label numbers", [](ops::Target t) { ops::set_label_numbers(t, true); }, [](Settings& s) { s.label_numbers = true; });
     same("enemy health", [](ops::Target t) { ops::set_enemy_health(t, false); }, [](Settings& s) { s.enemy_health = false; });
+    same("drop slots", [](ops::Target t) { ops::set_drop_mod_slots(t, 3); }, [](Settings& s) { s.drop_mod_slots = 3; });
+    check(Settings::parse(dw4::IniFile::parse("[hud]\n")).drop_mod_slots == 0, "existing profiles show every slot count");
+    for (int minimum = -1; minimum <= 5; ++minimum) {
+        Settings chosen;
+        chosen.drop_mod_slots = minimum;
+        check(Settings::parse(dw4::IniFile::parse(stored(chosen))).drop_mod_slots == minimum, "the drop display survives a restart");
+    }
+    check(Settings::parse(dw4::IniFile::parse("[hud]\ndrop_mod_slots=-10\n")).drop_mod_slots == -1 &&
+              Settings::parse(dw4::IniFile::parse("[hud]\ndrop_mod_slots=10\n")).drop_mod_slots == 5,
+          "out of range display settings stay within the menu");
     same("next level", [](ops::Target t) { ops::set_next_level(t, NextLevelMode::everywhere); }, [](Settings& s) { s.next_level = "everywhere"; });
     same("weapon preview", [](ops::Target t) { ops::set_weapon_preview(t, WeaponLook::held); }, [](Settings& s) { s.weapon_preview = "held"; });
     same("achievements", [](ops::Target t) { ops::set_achievements(t, false); }, [](Settings& s) { s.achievements = false; });
@@ -282,12 +292,17 @@ void own_label_setting() {
 }
 
 void tables() {
+    check(std::size(menu::kDropModNames) == 7 && std::string(menu::kDropModNames[1]) == "All" &&
+              std::string(menu::kDropModNames[4]) == "3+", "both HUD menus share the minimum count choices");
     for (bool online : {false, true}) {
-        int rows = 0;
+        int rows = 0, drops = 0;
         for (const auto& page : dw4::engine::game_options::pages(online))
-            for (const auto& row : page.rows)
+            for (const auto& row : page.rows) {
                 if (row.key == dw4::engine::game_options::Key::enemy_health && std::string_view(page.title) == "Players") ++rows;
+                if (row.key == dw4::engine::game_options::Key::drop_mod_slots && std::string_view(page.title) == "Screen") ++drops;
+            }
         check(rows == 1, "Enemy HP is available once on the Players page online and offline");
+        check(drops == 1, "the drop display is a local Screen option online and offline");
     }
     check(std::string(menu::kPresetNames[2]) == "Custom" && std::string(menu::kLoadingNames[1]) == "Fast", "preset and loading labels");
     check(std::size(menu::kMsaaValues) == std::size(menu::kMsaaNames), "MSAA values and names");

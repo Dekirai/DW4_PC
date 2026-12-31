@@ -70,7 +70,7 @@ target_sources(dw4_engine PRIVATE src/engine/level_sync.cpp src/engine/online_le
 target_sources(dw4_engine PRIVATE src/i18n/pal_import.cpp)
 # The comfort update (0.3.2): the lobby fast travel with its window, and what
 # an item asks of a player (read only, for the picture).
-target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/timed_run.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
+target_sources(dw4_engine PRIVATE src/engine/lobby_travel.cpp src/engine/timed_run.cpp src/engine/ride_skip.cpp src/engine/subwnd_travel.cpp src/engine/subwnd_travel_players.cpp
   src/engine/equipment_needs.cpp
   src/engine/text_fixes.cpp)
 # The play rules (0.4.0, Cheats::play_rules): the new fights, the game's
@@ -1018,12 +1018,12 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
-    foreach(mode ultimate timed_run weekly_seed battle_variant)
+    foreach(mode ultimate timed_run weekly_seed battle_variant ride_skip)
       add_executable(dw4_${mode}_tests tests/${mode}_tests.cpp)
       target_link_libraries(dw4_${mode}_tests PRIVATE dw4_engine)
       add_test(NAME ${mode} COMMAND dw4_${mode}_tests "${DW4_TEST_DATA}")
     endforeach()
-    set_tests_properties(weekly_seed PROPERTIES SKIP_RETURN_CODE 77)
+    set_tests_properties(weekly_seed ride_skip PROPERTIES SKIP_RETURN_CODE 77)
     # The lobby fast travel (0.3.2): its numbers; with DW4_TEST_DATA every
     # place in every story state, the arrivals, the button and the window by
     # pad, save states and couch co-op (one test per section: "places" and

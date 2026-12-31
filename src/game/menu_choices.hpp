@@ -45,6 +45,9 @@ inline constexpr const char* kNextLevelLocked = "The game font lacks a letter of
 inline constexpr const char* kWeaponPreview = "Weapon preview";
 inline constexpr const char* kWeaponLookNames[] = {"Off", "Weapon", "In hand"};
 inline constexpr const char* kWeaponPreviewNote = "Shows the selected weapon in 3D in shops and in the inventory.";
+inline constexpr const char* kDropModSlots = "Mod slots on drops";
+inline constexpr const char* kDropModNames[] = {"Off", "All", "1+", "2+", "3+", "4+", "5"};
+inline constexpr const char* kDropModNote = "Show the slot count next to each drop. Choose a minimum to highlight matching counts in gold. You can still pick up every item.";
 // ---- The online chat's [chat] rows (F1 > Online > Chat; chat_ui.hpp BoxMode order: on, whispers, off)
 // ("auto": the Thor's default; with the lower screen's Chat tab the box shows new lines briefly.)
 inline constexpr const char* kChatBoxNames[] = {"On", "Auto (brief with the Chat tab)", "Whispers and party only", "Off"};

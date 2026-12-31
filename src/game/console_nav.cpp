@@ -166,7 +166,7 @@ static const char* former_root_row(const std::string& root, const std::string& r
         (row == "display.next_level" || row == "display.weapon_preview" || row == "display.charge_bar" ||
          row == "display.weapon_window" || row == "display.stat_icons" || row == "display.item_needs" ||
          row == "display.item_values" || row == "display.status_time" || row == "display.status_time_others" ||
-         row == "display.technique_values" || row == "display.results"))
+         row == "display.technique_values" || row == "display.results" || row == "display.drop_mod_slots"))
         return "hud";
     return nullptr;
 }

@@ -401,6 +401,12 @@ settings.ini):
 - *Sell price* shows the selected item's value in Bits in the Device Folder
   and bank description when there is space. Names keep the full width of the
   list. Shops keep their own prices (`[hud] item_values`, on by default).
+- *Mod slots* under **Options > Screen** adds a count such as **(2)** beside
+  the name of an identified weapon or board on the ground. *All* shows every
+  count, including zero. Choose *3+* to see only counts of three or more in
+  gold. You can still see and pick up every item. Choose *Off* to hide all
+  counts. The same setting is called *Mod slots on drops* in the HUD settings
+  (`[hud] drop_mod_slots`, -1 for Off, 0 for All, 1 through 5 for a minimum).
 - *Results after a boss*: the panel with everybody's numbers after a dungeon
   ([Results after a boss](#results-after-a-boss); `[hud] results`, on by
   default).
@@ -808,6 +814,27 @@ to wrap to the first row. The same applies when scrolling up.
   Turning this on leaves a question already on screen for you to answer.
   *Digivolution film* controls the scene after changing form at the Digi-Lab.
   Online you can skip it only when you are alone in the lobby.
+
+### Skipping the boat and train
+
+Each shortcut unlocks separately for the story you are playing. Earn it on
+Normal and use it on any difficulty, including Ultimate.
+
+- **NumeNume River** — Reach Doom Dome by boat on Normal with all ten
+  Digi-Elves rescued. On a repeat trip, skipping rescues all ten for the
+  current difficulty and takes you to Doom Dome.
+- **Train** — Ride all the way to the Power Plant on Normal. Skipping later
+  trips takes you to the plant entrance. You still need to do the work inside.
+
+Once you have control, hold **D-pad Down** (default keyboard **Down Arrow**)
+for one second. Release early to cancel. You can also keep playing the ride
+as usual. In co-op the host's story decides which shortcuts are available
+and everyone on the ride must hold Down together. Timed runs disable shortcuts.
+
+Older saves did not record arrivals. The game recognizes the river from
+all ten Normal rescues plus the first boss clear on Normal, and the train
+from the completed Power Plant switches on Normal. If the evidence is
+missing, finish that ride once more on Normal to unlock it.
 
 ## Camera
 
@@ -2612,6 +2639,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
+- **Unreleased** builds with boat and train shortcuts use online protocol 67.
+  Everyone in the group needs the same build.
 - Release 0.7.0 uses client version 0.60.0 and online protocol 66.
   If you see "Update required", update the game before connecting again.
   The Android version
@@ -2745,6 +2774,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
+- **Unreleased** builds with boat and train shortcuts use LAN version 57.
 - Release 0.7.0 uses LAN version 56.
   If the host still has 0.5.1, your game says "The host's game is older than
   yours: the host needs an update to play together (LAN version 56, the

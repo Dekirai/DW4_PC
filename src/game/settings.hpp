@@ -264,6 +264,7 @@ struct Settings {
     int label_scale = 100;
     bool label_numbers = false;
     bool enemy_health = true; // enemy HP bars and values, independent of player name tags
+    int drop_mod_slots = 0; // -1 off, 0 all, 1..5 highlight drops with at least this many Mod slots
     // The HUD's Next LV line (hud_next_level.hpp, next_level_mode.hpp): off,
     // online (only while the engine's online rules are on) or everywhere.
     std::string next_level = "online";

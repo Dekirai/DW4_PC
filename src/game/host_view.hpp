@@ -305,6 +305,7 @@ struct HostView {
     WeaponWindowHud weapon_window;
     ItemNeedsHud item_needs;
     ItemValuesHud item_values;     // Sale price in the item's description
+    DropModsHud drop_mods;         // Mod slots beside the pickup label
     StatusTimeHud status_time;     // the seconds at the icons of buffs and status effects
     TechniqueHud technique_values; // the Techniques page's values
     HudResults results; // the panel after a boss or a dungeon

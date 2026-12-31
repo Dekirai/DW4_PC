@@ -18,6 +18,7 @@ enum class Key {
     map_enemies, map_bosses, map_npcs, map_saves, map_items, map_boxes, map_objects, map_exits, map_spawners,
     volume, music_volume, effects_volume, movie_volume,
     enemy_health, // append to preserve existing option tokens
+    drop_mod_slots,
     count
 };
 
@@ -60,6 +61,7 @@ inline constexpr Row kScreen[] = {
     {Key::status_time, "Effect time", "Show seconds left on effects."},
     {Key::status_time_others, "Party time", "Show effect timers for others too."},
     {Key::results, "Boss results", "Show your results after a boss."},
+    {Key::drop_mod_slots, "Mod slots", "Show Mod slots on drops from this count."},
 };
 inline constexpr Row kPlayers[] = {
     {Key::label_mode, "Name tags", "Choose whose names to show."},

@@ -1228,6 +1228,7 @@ struct LoggedStep {
     bool legacy_controls{};
     bool travel{}; // the lobby fast travel could open in it (travel_host.hpp)
     bool repairs = true; // false: a game up to 0.56.0 made it (Engine::repairs)
+    bool ride_shortcuts = true;
 };
 
 struct SaveState {
@@ -1275,7 +1276,7 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
             a.io(pad.buttons);
         }
         std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0) |
-                             (step.repairs ? kStepRepairs : 0);
+                             (step.repairs ? kStepRepairs : 0) | (step.ride_shortcuts ? dw4::game::kStepRideShortcuts : 0);
         a.io(flags);
     }
     std::uint64_t fingerprint = state.fingerprint;
@@ -1329,6 +1330,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
             step.legacy_controls = version == 1 || (flags & 2) != 0;
             step.travel = version >= kStateFileTravel && (flags & kStepTravel) != 0;
             step.repairs = (flags & kStepRepairs) != 0;
+            step.ride_shortcuts = (flags & dw4::game::kStepRideShortcuts) != 0;
         }
         a.io(state.fingerprint);
         std::int32_t frame = 0;
@@ -3520,7 +3522,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::size_t index = 0;
             for (const auto& step : state.inputs) {
                 update_run(index++);
-                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs);
+                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs, step.ride_shortcuts);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     sound->render(scratch.data(), std::size_t(step_samples(engine.frame()))); // music position

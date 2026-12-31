@@ -4722,6 +4722,8 @@ id	english_hash	translation	flags
 	3522fc97dbdb02cb	Spieler außerhalb des Bildes anzeigen.
 	60c41252bf518a9d	Gegner-HP
 	8c159a9528f6cdb9	HP-Balken und Werte der Gegner zeigen.
+	3039799655f871b9	Modplätze
+	265f27458e8fc172	Modplätze bei Funden ab dieser Zahl zeigen.
 	4bad6cff07d21781	Minikarte
 	e09e0b9f7ff37071	Globale Karte
 	9516d5e6663048d6	Aus zeigt die Karte im Dungeon.
@@ -4858,3 +4860,7 @@ id	english_hash	translation	flags
 	c716cbacdc666c6a	X-Daten: #  +#
 	ae5e563b41489eb3	Bit-Limit erreicht.{BR}Nur # Bits passen noch.
 	71e12e4e716d9c2f	Rückkaufliste voll.{BR}Etwas zurückkaufen oder gehen.
+	0e1becf9f0424ac1	Boot überspringen und alle Digi-Elfen retten
+	0761404aec152a4d	Zugfahrt zum Kraftwerk überspringen
+	f32f0bc490c13883	Zum Überspringen Steuerkreuz unten halten
+	de3c1a394e79010b	Alle müssen Steuerkreuz unten halten

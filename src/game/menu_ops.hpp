@@ -69,6 +69,7 @@ void set_own_label(Target t, bool on); // [hud] own_label
 void set_label_scale(Target t, int percent);
 void set_label_numbers(Target t, bool on);
 void set_enemy_health(Target t, bool on);
+void set_drop_mod_slots(Target t, int minimum);
 void set_next_level(Target t, NextLevelMode mode); // [hud] next_level
 void set_weapon_preview(Target t, WeaponLook look); // [hud] weapon_preview
 void set_map_option(Target t, bool MapOptions::*field, bool on);

@@ -297,6 +297,7 @@ void options_pages() {
     moved("general", "system", "general.language");
     moved("general", "system", "general.pause_unfocused");
     moved("display", "hud", "display.next_level");
+    moved("display", "hud", "display.drop_mod_slots");
     moved("display", "hud", "display.results");
     check(nav.request_focus("general", "general.open_travel", true) && nav.path() == "general", "travel remains at the root");
     check(nav.request_focus("display", "display.screen2_mode", true) && nav.path() == "display", "lower screen remains at the root");

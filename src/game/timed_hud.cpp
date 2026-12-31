@@ -28,6 +28,46 @@ TimedBest personal_times(const t::State& r, const AchievementProfile& profile) {
         out.bosses[i] = profile.stat(out.key + "." + std::to_string(i + 1));
     return out;
 }
+
+// A short hint on entering the ride. Bring it back when a rider votes.
+// The engine owns both eligibility and the hold, even during rollback.
+void ride_hint(const engine::Engine& game) {
+    const auto vote = game.ride_vote();
+    if (!vote.riders || (!vote.holding && game.frame() > game.load_end_frame() + 1200)) return;
+    const auto screen = ImGui::GetIO().DisplaySize;
+    const float s = std::min(screen.x / 900.0f, screen.y / 620.0f);
+    if (s <= 0.0f) return;
+    const auto tr = [&](const char* key) {
+        std::string text(key);
+        if (const auto* catalog = game.display_text())
+            if (const auto result = catalog->resolve(std::u16string(text.begin(), text.end())))
+                return i18n::utf16_to_utf8(result->text);
+        return text;
+    };
+    const bool river = game.stage_name() == "stag0103";
+    const auto title = tr(river ? "Skip boat and rescue all Digi-Elves" : "Skip train to Power Plant");
+    auto action = tr(vote.riders == 1 ? "Hold D-pad Down to skip" : "Everyone hold D-pad Down");
+    if (vote.riders > 1) action += "  " + std::to_string(vote.holding) + "/" + std::to_string(vote.riders);
+    const float size = 16.0f * s;
+    auto* font = ImGui::GetFont();
+    const auto width = [&](const std::string& line) { return font->CalcTextSizeA(size, screen.x, 0, line.c_str()).x; };
+    const float first = width(title), second = width(action);
+    const float half = std::max(first, second) * 0.5f + 15 * s;
+    const float x = screen.x * 0.5f;
+    auto* list = ImGui::GetBackgroundDrawList();
+    // The full-width boat meter occupies the first row of the game HUD.
+    const float y = (river ? 79.0f : 12.0f) * s;
+    const ImVec2 a{x - half, y}, b{x + half, y + 64 * s};
+    list->AddRectFilled(a, b, IM_COL32(10, 14, 43, 220), 7 * s);
+    list->AddRect(a, b, IM_COL32(114, 152, 248, 225), 7 * s);
+    list->AddText(font, size, {x - first / 2, y + 9 * s}, IM_COL32(139, 229, 255, 255), title.c_str());
+    list->AddText(font, size, {x - second / 2, y + 32 * s}, IM_COL32(248, 249, 255, 255), action.c_str());
+    list->AddRectFilled({a.x + 12 * s, b.y - 10 * s}, {b.x - 12 * s, b.y - 7 * s}, IM_COL32(63, 81, 132, 255));
+    if (vote.progress) {
+        const float bar = (2 * half - 24 * s) * vote.progress / engine::Engine::kRideHold;
+        list->AddRectFilled({a.x + 12 * s, b.y - 10 * s}, {a.x + 12 * s + bar, b.y - 7 * s}, IM_COL32(255, 222, 125, 255));
+    }
+}
 } // namespace
 
 bool record_timed_result(const engine::Engine& game, AchievementProfile& profile, bool assisted, TimedBest& previous) {
@@ -43,6 +83,7 @@ bool record_timed_result(const engine::Engine& game, AchievementProfile& profile
 }
 
 TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const AchievementProfile& profile, const TimedBest& previous, bool travel_enabled) {
+    if (game.stage_name() == "stag0103" || game.stage_name() == "stag0203") ride_hint(game);
     const auto& r = game.timed_run();
     if ((!r.active() && !r.summary()) || !game.presenting() || (r.summary() && r.wait >= 600)) return {};
     auto times = timed_display(r, r.summary() && previous.key == prefix(r) ? previous : personal_times(r, profile));

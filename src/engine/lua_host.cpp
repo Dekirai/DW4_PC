@@ -538,6 +538,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         value = to_int(arg(1)) ? 1 : 0;
         online_personal_flag_set(flag, value);
         port_flag_changed(*this, flag, before, value); // observe-only (port_events.hpp)
+        if (!before && value && flag >= 89 && flag <= 98) ride_rescue();
         return {};
     }
     if (method == "FLGflip") { auto& f = flags()[script_flag()]; f = f ? 0 : 1; return {}; }

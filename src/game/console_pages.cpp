@@ -663,6 +663,9 @@ void display_hud(Builder& b) {
     b.choice("display.weapon_preview", menu::kWeaponPreview, {menu::kWeaponLookNames[0], menu::kWeaponLookNames[1], menu::kWeaponLookNames[2]},
              int(parse_weapon_look(settings.weapon_preview)), [&view](int i) { ops::set_weapon_preview(host_ops(view), WeaponLook(i)); })
         .desc = menu::kWeaponPreviewNote;
+    b.choice("display.drop_mod_slots", menu::kDropModSlots, {std::begin(menu::kDropModNames), std::end(menu::kDropModNames)},
+             settings.drop_mod_slots + 1, [&view](int i) { ops::set_drop_mod_slots(host_ops(view), i - 1); })
+        .desc = menu::kDropModNote;
     comfort_rows(b, ComfortPage::screen);
 }
 

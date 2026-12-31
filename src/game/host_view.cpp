@@ -789,6 +789,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
         view.charge_bar.reset();
         view.weapon_window.reset();
         view.item_needs.reset();
+        view.drop_mods.reset();
         view.results.new_stage();
         view.stat_icons.reset();
         view.arrows.reset();
@@ -985,6 +986,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     if (view.comfort(&ComfortOptions::item_needs)) view.item_needs.collect(hud, inserts);
     if (view.comfort(&ComfortOptions::item_values)) view.item_values.collect(hud, inserts);
     else view.item_values.reset();
+    view.drop_mods.collect(hud, view.settings.drop_mod_slots, inserts);
     if (view.comfort(&ComfortOptions::status_time)) view.status_time.collect(hud, view.comfort(&ComfortOptions::status_time_others), inserts);
     else view.status_time.reset();
     const engine::Node* technique_folder = nullptr;
@@ -1980,6 +1982,10 @@ void settings_hud_section(HostView& view) {
     if (int look = int(parse_weapon_look(settings.weapon_preview)); settings_choice(menu::kWeaponPreview, look, menu::kWeaponLookNames, 3))
         ops::set_weapon_preview(host_ops(view), WeaponLook(look));
     settings_help(menu::kWeaponPreviewNote);
+    int drops = settings.drop_mod_slots + 1;
+    if (settings_choice(menu::kDropModSlots, drops, menu::kDropModNames, int(std::size(menu::kDropModNames))))
+        ops::set_drop_mod_slots(host_ops(view), drops - 1);
+    settings_help(menu::kDropModNote);
     comfort_checkboxes(view, ComfortPage::screen);
 }
 

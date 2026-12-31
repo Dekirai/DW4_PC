@@ -798,6 +798,7 @@ void Engine::reset_modules() {
 
 void Engine::begin_stage_load(const StageSnapshot* restoring) {
     load_end_frame_ = 0; // (round J: the new visit's load end comes at its end)
+    ride_hold_ = 0;
     journal_.clear();    // (round J: a new visit's topology journal)
     // (The step the union pass last ran at belongs to the stage that ends. A
     // member whose engine started from this visit's load snapshot has none,
@@ -1049,6 +1050,7 @@ std::uint64_t Engine::fingerprint() {
     mix_value(loader_skip_);
     mix_value(loader_file_.booked);
     mix_value(stage_active_);
+    if (ride_hold_) mix_value(ride_hold_);
     // LAN and online peers must agree on the new rules before a wave or
     // item exposes a difference. Old replays keep their old fingerprint.
     if (const auto& run = cheats_.randomizer; run.rules == randomizer::kRulesPlaces) {
@@ -2128,12 +2130,13 @@ bool Engine::skip_film() const {
     return (play_rules_ & play_rule::kSkipFilm) != 0;
 }
 
-void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs) {
+void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs, bool ride_shortcuts) {
     DW4_ENGINE_ENTRY(step);
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
     travel_allowed_ = travel;
     repairs_ = repairs;
+    ride_shortcuts_ = ride_shortcuts;
     // The aim help's bit is no button: it goes into the step's flags and out of
     // the samples before anything reads them (a chord check, the console reset,
     // the pads a barrier keeps).
@@ -2293,6 +2296,7 @@ void Engine::step_impl(const std::array<PadSample, 4>& samples) {
     apply_leash_rule();
     update_managers();
     timed_step(samples);
+    if (stage_name_ == "stag0103" || stage_name_ == "stag0203") ride_step();
     // Round J: the visit's load end (the tick state's K; read by nothing in
     // the simulation).
     if (!load_end_frame_ && stage_active_ && loader_state_ == -1 && pending_stage_.empty()) load_end_frame_ = frame_;

@@ -31,6 +31,22 @@ void columns() {
     check(!column.get(font, u"?"), "unknown signs still suppress the column");
 }
 
+void drop_labels() {
+    for (const int type : {0, 1}) {
+        for (int rank = 0; rank <= 5; ++rank) {
+            const eng::ItemDevice gear{type, 1, false, rank, 0};
+            const std::u16string count{u'(', char16_t(u'0' + rank), u')'};
+            for (int minimum = -1; minimum <= 5; ++minimum)
+                check(drop_mod_label(gear, minimum) == (minimum >= 0 && rank >= minimum ? count : u""),
+                      "the count includes the threshold itself, independent of colour");
+        }
+    }
+    check(drop_mod_label({0, 276, false, 5}, 0).empty() && drop_mod_label({1, 31, false, 5}, 0).empty(),
+          "unknown weapons and armour reveal no count");
+    check(drop_mod_label({2, 1}, 0).empty() && drop_mod_label({3, 1}, 0).empty() && drop_mod_label({0, 1, false, 6}, 0).empty(),
+          "no label for equipment without sockets or an invalid rank");
+}
+
 void times() {
     constexpr std::int64_t second = 1'000'000'000;
     eng::NodeTimer timer;
@@ -109,6 +125,61 @@ void exits() {
           "Ask cancels any remaining A presses, also after Go is re-enabled");
 }
 
+void ground(const std::filesystem::path& data) {
+    Rig rig(data, "drop_slots");
+    rig.engine->flags()[4] = 1;
+    if (!check(rig.enter("dng101b1"), "drop: enter the cave")) return;
+    auto& engine = *rig.engine;
+    auto* models = engine.get<eng::ModelCtrlManager>();
+    auto at = rig.position();
+    at.x += 0.5f;
+    eng::Packet find;
+    {
+        const eng::Messenger::PortOnly scope(engine.messenger());
+        engine.messenger().send(engine, "MODELCTRL", std::string_view("g_000item"), -1, "FIND_SPACE", find);
+        if (!check(!find.ints.empty(), "drop: a free item model")) return;
+        eng::Packet generate;
+        generate.vectors.push_back(at);
+        generate.ints = {25, 3};
+        engine.messenger().send(engine, "MODELCTRL", std::string_view("g_000item"), find.ints[0], "GENERATE", generate);
+    }
+    auto* drop = models->find("g_000item", find.ints[0]);
+    if (!check(drop && drop->generated && drop->item_table == 3, "drop: a generated weapon")) return;
+    drop->item_device.rank = 2;
+    for (int i = 0; i < 60 && drop->item_label != 0; ++i) rig.step();
+    if (!check(drop->item_label == 0, "drop: player 1 can pick up the weapon")) return;
+    eng::FrameCamera camera;
+    eng::Vec4f clear;
+    eng::ShadowFrame shadow;
+    std::vector<eng::DrawItem> items, shown;
+    engine.render(items, camera, clear, &shadow);
+    const auto fingerprint = engine.net_fingerprint();
+    const LocalSlots slots;
+    DropModsHud hud;
+    std::vector<HudInsert> inserts;
+    hud.collect({engine, items, slots}, 0, inserts);
+    if (!check(insert_after_anchors(items, inserts, shown) == 1, "drop: a single count by the visible label")) return;
+    const auto& count = inserts.front();
+    const auto* original = drawn_item(items, count.anchor);
+    if (!check(original && count.item.geometry, "drop: the original name and added count have a visible anchor")) return;
+    const auto line = engine.get<eng::TextCtlManager>()->line_of(original->geometry);
+    check(line && line->layer == "ITNAMEFONT" && line->name == "font00" && count.item.geometry->positions.size() == 12,
+          "drop: three glyphs beside the owner's original name");
+    const auto first_colour = count.item.state.color;
+    inserts.clear();
+    hud.collect({engine, items, slots}, 2, inserts);
+    check(inserts.size() == 1 && inserts.front().item.state.color.z < first_colour.z, "drop: minimum highlights a match in gold");
+    inserts.clear();
+    hud.collect({engine, items, slots}, -1, inserts);
+    hud.collect({engine, items, slots}, 3, inserts);
+    check(inserts.empty() && engine.net_fingerprint() == fingerprint, "drop: hidden counts leave the simulation untouched");
+    const auto held = rig.player().devices.size();
+    rig.press(b::a, 30);
+    check(rig.player().devices.size() == held + 1 && rig.player().devices.back().rank == 2, "drop: a filtered weapon is still collectible");
+    hud.collect({engine, items, slots}, 0, inserts);
+    check(inserts.empty(), "drop: no stale count after pickup");
+}
+
 // Read the real list and the real font in the same picture. No window,
 // controller, save or server is involved.
 void bank(const std::filesystem::path& data) {
@@ -138,6 +209,9 @@ void bank(const std::filesystem::path& data) {
     const LocalSlots slots;
     ItemValuesHud hud;
     std::vector<HudInsert> inserts;
+    DropModsHud drops;
+    drops.collect({engine, items, slots}, 0, inserts);
+    check(inserts.empty(), "the bank list gets no additional drop counts");
     ItemNeedsHud needs;
     needs.collect({engine, items, slots}, inserts);
     const auto before = inserts.size();
@@ -255,10 +329,12 @@ void status_and_techniques(const std::filesystem::path& data) {
 int main(int argc, char** argv) {
     try {
         columns();
+        drop_labels();
         times();
         buttons();
         exits();
         if (const auto data = test_data(argc, argv); !data.empty()) {
+            ground(data);
             bank(data);
             status_and_techniques(data);
         }

@@ -124,6 +124,11 @@ void set_enemy_health(Target t, bool on) {
     t.changed = true;
 }
 
+void set_drop_mod_slots(Target t, int minimum) {
+    t.settings.drop_mod_slots = std::clamp(minimum, -1, 5);
+    t.changed = true;
+}
+
 void set_next_level(Target t, NextLevelMode mode) {
     t.settings.next_level = next_level_mode_name(mode);
     t.changed = true;
