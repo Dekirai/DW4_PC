@@ -35,6 +35,7 @@
 #include "pal_import_job.hpp"
 #include "achievement_view.hpp"
 #include "achievements.hpp"
+#include "digifarm.hpp"
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
@@ -4050,6 +4051,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (auto* sys = engine.get<dw4::engine::GameSystem>()) sys->cheat_bits(slot, bits);
         };
         f1.achievements = &achievements;
+        f1.save_farm = save_profile;
         f1.achievement_notes = [&] {
             std::vector<dw4::game::InfoLine> lines;
             if (!achievements_on()) lines.push_back({dw4::game::InfoTone::warn, "Achievements are switched off (Settings)."});
@@ -6610,7 +6612,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     view.zones.report(zone, {at.x, at.y, at.x + size.x, at.y + size.y});
                 };
                 if (title_driver.covering()) view.minimap.hide();
-                else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height, dw4::game::results_part(view.results));
+                else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height, dw4::game::results_part(view.results),
+                                       settings.hud_layout(dw4::game::dual_hud(settings)).map);
                 view.zones.report(dw4::game::HudZone::minimap, view.minimap.box());
                 // The way into the lobby fast travel, once after the update.
                 if (!settings.travel_hint_shown && !view.test_run && dw4::engine::travel::offered() && !net.active() &&
@@ -6756,6 +6759,24 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         facts.filter.global != filter.global || facts.filter.system_lines != filter.system_lines ||
                         facts.filter.other_looks != filter.other_looks || facts.filter.name_colours != filter.name_colours) {
                         facts.lines = chat::page_lines(log, filter);
+                        facts.finder.clear();
+                        // Only the relay's system replies can supply a board action. Always recheck
+                        // the listing and the quest on a fresh request, including after a reconnect.
+                        for (const auto& line : log.lines()) {
+                            constexpr std::string_view prefix = "Quest board | ";
+                            if (line.local || line.channel != dw4::game::online::wire::ChatChannel::system ||
+                                !line.text.starts_with(prefix)) continue;
+                            auto label = line.text.substr(prefix.size());
+                            if (label.starts_with("Listings ") || label.starts_with("Each player")) facts.finder.clear();
+                            std::string command;
+                            if (label.starts_with("Host ") || label.starts_with("Request ")) {
+                                const auto start = label.find(' ') + 1;
+                                const auto name = label.substr(start, label.find(' ', start) - start);
+                                if (chat::user_name(name)) command = (start == 5 ? "/lfg join " : "/invite ") + name;
+                            } else if (label.starts_with("More | /lfg list ")) command = label.substr(7);
+                            if (facts.finder.size() == 9) facts.finder.erase(facts.finder.begin());
+                            facts.finder.push_back({std::move(label), std::move(command)});
+                        }
                         facts.source = &log;
                         facts.filter = filter;
                         facts.last_seq = last;
@@ -6971,7 +6992,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Reopen on pending invitations and decisions even if a
                     // secondary online page was last visible.
                     if (lobby && (lobby->screen() == dw4::game::online::Screen::friends ||
-                                  lobby->screen() == dw4::game::online::Screen::quests) &&
+                                  lobby->screen() == dw4::game::online::Screen::quests ||
+                                  lobby->screen() == dw4::game::online::Screen::farm) &&
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
                 }
@@ -7013,7 +7035,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 dw4::game::draw_tags(view, scene);
                 const auto timed_view = dw4::game::draw_timed_hud(engine, own_slot(), achievements.profile(), timed_previous,
                     view.comfort(&dw4::game::ComfortOptions::lobby_travel));
-                dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open());
+                dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open(), scene.status_layout);
+                if (!title_driver.covering()) dw4::game::draw_attack_warnings(view, scene, engine);
                 view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
                 // (Not beside an online question in the middle of the screen.)
                 if (online && (online->session().prompt() || online->session().follow_prompt())) view.arrows.reset();
@@ -7633,6 +7656,18 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     if (ImGui::BeginTabItem("Achievements", nullptr, tab_flags("Achievements"))) {
                         const auto& profile = achievements.profile();
+                        if (ImGui::CollapsingHeader("Offline DigiFarm")) {
+                            ImGui::TextWrapped("Eggs come from tracked defeats. Bring food from the grove and crystals from the mine.");
+                            for (const auto& row : dw4::game::farm::rows(dw4::game::farm::offline(profile))) {
+                                ImGui::PushID(row.pen);
+                                if (row.action.empty()) ImGui::TextUnformatted(row.label.c_str());
+                                else if (ImGui::Button(row.label.c_str())) {
+                                    dw4::game::farm::act(achievements, row);
+                                    save_profile();
+                                }
+                                ImGui::PopID();
+                            }
+                        }
                         const auto all = dw4::game::achievement_count(profile);
                         ImGui::Text("%zu of %zu unlocked", all.done, all.total);
                         if (const auto random = dw4::game::achievement_randomizer_count(profile)) {
@@ -8120,7 +8155,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const bool scene = dw4::game::OverheadLabels::hidden(engine, false) || title_driver.covering();
                     chat_overlay.set_lower_chat(dw4::game::screen2_chat_shown());
                     chat_overlay.set_dimmed(gesture_wheel.open());
-                    chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), body_font, settings, scene, steady_seconds());
+                    chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), body_font, settings, scene, steady_seconds(),
+                                      dw4::game::dual_hud(settings));
                     view.zones.report(dw4::game::HudZone::chat, chat_overlay.box());
                     chat_overlay.draw_notice(session.chat_log(), body_font, steady_seconds());
                     view.zones.report(dw4::game::HudZone::notice, chat_overlay.notice_box());

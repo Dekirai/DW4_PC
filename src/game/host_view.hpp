@@ -404,12 +404,14 @@ const char* gesture_button_clash(const HostView& view);
 struct PresentedScene {
     int width = 0, height = 0;
     Viewport screen, wide;
+    std::optional<StatusLayout> status_layout;
     float present_alpha = 0;
     BlendReport blend_report;
     LabelRule tag_rule{LabelMode::off};
     bool tags_shown = false;   // the name tags
     bool arrows_shown = false; // the arrows to team mates; both read `tags` and `tag_view`
     std::vector<OverheadLabel> tags, enemies;
+    std::vector<BattleMark> battle_marks;
     LabelView tag_view;
 };
 // The picture into the window: smooth motion's blend, the 4:3 screen and the
@@ -457,6 +459,7 @@ bool menu_pad_held(HostView& view);
 HostPadInput pad_input(const HostView& view, SDL_Gamepad* pad);
 // Overhead name tags over the picture, under the menus.
 void draw_tags(HostView& view, const PresentedScene& scene);
+void draw_attack_warnings(HostView& view, const PresentedScene& scene, engine::Engine& engine);
 // The picture's place on the window in ImGui units.
 HudFrame hud_frame(const PresentedScene& scene);
 // The arrows to team mates (team_arrows.hpp), after the tags: they keep

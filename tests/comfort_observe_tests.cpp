@@ -12,6 +12,7 @@
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/text_fixes.hpp"
 #include "hud_charge_bar.hpp"
+#include "hud_display.hpp"
 #include "hud_insert.hpp"
 #include "hud_weapon_window.hpp"
 #include "hud_zones.hpp"
@@ -134,12 +135,71 @@ std::vector<PortEvent> switches(const Rig& rig) {
     return out;
 }
 
+void display_controls(const std::filesystem::path& data) {
+    Rig rig(data, "observe_layout", 2);
+    rig.engine->flags()[4] = 1;
+    if (!check(rig.enter("dng101b1"), "layout: enter with two players")) return;
+    auto* models = rig.engine->get<ModelCtrlManager>();
+    auto& rams = models->rams();
+    const auto effect = std::find_if(rams.begin(), rams.end(), [](const auto& ram) { return ram->category == "EFFECT" && ram->node; });
+    if (!check(effect != rams.end(), "layout: the field has effect models")) return;
+    auto& ram = **effect;
+    ram.generated = true;
+    ram.owner_index = 1;
+    ram.owner_name = rig.model(1)->info_name;
+    // A real owner in the model pool and synthetic draw items. Only the
+    // player's effect fades, the player remains fully visible.
+    auto picture = [&](LocalSlots slots) {
+        std::vector<DrawItem> draws(3);
+        draws[0].owner = ram.node;
+        draws[1].owner = rig.model(1)->node;
+        draws[2].state.lighting = false;
+        draws[2].state.texture_forced = draws[2].state.lighting_forced = true;
+        adjust_picture(*rig.engine, slots, {}, {25, 50, true, true}, draws);
+        check(!draws[1].state.modulate, "layout: player model unaffected by effect strength");
+        check(draws[2].state.modulate && draws[2].state.modulate->x < 0.5f, "layout: a bright hit flash dims");
+        return draws[0].state.modulate.value_or(Vec4f{1, 1, 1, 1}).w;
+    };
+    const LocalSlots remote{LocalSlots::Mode::online, 0};
+    check(picture(remote) == 0.50f && picture({}) == 0.25f, "layout: a teammate online is a local player on the same couch");
+    ram.owner_name = "enemy";
+    check(picture(remote) == 1, "layout: enemy effects always stay legible");
+    ram.node->matrix = rig.model()->node->matrix;
+    ram.hitboxes = {{70000, 28, 38, 4, {}, {8, 8, 8}}};
+    const auto hint = attack_hints(*rig.engine, remote);
+    check(hint[0].ticks == 24 && !hint[1].ticks, "layout: a queued hit warns only the threatened local slot");
+    ram.hitboxes[0].elapsed = 30;
+    check(!attack_hints(*rig.engine, remote)[0].ticks, "layout: no advance warning once the hit is active");
+    ram.hitboxes.clear();
+    ram.battle.flags = battle::boss;
+    ram.battle.clock = 45;
+    const auto blast = attack_hints(*rig.engine, remote);
+    check(blast[0].ticks == 45 && blast[0].kind == Danger::area, "layout: boss area uses the combat clock and footprint");
+    ram.battle.pattern = 1;
+    check(!attack_hints(*rig.engine, remote)[0].ticks, "layout: the centre of a ring is safe");
+}
+
 void field(const std::filesystem::path& data) {
     Rig rig(data, "observe_field", 2);
     rig.keep_prints = true;
     rig.engine->flags()[4] = 1;
     Overlay overlay(rig);
     if (!check(rig.enter("dng101b1"), "field: two players stand in the cave")) return;
+    {
+        auto copy = overlay.items;
+        const auto before = rig.engine->net_fingerprint();
+        const auto layout = adjust_picture(*rig.engine, {}, {100, 0, 80, 50}, {25, 50, true, true}, copy);
+        check(layout && layout->top == 12 && std::abs(layout->left + layout->width - 628) < 1, "field: HP panels can be moved to the upper right");
+        for (const char* meter : {"hpnm", "mpnm", "lvnm"}) {
+            const auto* node = rig.engine->get<NumberCtrlManager>()->geometry_node(meter, 0);
+            const auto* original = drawn_item(overlay.items, node);
+            const auto* moved = drawn_item(copy, node);
+            check(original && moved && moved->model(3, 1) > original->model(3, 1) + 100 &&
+                      moved->state.modulate && moved->state.modulate->w <= 0.5f, std::string("field: digit placement and alpha of ") + meter);
+        }
+        (void)attack_hints(*rig.engine, {LocalSlots::Mode::online, 1});
+        check(before == rig.engine->net_fingerprint(), "field: HUD layout and warnings are purely local");
+    }
 
     // Holding A: the attack, the charge rising to its end, then full.
     std::vector<ChargeState> seen;
@@ -437,6 +497,7 @@ int main(int argc, char** argv) {
     const std::string only = argc > 2 ? argv[2] : "";
     try {
         if (only.empty() || only == "field") field(data);
+        if (only.empty() || only == "layout") display_controls(data);
         if (only.empty() || only == "refused") refused(data);
         if (only.empty() || only == "lobby") lobby(data);
         if (only.empty() || only == "maul") maul(data);

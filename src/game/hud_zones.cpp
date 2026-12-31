@@ -81,7 +81,8 @@ bool sign_box_stands(const engine::Engine& engine, int slot) {
     return std::any_of(rams.begin(), rams.end(), [&](const auto& ram) { return ram->index == slot && sign_box(*ram); });
 }
 
-void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window) {
+void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window,
+                       std::optional<StatusLayout> layout) {
     const auto* models = engine.get<engine::ModelCtrlManager>();
     bool panel = weapon_window, counters = false, quest = false;
     zones.report(HudZone::boss, {});
@@ -99,7 +100,11 @@ void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudF
         }
     }
     const float reach = panel ? kOpenPanelZone : counters ? kCounterPanelZone : kPanelZone;
-    zones.report(HudZone::status, {frame.wide.left, frame.wide.bottom - frame.wide.height() * reach, frame.wide.right, frame.wide.bottom});
+    if (layout) {
+        const auto& p = *layout;
+        const float x = p.left - 320, y = 240 - p.top;
+        zones.report(HudZone::status, frame.layer_box(x, y, x + p.width, y - p.height));
+    } else zones.report(HudZone::status, {frame.wide.left, frame.wide.bottom - frame.wide.height() * reach, frame.wide.right, frame.wide.bottom});
     // (The timer's and the name's plates run from their left end to about the
     // picture's middle.)
     if (quest)

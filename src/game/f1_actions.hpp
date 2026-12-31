@@ -112,7 +112,8 @@ struct F1Actions {
     std::function<void(int slot, int levels)> cheat_levels;
     std::function<void(int slot, int bits)> cheat_bits;
     // ---- Read only
-    const AchievementTracker* achievements = nullptr;
+    AchievementTracker* achievements = nullptr;
+    std::function<void()> save_farm;
     std::function<std::vector<InfoLine>()> achievement_notes;     // the gate's warning, the profile's place
     std::function<std::string()> play_time;                       // "H:MM"
     // The Digimon Lexicon (lexicon.hpp): the open book (in an online world the

@@ -113,12 +113,15 @@ MapFloor build_map_floor(std::span<const engine::CollisionTriangle> triangles, c
 }
 
 MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
-                 const std::optional<HudPart>& keep_clear) {
+                 const std::optional<HudPart>& keep_clear, HudPlacement placement) {
     const float unit = std::min(width, height);
     const float margin = std::round(unit * 0.022f);
-    const float side = std::round(unit * 0.0032f * std::clamp(size, 60, 160));
+    const int scaled = std::clamp(size, 60, 160) * std::clamp(placement.size, 60, 160) / 100;
+    const float side = std::round(unit * 0.0032f * std::clamp(scaled, 40, 180));
     const float span = 44000.0f / std::clamp(zoom, 50, 250);
     MapView view{width - margin - side, margin, side, side / span, player_x, player_z};
+    view.left = hud_edge(placement.x, width, side, margin, view.left);
+    view.top = hud_edge(placement.y, height, side, margin, view.top);
     if (keep_clear) {
         // The HUD stays 4:3 in the middle of a wider viewport.
         const float pixel = std::min(width / 640.0f, height / 480.0f);
@@ -132,7 +135,7 @@ MapView map_view(float width, float height, float player_x, float player_z, cons
             const float foot = y + 480.0f * (1.0f - kPanelZone) * pixel;
             if (view.top + view.side > foot) {
                 view.side = std::floor(foot - view.top);
-                view.left = width - margin - view.side;
+                view.left = hud_edge(placement.x, width, view.side, margin, width - margin - view.side);
                 view.scale = view.side / span;
             }
         }

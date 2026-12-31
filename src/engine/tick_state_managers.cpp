@@ -9,6 +9,7 @@
 #include "dw4/engine/tick_state.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace dw4::engine {
 
@@ -743,6 +744,19 @@ void hitboxes(TickArchive& a, std::vector<ModelCtrlManager::ModelRam::Hitbox>& b
 
 void ModelCtrlManager::tick_state(TickArchive& a) {
     a.same(std::uint32_t(rams_.size()), "model RAMs");
+    auto count = std::uint8_t(bursts_.size());
+    a.io(count);
+    if (count > battle::kMaxBursts) throw TickStateError("models", "too many delayed explosions");
+    if (a.reading()) bursts_.resize(count);
+    for (auto& burst : bursts_) {
+        a.io(burst.x);
+        a.io(burst.y);
+        a.io(burst.z);
+        a.io(burst.ticks);
+        if (!burst.ticks || burst.ticks > battle::kFuse || !std::isfinite(burst.x) ||
+            !std::isfinite(burst.y) || !std::isfinite(burst.z))
+            throw TickStateError("models", "invalid delayed explosion");
+    }
     for (auto& rp : rams_) {
         auto& r = *rp;
         ram_base(a, r);
@@ -852,6 +866,19 @@ void ModelCtrlManager::tick_state(TickArchive& a) {
         a.io(r.record);
         a.io(r.staff_spawned);
         if (r.staff_spawned > kSpawnMarkMax) throw TickStateError("models", "invalid mark of a spawned monster");
+        auto& state = r.battle;
+        a.io(state.flags);
+        if (state.flags) {
+            a.io(state.pattern);
+            a.io(state.counter);
+            a.io(state.clock);
+            a.io(state.left);
+            a.io(state.right);
+            a.io(state.healing);
+            a.io(state.parent);
+            if (r.category != "ENEMY" || r.staff_spawned || !state.valid())
+                throw TickStateError("models", "invalid enemy variant");
+        } else if (a.reading()) state = {};
         a.io(r.attack_delay);
         a.io(r.combo_phase);
         a.io(r.combo_released);

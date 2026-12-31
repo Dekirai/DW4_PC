@@ -7,7 +7,7 @@ sees while waiting for the server.
 ## Integration on protocol 64
 
 In 0.5.1 the Windows x64 package builds with `DW4_ROLLBACK=ON` and `DW4_ROLLBACK_PROBE=OFF`. Players can enable it
-under F1 > Settings > Players > Online. The switch is local, off by default, and read once at startup. From 0.6.1
+under F1 > Settings > Players > Online. The switch is local, off by default, and read once at startup. From 0.7.0
 the Android packages also offer it on the **Online** page of the console menu. See [the Android checks](ANDROID.md#optional-rollback-in-online-co-op).
 In a development build, `DW4_ROLLBACK=1` enables prediction for an automated client.
 The heap guards, arena tuning and torture run are development tools. A probe alone does not enable a session.
@@ -47,7 +47,7 @@ network tests use the server repository's `tools/online_test/run.py rollback fir
 and logs stay local. Keep the two-hour mixed-client run separate from benchmarks. The original measurements below
 describe the development steps that preceded integration.
 
-### Android checks for 0.6.1
+### Android checks for 0.7.0
 
 The x86_64 API 33 test emulator ran the standalone allocator probe and
 the four-member test against the disc image. The probe passed 20,029

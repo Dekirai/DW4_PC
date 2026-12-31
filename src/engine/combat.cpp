@@ -1260,14 +1260,15 @@ void GameSystem::change_mp(Engine& engine, int slot, int delta) {
     engine.messenger().send(engine, "NUMBERCTRL", "mpnm", slot, "SETVALUE", value);
 }
 
-int GameSystem::experience_up(Engine& engine, int killer, int enemy_record) {
+int GameSystem::experience_up(Engine& engine, int killer, int enemy_record, int variant_rate) {
     auto* db = engine.get<DatabaseManager>();
     const int enemy_exp = db ? db->number("enemy", enemy_record, "EXP").value_or(0) : 0;
     int joined = 0;
     for (const auto& p : players) joined += p.joined ? 1 : 0;
     const auto& rules = engine.online();
     const int event = rules.enabled ? rules.bonus.exp * (100 + rules.bonus.party * (joined - 1)) / 100 : 100;
-    const int rate = enemy_exp_rate(enemy_factors(difficulty, engine.stage_name()), enemy_record, event);
+    const int rate = std::min(1000, enemy_value(enemy_exp_rate(enemy_factors(difficulty, engine.stage_name()), enemy_record, event),
+                                               variant_rate));
     int killer_gain = 0;
     for (int slot = 0; slot < 4; ++slot) {
         auto& player = players[std::size_t(slot)];

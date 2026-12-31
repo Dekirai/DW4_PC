@@ -1,4 +1,5 @@
 #include "host_view.hpp"
+#include "hud_display.hpp"
 #include "rollback_picture.hpp"
 #include "dw4/engine/preview.hpp"
 #include "extra_form_view.hpp"
@@ -994,6 +995,13 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         if (technique_folder) fit_technique_folder(hud_items, technique_folder);
         frame_items = &hud_items;
     }
+    const auto& placement = view.settings.hud_layout(dual_hud(view.settings)).status;
+    const auto& visibility = view.settings.visibility;
+    if (engine.presenting() && (placement != HudPlacement{} || visibility.own < 100 || visibility.team < 100 || visibility.reduce_flashes)) {
+        if (frame_items != &hud_items) hud_items = *frame_items;
+        scene.status_layout = adjust_picture(engine, view.slots, placement, visibility, hud_items);
+        frame_items = &hud_items;
+    }
     // (The pictures in the game's own lines: at the renderer's split of a line.)
     view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));
     renderer->set_stat_icons(&view.stat_icons);
@@ -1050,7 +1058,10 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         const bool tags_on = !minimized && tag_rule.mode != LabelMode::off;
         const bool arrows_on = !minimized && view.arrows_on() && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
         const bool health_on = !minimized && view.settings.enemy_health && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
-        if ((tags_on || arrows_on || health_on) && !OverheadLabels::hidden(engine, false)) {
+        const bool tags_visible = !minimized && !OverheadLabels::hidden(engine, false);
+        if (tags_visible && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2))
+            scene.battle_marks = battle_marks(engine);
+        if (tags_visible && (tags_on || arrows_on || health_on || !scene.battle_marks.empty())) {
             scene.tags_shown = tags_on;
             scene.arrows_shown = arrows_on;
             tag_view.camera = camera;
@@ -1264,6 +1275,7 @@ static float tag_scale(const HostView& view, const PresentedScene& scene) {
 }
 
 void draw_tags(HostView& view, const PresentedScene& scene) {
+    draw_battle_marks(ImGui::GetBackgroundDrawList(), scene.tag_view, scene.battle_marks);
     if (!scene.tags_shown && scene.enemies.empty()) return;
     const auto draw = [&](const std::vector<OverheadLabel>& tags) {
         draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
@@ -1284,6 +1296,63 @@ HudFrame hud_frame(const PresentedScene& scene) {
     const ImVec2 dpi = ImGui::GetIO().DisplayFramebufferScale;
     const auto box = [&](const Viewport& v) { return viewport_box(v.x, v.y, v.width, v.height, scene.height, dpi.x, dpi.y); };
     return {box(scene.wide), box(scene.screen)};
+}
+
+void draw_attack_warnings(HostView& view, const PresentedScene& scene, engine::Engine& engine) {
+    view.zones.report(HudZone::warning, {});
+    if (!view.settings.visibility.warnings || (view.show_menu && !view.menu_on_screen2) || OverheadLabels::hidden(engine)) return;
+    const auto area = hud_frame(scene).wide;
+    if (area.empty()) return;
+    const float unit = std::clamp(area.height() / 640.0f, 0.6f, 3.0f);
+    auto* const draw = ImGui::GetBackgroundDrawList();
+    const float cx = (area.left + area.right) * 0.5f;
+    float cy = area.top + 0.21f * area.height();
+    const auto hints = attack_hints(engine, view.slots);
+    for (std::size_t slot = 0; slot < hints.size(); ++slot) {
+        const auto& hint = hints[slot];
+        if (!hint.ticks) continue;
+        const char* text = "Incoming attack";
+        ImU32 ink = IM_COL32(255, 206, 93, 255);
+        int duration = 36;
+        switch (hint.kind) {
+        case Danger::strike: break;
+        case Danger::area: text = "Area attack"; duration = 72; break;
+        case Danger::poison: text = "Poison"; ink = IM_COL32(168, 255, 128, 255); break;
+        case Danger::explosion: text = "Explosion"; ink = IM_COL32(255, 133, 87, 255); duration = 48; break;
+        case Danger::ring: text = "Ring attack"; duration = 72; break;
+        case Danger::cross: text = "Cross attack"; duration = 72; break;
+        }
+        const std::string label = "P" + std::to_string(slot + 1) + "   " + text;
+        const float font = 16 * unit;
+        const float w = ImGui::GetFont()->CalcTextSizeA(font, 1000, 0, label.c_str()).x;
+        const float half = 0.5f * w + 23 * unit;
+        const float x = cx - half, y = cy - 14 * unit;
+        const auto point = [=](float dx, float dy) { return ImVec2(x + (16 + dx) * unit, cy + dy * unit); };
+        draw->AddRectFilled({x, y}, {cx + half, cy + 14 * unit}, IM_COL32(5, 12, 32, 235), 5 * unit);
+        // Shape and words both distinguish the threats without colour.
+        if (hint.kind == Danger::poison) {
+            draw->AddTriangleFilled(point(0, -9), point(-5, 0), point(5, 0), ink);
+            draw->AddCircleFilled(point(0, 1), 5 * unit, ink);
+        } else if (hint.kind == Danger::explosion) {
+            for (int j = 0; j < 4; ++j) {
+                const float a = float(j) * 0.78539816f;
+                draw->AddLine(point(-8 * std::cos(a), -8 * std::sin(a)), point(8 * std::cos(a), 8 * std::sin(a)), ink, 2 * unit);
+            }
+        } else if (hint.kind == Danger::cross) {
+            draw->AddLine(point(-7, 0), point(7, 0), ink, 3 * unit);
+            draw->AddLine(point(0, -7), point(0, 7), ink, 3 * unit);
+        } else if (hint.kind == Danger::strike) {
+            draw->AddTriangle(point(0, -8), point(-8, 6), point(8, 6), ink, 2 * unit);
+        } else {
+            draw->AddCircle(point(0, 0), 7 * unit, ink, 16, 2 * unit);
+            if (hint.kind == Danger::area) draw->AddCircleFilled(point(0, 0), 3 * unit, ink);
+        }
+        draw->AddText(ImGui::GetFont(), font, point(13, -9), ink, label.c_str());
+        const float time = std::min(1.0f, float(hint.ticks) / float(duration));
+        draw->AddLine({x + 4 * unit, cy + 11 * unit}, {x + 4 * unit + time * (2 * half - 8 * unit), cy + 11 * unit}, ink, 2 * unit);
+        view.zones.report(HudZone::warning, {x, y, cx + half, cy + 14 * unit});
+        cy += 31 * unit;
+    }
 }
 
 void draw_team_arrows(HostView& view, const PresentedScene& scene, const engine::Engine& engine) {
@@ -1820,6 +1889,37 @@ void settings_travel_section(HostView& view, const std::function<std::string()>&
 
 void settings_hud_section(HostView& view) {
     auto& settings = view.settings;
+    if (ImGui::CollapsingHeader("HUD layout and effects", f1_tree_flags(0))) {
+        const auto index = layout_index(settings.camera.view, dual_hud(settings));
+        auto layout = settings.layouts[index];
+        ImGui::TextWrapped("Layout for %s. Auto keeps the usual position. 0%% is left or top, 100%% right or bottom.", kHudProfiles[index]);
+        for (const auto& c : kHudComponents) {
+            ImGui::PushID(c.key);
+            ImGui::SeparatorText(c.name);
+            for (const auto& f : kHudFields) {
+                int& v = (layout.*c.part).*f.value;
+                if (f.low < 0) {
+                    int step = v < 0 ? -1 : v;
+                    if (settings_slider(f.name, step, -1, 100, step < 0 ? "Auto" : "%d%%")) v = step < 0 ? HudPlacement::automatic : step;
+                } else settings_slider(f.name, v, f.low, f.high, "%d%%");
+            }
+            ImGui::PopID();
+        }
+        if (ImGui::Button("Reset this layout")) layout = {};
+        if (layout != settings.layouts[index]) ops::set_hud_layout(host_ops(view), index, layout);
+        ImGui::SeparatorText("Combat visibility");
+        auto options = settings.visibility;
+        constexpr const char* levels[]{"25%", "50%", "75%", "100%"};
+        int own = options.own / 25 - 1, team = options.team / 25 - 1;
+        if (settings_choice("My effects", own, levels, 4)) options.own = (own + 1) * 25;
+        if (settings_choice("Team effects", team, levels, 4)) options.team = (team + 1) * 25;
+        settings_toggle("Reduce flashes", options.reduce_flashes);
+        settings_help("Soften hit flashes and bright full-screen overlays.");
+        settings_toggle("Attack warnings", options.warnings);
+        settings_help("Warn about incoming hits near you. Instant and moving attacks can evade detection.");
+        if (options != settings.visibility) ops::set_visibility(host_ops(view), options);
+        ImGui::Separator();
+    }
     {
         // The HUD's Next LV line (hud_next_level.hpp; this machine's picture only).
         const bool locked = view.next_level.known_missing().has_value();

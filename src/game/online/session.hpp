@@ -334,6 +334,16 @@ public:
     // A picture was presented (the input latency of the ticks that ran since the last one).
     void presented(double now) { stats_.presented(now); }
     const NetStats& stats() const { return stats_; }
+    // Measured on this machine, never used to set the delay or approve an input.
+    struct LinkSample {
+        std::uint64_t pads{}, ticks{}, corrected{};
+        double execution_seconds{};
+    };
+    LinkSample take_link_sample() {
+        auto sample = link_sample_;
+        link_sample_ = {};
+        return sample;
+    }
     const NetView& net() const { return net_; }
     // Steps the pacing ran without a picture (backlogs) and steps that found
     // no sealed tick when due (diagnostics).
@@ -1425,6 +1435,7 @@ private:
     double log_window_at_ = -100;
     double tcp_checked_at_ = -100;
     LatencyWindow log_window_;  // the windows since the last log line
+    LinkSample link_sample_;
     OnlineLog* online_log_ = nullptr;
 };
 

@@ -102,6 +102,10 @@ void camera_setting() {
 }
 
 void ops_match_direct_assignment() {
+    same("HUD profile", [](ops::Target t) { ops::set_hud_layout(t, 3, {{15, 70, 120, 80}, {}, {}}); },
+         [](Settings& s) { s.layouts[3].status = {15, 70, 120, 80}; });
+    same("combat visibility", [](ops::Target t) { ops::set_visibility(t, {25, 50, true, true}); },
+         [](Settings& s) { s.visibility = {25, 50, true, true}; });
     same("ui_scale", [](ops::Target t) { ops::set_ui_scale(t, 175); }, [](Settings& s) { s.ui_scale = 175; });
     same("widescreen", [](ops::Target t) { ops::set_widescreen(t, true); }, [](Settings& s) { s.widescreen = true; });
     same("vsync", [](ops::Target t) { ops::set_vsync(t, false); }, [](Settings& s) { s.vsync = false; }, {"swap 0"});

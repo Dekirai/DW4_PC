@@ -140,7 +140,7 @@ namespace dw4::game {
 // "Update required".
 // 64 (0.5.0): the server chooses a character's run. A guest knows and accepts the host's rules before taking a seat.
 // 65 (0.6.0): Ultimate and timed runs.
-// 66: the quest counters change when a borrowed Undead Yard enemy falls (snapshot 51).
+// 66: Randomizer quest counters and Ultimate boss and rare enemy state (snapshot 52).
 inline constexpr std::uint32_t kOnlineProtocol = 66;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
@@ -307,6 +307,7 @@ private:
     online::api::IntegrityReports integrity_;
     std::int64_t integrity_character_ = 0; // the server's binding at entry or a later reconnect
     bool integrity_busy_ = false;
+    online::api::IntegrityReports::Clock::time_point link_sample_at_{};
     OnlineRoom room_;
     std::uint64_t data_hash_ = 0;
     std::function<engine::Engine&()> engine_;

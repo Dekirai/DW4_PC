@@ -19,7 +19,8 @@ using Model = engine::ModelCtrlManager::ModelRam;
 // As the minimap's dots: alive and shown (a RAM is used again and again
 // without a stage load, so its HP and sequence say it, not its name).
 bool stands(const Model& model, const engine::ActionManager* actions) {
-    if (!model.generated || !model.node || model.category != "ENEMY" || model.staff_spawned || model.hp <= 0) return false;
+    if (!model.generated || !model.node || model.category != "ENEMY" || model.staff_spawned ||
+        model.battle.has(engine::battle::echo) || model.hp <= 0) return false;
     for (const char* gone : {"SQ_DEAD", "SQ_DDMG", "SQ_HIDE", "SQ_SILENT", "SQ_ERAS", "SQ_ERAS2"})
         if (model.seq_name == gone) return false;
     return !actions || actions->drawn(model.node);

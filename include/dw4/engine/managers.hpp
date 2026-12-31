@@ -3,6 +3,7 @@
 #include "dw4/adx.hpp"
 #include "dw4/card_timing.hpp"
 #include "dw4/disc_timing.hpp"
+#include "dw4/engine/battle_variant.hpp"
 #include "dw4/engine/collision.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
@@ -2112,6 +2113,7 @@ public:
         // a copy such a monster made of itself (online.hpp, kSpawnMarkMax).
         // Simulation state: it decides what the monster's fall pays.
         std::uint16_t staff_spawned{};
+        battle::State battle;
         std::optional<NodeTimer> attack_delay; // player: the named RAM timer "ATDELAY"
         int combo_phase{};           // player work +128
         bool combo_released{};       // player work +12C
@@ -2176,6 +2178,10 @@ public:
     SoundOrigin sound_origin(const ModelRam& ram) const;
 
     const ModelRam* player(int index) const;
+    const auto& bursts() const { return bursts_; }
+    void start_variant(Engine& engine, ModelRam& ram, bool generator);
+    int variant_hit(Engine& engine, ModelRam& ram, int slot, int damage, int attribute, bool projectile);
+    void variant_fall(ModelRam& ram);
     ModelRam* find(std::string_view name, int index);
     // A player's DOWNDATA entry or an enemy's DOWN value (0 before its first
     // status command); what GETPEBASEWORK hands the FIGHTCALC paths.
@@ -2216,6 +2222,10 @@ private:
     void update_hitboxes(Engine& engine, ModelRam& ram);
     void fire_hitbox(Engine& engine, ModelRam& ram, const ModelRam::Hitbox& box);
     void update_enemy(Engine& engine, ModelRam& ram);
+    std::vector<battle::Burst> bursts_;
+    void update_bursts(Engine& engine);
+    void update_variant(Engine& engine, ModelRam& ram);
+    bool summon_echo(Engine& engine, ModelRam& ram);
     void update_ai_map(Engine& engine, ModelRam& ram);
     void update_homing(Engine& engine, ModelRam& ram);
     void follow_bone(Engine& engine, ModelRam& ram);
@@ -2842,7 +2852,7 @@ public:
     // P2EEXPUP (80373B48): every live player gains the enemy's EXP (the
     // defeating player the full share), levels up past NEXTEXP with full HP/MP.
     // Returns the defeating player's gain.
-    int experience_up(Engine& engine, int killer, int enemy_record);
+    int experience_up(Engine& engine, int killer, int enemy_record, int variant_rate = 100);
     // Levels past NEXTEXP: full HP / MP, the level-up effect and HUD numbers.
     bool apply_level_ups(Engine& engine, int slot);
     // Cheats: the EXP for `levels` more levels; bits added up to 9,999,999;

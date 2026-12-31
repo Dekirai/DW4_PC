@@ -103,7 +103,11 @@ struct RoomLive {
 // ChatFacts every frame while a world session runs and carries out what the
 // pages asked for (ChatAsk) before the next frame's pages draw. A report
 // goes through OnlineUiState::report_requested as the instance card's.
+struct FinderEntry {
+    std::string label, command;
+};
 struct ChatFacts {
+    std::vector<FinderEntry> finder;
     bool active = false;                          // a world session runs
     std::vector<online::chat::PageLine> lines;    // the log as a page (chat_page.hpp), newest last
     std::uint64_t last_seq = 0;                   // the newest line's seq (0: none)

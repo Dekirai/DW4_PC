@@ -270,7 +270,7 @@ void ChatOverlay::scroll_by(long rows) {
 // ---- The box.
 
 void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
-                       double now) {
+                       double now, bool lower) {
     box_ = {};
     if (&log != log_ || log.last_seq() < last_seq_) {
         log_ = &log;
@@ -283,17 +283,21 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     if (hide && settings.chat_hide_in_scenes && !typing) return;
     const ImVec2 display = ImGui::GetIO().DisplaySize;
     if (display.x <= 0 || display.y <= 0) return;
-    const float row = std::round(std::max(16.0f, display.y * kRowOf480 / 480.0f) * float(settings.chat_scale) / 100.0f);
+    const auto& placement = settings.hud_layout(lower).chat;
+    const float scale = std::clamp(float(settings.chat_scale * placement.size) / 10000.0f, 0.60f, 2.50f);
+    const float row = std::round(std::max(16.0f, display.y * kRowOf480 / 480.0f) * scale);
     const ChatInk ink{font, std::round(row * 0.82f)};
     const float pad = row * 0.35f;
-    const float left = row * 0.5f;
-    const float width = std::min(display.x - 2 * left, std::max({display.x * 0.4f, display.y * 0.6f, row * 18}));
+    const float margin = row * 0.5f;
+    const float relative = float(placement.size) / 100.0f;
+    const float width = std::min(display.x - 2 * margin, std::max({display.x * 0.4f * relative, display.y * 0.6f * relative, row * 18}));
+    const float left = hud_edge(placement.x, display.x, width, margin, margin);
     if (width <= 2 * pad) return;
-    const float foot = std::round(display.y * kBoxFoot);
+    const float limit = placement.y < 0 ? std::round(display.y * kBoxFoot) : display.y - 2 * margin;
     const float input_height = typing ? row * 2 + pad : 0;
     const auto measure = [&](std::u32string_view run) { return ink.width(run); };
     // (Behind the open gesture wheel the box steps back; never while typing.)
-    const float strength = dimmed_ && !typing ? kDimmed : 1.0f;
+    const float strength = typing ? 1.0f : (dimmed_ ? kDimmed : 1.0f) * (float(placement.opacity) / 100.0f);
 
     chat::BoxInput in;
     in.mode = chat::parse_box_mode(settings.chat_box);
@@ -308,7 +312,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     in.lower_chat = lower_chat_;
     // At 200% or in a small window scroll sooner instead of losing the
     // oldest lines beyond the top edge of the screen.
-    const auto fit = std::size_t(std::max(1.0f, std::floor((foot - input_height - 2 * pad) / row) - (scroll_ ? 1 : 0)));
+    const auto fit = std::size_t(std::max(1.0f, std::floor((limit - input_height - 2 * pad) / row) - (scroll_ ? 1 : 0)));
     in.rows = std::min(in.rows, fit);
     in.rows_typing = std::min(in.rows_typing, fit);
     const auto view = chat::box_view(log, in, width - 2 * pad, measure);
@@ -319,7 +323,9 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     unread_.drawn(log, view, now);
 
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
-    const float top = foot - input_height - float(view.rows.size() + (scroll_ ? 1 : 0)) * row - 2 * pad;
+    const float block = input_height + float(view.rows.size() + (scroll_ ? 1 : 0)) * row + 2 * pad;
+    const float top = hud_edge(placement.y, display.y, block, margin, limit - block);
+    const float foot = placement.y < 0 ? limit : top + block;
     if (view.visible || typing) box_ = {left, view.visible ? top : foot - input_height - pad, left + width, foot};
     if (view.visible) {
         float strongest = 0;
@@ -390,9 +396,11 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
         if (!marker.empty()) {
             const std::u32string text(marker.begin(), marker.end());
             const float w = ink.width(text) + 2 * pad;
-            const float y = view.visible ? foot + pad * 0.5f : foot - row - pad;
+            const float desired = !view.visible ? foot - row - pad :
+                                  foot + row + pad <= display.y ? foot + pad * 0.5f : top - row - pad;
+            const float y = std::clamp(desired, 0.0f, std::max(0.0f, display.y - row - pad));
             draw->AddRectFilled(ImVec2(left, y), ImVec2(left + w, y + row + pad * 0.5f), im_colour(0x101A38FFu, 0.75f * strength), row * 0.3f);
-            box_ = view.visible ? HudBox{box_.left, box_.top, std::max(box_.right, left + w), y + row + pad * 0.5f}
+            box_ = view.visible ? HudBox{box_.left, std::min(box_.top, y), std::max(box_.right, left + w), std::max(box_.bottom, y + row + pad * 0.5f)}
                                 : HudBox{left, y, left + w, y + row + pad * 0.5f};
             ink.row(draw, text, {left + pad, y + row * 0.1f + pad * 0.25f}, im_colour(0xFFA0D2FFu, strength), true);
         }

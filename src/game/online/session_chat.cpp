@@ -42,7 +42,16 @@ bool Session::chat_enter(std::string_view typed, double now) { return chat_submi
 
 chat::Action Session::chat_submit(std::string_view typed, double now) {
     chat_tab_ = {};
-    const auto parsed = chat::parse(typed, chat_context(), chat_current_);
+    auto parsed = chat::parse(typed, chat_context(), chat_current_);
+    if (parsed.channel == w::ChatSendChannel::command && parsed.action == chat::Action::send &&
+        (chat::lower(parsed.text) == "/lfg" || chat::lower(parsed.text.substr(0, 5)) == "/lfg ")) {
+        const auto args = parsed.text.size() > 5 ? parsed.text.substr(5) : std::string("list");
+        parsed.text = "/lfg " + std::to_string(engine_.session_context_hash()) + " " + args;
+        if (chat::length(parsed.text) > w::kChatCommandChars) {
+            chat_system("Use /lfg, /lfg post, /lfg join NAME, /lfg check or /lfg close.", now);
+            return chat::Action::local;
+        }
+    }
     chat_current_ = parsed.current;
     switch (parsed.action) {
     case chat::Action::none:
@@ -69,7 +78,10 @@ chat::Action Session::chat_submit(std::string_view typed, double now) {
     const bool help = parsed.channel == w::ChatSendChannel::command && chat::lower(parsed.text) == "/help";
     chat_pending_.push_back(std::move(pending));
     // (A line of its own, whatever the relay answers and whether it does.)
-    if (help) chat_system(chat::kGestureHelp, now);
+    if (help) {
+        chat_system(chat::kGestureHelp, now);
+        chat_system("Quest groups: /lfg, /lfg post, /lfg join NAME, /lfg check or /lfg close.", now);
+    }
     return chat::Action::send;
 }
 

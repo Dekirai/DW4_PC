@@ -76,6 +76,8 @@ public:
     // The pages ask in every picture in which they show it, only for kinds
     // the book has found. Nothing yet: the tile stands, it is on its way.
     std::optional<LexiconPicture> small(int kind);
+    // Partner art from the player's own selection screen, requested only on the farm.
+    std::optional<LexiconPicture> partner(int pen);
     // The turning figure, `width` x `height` pixels large (a larger side than
     // GlRenderer::kMaxFigureSide: the same shape within it). Not asked for: it
     // is let go after a few pictures.

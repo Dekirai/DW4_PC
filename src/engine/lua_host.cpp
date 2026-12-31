@@ -656,11 +656,22 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             if (model->is_player && god_for(model->index) && to_int(arg(0)) < 0) return {};
             const int hp_before = model->hp;
             model->hp = std::clamp(model->hp + to_int(arg(0)), 0, std::max(model->max_hp, model->hp + to_int(arg(0))));
+            if (context && model->hp < hp_before) {
+                if (auto* models = get<ModelCtrlManager>()) {
+                    if (model->is_player && context->shooter >= 0 && !context->shooter_name.empty()) {
+                        auto* attacker = models->find(context->shooter_name, context->shooter);
+                        if (attacker && attacker->generated && attacker->battle.has(battle::drain))
+                            attacker->hp += battle::drain_hit(attacker->battle, attacker->hp, attacker->max_hp, hp_before - model->hp);
+                    }
+                    if (!model->hp && model->battle.has(battle::explosive)) models->variant_fall(*model);
+                }
+            }
             // A player's hit (only a hit script has a shooter): what it took
             // and the number the game shows for it (MDLdspDamage follows with
             // the same one).
             if (port_events_enabled() && context && to_int(arg(0)) < 0 && context->shooter_name.starts_with('p') && context->shooter >= 0 &&
-                context->shooter < 4 && model->category == "ENEMY" && port_enemy(model->info_name) && !model->staff_spawned)
+                context->shooter < 4 && model->category == "ENEMY" && port_enemy(model->info_name) && !model->staff_spawned &&
+                !model->battle.has(battle::echo))
                 port_event({PortEvent::Kind::damage_dealt, context->shooter, hp_before - model->hp, -to_int(arg(0)), model->info_name,
                             hp_before > 0 && model->hp == 0});
             // The hit script selects SQ_DDMG before BLTcalcEXPUp. At zero
@@ -748,7 +759,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         auto* model = context_model();
         const bool critical = slot && model && fight::player_critical(*this, *slot, model->record, bullet_kind);
         // (Against a monster /spawn made the hit is as critical, but no statistic counts it.)
-        if (critical && port_events_enabled() && context && !model->staff_spawned)
+        if (critical && port_events_enabled() && context && !model->staff_spawned && !model->battle.has(battle::echo))
             port_event({PortEvent::Kind::critical_hit, context->shooter, 0, 0, {}});
         return number(critical ? 1 : 0);
     }
@@ -758,6 +769,10 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         if (!slot || !model || !context) return number(0);
         const int defense_down = down_of(model, 5);
         auto result = fight::player_damage(*this, *slot, model->record, bullet_kind, to_int(arg(0)) != 0, defense_down);
+        if (model->battle.flags && !one_hit_for(context->shooter))
+            if (auto* models = get<ModelCtrlManager>())
+                result.damage = models->variant_hit(*this, *model, context->shooter, result.damage, result.attribute,
+                                                    context->assisted_pistol || bullet_kind / 10000 == 4);
         // Rebalancing option, then the one-hit cheat (all the target's HP;
         // online the shooter slot's staff one-hit, 0.2.6).
         if (cheats().damage_dealt != 100 && result.damage > 0)
@@ -807,7 +822,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
     if (method == "BLTcalcEXPUp") {
         auto* model = context_model();
         auto* sys = get<GameSystem>();
-        if (!model || !sys || !context) return number(0);
+        if (!model || !sys || !context || model->battle.has(battle::echo)) return number(0);
         const int killer = context->shooter_name.starts_with('p') ? context->shooter : -1;
         // A monster /spawn made pays its EXP and nothing else: the kill
         // counters, and with them the achievements, the quests and the board
@@ -822,10 +837,11 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
                                  (db && db->number("enemy", model->record, "RARITY").value_or(0) > 0);
             port_event({PortEvent::Kind::enemy_defeated, killer, model->record, crowned ? 1 : 0, model->info_name});
         }
-        const int gain = sys->experience_up(*this, killer, model->record);
+        const int gain = sys->experience_up(*this, killer, model->record, model->battle.reward());
         return number(gain);
     }
     if (method == "BLTcalcSkillUp") {
+        if (const auto* model = context_model(); model && model->battle.has(battle::echo)) return {};
         // 802EF198: P2ESKILLUP for a player shooter (hit flag, critical).
         if (shooter_slot()) fight::skill_up(*this, context->shooter, bullet_kind, to_int(arg(0)), to_int(arg(1)));
         return {};

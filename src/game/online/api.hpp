@@ -18,6 +18,7 @@
 //                                         fastLoading (always true), randomizer {enabled, seed, drops, enemies, zones},
 //                                         lastBox
 //   PUT  /me/online-prefs              any subset of the same -> the stored object
+#include "../digifarm.hpp"
 #include "http.hpp"
 #include "room_settings.hpp"
 
@@ -29,6 +30,10 @@
 #include <vector>
 
 namespace dw4::game::online::api {
+
+HttpRequest farm_request();
+HttpRequest farm_move(std::int64_t revision, int pen, const std::string& action);
+std::optional<farm::Board> parse_farm(const HttpResponse& response);
 
 struct Quest {
     std::string title;
@@ -89,6 +94,7 @@ int visibility_index(const std::string& name);
 const char* visibility_key(int index);
 
 HttpRequest status_request();
+HttpRequest link_sample_request(int execution_ms, int ticks, int corrected);
 HttpRequest login_request(const std::string& user, const std::string& password, const std::string& client_version, int protocol);
 // `character`: the number GET /online-characters gave for the box (0: not sent, the living character of the box).
 HttpRequest world_enter_request(int box, int protocol, std::uint64_t data_hash, const std::string& client_version, std::int64_t character = 0);

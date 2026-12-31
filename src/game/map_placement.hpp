@@ -23,7 +23,8 @@ namespace dw4::game {
 template <typename Floor>
 std::optional<MapView> map_placement(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
                                      const MapOptions& options, float width, float height, MapMarkers& reader,
-                                     std::vector<MapMarker>& markers, Floor&& floor, const std::optional<HudPart>& results = {}) {
+                                     std::vector<MapMarker>& markers, Floor&& floor, const std::optional<HudPart>& results = {},
+                                     HudPlacement placement = {}) {
     // A lift or door can have demo work while the player still controls
     // their character. Only hide for an actual input or window lock, and
     // while a talk or a scene has the picture.
@@ -33,7 +34,7 @@ std::optional<MapView> map_placement(engine::Engine& engine, int own_slot, std::
     const MapFloor* ground = floor();
     if (!ground) return {};
     const auto bar = boss_bar(engine);
-    return map_view(width, height, centre->x, centre->z, *ground, options.size, options.zoom, options.fit, bar ? bar : results);
+    return map_view(width, height, centre->x, centre->z, *ground, options.size, options.zoom, options.fit, bar ? bar : results, placement);
 }
 
 } // namespace dw4::game

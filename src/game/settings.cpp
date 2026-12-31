@@ -527,6 +527,20 @@ Settings Settings::parse(IniFile document) {
     settings.label_scale = std::clamp(ini.get_int("hud", "label_scale", settings.label_scale), 50, 200);
     settings.label_numbers = ini.get_bool("hud", "label_numbers", settings.label_numbers);
     settings.enemy_health = ini.get_bool("hud", "enemy_health", settings.enemy_health);
+    for (std::size_t i = 0; i < settings.layouts.size(); ++i) {
+        auto& layout = settings.layouts[i];
+        for (const auto& c : kHudComponents) {
+            for (const auto& f : kHudFields) {
+                auto& v = (layout.*c.part).*f.value;
+                v = ini.get_int(kHudSections[i], std::string(c.key) + f.key, v);
+            }
+        }
+        layout = clamp_layout(layout);
+    }
+    settings.visibility.own = effect_level(ini.get_int("hud", "own_effects", 100));
+    settings.visibility.team = effect_level(ini.get_int("hud", "team_effects", 100));
+    settings.visibility.reduce_flashes = ini.get_bool("hud", "reduce_flashes", false);
+    settings.visibility.warnings = ini.get_bool("hud", "attack_warnings", false);
     settings.next_level = next_level_mode_name(parse_next_level_mode(ini.get_or("hud", "next_level", settings.next_level)));
     settings.weapon_preview = weapon_look_name(parse_weapon_look(ini.get_or("hud", "weapon_preview", settings.weapon_preview)));
     for (const auto& s : kComfortSwitches) settings.comfort.*s.on = ini.get_bool(s.section, s.key, settings.comfort.*s.on);
@@ -711,6 +725,23 @@ void Settings::store() {
     ini_.set_int("hud", "label_scale", label_scale);
     ini_.set_bool("hud", "label_numbers", label_numbers);
     ini_.set_bool("hud", "enemy_health", enemy_health);
+    for (std::size_t i = 0; i < layouts.size(); ++i) {
+        const auto layout = clamp_layout(layouts[i]);
+        const char* section = kHudSections[i];
+        for (const auto& c : kHudComponents) {
+            for (const auto& f : kHudFields) {
+                const int v = (layout.*c.part).*f.value;
+                const auto key = std::string(c.key) + f.key;
+                if (v == HudPlacement{}.*f.value) ini_.remove(section, key);
+                else ini_.set_int(section, key, v);
+            }
+        }
+        ini_.remove_section_if_empty(section);
+    }
+    ini_.set_int("hud", "own_effects", effect_level(visibility.own));
+    ini_.set_int("hud", "team_effects", effect_level(visibility.team));
+    ini_.set_bool("hud", "reduce_flashes", visibility.reduce_flashes);
+    ini_.set_bool("hud", "attack_warnings", visibility.warnings);
     ini_.set("hud", "next_level", next_level);
     ini_.set("hud", "weapon_preview", weapon_preview);
     for (const auto& s : kComfortSwitches) ini_.set_bool(s.section, s.key, comfort.*s.on);

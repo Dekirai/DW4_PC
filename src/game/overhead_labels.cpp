@@ -311,7 +311,25 @@ std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const Labe
         const auto point = project_label(feet, view, 0.25f);
         if (!point || label_fade(point->distance) <= 0.01f) continue;
         const auto top = player_pose_top(engine, model->info_name, model->index, node);
-        const auto head = head_point(node, -1, top);
+        auto head = head_point(node, -1, top);
+        // Daemon's head can be entirely above the camera. Keep the
+        // phase and weakness below the native boss gauge if its body is
+        // in view. This changes only the projected label anchor.
+        if (model->battle.has(engine::battle::boss)) {
+            const float edge = (view.window_height - view.wide_y - view.wide_height * .83f) / std::max(view.scale_y, 1e-3f);
+            const auto upper = project_label(head, view, 0.f);
+            if ((!upper || upper->y < edge) && point->y >= edge && project_label(feet, view, 0.f)) {
+                float high = head.y;
+                head = feet;
+                for (int step = 0; step < 8; ++step) {
+                    auto probe = head;
+                    probe.y = .5f * (head.y + high);
+                    const auto pixel = project_label(probe, view, 0.f);
+                    if (pixel && pixel->y >= edge) head = probe;
+                    else high = probe.y;
+                }
+            }
+        }
         if (!project_label(head, view, 0.0f)) continue;
         auto& tag = result.emplace_back();
         tag.key = id;
@@ -321,8 +339,38 @@ std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const Labe
         tag.hp = model->hp;
         tag.max_hp = model->max_hp;
         tag.name = std::to_string(tag.hp) + " / " + std::to_string(tag.max_hp);
+        if (model->battle.flags) tag.note = engine::battle::label(model->battle, tag.hp, tag.max_hp);
     }
     return result;
+}
+
+std::vector<BattleMark> battle_marks(const engine::Engine& engine) {
+    std::vector<BattleMark> marks;
+    const auto* models = engine.get<engine::ModelCtrlManager>();
+    const auto* sys = engine.get<engine::GameSystem>();
+    if (!models || !sys) return marks;
+    for (const auto& b : models->bursts())
+        marks.push_back({BattleMark::blast, {b.x, b.y, b.z}, {}, 1.f - float(b.ticks) / engine::battle::kFuse});
+    if (!engine::is_ultimate(sys->difficulty)) return marks;
+    const auto* actions = engine.get<engine::ActionManager>();
+    for (const auto& m : models->rams()) {
+        const auto& s = m->battle;
+        if (!s.has(engine::battle::boss) || !m->generated || !m->node || !m->control_enabled || m->frozen ||
+            m->hp <= 0 || !actions || !actions->drawn(m->node)) continue;
+        const auto& mat = m->node->matrix;
+        const engine::Vec3f at{mat(3, 0), mat(3, 1), mat(3, 2)};
+        if (s.clock && s.clock <= engine::battle::kTell && m->hp < m->max_hp) {
+            const auto shape = s.pattern == 0 ? BattleMark::pulse : s.pattern == 1 ? BattleMark::ring : BattleMark::cross;
+            marks.push_back({shape, at, {}, 1.f - float(s.clock) / engine::battle::kTell});
+        }
+        for (const int side : {-1, 1}) {
+            if (!(side < 0 ? s.left : s.right)) continue;
+            const float length = std::sqrt(mat(0, 0) * mat(0, 0) + mat(0, 2) * mat(0, 2));
+            if (length < 0.001f) continue;
+            marks.push_back({BattleMark::guard, at, {float(side) * mat(0, 0) / length, 0, float(side) * mat(0, 2) / length}});
+        }
+    }
+    return marks;
 }
 
 bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players) {

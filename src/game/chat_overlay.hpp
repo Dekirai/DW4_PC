@@ -49,7 +49,7 @@ public:
     // The box (and the input line while typing) on the background of ImGui's
     // windows; `hide`: a movie or a story scene (with [chat] hide_in_scenes).
     void draw(const online::chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
-              double now);
+              double now, bool lower = false);
     // Where the box (or its marker of missed lines) stood in the last draw,
     // ImGui units (empty: nothing shown).
     const HudBox& box() const { return box_; }

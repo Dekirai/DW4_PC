@@ -24,6 +24,49 @@ std::optional<json::Value> body_of(const HttpResponse& response) {
 }
 } // namespace
 
+HttpRequest farm_request() {
+    HttpRequest r;
+    r.path = "/farm";
+    return r;
+}
+
+HttpRequest farm_move(std::int64_t revision, int pen, const std::string& action) {
+    return post("/farm", "{\"revision\":" + std::to_string(revision) + ",\"pen\":" +
+                std::to_string(pen) + ",\"action\":" + json::quote(action) + "}");
+}
+
+std::optional<farm::Board> parse_farm(const HttpResponse& response) {
+    const auto body = body_of(response);
+    if (!body) return std::nullopt;
+    const auto& f = (*body)["farm"];
+    farm::Board b;
+    b.revision = (*body)["revision"].i64().value_or(-1);
+    b.kills = (*body)["kills"].i64().value_or(-1);
+    b.now = (*body)["now"].i64().value_or(-1);
+    b.notice = (*body)["notice"].str().value_or("");
+    auto small = [](const json::Value& v, int maximum) {
+        const auto n = v.i64().value_or(-1);
+        return (n >= 0 && n <= maximum) ? int(n) : -1;
+    };
+    b.food = small(f["food"], 9999);
+    b.crystals = small(f["crystals"], 9999);
+    b.tier = small(f["tier"], 3);
+    const auto& pens = f["pens"];
+    if (b.revision < 0 || b.kills < 0 || b.now <= 0 || b.notice.size() > 160 || b.food < 0 || b.crystals < 0 ||
+        b.tier < 0 || pens.kind != json::Value::Kind::array || pens.items.size() != 4) return std::nullopt;
+    for (int i = 0; i < 4; ++i) {
+        const auto& item = pens.items[i];
+        auto& p = b.pens[i];
+        p.level = small(item["level"], 10);
+        p.energy = small(item["energy"], 3);
+        p.route = small(item["route"], 2);
+        p.until = item["until"].i64().value_or(-1);
+        if (p.level < 0 || p.energy < 0 || p.route < 0 || p.until < 0 || p.until > 32503680000LL ||
+            (p.route != 0) != (p.until != 0) || (!p.level && (p.energy || p.route))) return std::nullopt;
+    }
+    return b;
+}
+
 HttpRequest quests_request() {
     HttpRequest r;
     r.path = "/quests";
@@ -157,6 +200,13 @@ std::optional<HttpRequest> IntegrityReports::take(Source current, Clock::time_po
                 ",\"observed\":" + std::to_string(s.observed) + ",\"count\":" + std::to_string(s.count) + "}";
     }
     auto request = post("/world/integrity", body + "]}");
+    request.best_effort = true;
+    return request;
+}
+
+HttpRequest link_sample_request(int execution_ms, int ticks, int corrected) {
+    auto request = post("/world/link-sample", "{\"executionMs\":" + std::to_string(execution_ms) +
+        ",\"ticks\":" + std::to_string(ticks) + ",\"corrected\":" + std::to_string(corrected) + "}");
     request.best_effort = true;
     return request;
 }

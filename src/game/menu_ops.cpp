@@ -43,6 +43,19 @@ void set_camera(Target t, CameraSettings camera) {
     t.changed = true;
 }
 
+void set_hud_layout(Target t, std::size_t index, HudLayout layout) {
+    if (index >= t.settings.layouts.size()) return;
+    t.settings.layouts[index] = clamp_layout(layout);
+    t.changed = true;
+}
+
+void set_visibility(Target t, Visibility options) {
+    options.own = effect_level(options.own);
+    options.team = effect_level(options.team);
+    t.settings.visibility = options;
+    t.changed = true;
+}
+
 void set_msaa(Target t, int samples) {
     t.settings.msaa = samples;
     t.changed = true;

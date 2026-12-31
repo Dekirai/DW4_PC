@@ -37,7 +37,9 @@ inline constexpr const char* kLexiconMixedDrops = "Original lists. Your Randomiz
 class LexiconLootSource {
 public:
     explicit LexiconLootSource(const MountedResources& resources);
-    LexiconLoot read(const MountedResources& resources, int place) const;
+    // Menus group weapon grades to fit the panel. Item searches need the
+    // exact grades, including grades exclusive to the end of a wave.
+    LexiconLoot read(const MountedResources& resources, int place, bool separate_grades = false) const;
 
 private:
     std::map<int, std::vector<std::string>> files_;

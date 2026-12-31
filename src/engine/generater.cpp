@@ -1,6 +1,7 @@
 #include "dw4/engine/boss_reward.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/play_rule.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/randomizer_loot.hpp"
 
@@ -178,6 +179,10 @@ int GeneraterManager::spawn(Engine& engine, GeneRam& ram, int count) {
         generate.strings.emplace_back(seq.empty() ? std::string("SQ_ENTR") : seq);
         generate.ints = {ram.enemy_record, ram.enemy_max_hp};
         engine.messenger().send(engine, "MODELCTRL", model, index, "GENERATE", generate);
+        if (model.starts_with("e_") && (engine.play_rules() & play_rule::kFightRules)) {
+            if (auto* models = engine.get<ModelCtrlManager>())
+                if (auto* member = models->find(model, index)) models->start_variant(engine, *member, true);
+        }
         char at[64];
         std::snprintf(at, sizeof(at), " at (%.0f, %.0f, %.0f)", position.x, position.y, position.z);
         engine.log("generator " + std::string(ram.data.str(2)) + " spawns " + model + "#" + std::to_string(index) + at);

@@ -3,7 +3,7 @@ project(DW4_PC VERSION 0.60.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.6.1")
+set(DW4_PC_RELEASE "0.7.0")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -51,7 +51,7 @@ endif()
 add_library(dw4_engine src/engine/math.cpp src/engine/gekko_math.cpp src/engine/igb_view.cpp src/engine/scene_graph.cpp
   src/engine/engine.cpp src/engine/engine_picture.cpp src/engine/picture_cache.cpp src/engine/lua_host.cpp src/engine/managers_core.cpp src/engine/model_ctrl.cpp
   src/engine/actor.cpp src/engine/collision.cpp src/engine/ui.cpp src/engine/text_l10n.cpp src/engine/title.cpp src/engine/load_intf.cpp
-  src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/enemy_watch.cpp src/engine/randomizer.cpp src/engine/randomizer_loot.cpp src/engine/combat.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
+  src/engine/mat_ctrl.cpp src/engine/generater.cpp src/engine/enemy_watch.cpp src/engine/randomizer.cpp src/engine/randomizer_loot.cpp src/engine/combat.cpp src/engine/battle_variant.cpp src/engine/status.cpp src/engine/save_game.cpp src/engine/save_util.cpp src/engine/save_menu.cpp src/engine/menu_text.cpp src/engine/shadow.cpp src/engine/particles.cpp src/engine/water.cpp src/engine/change_pos.cpp
   src/engine/hud.cpp src/engine/items.cpp src/engine/panel.cpp src/engine/weapon_fusion.cpp src/engine/loot_box.cpp
   src/engine/subwnd.cpp src/engine/subwnd_folder.cpp src/engine/subwnd_skill.cpp
   src/engine/subwnd_shop.cpp src/engine/save_state.cpp src/engine/port_events.cpp src/engine/online.cpp
@@ -370,7 +370,7 @@ if(BUILD_TESTING)
   target_include_directories(dw4_comfort_weapons_tests PRIVATE src/game)
   target_link_libraries(dw4_comfort_weapons_tests PRIVATE dw4_engine)
   add_test(NAME comfort_weapons COMMAND dw4_comfort_weapons_tests)
-  add_executable(dw4_comfort_observe_tests tests/comfort_observe_tests.cpp src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp
+  add_executable(dw4_comfort_observe_tests tests/comfort_observe_tests.cpp src/game/hud_charge_bar.cpp src/game/hud_weapon_window.cpp src/game/hud_display.cpp
     src/game/stat_icons.cpp src/game/item_needs.cpp src/game/team_arrows.cpp src/game/hud_zones.cpp src/game/overhead_labels.cpp
     src/game/presence_data.cpp src/game/hud_panel_items.cpp src/game/stat_art.cpp src/game/game_font.cpp)
   target_include_directories(dw4_comfort_observe_tests PRIVATE src/game)
@@ -841,7 +841,7 @@ if(DW4_BUILD_APP)
     src/game/discord_ipc.cpp src/game/discord_presence.cpp src/game/presence_data.cpp src/game/presence_art.cpp src/game/web_export.cpp src/game/web_stat_check.cpp
     src/game/overhead_labels.cpp src/game/overhead_labels_draw.cpp src/game/ghost_figures.cpp src/game/achievements.cpp src/game/achievement_view.cpp
     src/game/randomizer_save.cpp src/game/randomizer_table.cpp src/game/dev_present.cpp src/game/online_run.cpp src/game/online_ui.cpp src/game/online_ui_script.cpp src/game/title_entry.cpp
-    src/game/online_achievements.cpp src/game/host_view.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
+    src/game/online_achievements.cpp src/game/host_view.cpp src/game/hud_display.cpp src/game/online_prompt_ui.cpp src/game/lan_page.cpp
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/form_file.cpp src/game/crown_icons.cpp)
@@ -1018,7 +1018,7 @@ if(DW4_BUILD_APP)
     target_include_directories(dw4_comfort_shared_tests PRIVATE src/game)
     target_link_libraries(dw4_comfort_shared_tests PRIVATE dw4_engine SDL3::SDL3)
     add_test(NAME comfort_shared COMMAND dw4_comfort_shared_tests)
-    foreach(mode ultimate timed_run weekly_seed)
+    foreach(mode ultimate timed_run weekly_seed battle_variant)
       add_executable(dw4_${mode}_tests tests/${mode}_tests.cpp)
       target_link_libraries(dw4_${mode}_tests PRIVATE dw4_engine)
       add_test(NAME ${mode} COMMAND dw4_${mode}_tests "${DW4_TEST_DATA}")

@@ -1140,8 +1140,48 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everyone needs release 0.6.1 to play together online or on LAN.
+**Playing together.** Everyone needs release 0.7.0 to play together online or on LAN.
 Older releases can still play offline.
+
+## DigiFarm
+
+In the controller menu open **Achievements > Offline DigiFarm** or, when signed in,
+**Online > DigiFarm**. Select a partner with left and right or the shoulder buttons.
+Your offline farm belongs to your local profile. All characters on one online account
+share a separate farm with the **DigiFarm** page on the website. Refresh after changing
+the farm on another device.
+
+Agumon is ready right away. Defeat 50 enemies for Veemon, 150 for Guilmon and
+300 for Dorumon. Select **Hatch** to get a partner with three energy points.
+These partners live on the farm. Hatching one does not unlock a playable form.
+
+* Berry Grove costs one energy and takes five minutes. It supplies food.
+* Crystal Mine costs two energy and takes twenty minutes. It supplies crystals.
+  Keep enough food or energy for another trip to the grove.
+* Collect the supplies when a partner returns. Each trip raises its level by one,
+  up to level 10. Higher levels bring back more supplies. One food refills energy.
+* Spend 10, 20 and 30 crystals to reach farm levels 2, 3 and 4. Each upgrade
+  cuts a further tenth off the original trip times. Supplies stay on the farm.
+
+## Quest groups
+
+Accept a Digi-Elf quest in the lobby and select your difficulty. Open **Online >
+Quest groups** or use chat. A leader with space can post for five minutes with
+`/lfg post` and remove the listing with `/lfg close`. Use `/lfg` to see groups,
+then `/lfg join NAME` to ask the leader for an invitation. Each player can use
+`/lfg check` within the same minute. Run it again to see the latest replies.
+A match compares quest, step and difficulty. Each player still needs to meet
+the personal quest requirements.
+
+## Combat and display
+
+With New fight rules, a rare enemy can have one special trait or two on Ultimate.
+Each trait adds 25% EXP within the combined cap. In Ultimate story boss fights
+the arcs show which sides still have a guard. Break a guard during a charge
+to interrupt a special attack. Pulse hits the inside of a circle, Ring hits the space between circles and Cross leaves the diagonals open.
+
+Open **Display > HUD layout and effects** to move the HP and MP panels, map and chat,
+adjust effects or enable attack warnings. Each camera keeps its own layout.
 
 ## Enemy health
 
@@ -1285,7 +1325,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.6.1 for new save states. A state remembers the Randomizer settings
+Use 0.7.0 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -2564,7 +2604,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.6.1 uses client version 0.60.0 and online protocol 66.
+- Release 0.7.0 uses client version 0.60.0 and online protocol 66.
   If you see "Update required", update the game before connecting again.
   The Android version
   plays online, LAN and the cloud backup with the same rules and the same
@@ -2697,7 +2737,7 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.6.1 uses LAN version 56.
+- Release 0.7.0 uses LAN version 56.
   If the host still has 0.5.1, your game says "The host's game is older than
   yours: the host needs an update to play together (LAN version 55, the
   host's 54)."

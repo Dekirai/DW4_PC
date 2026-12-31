@@ -38,7 +38,7 @@ public:
     // The originals keep following their players while this map is on.
     const std::vector<engine::DrawItem>& replace_floor(engine::Engine& engine, const std::vector<engine::DrawItem>& items);
     void draw(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
-              const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results);
+              const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results, HudPlacement placement);
 
 private:
     void upload(engine::Engine& engine);

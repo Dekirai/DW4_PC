@@ -140,6 +140,9 @@ struct Screen2Display {
     bool surface = false;    // its surface is there: the panels draw on it
 };
 Screen2Display screen2_display();
+inline bool dual_hud(const Settings& settings) {
+    return settings.screen2_mode == Screen2Mode::automatic && screen2_display().surface;
+}
 // Whether the lower screen is wanted ([screen2] mode): Android shows or
 // dismisses its Presentation. Only a change does anything.
 void screen2_request(bool wanted);

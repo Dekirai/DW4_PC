@@ -10,6 +10,8 @@
 // takes what was reported in this picture, and for a zone nobody reported
 // yet the last picture's box. A box that went away therefore stays one
 // picture longer, which nobody sees.
+#include "hud_layout.hpp"
+
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -44,6 +46,7 @@ enum class HudZone : std::uint8_t {
     notice,       // a server notice's band across the picture
     results,      // the results after a boss (hud_results.hpp), top centre
     panels,       // the second screen's panels as a window over the game (screen2.hpp), wherever the player put it
+    warning,      // attack cues for local players
     count
 };
 
@@ -98,6 +101,7 @@ bool sign_box_stands(const engine::Engine& engine, int slot);
 // The game's own HUD: the panels, the quest plates and a boss's HP bar,
 // read from the engine after its step. `weapon_window`: the port's weapon
 // window is open at one of this machine's panels.
-void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window);
+void report_game_zones(HudZones& zones, const engine::Engine& engine, const HudFrame& frame, bool weapon_window,
+                       std::optional<StatusLayout> layout = {});
 
 } // namespace dw4::game

@@ -33,8 +33,8 @@ is the snapshot version times 1000 plus the tick layout (`kTickLayout`, 3 since
 and 49004 for release 0.4.0 (snapshot 49, `Cheats::play_rules`).
 Release 0.5.0 uses snapshot 50 and starts a new tick series at layout 1,
 giving tick state 50001. Release 0.6.0 keeps these numbers and uses the
-space reserved for timed runs. Release 0.6.1 uses snapshot 51 and tick state
-51001 so everyone counts the same Randomizer enemies in Undead Yard.
+space reserved for timed runs. Release 0.7.0 uses snapshot 52 and tick state
+52001 for shared battle variants and Randomizer quest credit in Undead Yard.
 
 | Release | Game | Online protocol | LAN protocol | Packages |
 | --- | --- | --- | --- | --- |
@@ -56,9 +56,9 @@ space reserved for timed runs. Release 0.6.1 uses snapshot 51 and tick state
 | 0.5.0 | 0.58.0 | 64 | 54 | Windows zip and Android APK. Randomizer characters, Discord booster looks and more monsters for `/spawn`. Everyone playing online or on LAN must update. |
 | 0.5.1 | 0.58.1 | 64 | 54 | Windows zip and Android APK. Optional Windows x64 rollback. Both play with 0.5.0. |
 | 0.6.0 | 0.59.0 | 65 | 55 | Windows zip and Android APK. Ultimate, Boss Rush and weekly challenges. Everyone playing online or on LAN must update. |
-| 0.6.1 | 0.60.0 | 66 | 56 | Mandatory update. Randomizer quest counts, snapshot 51, connection retries and optional Android rollback. |
+| 0.7.0 | 0.60.0 | 66 | 56 | Mandatory update. Randomizer quest counts, snapshot 52, connection retries and optional Android rollback. |
 
-**For 0.6.1** build Windows and Android locally at the same clean game commit.
+**For 0.7.0** build Windows and Android locally at the same clean game commit.
 Supply the published 0.6.0 manifest to `-PreviousManifest` and its
 `DW4_PC-0.6.0-windows-x64.zip` to `-CompareWith`. Confirm protocol 66,
 LAN 56, Android versionCode 600000 (build 0) and the existing signing identity.
@@ -67,7 +67,7 @@ Rollback remains off until the player enables it. Test the upgrade from 0.6.0
 with existing saves and settings. Check the update prompt on an older client,
 a reconnect during Undead Yard and [timed challenges](TIMED_RUNS.md).
 Keep the release in draft until the server is ready. After publication check
-that `releases/latest` names `v0.6.1`.
+that `releases/latest` names `v0.7.0`.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she

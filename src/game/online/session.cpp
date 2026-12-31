@@ -181,6 +181,10 @@ void Session::report_window(double now, bool force) {
     if (!force && now - window_at_ < 5.0) return;
     window_at_ = now;
     const auto w = stats_.take_window();
+    if (mode_ == Mode::sealed) {
+        link_sample_.pads += w.samples;
+        link_sample_.execution_seconds += w.exec_sum;
+    }
     log_window_.add(w);
     if (force || now - log_window_at_ >= 10.0) {
         log_window_at_ = now;
@@ -1834,6 +1838,8 @@ bool Session::report(std::uint32_t member, w::ReportReason reason) {
 void Session::report_rollback() {
     if (!rollback_started_) return;
     const auto window = frontier_.take_window();
+    link_sample_.ticks += window.ticks;
+    link_sample_.corrected += window.corrected;
     if (!window.ticks && !window.rerun && !window.falls) return;
     const auto line = rollback_line(window);
     trace("%s", line.c_str());

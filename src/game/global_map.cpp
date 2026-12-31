@@ -187,7 +187,8 @@ void GlobalMap::upload(engine::Engine& engine) {
 }
 
 void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
-                     const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results) {
+                     const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results,
+                     HudPlacement placement) {
     hide();
     if (!options.enabled || viewport.width <= 0 || viewport.height <= 0 || !engine.presenting() || engine.loading()) return;
     // Viewport is bottom-up in framebuffer pixels. ImGui is top-down in
@@ -198,7 +199,7 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
                                       reader_, markers_, [&]() -> const MapFloor* {
                                           upload(engine);
                                           return built_ && texture_ && !floor_.pixels.empty() ? &floor_ : nullptr;
-                                      }, results);
+                                      }, results, placement);
     if (!placed) return;
     auto v = *placed;
     v.left += float(viewport.x) / dpi.x;
@@ -209,6 +210,7 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
     const ImVec2 tl{v.left, v.top}, br{v.left + v.side, v.top + v.side};
     below_ = br.y / ImGui::GetIO().DisplaySize.y;
     box_ = {tl.x - 2, tl.y - 2, br.x + 2, br.y + 2};
+    const int first = draw.VtxBuffer.Size;
     const int alpha = 255 * options.opacity / 100;
     draw.AddRectFilled({tl.x - 2, tl.y - 2}, {br.x + 2, br.y + 2}, IM_COL32(1, 8, 19, alpha / 2), 3 * s);
     draw.AddRectFilledMultiColor(tl, br, IM_COL32(10, 23, 44, alpha), IM_COL32(16, 31, 57, alpha),
@@ -231,6 +233,15 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
             draw.AddLine(corner, {corner.x + dx * 11 * s, corner.y}, IM_COL32(112, 235, 255, 255), 2 * s);
             draw.AddLine(corner, {corner.x, corner.y + dy * 11 * s}, IM_COL32(112, 235, 255, 255), 2 * s);
         }
+    // The normal map opacity affects only its floor. Layout opacity includes
+    // the frame and markers, without changing their individual fades.
+    if (placement.opacity < 100) {
+        for (int i = first; i < draw.VtxBuffer.Size; ++i) {
+            auto& colour = draw.VtxBuffer[i].col;
+            const auto a = ((colour >> IM_COL32_A_SHIFT) & 255u) * unsigned(placement.opacity) / 100;
+            colour = (colour & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
+        }
+    }
 }
 
 } // namespace dw4::game

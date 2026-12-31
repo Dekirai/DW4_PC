@@ -1,0 +1,46 @@
+Changelog (31.12.2026) - DW4_PC 0.7.0
+
+This update is required for online play. Everyone on LAN needs the same version too.
+The game's own version is 0.60.0, with online protocol 66 and LAN version 56.
+
+## DigiFarm and quest groups
+* Hatch Agumon, Veemon, Guilmon and Dorumon. Feed them and send them to Berry Grove
+  or Crystal Mine. Upgrade the farm to shorten expeditions.
+* Your online characters share a farm with the website. Offline play has its own farm.
+* Use Quest groups in the online lobby to find players on the same quest step and
+  difficulty. Ask for an invitation and check everyone's progress before leaving.
+
+## Combat and display
+* Ultimate story bosses have breakable guards, changing weaknesses and three phases.
+  Break a guard while a special attack charges to interrupt it.
+* With New fight rules you can meet rare enemies with a shield, a delayed explosion,
+  life steal, reinforcements, a berserk phase or a ranged counter. They give extra EXP.
+  Watch for two traits at once on Ultimate.
+* Move, resize or fade the HP and MP panels, minimap and chat. The two cameras and
+  single and dual displays remember separate layouts.
+* Adjust your own effects and team effects separately, reduce flashes and turn on
+  warnings for incoming attacks.
+
+## Website
+* Search by item in the Lexicon to find known enemies and areas that can drop it.
+* Each character has a private journey of milestones and personal bests. You can
+  share it separately for each character on a public profile.
+* Staff can check server health and group connection quality on a new admin page.
+
+## Fixes
+* Randomizer enemies now count towards the Undead Yard quest, including kills by your party.
+  Each player who accepted the quest can turn it in after the team meets the goal.
+* On Windows, if the first server check stalls, the game tries again on a fresh connection.
+  If that check also times out, you can retry from the menu.
+
+## Challenges and records
+* Beat the Clock is a new gold achievement. Finish The Finals in Boss Rush in under ten
+  minutes of combat, alone or with a team. Online runs count once approved.
+* The website's Bits earned leaderboard tracks the Bits you have earned over time.
+  Spending Bits won't lower your score.
+* The Digimon Lexicon now lists possible drops by area and difficulty in the game and on
+  the website. The wiki also explains how to unlock Kuzuhamon MM.
+
+## Android
+* Try optional rollback on supported Android devices. The usual input delay mode remains
+  available if your device cannot use rollback.

@@ -259,6 +259,7 @@ StaffDone Engine::run_spawn_op(const StaffOp& op) {
         // GENERATE cleared the mark. It stands on a floor: on_ground still
         // says how the model's last life ended (ModelCtrlManager::command).
         ram.staff_spawned = 1;
+        ram.battle = {};
         ram.on_ground = true;
         char text[128];
         std::snprintf(text, sizeof text, "#%d at (%.0f, %.0f, %.0f), enemy row %d", ram.index, spots[i](3, 0), spots[i](3, 1), spots[i](3, 2), row);

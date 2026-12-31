@@ -72,6 +72,12 @@ void boss_bar_clear() {
     const MapFloor floor{-300, 20, 2, 800, 400, {}};
     const HudPart bar{89, 29, 551, 41};
     const auto plain = map_view(1024, 768, 40, 85, floor, 100, 100, false);
+    const auto custom = map_view(1024, 768, 40, 85, floor, 100, 100, false, bar, {0, 100, 75, 50});
+    check(custom.left == 17 && custom.top == 768 - 17 - custom.side && custom.side == 184 &&
+              close(custom.screen_x(40), custom.left + 92) && close(custom.screen_y(85), custom.top + 92),
+          "the scale and position are local to the map while the player stays in its centre");
+    const auto across = map_view(1024, 768, 40, 85, floor, 100, 100, false, bar, {50, 0, 100, 100});
+    check(across.top == 83 && close(across.screen_x(40), 512), "a centred map still clears the boss bar");
     const auto moved = map_view(1024, 768, 40, 85, floor, 100, 100, false, bar);
     check(plain.top == 17 && moved.top == 83 && moved.left == plain.left && moved.side == plain.side && moved.scale == plain.scale,
           "below the bar in a 4:3 picture, otherwise the same map");

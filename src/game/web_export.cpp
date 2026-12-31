@@ -120,9 +120,9 @@ void json_string(std::ostream& out, std::string_view text) {
 std::string export_lexicon_loot(const MountedResources& resources) {
     const LexiconLootSource source(resources);
     std::map<int, LexiconLoot> by_place;
-    for (const auto& place : lexicon_places()) by_place.emplace(place.id, source.read(resources, place.id));
+    for (const auto& place : lexicon_places()) by_place.emplace(place.id, source.read(resources, place.id, true));
     std::ostringstream out;
-    out << R"({"format":1,"rows":[)";
+    out << R"({"format":1,"separateGrades":true,"rows":[)";
     bool first = true;
     for (const auto& kind : lexicon_kinds()) {
         for (const auto& [place, page] : by_place) {

@@ -324,6 +324,7 @@ ModelCtrlManager::ModelRam* ModelCtrlManager::add_copy(Engine& engine, const Mod
 }
 
 void ModelCtrlManager::clear_stage(Engine&) {
+    bursts_.clear();
     rams_.clear();
     player_rams_.clear();
     rams_generation_ = next_rams_generation();
@@ -905,6 +906,8 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         if (const auto* context = ram.category == "ENEMY" ? engine.model_context() : nullptr)
             if (const auto* parent = find(context->name, context->index)) copied = parent->staff_spawned != 0;
         ram.staff_spawned = copied ? 1 : 0;
+        ram.battle = {};
+        if (ram.category == "ENEMY") start_variant(engine, ram, false);
         if (copied) ram.on_ground = true;
         // beNDMWMdlPEBaseInfoWork (players and enemies, 803398B0) holds the
         // status work: _dispRamNoList, _dispPosNoList, _timerList,
@@ -1680,7 +1683,8 @@ bool ModelCtrlManager::advance_motion(Engine& engine, ModelRam& ram) {
                         std::bit_cast<std::uint32_t>(frames), ram.info_name.c_str(), ram.index, std::bit_cast<std::uint32_t>(ram.applied[1]),
                         std::bit_cast<std::uint32_t>(ram.desired[1]), std::bit_cast<std::uint32_t>(ram.turn_rate_y));
         try {
-            step = ram.channels.advance(frames);
+            const bool rush = ram.seq_name == "SQ_WALK" && battle::enraged(ram.battle, ram.hp, ram.max_hp);
+            step = ram.channels.advance(rush ? 1.25f * frames : frames);
         } catch (const std::exception& error) {
             engine.note(std::string("model motion: ") + error.what());
             return false;
@@ -2111,6 +2115,7 @@ void ModelCtrlManager::update(Engine& engine) {
 
 // 802F28F8 of one model class: its RAMs in the order their infos came.
 void ModelCtrlManager::update_slot(Engine& engine, int slot) {
+    if (slot == 9 && !bursts_.empty()) update_bursts(engine);
     const auto first = std::lower_bound(update_order_.begin(), update_order_.end(), slot,
                                         [](const UpdateEntry& e, int r) { return e.rank < r; });
     const auto count = std::size_t(std::upper_bound(first, update_order_.end(), slot,
@@ -2136,6 +2141,10 @@ void ModelCtrlManager::update_slot(Engine& engine, int slot) {
             continue;
         }
         if (ram.frozen) continue;
+        if (ram.battle.flags && !ram.staff_spawned) {
+            update_variant(engine, ram);
+            if (!ram.generated || ram.seq_name == "SQ_ERAS") continue;
+        }
         // 8030CCDC: input, AI and the control transitions run only while the
         // sequence has a CTRL mode; otherwise a running AITIMER is dropped.
         if (ram.ctrl_mode != 0) {
@@ -2938,7 +2947,8 @@ void ModelCtrlManager::update_ai_map(Engine& engine, ModelRam& ram) {
             ram.desired[1] = dw4::sim::atan2(goal.x - m(3, 0), goal.z - m(3, 2)) + pick.f32(3);
             request = std::string(pick.str(2));
             // 0x80308868: 8031DE44 restarts it with (int64)(1e9f * frames / 60f).
-            start_ai_timer(ram, engine.time(), frames_to_time(pick.f32(4)));
+            const float wait = pick.f32(4);
+            start_ai_timer(ram, engine.time(), frames_to_time(battle::enraged(ram.battle, ram.hp, ram.max_hp) ? 0.75f * wait : wait));
         }
     }
     ram.key_input = request == "SQ_WALK";

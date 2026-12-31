@@ -580,6 +580,11 @@ Screen2Display display_now(const State& st) {
     return d;
 }
 
+std::size_t active_layout(Builder& b) {
+    const auto& settings = b.view.settings;
+    return layout_index(settings.camera.view, settings.screen2_mode == Screen2Mode::automatic && display_now(b.st).surface);
+}
+
 void display_root(Builder& b) {
     Settings& settings = b.view.settings;
     HostView& view = b.view;
@@ -640,6 +645,8 @@ void display_root(Builder& b) {
     b.toggle("display.screen2_overlay", "Panels over the game", settings.screen2_overlay, [&view](bool on) { ops::set_screen2_overlay(host_ops(view), on); })
         .desc = "The Status, Online and Gestures panels as a window over the game.";
     b.link("display.advanced", "Advanced", "advanced");
+    b.section("Personal layout");
+    b.link("display.layout", "HUD layout and effects", "layout", kHudProfiles[active_layout(b)]);
 }
 
 void display_hud(Builder& b) {
@@ -657,6 +664,48 @@ void display_hud(Builder& b) {
              int(parse_weapon_look(settings.weapon_preview)), [&view](int i) { ops::set_weapon_preview(host_ops(view), WeaponLook(i)); })
         .desc = menu::kWeaponPreviewNote;
     comfort_rows(b, ComfortPage::screen);
+}
+
+void display_layout(Builder& b) {
+    auto& view = b.view;
+    const auto index = active_layout(b);
+    const auto& layout = view.settings.layouts[index];
+    b.section("Combat visibility");
+    const auto& visibility = view.settings.visibility;
+    auto effects = [&](const char* id, const char* name, int Visibility::*field) {
+        b.values(RowKind::stepper, id, name, menu::grid(25, 100, 25), visibility.*field, percent, [&view, field](double v) {
+            auto next = view.settings.visibility;
+            next.*field = int(std::lround(v));
+            ops::set_visibility(host_ops(view), next);
+        });
+    };
+    effects("layout.own", "My effects", &Visibility::own);
+    effects("layout.team", "Team effects", &Visibility::team);
+    b.toggle("layout.flash", "Reduce flashes", visibility.reduce_flashes, [&view](bool on) {
+        auto next = view.settings.visibility;
+        next.reduce_flashes = on;
+        ops::set_visibility(host_ops(view), next);
+    }).desc = "Soften hit flashes and bright full-screen overlays.";
+    b.toggle("layout.warnings", "Attack warnings", visibility.warnings, [&view](bool on) {
+        auto next = view.settings.visibility;
+        next.warnings = on;
+        ops::set_visibility(host_ops(view), next);
+    }).desc = "Warn about incoming hits near you. Instant and moving attacks can evade detection.";
+    b.section(kHudProfiles[index]);
+    b.info("0% means left or top, 100% right or bottom. Auto uses the usual position.");
+    b.action("layout.reset", "Reset this layout", [&view, index] { ops::set_hud_layout(host_ops(view), index, {}); });
+    for (const auto& c : kHudComponents) {
+        b.section(c.name);
+        for (const auto& f : kHudFields) {
+            const auto id = std::string("layout.") + c.key + f.key;
+            b.values(RowKind::stepper, id, f.name, menu::grid(f.low, f.high, 5), (layout.*c.part).*f.value,
+                     [](double v) { return v < 0 ? std::string("Auto") : percent(v); }, [&view, index, c, f](double v) {
+                         auto next = view.settings.layouts[index];
+                         (next.*c.part).*f.value = int(std::lround(v));
+                         ops::set_hud_layout(host_ops(view), index, next);
+                     }).desc = std::string(c.name) + " / " + kHudProfiles[index];
+        }
+    }
 }
 
 void display_minimap(Builder& b) {
@@ -1265,6 +1314,7 @@ void achievements_root(Builder& b) {
            std::string("Offline achievements stay on ") + kThisMachine +
                ". Cheats, rebalancing and a save state loaded in the running stage pause them; runs with the randomizer count separately. " +
                std::string(kOnlineAchievementAbout));
+    b.link("achievements.farm", "Offline DigiFarm", "farm", "Hatch Digi-Eggs, feed partners and send them on expeditions");
     b.link("achievements.results", "Results", "results", "After a boss, since the program started");
     for (int category = 0; category <= int(AchievementCategory::multiplayer); ++category) {
         const auto cat = AchievementCategory(category);
@@ -1646,6 +1696,7 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     b.action("online.home.account", "Account", [&lobby] { lobby.go(Screen::account); }).locked = wait;
     b.action("online.home.logout", "Log out", [&lobby] { lobby.logout(); }).locked = wait;
     b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
+    b.action("online.home.farm", "DigiFarm", [&lobby] { lobby.go(Screen::farm); }).locked = wait;
     b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
     b.action("online.home.look", "Choose a look", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc =
         "Choose your look on the website. Available to boosters, moderators and administrators.";
@@ -1660,6 +1711,61 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     world_counts(b, lobby);
     b.info("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts you into an "
            "instance of that area: a running one you may join, or a new one you host.");
+}
+
+void farm_page(Builder& b, online::OnlineLobby* lobby) {
+    auto* local = b.a.achievements;
+    if (lobby) {
+        if (!lobby->farm_error().empty()) b.info(lobby->farm_error(), InfoTone::warn);
+        if (!lobby->farm_board()) {
+            b.action("farm.refresh", "Refresh DigiFarm", [lobby] { lobby->refresh_farm(); }).locked =
+                lobby->farm_ready() ? "" : "Loading farm...";
+            return;
+        }
+    } else if (!local) return;
+    const auto board = lobby ? *lobby->farm_board() : farm::offline(local->profile());
+    auto& st = b.st;
+    const int i = std::clamp(st.farm_pen, 0, 3);
+    const auto& pen = board.pens[i];
+    b.section(std::string(lobby ? "Online DigiFarm" : "Offline DigiFarm") + "   /   LV " + std::to_string(board.tier + 1));
+    b.choice("farm.pen", "Partner", {"Agumon", "Veemon", "Guilmon", "Dorumon"}, i,
+        [&st](int index) { st.farm_pen = std::clamp(index, 0, 3); });
+    b.page.step = [&st, i](int d) { st.farm_pen = (i + (d < 0 ? 3 : 1)) % 4; };
+    auto& card = b.add(RowKind::portrait, "farm.card", farm::names[i]);
+    card.tile = pen.level ? std::string(1, farm::names[i][0]) : "?";
+    if (pen.level) {
+        card.picture = [pictures = b.a.lexicon_pictures, i](int, int) {
+            return pictures ? pictures->partner(i) : std::nullopt;
+        };
+        card.value = "LV " + std::to_string(pen.level) + "   /   Energy " + std::to_string(pen.energy) + " of 3";
+        if (!pen.route) card.desc = "At home. Feed once to restore all energy. Each trip raises your partner up to LV 10.";
+        else card.desc = std::string(farm::routes[pen.route]) + " - " +
+            (pen.until <= board.now ? "Back with supplies!" : std::to_string((pen.until - board.now + 59) / 60) + " min left");
+    } else {
+        card.value = i == 3 ? "Rare Digi-Egg" : "Digi-Egg";
+        card.desc = board.kills < farm::eggs[i] ? "Defeat " + std::to_string(farm::eggs[i] - board.kills) +
+            " more enemies to find this egg." : "Ready to hatch. Your new partner starts with full energy.";
+    }
+    card.facts = {{"Food", std::to_string(board.food), LexiconFact::Look::count},
+                  {"Crystals", std::to_string(board.crystals), LexiconFact::Look::count},
+                  {"Enemies defeated", std::to_string(board.kills), LexiconFact::Look::count}};
+    for (const auto& row : farm::rows(board)) {
+        if (row.action.empty() || (row.pen != i && row.action != "upgrade")) continue;
+        auto& action = b.action("farm." + std::to_string(row.pen) + "." + row.action, row.label,
+            [lobby, local, row, revision = board.revision, save = b.a.save_farm] {
+                if (lobby) lobby->farm_action(row, revision);
+                else {
+                    farm::act(*local, row);
+                    if (save) save();
+                }
+            });
+        if (lobby && !lobby->farm_ready()) action.locked = "Updating farm...";
+        if (row.action == "mine") action.desc = "Bring back crystals to shorten future expeditions.";
+        if (row.action == "grove") action.desc = "Bring back food for all your partners.";
+    }
+    if (lobby) b.action("farm.refresh", "Refresh DigiFarm", [lobby] { lobby->refresh_farm(); }).locked =
+        lobby->farm_ready() ? "" : "Updating farm...";
+    if (board.tier < 3) b.info("Next farm upgrade at " + std::to_string((board.tier + 1) * 10) + " crystals. Save one energy or one food for the grove.");
 }
 
 void lobby_quests(Builder& b, online::OnlineLobby& lobby) {
@@ -1971,8 +2077,10 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
     }
     if (lobby.logged_in() && !(live && live->leave_prompt))
         b.action("online.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
-    if (lobby.logged_in() && !(live && live->leave_prompt))
+    if (lobby.logged_in() && !(live && live->leave_prompt)) {
+        b.action("online.farm", "DigiFarm", [&lobby] { lobby.go(Screen::farm); }).locked = wait;
         b.action("online.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
+    }
     st.online_leave_prompt = live && live->leave_prompt;
     if (!focus.empty()) {
         st.nav.request_focus("online", focus, true);
@@ -2071,6 +2179,7 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::bring_back: lobby_bring_back(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;
     case Screen::settings: lobby_settings(b, lobby, s); break;
+    case Screen::farm: farm_page(b, &lobby); break;
     case Screen::quests: lobby_quests(b, lobby); break;
     case Screen::friends:
         lobby_footer(b, lobby);
@@ -2570,6 +2679,7 @@ void online_root(Builder& b) {
             const std::string desc = f.invite        ? f.invite_text
                                      : f.party != 0  ? std::to_string(f.rows.size()) + " members" + (f.leader ? "; you lead it." : ".")
                                                      : std::string("Invite players: up to four play together.");
+            b.link("online.finder", "Quest groups", "finder", "Find a group or post your current lobby quest.");
             b.link("online.party", f.invite ? "Party (invite)" : "Party", "party", desc);
         }
     }
@@ -2663,6 +2773,29 @@ void online_chat_live(Builder& b, OnlineUiState& ui) {
     b.link("chat.phrases", "Quick phrases", "phrases", "16 short lines, one press sends one.");
     b.link("chat.emotes", "Emotes", "emotes", "Send one face into the selected channel.");
     b.link("chat.times", "Challenge times", "times", "Check public times in a private chat reply.");
+}
+
+void online_finder(Builder& b) {
+    auto* ui = b.a.online_ui;
+    if (!ui || !ui->chat.active) { b.page.valid = false; return; }
+    auto send = [ui](std::string action) { ui->chat_ask.send.push_back(std::move(action)); };
+    b.section("Quest groups");
+    b.info("Accept a lobby quest first. Everyone checks their quest and step before leaving. Rewards still require personal completion.");
+    b.action("finder.list", "Find groups", [send] { send("/lfg"); });
+    b.action("finder.post", "List my quest for 5 minutes", [send] { send("/lfg post"); }).desc =
+        "List your name, quest, difficulty, group size and Randomizer mode. You still choose whom to invite.";
+    b.action("finder.check", "Check party quests", [send] { send("/lfg check"); });
+    b.action("finder.close", "Remove my listing", [send] { send("/lfg close"); });
+    int index = 0;
+    for (const auto& row : ui->chat.finder) {
+        if (row.command.empty()) b.info(row.label);
+        else {
+            auto& action = b.action("finder.row." + std::to_string(++index) + row.command, row.label,
+                [send, command = row.command] { send(command); });
+            action.desc = row.command.starts_with("/invite") ? "Send a party invitation." :
+                          row.command.starts_with("/lfg join") ? "Ask the leader for an invitation." : "Next page.";
+        }
+    }
 }
 
 void online_challenge_times(Builder& b) {
@@ -2864,6 +2997,7 @@ const char* sub_title(const std::string& id) {
     if (id == "hud") return "HUD";
     if (id == "minimap") return "Minimap";
     if (id == "camera") return "Camera";
+    if (id == "layout") return "HUD layout and effects";
     if (id == "card") return "Where the save lives";
     if (id == "cloud") return "Cloud backup";
     if (id == "import") return "Import a GameCube save";
@@ -2877,6 +3011,7 @@ const char* sub_title(const std::string& id) {
     if (id == "connection") return "Connection";
     if (id == "chat") return "Chat";
     if (id == "gestures") return kGesturesTitle;
+    if (id == "finder") return "Quest groups";
     if (id == "party") return "Party";
     if (id == "lan") return lan::kTitle;
     if (id == "bindings.buttons") return "Buttons";
@@ -2890,6 +3025,7 @@ std::string page_title(const std::string& root, const std::string& id) {
     if (const char* t = sub_title(id)) return t;
     if (id.rfind("player.", 0) == 0) return "Player " + id.substr(7);
     if (root == "achievements" && id.rfind("cat.", 0) == 0) return achievement_category_name(AchievementCategory(std::atoi(id.c_str() + 4)));
+    if (root == "achievements" && id == "farm") return "DigiFarm";
     if (root == "achievements" && is_results_page(id)) return results_title(id);
     if (root == "lexicon") return lexicon_title(id);
     if (root == "online" && id.rfind("card.", 0) == 0) return "Player card";
@@ -2993,6 +3129,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "hud") display_hud(b);
         else if (sub == "minimap") display_minimap(b);
         else if (sub == "camera") display_camera(b);
+        else if (sub == "layout") display_layout(b);
         else if (sub == "advanced" && sub2.empty()) display_advanced(b);
         else if (sub == "advanced" && sub2 == "performance") display_performance(b);
         else page.valid = false;
@@ -3016,6 +3153,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else page.valid = false;
     } else if (root == "achievements") {
         if (sub.empty()) achievements_root(b);
+        else if (sub == "farm") farm_page(b, nullptr);
         else if (sub.rfind("cat.", 0) == 0) achievements_category(b, std::atoi(sub.c_str() + 4));
         else if (sub == "results") results_page(b, sub2);
         else page.valid = false;
@@ -3040,6 +3178,7 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "chat" && sub2 == "card") online_chat_card(b, stack.size() > 3 && stack[3] == "report");
         else if (sub == "gestures") gestures_page(b);
         else if (sub == "lan") online_lan(b);
+        else if (sub == "finder") online_finder(b);
         else if (sub == "party" && sub2.empty()) online_party(b);
         else if (sub == "party" && sub2.rfind("m.", 0) == 0) online_party_member(b, std::uint32_t(std::strtoul(sub2.c_str() + 2, nullptr, 10)));
         else if (sub.rfind("card.", 0) == 0 && (sub2.empty() || sub2 == "report"))

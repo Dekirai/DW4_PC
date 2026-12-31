@@ -619,6 +619,21 @@ int main() {
         hud.enemy_health = false;
         hud.store();
         check(!Settings::parse(IniFile::parse(hud.ini().text())).enemy_health, "Enemy health off survives a restart");
+        auto layout = parsed("[hud_follow_dual]\nstatus_x=95\nstatus_y=100\nmap_size=115\nchat_opacity=30\n"
+                             "[hud_original]\nstatus_x=-1\nstatus_y=110\nstatus_size=9999\nstatus_opacity=-4\n"
+                             "[hud]\nown_effects=17\nteam_effects=49\nreduce_flashes=true\nattack_warnings=true\n");
+        check(layout.hud_layout(false).status == HudPlacement{-5, 100, 160, 25}, "hand-edited HUD percentages are bounded");
+        check(layout.hud_layout(true) == HudLayout{}, "the lower display has its own layout");
+        layout.camera.view = CameraView::follow;
+        check(layout.hud_layout(false) == HudLayout{} && layout.hud_layout(true).status.x == 95 &&
+                  layout.hud_layout(true).map.size == 115 && layout.hud_layout(true).chat.opacity == 30, "the camera selects a separate layout");
+        check(layout.visibility == Visibility{25, 50, true, true}, "visibility options and legal effect levels");
+        layout.store();
+        const auto reopened = Settings::parse(IniFile::parse(layout.ini().text()));
+        check(layout.layouts == reopened.layouts && reopened.visibility == layout.visibility, "all HUD profiles survive a restart");
+        layout.layouts[3] = {};
+        layout.store();
+        check(!layout.ini().get("hud_follow_dual", "status_x"), "layout reset removes stored values");
         keyboard_defaults();
         mouse_input();
         controller_defaults();

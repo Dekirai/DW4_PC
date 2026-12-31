@@ -67,11 +67,11 @@ struct Weights {
     std::int64_t total{};
     std::map<Item, Award> items;
 
-    void add(Item item, std::int64_t hits) {
+    void add(Item item, std::int64_t hits, bool separate_grades) {
         // Keep the exact name when only one grade drops. Several grades
         // of the same weapon share one line and one combined weight.
         const auto label = item.second;
-        if (item.first == 1)
+        if (item.first == 1 && !separate_grades)
             for (std::string_view suffix : {" α", " β", " γ", " δ", " ε"})
                 if (item.second.ends_with(suffix)) item.second.resize(item.second.size() - suffix.size());
         auto& award = items[item];
@@ -109,7 +109,7 @@ struct Wave {
 
 // roll_drop draws 0..9999 and accepts <= 0 after subtraction, including
 // the first 0. Stop at 10000 outcomes even if the authored list is longer.
-void tally(Weights& weights, const ObjectView& list, int size, const auto& names) {
+void tally(Weights& weights, const ObjectView& list, int size, const auto& names, bool separate_grades) {
     weights.total += size;
     if (!list) return;
     int left = 10000;
@@ -125,14 +125,14 @@ void tally(Weights& weights, const ObjectView& list, int size, const auto& names
         const int row = one.i32(3);
         if (column == names.end() || std::size_t(row) >= column->second.size()) continue;
         const auto& name = column->second[std::size_t(row)];
-        if (!name.empty()) weights.add(item_name(table, row, name), std::int64_t(hits) * size);
+        if (!name.empty()) weights.add(item_name(table, row, name), std::int64_t(hits) * size, separate_grades);
     }
 }
 
 // As in GeneraterManager::drop. Average the party-size variants by
 // wave size. A last-only reward has its own denominator and is never
 // diluted by the ordinary list.
-void include_wave(std::array<Wave, 3>& waves, const ObjectView& data, const auto& names) {
+void include_wave(std::array<Wave, 3>& waves, const ObjectView& data, const auto& names, bool separate_grades) {
     for (const auto& counts : data.list(14)) {
         if (!counts || counts.i32(2) <= 0) continue;
         for (bool final : {false, true}) {
@@ -140,7 +140,7 @@ void include_wave(std::array<Wave, 3>& waves, const ObjectView& data, const auto
             if (lists.empty()) continue;
             for (std::size_t d = 0; d < waves.size(); ++d) {
                 const auto& list = lists[std::min(d, lists.size() - 1)];
-                tally(final ? waves[d].last : waves[d].regular, list, counts.i32(2), names);
+                tally(final ? waves[d].last : waves[d].regular, list, counts.i32(2), names, separate_grades);
             }
         }
     }
@@ -186,7 +186,7 @@ LexiconLootSource::LexiconLootSource(const MountedResources& resources) {
     }
 }
 
-LexiconLoot LexiconLootSource::read(const MountedResources& resources, int place) const {
+LexiconLoot LexiconLootSource::read(const MountedResources& resources, int place, bool separate_grades) const {
     LexiconLoot result;
     const auto files = files_.find(place);
     if (files == files_.end()) return result;
@@ -202,7 +202,7 @@ LexiconLoot LexiconLootSource::read(const MountedResources& resources, int place
                 bool main = false;
                 const auto* kind = lexicon_kind_of_model(models[std::size_t(data.i32(7))], &main);
                 if (!kind || !main || !(kind->places >> place & 1)) continue;
-                include_wave(by_kind[kind->id], data, names_);
+                include_wave(by_kind[kind->id], data, names_, separate_grades);
             }
         }
     }

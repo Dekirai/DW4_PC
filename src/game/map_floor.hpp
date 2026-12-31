@@ -1,6 +1,7 @@
 #pragma once
 
 #include "map_markers.hpp"
+#include "hud_layout.hpp"
 #include "dw4/engine/collision.hpp"
 
 #include <cstdint>
@@ -32,6 +33,6 @@ struct MapView {
 // The map stands in the upper right corner, or right below keep_clear where
 // it would cover that part of the HUD (then never into the players' panels).
 MapView map_view(float width, float height, float player_x, float player_z, const MapFloor& floor, int size, int zoom, bool fit,
-                 const std::optional<HudPart>& keep_clear = {});
+                 const std::optional<HudPart>& keep_clear = {}, HudPlacement placement = {});
 
 } // namespace dw4::game

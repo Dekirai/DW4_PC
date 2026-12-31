@@ -5,6 +5,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <numeric>
 
@@ -56,6 +57,92 @@ void draw_label_bar(ImDrawList* list, float x, float y, float width, float heigh
     bar(list, ImVec2(x, y), width, height, ratio, colour(fill, alpha), alpha);
 }
 
+void draw_battle_marks(ImDrawList* list, const LabelView& view, const std::vector<BattleMark>& marks) {
+    if (!list || marks.empty() || view.wide_height <= 0 || view.wide_width <= 0) return;
+    const ImVec2 min_corner(view.wide_x / view.scale_x, (view.window_height - view.wide_y - view.wide_height) / view.scale_y);
+    list->PushClipRect(min_corner, {min_corner.x + view.wide_width / view.scale_x, min_corner.y + view.wide_height / view.scale_y}, true);
+    const float weight = std::clamp(view.wide_height / view.scale_y / 560.f, 1.f, 3.f);
+    for (const auto& mark : marks) {
+        const auto& at = mark.origin;
+        const bool plate = mark.kind == BattleMark::guard;
+        const auto ink = plate ? IM_COL32(94, 225, 255, 215) : colour(1.f, .76f - mark.progress * .37f, .17f, .94f);
+        const auto fill = colour(1.f, .22f, .06f, .10f + .18f * mark.progress);
+        // Let the viewport clip a mark even when the centre is just off
+        // screen. In third person one end can be well outside the frustum.
+        const auto point = [&](float dx, float dz) { return project_label({at.x + dx, at.y + .5f, at.z + dz}, view, 1.f); };
+        const auto shade = [&](const auto& a, const auto& b, const auto& c) {
+            if (!a || !b || !c || a->distance > 650 || b->distance > 650 || c->distance > 650) return;
+            list->AddTriangleFilled({a->x, a->y}, {b->x, b->y}, {c->x, c->y}, fill);
+        };
+        auto line = [&](const auto& a, const auto& b, float width) {
+            if (!a || !b || a->distance > 650 || b->distance > 650) return;
+            const ImVec2 p(a->x, a->y), q(b->x, b->y);
+            list->AddLine(p, q, IM_COL32(12, 14, 35, 155), (width + 1.6f) * weight);
+            list->AddLine(p, q, ink, width * weight);
+        };
+        // A cyan segmented plate faces each protected flank. A broken
+        // side is an open gap, independent of the HP label's visibility.
+        if (plate) {
+            const auto wing = [&](float angle) {
+                const float f = 13.f * std::cos(angle), s = 13.f * std::sin(angle);
+                return point(mark.axis.x * f - mark.axis.z * s, mark.axis.z * f + mark.axis.x * s);
+            };
+            for (int i = -8; i < 8; ++i)
+                line(wing(.135f * float(i)), wing(.135f * float(i) + .11f), 2.4f);
+            continue;
+        }
+        // Fill the dangerous footprint with a single gradual tint as it
+        // charges. Keep the centre of a ring open. Disable AA on internal
+        // triangle edges to avoid visible seams between touching sectors.
+        const auto flags = list->Flags;
+        list->Flags &= ~ImDrawListFlags_AntiAliasedFill;
+        if (mark.kind == BattleMark::cross) {
+            const auto strip = [&](float x1, float z1, float x2, float z2) {
+                auto a = point(x1, z1), b = point(x2, z1), c = point(x2, z2), d = point(x1, z2);
+                shade(a, b, c);
+                shade(a, c, d);
+            };
+            strip(-7, -7, 7, 7);
+            for (const float side : {-1.f, 1.f}) {
+                // Subdivide the four arms so a near-plane crossing at the
+                // tip doesn't hide the part still in front of the camera.
+                for (int i = 0; i < 4; ++i) {
+                    constexpr float step = (60.f - 7.f) / 4.f;
+                    const float from = (7.f + float(i) * step) * side, to = from + step * side;
+                    strip(-7, from, 7, to);
+                    strip(from, -7, to, 7);
+                    for (const float edge : {-7.f, 7.f}) {
+                        line(point(edge, from), point(edge, to), 1.6f);
+                        line(point(from, edge), point(to, edge), 1.6f);
+                    }
+                }
+                line(point(-7, 60 * side), point(7, 60 * side), 1.6f);
+                line(point(60 * side, -7), point(60 * side, 7), 1.6f);
+            }
+            list->Flags = flags;
+            continue;
+        }
+        const float outer = mark.kind == BattleMark::ring ? 64.f : mark.kind == BattleMark::pulse ? 28.f : 19.f;
+        const float inner = mark.kind == BattleMark::ring ? 20.f : 0.f;
+        auto prev = point(outer, 0), inside = point(inner, 0);
+        for (int i = 1; i <= 56; ++i) {
+            const float a = float(i) * (6.2831853f / 56.f);
+            const float x = std::cos(a), z = std::sin(a);
+            auto next = point(outer * x, outer * z), next_inside = point(inner * x, inner * z);
+            shade(prev, next, inside);
+            if (inner > 0) {
+                shade(next, next_inside, inside);
+                line(inside, next_inside, 1.6f);
+            }
+            line(prev, next, 1.6f);
+            prev = next;
+            inside = next_inside;
+        }
+        list->Flags = flags;
+    }
+    list->PopClipRect();
+}
+
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
                           int players, float scale, bool numbers, ImFont* font, double seconds, LabelStacking* stacking) {
     if (!list) return;
@@ -72,15 +159,17 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
     // The box: the name line over the two bars. Reserve the actual number
     // extents separately for enemies so the bars stay centred on the player.
     // A note (seamless co-op: "Kim is in the menu") goes on its own line above.
+    const float trait_size = std::max(14.f, 16.f * scale);
     auto note_size = [&](const OverheadLabel& label) {
-        return label.note.empty() ? ImVec2(0, 0) : font->CalcTextSizeA(small_size, 1e9f, 0.0f, label.note.c_str());
+        return label.note.empty() ? ImVec2(0, 0) : font->CalcTextSizeA(label.enemy ? trait_size : small_size, 1e9f, 0.0f, label.note.c_str());
     };
     const float enemy_size = std::max(15.0f, 21.0f * scale);
     const float enemy_bar = std::max(5.0f, 8.0f * scale);
     const auto boxes = layout_overhead_labels(labels, view, rule, players, [&](const OverheadLabel& label) {
         if (label.enemy) {
             const auto extent = font->CalcTextSizeA(enemy_size, 1e9f, 0.0f, label.name.c_str());
-            return std::make_pair(std::max(90.0f * scale, extent.x + 6.0f), extent.y + enemy_bar + 2.0f);
+            const auto note = note_size(label);
+            return std::make_pair(std::max(90.0f * scale, std::max(extent.x, note.x) + 6.0f), note.y + extent.y + enemy_bar + 2.0f);
         }
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
@@ -117,7 +206,10 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         if (!box.tag) continue;
         if (label.enemy) {
             const auto extent = font->CalcTextSizeA(enemy_size, 1e9f, 0.0f, label.name.c_str());
-            outlined_text(list, font, enemy_size, ImVec2(centre - extent.x * 0.5f, box.y), colour(1, 1, 1, alpha), alpha, label.name.c_str());
+            const auto note = note_size(label);
+            if (!label.note.empty())
+                outlined_text(list, font, trait_size, ImVec2(centre - note.x * .5f, box.y), colour(1, .84f, .42f, alpha), alpha, label.note.c_str());
+            outlined_text(list, font, enemy_size, ImVec2(centre - extent.x * 0.5f, box.y + note.y), colour(1, 1, 1, alpha), alpha, label.name.c_str());
             const float hp = std::clamp(float(label.hp) / float(label.max_hp), 0.0f, 1.0f);
             bar(list, ImVec2(box.x, bottom - enemy_bar), box.width, enemy_bar, hp, colour(1.0f, 0.23f, 0.18f, alpha), alpha);
             continue;

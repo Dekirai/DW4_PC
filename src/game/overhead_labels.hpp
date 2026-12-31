@@ -245,6 +245,15 @@ struct OverheadLabel {
 };
 // Presentation only. Never feed these labels to presence or team arrows.
 std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const LabelView& view);
+
+// Projected outlines have no relation to the optional enemy HP readout.
+// Capture the model pose at presentation so the floor markers stay in sync.
+struct BattleMark {
+    enum Kind { pulse, ring, cross, blast, guard } kind{};
+    engine::Vec3f origin{}, axis{};
+    float progress{};
+};
+std::vector<BattleMark> battle_marks(const engine::Engine& engine);
 // Whether a label's tag shows on this machine: label_visible, HP left (or a
 // capsule), no window open here (rule.window) and not `mark_only`.
 bool tag_shown(const LabelRule& rule, const OverheadLabel& label, int players);
@@ -453,5 +462,6 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
 // team mates): text with a dark outline, and a bar.
 void draw_label_text(ImDrawList* list, ImFont* font, float size, float x, float y, std::array<float, 3> fill, float alpha, const char* text);
 void draw_label_bar(ImDrawList* list, float x, float y, float width, float height, float ratio, std::array<float, 3> fill, float alpha);
+void draw_battle_marks(ImDrawList* list, const LabelView& view, const std::vector<BattleMark>& marks);
 
 } // namespace dw4::game

@@ -1074,16 +1074,33 @@ std::uint64_t Engine::fingerprint() {
             mix_value(p.stats.exp);
             mix_value(p.unique); // a new game's UNIQUE once came from std::random_device
         }
-    if (auto* models = get<ModelCtrlManager>())
+    if (auto* models = get<ModelCtrlManager>()) {
+        for (const auto& burst : models->bursts()) {
+            mix_value(burst.x);
+            mix_value(burst.y);
+            mix_value(burst.z);
+            mix_value(burst.ticks);
+        }
         for (const auto& ram : models->rams()) {
             if (!ram->generated) continue;
             mix(ram->info_name.data(), ram->info_name.size());
             mix_value(ram->index);
             mix_value(ram->hp);
+            if (const auto& state = ram->battle; state.flags) {
+                mix_value(state.flags);
+                mix_value(state.pattern);
+                mix_value(state.counter);
+                mix_value(state.clock);
+                mix_value(state.left);
+                mix_value(state.right);
+                mix_value(state.healing);
+                mix_value(state.parent);
+            }
             mix(ram->seq_name.data(), ram->seq_name.size());
             if (ram->node)
                 for (int i = 0; i < 3; ++i) mix_value(ram->node->matrix(3, i));
         }
+    }
     return h;
 }
 

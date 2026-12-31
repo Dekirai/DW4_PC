@@ -6,6 +6,7 @@
 // (own slot, owner, "was there").
 // `dw4_achievements_tests --export FILE` writes the catalogue file.
 #include "achievements.hpp"
+#include "digifarm.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/timed_run.hpp"
 
@@ -1061,6 +1062,31 @@ void online_rooms() {
 
 } // namespace
 
+static void farm_progress() {
+    AchievementTracker local;
+    local.profile().stats["kills"] = 299;
+    farm::act(local, {"", "hatch", 3});
+    check(!local.dirty(), "rare egg stays locked");
+    local.profile().stats["kills"] = 300;
+    farm::act(local, {"", "hatch", 3});
+    farm::act(local, {"", "mine", 3});
+    check(local.dirty(), "a trip needs saving");
+    const auto copy = AchievementProfile::parse(local.profile().serialize());
+    check(bool(copy), "offline profile round trip");
+    auto board = farm::offline(*copy);
+    check(board.pens[3].route == 2 && board.pens[3].energy == 1 && board.food == 4, "mine trip survives restart");
+    board.now = board.pens[3].until - 1;
+    check(!farm::apply(board, 3, "collect"), "cannot collect early");
+    ++board.now;
+    check(farm::apply(board, 3, "collect") && !farm::apply(board, 3, "collect"), "collect only once");
+    check(board.crystals == 3 && board.pens[3].level == 2 && board.kills == 300, "crystals and level, no gameplay stats");
+    check(farm::apply(board, 3, "feed") && board.food == 3 && board.pens[3].energy == 3, "food refills all energy");
+    board.food = 0;
+    board.pens[3].energy = 2;
+    check(!farm::apply(board, 3, "mine") && farm::apply(board, 3, "grove"), "retain a path to more food");
+    check(!farm::apply(board, -1, "hatch") && !farm::apply(board, 4, "hatch"), "reject unknown pens");
+}
+
 int main(int argc, char** argv) {
     try {
         // dw4_achievements_tests --export FILE: writes data/online/achievements.json.
@@ -1069,6 +1095,7 @@ int main(int argc, char** argv) {
             std::cout << "wrote " << argv[2] << '\n';
             return 0;
         }
+        farm_progress();
         rule_list();
         profile_file();
         bosses_and_gates();

@@ -4,6 +4,7 @@
 // level, keyboard bindings and the extracted game data folder. The F1 menu
 // edits them while playing and writes them back.
 #include "camera_settings.hpp"
+#include "hud_layout.hpp"
 #include "comfort_options.hpp"
 #include "graphics_options.hpp"
 #include "map_options.hpp"
@@ -169,6 +170,9 @@ struct Settings {
     int fps_limit = 0;       // presented frames per second, 0 = no limit
     bool smooth_motion = true; // blend between the 60 Hz steps when presenting faster
     CameraSettings camera;
+    std::array<HudLayout, 4> layouts;
+    Visibility visibility;
+    const HudLayout& hud_layout(bool lower) const { return layouts[layout_index(camera.view, lower)]; }
     int msaa = 4;            // samples, applied at start-up
     // [window] ui_scale: the size of the port's menus (the F1 menu, the
     // first start's screens, the controller pages, the notices) in percent;

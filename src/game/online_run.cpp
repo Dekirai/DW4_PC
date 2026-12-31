@@ -366,8 +366,21 @@ void OnlineRun::send_integrity() {
     static auto next = Clock::time_point::min();
     try {
         if (integrity_busy_ && integrity_http_->poll()) integrity_busy_ = false;
-        if (!integrity_.pending()) return;
-        auto request = integrity_.take(integrity_source(), Clock::now(), next, integrity_busy_);
+        const auto now = Clock::now();
+        std::optional<online::HttpRequest> request;
+        if (integrity_.pending()) {
+            request = integrity_.take(integrity_source(), now, next, integrity_busy_);
+        } else if (now >= link_sample_at_) {
+            // Share only the best-effort worker. Skip this sample rather than queueing behind a diagnostic.
+            link_sample_at_ = now + std::chrono::seconds(30);
+            const auto link = session_->take_link_sample();
+            if (!integrity_busy_ && !left_ && !room_.token.empty() && session_->connected() &&
+                session_->mode() == online::Mode::sealed && link.pads && link.ticks <= 7200 && link.corrected <= link.ticks) {
+                const double ms = link.execution_seconds * 1000.0 / double(link.pads);
+                if (ms >= 0.0 && ms <= 5000.0)
+                    request = online::api::link_sample_request(int(ms + 0.5), int(link.ticks), int(link.corrected));
+            }
+        }
         if (!request) return;
         if (!integrity_http_) {
             auto worker = std::make_unique<online::HttpWorker>(http_->endpoint(), "DW4_PC/" + client_version_);
