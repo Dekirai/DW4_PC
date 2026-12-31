@@ -428,6 +428,8 @@ public:
     // the own slot (the session's take_staff_applied), once per id.
     static constexpr std::size_t kStaffNamed = 32;
     void staff_applied(std::uint32_t id);
+    // Live equipment needs an early normal save even without a database op.
+    void kit_applied() { if (kit_due_ < 0) kit_due_ = now_ + 2; }
     // Only on a confirmed, safe step of this character. A normal save may already have taken the batch.
     bool staff_save_due() const;
     const std::vector<std::uint32_t>& staff_named() const { return named_; }
@@ -562,7 +564,7 @@ private:
     // GM4b: the named list, each card box's list (of the record written into it), the ids a 422 refused (this room
     // session), the ids that left the list unnamed, the development hook's id gone out.
     std::vector<std::uint32_t> named_;
-    double staff_due_ = -1, next_staff_save_ = 0;
+    double staff_due_ = -1, next_staff_save_ = 0, kit_due_ = -1;
     std::string pending_digest_;
     std::array<std::vector<std::uint32_t>, save::kRecordsPerCopy> card_named_{};
     std::set<std::uint32_t> refused_ops_;

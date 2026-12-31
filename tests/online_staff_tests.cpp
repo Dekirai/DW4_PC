@@ -562,6 +562,7 @@ struct Run {
     StaffState staff_end;
     std::map<std::string, std::int64_t> seen; // (GM3b: what the host saw, by name)
     std::optional<PlayerCarry> carry;         // (GM3c: slot 1 before its LEAVE, for its JOIN)
+    std::optional<dw4::save::Record> equipment; // the loadout before an atomic refusal or repeated grant
 };
 using Script = void (*)(Engine&, std::uint64_t, std::array<PadSample, 4>&, Run&, bool);
 
@@ -617,7 +618,7 @@ void script(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads,
     for (std::uint64_t at = 1250; at <= 1550; at += 60)
         if (pressed(frame, at)) pads[0].buttons |= b::b;
     if (host && frame > kHold && !r.window0_closed && !engine.own_window_open(0)) r.window0_closed = frame;
-    // Slot 1 keeps its window open over 600 steps: a heal expires, the disk behind it waits for the close.
+    // Both live changes expire. The disk behind them waits for the close.
     if (pressed(frame, kOpen1)) pads[1].buttons |= b::start;
     if (frame == kExpire) {
         if (host) {
@@ -626,6 +627,7 @@ void script(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads,
         }
         engine.online_staff(op_of(29, 1, StaffOpKind::god, 0));     // off: no staff-safe moment needed
         engine.online_staff(op_of(30, 1, StaffOpKind::heal));
+        engine.online_staff(op_of(33, 1, StaffOpKind::best_equip, -1));
         engine.online_staff(op_of(31, 1, StaffOpKind::give_disk, 5, 2));
         engine.online_staff(op_of(32, 1, StaffOpKind::one_hit, 0)); // off behind them: waits over 600 steps, never expires
     }
@@ -765,64 +767,96 @@ void same_runs(const Run& a, const Run& b, std::size_t min_steps, std::size_t mi
     check(b.staff_end == a.staff_end, "the same staff state at the end");
 }
 
-// /bestequip on the guest. The viewer's identity must not influence the
-// suggested gear. An ordinary grant and a busy delivery must not equip it.
-void script_equip(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, Run&, bool) {
+// /bestequip on the guest. The viewer's identity and the host's equipment
+// permission must have no effect. Only compare the portions of the record
+// under this operation's control (the game clock continues running).
+bool same_gear(const dw4::save::Record& x, const dw4::save::Record& y) {
+    return x.base_skill == y.base_skill && x.devices == y.devices && x.power_socket == y.power_socket &&
+           x.main_slot == y.main_slot && x.sub_slot == y.sub_slot && x.power_pocket == y.power_pocket && x.main_pocket == y.main_pocket;
+}
+
+void script_equip(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pads, Run& run, bool) {
     pads[0].connected = pads[1].connected = true;
-    if (frame < kBatch || frame > kBatch + 3) return;
+    if (frame < kBatch || frame > kBatch + 4) return;
     auto* sys = engine.get<GameSystem>();
     auto& p = sys->players[1];
     auto& host = sys->players[0];
     auto* actor = engine.get<ModelCtrlManager>()->find(p.digimon, 1);
-    check(actor && engine.staff_safe(1, true), "Auto Equip: a live guest");
-    const auto* hand = p.power_socket.empty() ? nullptr : p.device(p.power_socket[0]);
-    check(hand && hand->type == 0, "Auto Equip: the guest starts armed");
-    const int weapon = hand->record;
-    constexpr int automatic = 0x10;
+    check(actor && engine.staff_safe(1, true), "best equip: a live guest");
+    constexpr auto best = StaffOpKind::best_equip;
+    static_assert(int(best) == 19);
     if (frame == kBatch) {
+        const auto* hand = p.power_socket.empty() ? nullptr : p.device(p.power_socket[0]);
+        check(hand && hand->type == 0, "best equip: the guest starts armed");
+        const int weapon = hand->record;
         p.devices = {{0, weapon, true, 0, 0, true}};
+        p.bank_devices = {{0, weapon, false, 0, 0, true}};
         p.power_socket = {0, -1, -1};
         p.main_slot = p.sub_slot = {-1};
         p.power_pocket.assign(5, -1);
         p.main_pocket.assign(5, -1);
-        sys->recalc_player(engine, 1);
-        check(gear::check(engine, p, gear::current(p)).empty(), "Auto Equip: the wearer's own starter fits");
+        engine.set_equip_any(0, true);
         host.devices.resize(36, ItemDevice{0, weapon});
         host.bank_devices.clear();
+        for (int s : {0, 1}) {
+            auto& member = sys->players[std::size_t(s)];
+            member.stats.level = 100;
+            member.stats.exp = GameSystem::level_start_exp(100);
+            member.stats.skill.fill(1);
+            sys->recalc_player(engine, s);
+            sys->store_species(s);
+            auto* active = engine.get<ModelCtrlManager>()->find(member.digimon, s);
+            check(active && engine.staff_safe(s, true), "best equip: both players are present");
+            active->seq_name = "SQ_WAIT";
+        }
+        run.equipment = record_of(engine, 0);
         engine.online_staff(op_of(601, 1, StaffOpKind::give_device, 0, weapon, 10)); // ordinary /giveitem
-        engine.online_staff(op_of(602, 1, StaffOpKind::give_device, 3, 0, 0, automatic)); // no chips
-        engine.online_staff(op_of(603, 1, StaffOpKind::give_device, 0, weapon, 1, automatic)); // no +N
-        engine.online_staff(op_of(604, 1, StaffOpKind::give_device, 0, weapon, 0, automatic + 1)); // no Mods
-        engine.online_staff(op_of(605, 0, StaffOpKind::give_device, 1, 0, 0, automatic)); // full bag
+        engine.online_staff(op_of(602, 1, StaffOpKind::give_device, 0, weapon, 0, 0x10)); // obsolete marker
+        engine.online_staff(op_of(603, 1, best, -2));
+        engine.online_staff(op_of(604, 1, best, 6));
+        engine.online_staff(op_of(605, 0, best, -1));
+        engine.online_staff(op_of(608, 1, best, -1, 1));
+        engine.online_staff(op_of(609, 1, best, -1, 0, 1));
+        engine.online_staff(op_of(610, 1, best, -1, 0, 0, 1));
     } else if (frame == kBatch + 1) {
         check(p.devices.size() == 2 && !p.devices[1].flag && p.power_socket[1] == -1, "ordinary gift stays in the bag");
-        check(host.bank_devices.size() == 1 && host.bank_devices[0].rank == 0 && !host.bank_devices[0].flag,
-              "full bag: the rank-zero device went into the bank");
+        check(same_gear(*run.equipment, record_of(engine, 0)) && host.bank_devices.empty(),
+              "full bag: no partial gear, skill gain or bank fallback");
+        run.equipment = record_of(engine, 1);
         actor->panel_open = true;
-        engine.online_staff(op_of(606, 1, StaffOpKind::give_device, 1, 0, 0, automatic));
+        const auto grant = op_of(606, 1, best, -1);
+        engine.online_staff(grant);
+        engine.online_staff(grant);
     } else if (frame == kBatch + 2) {
-        check(p.devices.size() == 3 && !p.devices[2].flag && p.power_socket[1] == -1, "open panel: only deliver");
+        check(!result_of(run, 606) && same_gear(*run.equipment, record_of(engine, 1)), "open panel defers the entire grant");
         actor->panel_open = false;
         actor->seq_name = "SQ_WAIT";
-        const auto grant = op_of(607, 1, StaffOpKind::give_device, 0, weapon, 0, automatic);
-        engine.online_staff(grant);
-        engine.online_staff(grant);
+    } else if (frame == kBatch + 3) {
+        const auto layout = gear::current(p);
+        check(std::ranges::all_of(layout, [](int i) { return i >= 0; }) && gear::check(engine, p, layout).empty(),
+              "all three weapons, Core, Board and ten Mods fit the guest");
+        check(p.devices.size() == 19 && p.devices[0].favorite && !p.devices[0].flag && !p.devices[1].flag &&
+                  p.devices[1].value == 10 && p.bank_devices.size() == 1 && p.bank_devices[0].favorite,
+              "17 new devices, starter favorite, ordinary gift and bank preserved");
+        run.equipment = record_of(engine, 1);
+        actor->seq_name = "SQ_WAIT";
+        engine.online_staff(op_of(606, 1, best, -1)); // duplicate after success
+        engine.online_staff(op_of(607, 1, best, -1)); // a fresh request reuses the same pieces
     } else {
-        check(p.devices.size() == 4 && p.devices[3].rank == 0 && p.devices[3].flag && p.power_socket[0] == 0 &&
-                  p.power_socket[1] == 1 && p.power_socket[2] == 3 && gear::current(p) == gear::suggest(engine, p),
-              "one delivery, favorite before +10 and new weapon, the same gear as the Device Folder");
-        const auto saved = record_of(engine, 1);
-        check(saved.power_socket[2] == 3 && saved.devices[3] == int(p.devices[3].pack()), "the next save sees the new socket");
+        check(same_gear(*run.equipment, record_of(engine, 1)), "a repeated grant preserves every device, socket and skill");
     }
 }
 
 void staff_equip(const std::filesystem::path& data) {
     const auto a = host_run(data, script_equip, kBatch + 40);
-    check(a.results.size() == 7 && is(a, 601, StaffResult::applied) && is(a, 602, StaffResult::invalid) &&
-              is(a, 603, StaffResult::invalid) && is(a, 604, StaffResult::invalid) &&
-              is(a, 605, StaffResult::applied) && result_of(a, 605)->done.where == std::uint8_t(StaffWhere::bank) &&
-              is(a, 606, StaffResult::applied) && is(a, 607, StaffResult::applied, kBatch + 3),
-          "Auto Equip: the ordinary delivery results and one live grant for the repeated op id");
+    check(a.results.size() == 10 && is(a, 601, StaffResult::applied) && is(a, 605, StaffResult::full) &&
+              is(a, 606, StaffResult::applied, kBatch + 3) && is(a, 607, StaffResult::applied, kBatch + 4),
+          "best equip: wait for idle and answer each id once");
+    for (auto id : {602u, 603u, 604u, 608u, 609u, 610u})
+        check(is(a, id, StaffResult::invalid), "reject obsolete marker and malformed best equip operations");
+    for (auto id : {606u, 607u})
+        check(result_of(a, id)->done.where == std::uint8_t(StaffWhere::none) && result_of(a, id)->done.value == GameSystem::skill_limit(100),
+              "best equip reports the current form's cap");
     same_runs(a, restored_run(data, a, script_equip, kBatch + 40, 1), 500, 10);
 }
 
@@ -872,6 +906,7 @@ void staff_ops(const std::filesystem::path& data) {
     check(a.window1, "slot 1's status window is open");
     check(is(a, 29, StaffResult::applied, kExpire + 1) && result_of(a, 29)->done.value == 0, "God off applies at once under the open window");
     check(is(a, 30, StaffResult::expired, kExpire + kStaffExpiryTicks + 1), "a heal waits 600 steps and expires");
+    check(is(a, 33, StaffResult::expired, kExpire + kStaffExpiryTicks + 1), "a queued loadout expires too");
     const auto* w31 = result_of(a, 31);
     check(w31 && w31->done.result == std::uint8_t(StaffResult::applied) && w31->done.value == a.disk5_base + 2 && a.disk5_after == a.disk5_base + 2 &&
               a.window1_closed > kClose1 && w31->frame == a.window1_closed + 1,

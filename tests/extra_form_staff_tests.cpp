@@ -6,8 +6,10 @@
 //   dw4_extra_form_staff_tests DATA [--trace]   --trace prints the net fingerprint after every operation (to hold
 //                                               two builds against each other); skipped without the game data
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/gear.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online.hpp"
+#include "dw4/engine/weapon_medals.hpp"
 #include "dw4/save_data.hpp"
 #include "../src/engine/playable_forms.hpp"
 
@@ -179,6 +181,88 @@ void tech_ranks(Game& g) {
           "lowering Blast also removes the higher ranks immediately");
 }
 
+// Compare the grant to known table rows, independently of its scoring code.
+// Both wearers should get the same level-100 choices, but their skills and
+// learned MP Techs belong to different rows of the character.
+void best_loadouts(Game& g) {
+    constexpr int dorumon = 3, shot = 4;
+    constexpr auto best = StaffOpKind::best_equip;
+    constexpr gear::Layout records{116, 115, 192, 27, 43, 59, 117, 107, 112, 44, 14, 29, 182, 134, 149};
+    constexpr std::array<int, 3> medals{59, 74, 89};
+    auto& p = g.p;
+    const auto original = g.sys.make_record(g.engine, slot);
+    const int cap = GameSystem::skill_limit(100);
+    for (int species : {dorumon, form}) {
+        g.sys.apply_record(g.engine, slot, original, false);
+        g.put(species, 100, 1);
+        const int other = species == dorumon ? form : dorumon;
+        const auto untouched = p.base_skill[other];
+        const auto techniques = p.wazalist;
+        const auto label = std::string(species == dorumon ? "Dorumon" : "Kuzuhamon MM");
+        check(applied(g.run(label + " best equip", best, -1, 0, 0), cap), label + ": equipped at level 100");
+        const auto layout = gear::current(p);
+        check(gear::check(g.engine, p, layout).empty(), label + ": legal loadout");
+        for (std::size_t n = 0; n < layout.size(); ++n) {
+            const auto* d = p.device(layout[n]);
+            check(d && d->flag && d->record == records[n] && d->rank == (n < 4 ? 5 : 0) && d->value == (n < 5 ? 101 : 0),
+                  label + ": best record and roll at place " + std::to_string(n));
+            if (n < 3) check(g.sys.weapon_equippable(g.engine, slot, layout[n]), label + ": weapon usable without an override");
+        }
+        check(std::ranges::all_of(p.stats.skill, [cap](int value) { return value == cap; }) &&
+                  p.base_skill[species] == p.stats.skill && p.base_skill[other] == untouched &&
+                  p.wazalist != techniques && p.wazalist == p.real_wazalist,
+              label + ": all nine skills capped, learned Techs refreshed, other form unchanged");
+        const auto box = dw4::save::encode_box(g.sys.make_record(g.engine, slot));
+        const auto decoded = dw4::save::decode_box(box);
+        check(decoded && decoded->extra && decoded->extra->active == (species == form), label + ": active form saved");
+        g.sys.apply_record(g.engine, slot, *decoded, false);
+        check(p.stats.species == species && p.stats.level == 100 && p.base_skill[other] == untouched &&
+                  std::ranges::all_of(p.stats.skill, [cap](int value) { return value == cap; }) && gear::current(p) == layout,
+              label + ": skills and all equipped indices restored");
+        auto* menu = g.engine.get<SubWindowManager>();
+        for (std::size_t n = 0; n < medals.size(); ++n) {
+            const auto* chip = p.device(weapon_medals::first(g.engine, p, 0));
+            const auto current = gear::current(p);
+            check(chip && chip->flag && chip->record == medals[n] && current[0] == layout[n] &&
+                      std::equal(layout.begin() + 6, layout.end(), current.begin() + 6),
+                  label + ": each weapon keeps its own PWR medal, other Mods stay put");
+            check(menu->cycle_weapon(g.engine, slot, true), label + ": switch after loading");
+        }
+        check(gear::current(p) == layout, label + ": three switches return to the original hand");
+    }
+
+    // Shot has no socketed weapon at level one. Even a temporary equipment
+    // override must never select a piece that will stop working later.
+    g.sys.apply_record(g.engine, slot, original, false);
+    g.put(dorumon, 1, 1);
+    g.engine.set_equip_any(slot, true);
+    const auto initial = g.sys.make_record(g.engine, slot);
+    check(invalid(g.run("level 1: no Shot weapons", best, shot, 0, 0)) && p.stats.skill == initial.base_skill[dorumon] &&
+              g.sys.make_record(g.engine, slot).devices == initial.devices, "no eligible weapon: no skill or inventory change");
+    g.engine.set_equip_any(slot, false);
+    g.put(dorumon, 100, 1);
+    // Sixteen places suffice for everything except the last reserved PWR.
+    // Nothing should leak into the folder even on a failure this late.
+    p.devices.resize(20, ItemDevice{0, 266});
+    const auto before = g.sys.make_record(g.engine, slot);
+    check(g.run("one place short", best, shot, 0, 0).result == std::uint8_t(StaffResult::full) &&
+              p.stats.skill == before.base_skill[dorumon] && g.sys.make_record(g.engine, slot).devices == before.devices,
+          "a missing place for the last reserve rolls back the entire grant");
+    p.devices.pop_back();
+    check(applied(g.run("exact fit: Shot only", best, shot, 0, 0), cap) && p.devices.size() == GameSystem::kFolderDevices,
+          "exactly 17 free places suffice");
+    const auto selected = gear::current(p);
+    for (int n : {0, 1, 2}) {
+        const auto* d = p.device(selected[n]);
+        check(d && d->record == 217 - n && g.engine.get<DatabaseManager>()->number("weapon", d->record, "SKILL") == shot,
+              "the three best Shot weapons");
+    }
+    const auto full = g.sys.make_record(g.engine, slot);
+    check(applied(g.run("repeat Shot at capacity", best, shot, 0, 0), cap) &&
+              g.sys.make_record(g.engine, slot).devices == full.devices && gear::current(p) == selected,
+          "a full folder still works when every item already exists");
+}
+
 void refused(Game& g) {
     using K = StaffOpKind;
     auto& other = g.sys.players[0];
@@ -206,6 +290,7 @@ int main(int argc, char** argv) {
         in_use(game);
         refused(game);
         tech_ranks(game);
+        best_loadouts(game);
         game.engine.set_online(OnlineRules{});
         std::cout << "extra_form_staff: " << checks << " checks passed\n";
         return 0;

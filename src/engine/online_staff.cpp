@@ -43,11 +43,6 @@ namespace dw4::engine {
 namespace {
 constexpr std::uint8_t bit(int slot) { return std::uint8_t(1u << slot); }
 
-// Protocol 66: /bestequip uses this exact D in the live GiveDevice event in
-// place of the ordinary Mod count (0..5). Only for a base weapon, Core or
-// Board. The device itself, STAFF_DONE and the save always have rank 0.
-constexpr std::int32_t kAutoEquipDevice = 0x10;
-
 // A UI stage (stagIS*; the engine keeps stage names in lower case): a solo
 // menu stage without the played record.
 bool ui_stage(std::string_view stage) { return stage.starts_with("stagis"); }
@@ -326,6 +321,14 @@ bool Engine::staff_op_waits(const StaffOp& op) const {
     // (A status computed again at 0 HP would revive the player.)
     const bool unready = !player.stats.ready || player.stats.species < 0 || player.hp <= 0;
     switch (StaffOpKind(op.op)) {
+    case StaffOpKind::best_equip: {
+        // Never change a weapon under a running attack, a Tech/Disk menu
+        // or a pending UI transition. Later operations wait in slot order.
+        const auto* models = get<ModelCtrlManager>();
+        const auto* actor = models ? models->player(op.slot) : nullptr;
+        return unready || ui_stage(stage_name_) || !actor || actor->panel_open ||
+               (actor->seq_name != "SQ_WAIT" && actor->seq_name != "SQ_WALK");
+    }
     case StaffOpKind::set_level:
         // (Another form's values change without its status.)
         if (op.b >= 0 && op.b != player.stats.species) return false;
@@ -354,25 +357,21 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
     if (!sys) return done_of(op, StaffResult::invalid);
     auto& player = sys->players[std::size_t(op.slot)];
     switch (StaffOpKind(op.op)) {
+    case StaffOpKind::best_equip: {
+        if (op.a < -1 || op.a > 5 || op.b || op.c || op.d || timed_run().active()) return done_of(op, StaffResult::invalid);
+        const auto result = gear::best_equip(*this, op.slot, op.a);
+        if (result != StaffResult::applied) return done_of(op, result);
+        status_hud(*this, *sys, op.slot);
+        return done_of(op, result, StaffWhere::none, GameSystem::skill_limit(player.stats.level));
+    }
     case StaffOpKind::give_device: {
-        const bool automatic = op.d == kAutoEquipDevice;
-        if (automatic && (op.a < 0 || op.a > 2 || op.c != 0)) return done_of(op, StaffResult::invalid);
         ItemDevice device;
         device.type = op.a;
         device.record = op.b;
         device.value = op.c;
-        device.rank = automatic ? 0 : op.d;
+        device.rank = op.d;
         switch (sys->cheat_device(*this, op.slot, device, true)) {
-        case 1:
-            // Same tick and wearer on all peers. As for a D-pad switch, never
-            // replace weapons during an attack or an open Tech/Disk panel.
-            // A busy player keeps the gift and can use Auto Equip later.
-            if (automatic && staff_safe(op.slot, true)) {
-                const auto* actor = get<ModelCtrlManager>()->player(op.slot);
-                if (!actor->panel_open && (actor->seq_name == "SQ_WAIT" || actor->seq_name == "SQ_WALK"))
-                    gear::equip_suggested(*this, op.slot, gear::suggest(*this, player));
-            }
-            return done_of(op, StaffResult::applied, StaffWhere::folder, std::int32_t(device.pack()));
+        case 1: return done_of(op, StaffResult::applied, StaffWhere::folder, std::int32_t(device.pack()));
         case 2: return done_of(op, StaffResult::applied, StaffWhere::bank, std::int32_t(device.pack()));
         case 0: return done_of(op, StaffResult::full);
         default: return done_of(op, StaffResult::invalid);

@@ -1,6 +1,8 @@
 #include "dw4/engine/gear.hpp"
+#include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/engine/weapon_medals.hpp"
+#include "playable_forms.hpp"
 #include "subwnd_windows.hpp"
 
 #include <algorithm>
@@ -185,6 +187,138 @@ bool equip_suggested(Engine& engine, int slot, const Layout& preview) {
     sys->change_hp(engine, slot, 0);
     sys->change_mp(engine, slot, 0);
     return true;
+}
+
+namespace {
+// Compare the real weapon rows, including signature weapons at their own
+// skill and species gates. Starter weapons have no rollable Mod slots.
+bool best_weapons(Engine& engine, const DatabaseManager& db, const Player& wearer, int skill, Layout& records) {
+    std::array<int, 3> power{};
+    for (int i = 0; i < db.rows("weapon"); ++i) {
+        const int strength = db.number("weapon", i, "TSUYOSA").value_or(0);
+        if (strength <= power.back() || !db.number("weapon", i, "ISPOCKET").value_or(0) ||
+            (skill != -1 && db.number("weapon", i, "SKILL").value_or(-1) != skill) ||
+            !identified(engine, wearer, {0, i})) continue;
+        // Keep the earlier table row on a tie.
+        int value = strength, row = i;
+        for (std::size_t n = 0; n < power.size(); ++n)
+            if (value > power[n]) {
+                std::swap(value, power[n]);
+                std::swap(row, records[n]);
+            }
+    }
+    if (records[0] < 0) return false;
+    // At low levels an entire skill may offer just one or two weapons.
+    // Fill each remaining socket with a separate copy of the strongest.
+    for (int i : {1, 2}) if (records[i] < 0) records[i] = records[0];
+    return true;
+}
+
+int best_armor(Engine& engine, const DatabaseManager& db, const Player& wearer, int type) {
+    const auto* table = device_table({type});
+    int record = -1, best = 0;
+    for (int i = 0; i < db.rows(table); ++i) {
+        if (!identified(engine, wearer, {type, i})) continue;
+        int score = db.number(table, i, "MAMORI").value_or(0);
+        // A combat Board adds attack and defence. Penalise a loss of
+        // Spirit instead of treating elemental resistance as raw damage.
+        if (type == 2) score += db.number(table, i, "TSUYOSA").value_or(0) + std::min(0, db.number(table, i, "SEISHIN").value_or(0));
+        if (score > best) {
+            best = score;
+            record = i;
+        }
+    }
+    return record;
+}
+
+int best_mod(const DatabaseManager& db, int level, bool weapon, std::string_view stat, std::string_view element = {}) {
+    int record = -1, best = 0;
+    for (int i = 0; i < db.rows("abChip"); ++i) {
+        const int value = db.number("abChip", i, stat).value_or(0);
+        if (value <= best || !db.number("abChip", i, weapon ? "WU" : "BLUEAB").value_or(0) ||
+            (!element.empty() && db.text("abChip", i, "ZOKUSEI") != element)) continue;
+        // SYUSEI is the training bonus. Use the same shop-grade boundaries
+        // as level sync, then allow every trained step of that grade.
+        const int base = value - db.number("abChip", i, "SYUSEI").value_or(0);
+        if (base > played_chip(db, i, stat, level)) continue;
+        best = value;
+        record = i;
+    }
+    return record;
+}
+} // namespace
+
+StaffResult best_equip(Engine& engine, int slot, int skill) {
+    auto* sys = engine.get<GameSystem>();
+    const auto* db = engine.get<DatabaseManager>();
+    const auto& rules = engine.online();
+    if (!sys || !db || slot < 0 || slot >= 4 || skill < -1 || skill > 5 ||
+        (rules.enabled && !(rules.present & ~rules.leaving & (1u << slot)))) return StaffResult::invalid;
+    auto& p = sys->players[std::size_t(slot)];
+    const int level = p.stats.level;
+    if (!p.joined || !p.stats.ready || p.hp <= 0 || level < 1 || level > 999 || p.stats.species < 0 ||
+        p.stats.species >= playable_forms::limit(engine.extra_forms_enabled(slot), p) ||
+        db->rows("shinka") <= playable_forms::stat_row(p.stats.species) || !db->rows("pcTech") ||
+        p.devices.size() > GameSystem::kFolderDevices) return StaffResult::invalid;
+
+    // Work on a detached wearer so the admin's equip-any override cannot
+    // grant a weapon that would be unusable after the permission expires.
+    Player next;
+    next.stats = p.stats;
+    next.stats.skill.fill(GameSystem::skill_limit(level));
+    Layout records;
+    records.fill(-1);
+    if (!best_weapons(engine, *db, next, skill, records)) return StaffResult::invalid;
+    records[3] = best_armor(engine, *db, next, 1);
+    records[4] = best_armor(engine, *db, next, 2);
+    records[5] = best_mod(*db, level, true, "TSUYOSA", "fire");
+    constexpr std::string_view effects[]{"CHIMEIRITSU", "HPDRAIN", "MPDRAIN", "SUBAYASA",
+                                         "KASHIKOSA", "SEISHIN", "CHOHATURITSU", "RES_FIRE", "RES_ICE"};
+    for (std::size_t i = 0; i < std::size(effects); ++i)
+        records[6 + i] = best_mod(*db, level, i < 4, effects[i]);
+
+    // Keep folder order, favorites and the bank. Compare each physical copy
+    // at most once, ignoring its old equipped bit and reserve binding.
+    next.devices = p.devices;
+    for (auto& d : next.devices) if (weapon_medals::marked(d)) d.rank = 0;
+    std::array<bool, GameSystem::kFolderDevices> used{};
+    auto obtain = [&](ItemDevice wanted) {
+        if (!GameSystem::cheat_device_valid(engine, wanted)) return -1;
+        for (std::size_t i = 0; i < next.devices.size(); ++i)
+            if (!used[i] && key(next.devices[i]) == key(wanted)) {
+                used[i] = true;
+                return int(i);
+            }
+        if (next.devices.size() == used.size()) return -2;
+        used[next.devices.size()] = true;
+        next.devices.push_back(wanted);
+        return int(next.devices.size()) - 1;
+    };
+    Layout layout;
+    for (std::size_t i = 0; i < records.size(); ++i) {
+        // roll_rank and roll_value (items.cpp): five pockets and level+1.
+        layout[i] = obtain({types[i], records[i], false, i < 4 ? 5 : 0, i < 5 ? level + 1 : 0});
+        if (layout[i] < 0) return layout[i] == -2 ? StaffResult::full : StaffResult::invalid;
+    }
+    assign(next, layout);
+    if (!check(engine, next, layout).empty()) return StaffResult::invalid;
+    if (weapon_medals::enabled(engine)) {
+        for (int socket : {1, 2}) {
+            const int chip = obtain({3, best_mod(*db, level, true, "TSUYOSA", socket == 1 ? "ice" : "thunder")});
+            if (chip < 0) return chip == -2 ? StaffResult::full : StaffResult::invalid;
+            next.devices[std::size_t(chip)].rank = socket;
+            if (weapon_medals::first(engine, next, socket) != chip) return StaffResult::invalid;
+        }
+    }
+
+    const auto before = p.weapons[0];
+    p.devices = std::move(next.devices);
+    assign(p, layout);
+    p.stats.skill = next.stats.skill;
+    sys->store_species(slot);
+    sys->recalc_player(engine, slot);
+    load_hand_weapons(engine, slot, before);
+    return StaffResult::applied;
 }
 
 void remember(Player& p) {

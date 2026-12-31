@@ -13,6 +13,9 @@ std::string check(Engine& engine, const Player& player, const Layout& layout);
 // Re-evaluate the preview for this wearer before changing any slots.
 Layout suggest(Engine& engine, const Player& player);
 bool equip_suggested(Engine& engine, int slot, const Layout& preview);
+// Staff grant for the current form. -1 for any weapon skill or 0..5 for
+// one family. A failed grant leaves the character and the folder untouched.
+StaffResult best_equip(Engine& engine, int slot, int skill);
 void remember(Player& player);
 // Reapply a remembered set after the form's normal equipment reset.
 // Returns -1 for no set, else the number of unfilled saved places.

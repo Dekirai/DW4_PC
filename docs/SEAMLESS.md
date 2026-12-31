@@ -4510,7 +4510,8 @@ What the client does; who may do what is kept with the server project.
   player's client answers STAFF_DONE with the result. In a hub stage, which
   has no sealed ticks, it comes as STAFF_OP instead. The applied ids are part
   of the simulation's state, so an id counts once, also after a join.
-- **The next upload names the applied ids** (`staffOps`, 9.1.6).
+- **The next upload names the applied data operation ids** (`staffOps`, 9.1.6).
+  Live commands such as `/spawn` and `/bestequip` have no merge id.
 - One-hit and God, as staff tools, work only while the staff member is alone
   in the stage group; anybody who joins turns them off, in the same step on
   every machine. An upload says so in its context.
@@ -4611,6 +4612,20 @@ status icons with it (`ModelCtrlManager::end_status`). The monsters belong to
 the stage and not to the admin: they stay when the admin leaves as a guest.
 
 *Tests:* `online_spawn_tests`.
+
+#### 19.14.2 `/bestequip` (release 0.7.0)
+
+Protocol 66 carries the kit as staff operation 19 (`StaffOpKind::best_equip`).
+Field a selects all weapon families (-1) or one weapon skill (0 through 5).
+Fields b, c and d must be zero. Every peer uses the same active form, level
+and folder at a safe standing or walking step. A timed run rejects the
+request. Failure leaves skills, items and equipment unchanged.
+
+On success STAFF_DONE reports Applied, Where None and the new skill cap in
+Value. The owner schedules a normal save after two seconds, subject to the
+usual confirmation, safety and rate checks. A stage or departure save can
+cover the change sooner. The upload contains the equipped items and skills
+in the character record. The server has no separate grant to merge or retry.
 
 ### 19.15 Reconnect (P7)
 

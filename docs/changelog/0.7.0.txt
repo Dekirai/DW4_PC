@@ -34,8 +34,9 @@ The game's own version is 0.60.0, with online protocol 66 and LAN version 56.
   area and difficulty and use /setlevel, /settech, /giveitem and /bestequip on
   their own character. Only admins can join them. Testers stay off leaderboards.
 * Admins can also use /settech and /bestequip on their own character.
-  Try /settech bash max, then /bestequip bash. The game runs Auto Equip when
-  you receive the item while standing or walking. Favourites keep priority.
+  /bestequip maxes all nine Tech Skills for your current level and equips
+  three weapons, a Core, a Board and trained Mods. Try /bestequip bash to
+  limit the weapons to Bash. If the set won't fit, nothing changes.
 
 ## Fixes
 * All Bosses and other timed challenges show a single clock. All time limits

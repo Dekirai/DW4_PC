@@ -3196,6 +3196,8 @@ void Session::staff_results(bool live, const char* why) {
     for (const auto& r : engine_.take_staff_results()) {
         if (r.slot != slot_) continue;
         // (GM4b: the uploads name the applied data ops; a replayed step's too, the record holds what the engine applied.)
+        if (r.op == std::uint8_t(engine::StaffOpKind::best_equip) && r.done.result == std::uint8_t(engine::StaffResult::applied))
+            kit_changed_ = true;
         if (r.done.result == std::uint8_t(engine::StaffResult::applied) && r.op >= 1 && r.op <= 17 && !engine::staff_presence_op(r.op)) {
             staff_applied_.push_back(r.done.id);
             if (staff_applied_.size() > kStaffApplied) staff_applied_.erase(staff_applied_.begin());
@@ -3229,6 +3231,8 @@ void Session::staff_answer(const w::StaffDoneMsg& done) {
 void Session::staff_answer_finished() {
     for (const auto& r : engine_.staff_finished(slot_)) {
         if (std::find(staff_answered_.begin(), staff_answered_.end(), r.done.id) != staff_answered_.end()) continue;
+        if (r.op == std::uint8_t(engine::StaffOpKind::best_equip) && r.done.result == std::uint8_t(engine::StaffResult::applied))
+            kit_changed_ = true;
         if (r.done.result == std::uint8_t(engine::StaffResult::applied) && r.op >= 1 && r.op <= 17 && !engine::staff_presence_op(r.op) &&
             std::find(staff_applied_.begin(), staff_applied_.end(), r.done.id) == staff_applied_.end()) {
             staff_applied_.push_back(r.done.id);

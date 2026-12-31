@@ -205,6 +205,18 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
     };
     if (!check(load(rules.first()), "first floor hands back control")) return;
     if (course == 1) challenge_clock(rig);
+    if (course == 1 && difficulty == 0) {
+        // Even a well-formed relay event may not grant gear in a ranked run.
+        const auto initial = rig.sys().make_record(e, 0);
+        e.online_staff({19, 0, std::uint8_t(eng::StaffOpKind::best_equip), -1, 0, 0, 0, 0});
+        for (int i = 0; i < 120 && !e.online().staff.pending.empty(); ++i) rig.step();
+        const auto done = e.take_staff_results();
+        const auto current = rig.sys().make_record(e, 0);
+        check(done.size() == 1 && done.front().second.id == 19 &&
+                  done.front().second.result == std::uint8_t(eng::StaffResult::invalid) &&
+                  current.devices == initial.devices && current.base_skill == initial.base_skill,
+              "a running weekly challenge refuses best equip without changing gear or skills");
+    }
     check(!e.joinable(), "late join disabled even before the boss room");
     const auto snapshot = eng::decode_snapshot(e.snapshot_bytes(eng::SnapshotForm::raw));
     check(!snapshot.timed_run.home && snapshot.timed_run.rules == rules && !snapshot.flags.contains(385),

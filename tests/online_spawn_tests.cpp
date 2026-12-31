@@ -87,7 +87,7 @@ void monster_list() {
 void op_numbers() {
     // (On the wire: the server has the same ones in StaffLive.cs.)
     check(int(StaffOpKind::spawn) == 18 && int(StaffResult::not_here) == 9, "op 18 spawn, result 9 not_here");
-    check(staff_presence_op(18) && !staff_presence_op(17) && !staff_presence_op(19), "spawn is a presence op");
+    check(staff_presence_op(18) && !staff_presence_op(17) && staff_presence_op(19) && !staff_presence_op(20), "spawn and best equip are presence ops");
     check(int(StaffSpawnMode::spawn) == 0 && int(StaffSpawnMode::clear) == 1 && int(StaffSpawnMode::list) == 2, "spawn 0, clear 1, list 2");
     check(kSpawnMaxCount == 5 && kSpawnMaxAlive == 10 && kSpawnMarkMax == 361, "5 a command, 10 at once, the mark up to 361");
     check(kSpawnBossHere == 0x40000000 && kSpawnBossHere >= (1 << kSpawnModels.size()), "the boss bit is above the monsters' bits");

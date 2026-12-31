@@ -105,10 +105,14 @@ class Engine;
 //                    no_space (0: no ground, 1: all models in use,
 //                    2: four extra families loaded, 3: a guest boss lives,
 //                    4: installation failed). Presence op.
+//   19 best_equip    protocol 66. Self-only live loadout, a = weapon skill
+//                    (0..5, -1 across all), b..d zero. Either all skills,
+//                    devices and sockets change together or none do. Value
+//                    on success is the wearer's current skill limit.
 enum class StaffOpKind : std::uint8_t {
     give_device = 1, give_disk = 2, give_key_item = 3, set_bits = 4, set_level = 5, heal = 6, card = 7, form = 8,
     drop = 9, teleport = 10, one_hit = 11, god = 12, skill = 13, boost = 14, remove_device = 15, hp_mp = 16, disk_set = 17,
-    spawn = 18,
+    spawn = 18, best_equip = 19,
 };
 // What became of an op (STAFF_DONE's result; the same on every engine).
 // moved: its slot is not (or no longer) present on this engine: a LEAVE, the
@@ -140,7 +144,7 @@ struct StaffDone {
     std::int32_t value{};
     bool operator==(const StaffDone&) const = default;
 };
-// Presence ops (heal, drop, teleport, one-hit / God on, spawn) expire this many
+// Presence ops (heal, drop, teleport, one-hit / God on, spawn, best equip) expire this many
 // steps after their tick; data ops and one-hit / God off wait without a limit.
 inline constexpr std::uint32_t kStaffExpiryTicks = 600;
 // The applied-op ring: the last ops finished for each slot (every result but
@@ -149,7 +153,8 @@ inline constexpr std::uint32_t kStaffExpiryTicks = 600;
 inline constexpr std::size_t kStaffRing = 16;
 constexpr bool staff_presence_op(std::uint8_t op) {
     return op == std::uint8_t(StaffOpKind::heal) || op == std::uint8_t(StaffOpKind::drop) || op == std::uint8_t(StaffOpKind::teleport) ||
-           op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god) || op == std::uint8_t(StaffOpKind::spawn);
+           op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god) || op == std::uint8_t(StaffOpKind::spawn) ||
+           op == std::uint8_t(StaffOpKind::best_equip);
 }
 // One-hit / God "off" (a 0): only clears the slot's bit, so it never expires
 // and needs no staff-safe moment (GM design 3.1: "one-hit / god on" expire).

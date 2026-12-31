@@ -2131,6 +2131,38 @@ void periodic_saves() {
 void staff_ops_named() {
     using Why = CharacterSync::Why;
     {
+        const OnlineCard card(fresh_folder("best_equip"));
+        FakeHttp http;
+        auto sync = make_sync(card, http);
+        std::string error;
+        const auto base = make_record(42, 10, "Kim"), equipped = make_record(42, 11, "Kim"), next = make_record(42, 12, "Kim");
+        check(sync.enter(answer(200, character_json(5, base, 120)), error), "live equipment save enters");
+        sync.game_started();
+        sync.tick(10);
+        sync.kit_applied();
+        sync.tick(11.9);
+        sync.kit_applied();
+        check(!sync.staff_save_due(), "live equipment batches from the first edit");
+        sync.tick(12);
+        check(sync.staff_save_due(), "live equipment prompts an early snapshot with no merge IDs");
+        sync.auto_save(equipped, Why::staff_change);
+        auto [id1, put1] = http.take();
+        check(body_staff_ops(put1).empty() && body_record(put1) == equipped && card.state().pending,
+              "equipment and skills travel in the same cached save without a second staff grant");
+        sync.kit_applied();
+        sync.on_response(id1, answer(200, R"({"revision":6})"));
+        sync.tick(19);
+        check(!sync.staff_save_due(), "a second command respects the normal upload rate");
+        sync.tick(22);
+        check(sync.staff_save_due(), "the previous acknowledgement does not consume new equipment");
+        sync.auto_save(next, Why::stage_change);
+        auto [id2, put2] = http.take();
+        sync.on_response(id2, answer(200, R"({"revision":7})"));
+        sync.tick(35);
+        check(body_record(put2) == next && body_staff_ops(put2).empty() && !sync.staff_save_due() && !card.state().pending,
+              "a stage snapshot already covers the equipment");
+    }
+    {
         const OnlineCard card(fresh_folder("staff_after_refusal"));
         FakeHttp http;
         auto sync = make_sync(card, http);

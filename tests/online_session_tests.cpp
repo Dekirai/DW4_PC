@@ -7049,6 +7049,11 @@ void staff_session() {
         check(only(world.hub, 52, "lee", {52, applied, 0, 500}), "answered applied");
         check(b.session->take_staff_applied() == std::vector<std::uint32_t>{52}, "GM4b: the applied data op (4, bits) is named");
         check(world.run_until(5, [&] { return b.session->mode() == Mode::solo; }), "lee leads alone again from J + 1");
+        check(!b.session->take_kit_change(), "ordinary staff edits have no separate kit save");
+        world.hub.ask_staff(2, 53, 19, {-1, 0, 0, 0}, world.now);
+        check(world.run_until(10, [&] { return !dones(world.hub, 53).empty(); }), "the loadout is answered on its sealed tick");
+        check(b.session->take_kit_change() && !b.session->take_kit_change() && b.session->take_staff_applied().empty(),
+              "best equip asks for a single early save without a database merge ID");
     }
     {
         // A sealed group: only the target answers; a resync replays the STAFF event and answers nothing.

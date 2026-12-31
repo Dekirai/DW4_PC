@@ -794,7 +794,7 @@ void CharacterSync::card_written(int box) {
 void CharacterSync::new_game(std::uint32_t unique) {
     title_choice_ = TitleChoice::made_new;
     named_.clear(); // (a new character holds no staff op)
-    staff_due_ = -1;
+    kit_due_ = staff_due_ = -1;
     // (Without an online character yet the new one becomes it.)
     if (!entered_ || (revision_ == 0 && unique_ == 0)) return;
     trace("new character (unique " + std::to_string(unique) + ") while the online character (unique " + std::to_string(unique_) +
@@ -815,7 +815,7 @@ void CharacterSync::character_called(int box, std::uint32_t unique) {
     // is not in the game any more).
     if (box >= 0 && box < int(save::kRecordsPerCopy)) {
         named_ = card_named_[std::size_t(box)];
-        staff_due_ = -1; // loading a card is not a new edit
+        kit_due_ = staff_due_ = -1; // loading a card is not a new edit
         std::erase_if(named_, [&](std::uint32_t id) { return refused_ops_.contains(id); });
     }
     trace("called box " + std::to_string(box) + " (unique " + std::to_string(unique) + ")");
@@ -876,14 +876,14 @@ void CharacterSync::skipped(Why why) {
 }
 
 bool CharacterSync::staff_save_due() const {
-    return staff_due_ >= 0 && now_ >= staff_due_ && now_ >= next_staff_save_ && !named_.empty() &&
-           entered_ && !foreign_ && !leaving_ && !blocked() && idle() && !recovering_;
+    const bool due = (staff_due_ >= 0 && now_ >= staff_due_ && !named_.empty()) || (kit_due_ >= 0 && now_ >= kit_due_);
+    return due && now_ >= next_staff_save_ && entered_ && !foreign_ && !leaving_ && !blocked() && idle() && !recovering_;
 }
 
 bool CharacterSync::periodic_save_due() const {
     // Wait for a scheduled batch, including its rate limit. A refused write
     // can leave named IDs without a deadline. Carry them on the next save.
-    return since_snapshot_ >= 60 && (named_.empty() || staff_due_ < 0) && entered_ && !foreign_ && !leaving_ &&
+    return since_snapshot_ >= 60 && kit_due_ < 0 && (named_.empty() || staff_due_ < 0) && entered_ && !foreign_ && !leaving_ &&
            !blocked() && idle() && !recovering_;
 }
 
@@ -903,6 +903,8 @@ void CharacterSync::auto_save(const CharacterRecord& record, Why why) {
         skipped(why);
         return;
     }
+    // A stage change or leaving can already cover the new equipment.
+    kit_due_ = -1;
     request(Save{record, why, named_}, true);
 }
 

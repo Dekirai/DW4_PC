@@ -642,6 +642,7 @@ bool OnlineRun::load_character(const std::filesystem::path& online_folder, const
     if (const char* id = std::getenv("DW4_ONLINE_TEST_STAFF_UNKNOWN"); id && std::strtoul(id, nullptr, 10) > 0)
         config.test_unknown_staff_op = std::uint32_t(std::strtoul(id, nullptr, 10));
 #endif
+    (void)session_->take_kit_change();
     (void)session_->take_staff_applied(); // (a new character sync: the new engine's ops only)
     character_ = std::make_unique<online::CharacterSync>(std::move(config));
     // (Without a start, too, the player hears what became of a save: take_notices.)
@@ -732,6 +733,7 @@ std::string OnlineRun::story_line() const {
 }
 
 void OnlineRun::take_staff_applied() {
+    if (session_->take_kit_change() && character_) character_->kit_applied();
     const auto ids = session_->take_staff_applied();
     if (character_)
         for (const auto id : ids) character_->staff_applied(id);

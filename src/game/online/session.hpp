@@ -390,6 +390,9 @@ public:
     // alike (a replay repeats an id: CharacterSync keeps each once), oldest
     // first, since the last call (at most kStaffApplied, the oldest dropped).
     // The online character's uploads name them (CharacterSync::staff_applied).
+    // A live kit changes the played record directly. It has no separate
+    // database edit to name in the list of merge operation IDs.
+    bool take_kit_change() { return std::exchange(kit_changed_, false); }
     std::vector<std::uint32_t> take_staff_applied() { return std::exchange(staff_applied_, {}); }
     Overlay overlay(double now) const;
     const std::map<std::uint32_t, RemoteMember>& remote() const { return remote_; }
@@ -1390,6 +1393,7 @@ private:
     // GM4b: take_staff_applied's ids (nobody takes them without an online character).
     static constexpr std::size_t kStaffApplied = 64;
     std::vector<std::uint32_t> staff_applied_;
+    bool kit_changed_ = false;
     // GM4's review: the ids of the own final answers this session gave (live,
     // held or at a resync's end; newest last, the oldest dropped past
     // kStaffAnswered, more than the engine's ring of 16 holds).

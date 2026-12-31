@@ -984,6 +984,18 @@ the whole preview. B cancels. You return to the same page and line.
 - This is a one-time action, available online, on LAN and offline. It never
   takes gear from the bank or turns on equipment sets for online characters.
 
+**Test loadouts for admins and testers.** In an online game, close your
+menus and use `/bestequip` while standing or walking. It raises all nine
+Tech Skills of your active form to their current level cap and equips the
+three strongest usable weapons by base strength, a high-defense Core, a
+combat Board and trained Mods. Use `/bestequip bash` to choose only Bash
+weapons. Shot and Crush need at least level 3.
+
+The command reuses identical items, including Favorites, and adds missing
+ones to your bag. Leave up to 17 spaces free. Previous gear stays in your
+bag and your bank is untouched. If there is no room for the complete set,
+your skills and equipment stay as they were. Timed runs exclude this command.
+
 **Quick equip with Y.** In START > Folder > Device Folder the hint line
 reads *Select an Item. Y Equip* (*Wähle ein Item. Y Ausrüsten*), with the
 picture of your controller's Y button (keyboard I, see
