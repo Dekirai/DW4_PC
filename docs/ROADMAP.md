@@ -65,7 +65,7 @@ for every device or scene.
 ## Controller families and button prompts
 
 Requested on 11 November 2026 (round "pads", branch `feat-pads`,
-[ROUND_PADS_NOTES.md](ROUND_PADS_NOTES.md)): the game detects the controller
+[ROUND_PADS_NOTES.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_PADS_NOTES.md)): the game detects the controller
 in use and every button picture follows it in real time. Render-only for the
 game's pictures (the simulation, tick state, saves and the online wire are
 unchanged; det.sh, the save state suite and r25c as before).
@@ -77,7 +77,7 @@ unchanged; det.sh, the save state suite and r25c as before).
 | Xbox 360 | done (SDL type) | done, START / BACK | play test, wireless receiver |
 | Xbox One / Series | done (SDL type) | done, Menu / View | play test |
 | Switch Pro | done (057e:2009) | done, by label (default) or position | play test |
-| Switch 2 Pro | done (057e:2069); over USB the port's own reader opens it with Windows' drivers (its HID input, WinUSB on interface 1, which Windows set up by itself on the owner's PC) and makes an SDL pad of it (round "sw2win", [ROUND_SW2WIN_NOTES.md](ROUND_SW2WIN_NOTES.md); libusb removed); another driver on it, over Bluetooth (when Windows lists it as an input device) or held by another program the F1 menu and a notice say what to do | done; C, GL, GR bindable (unbound by default) | a play test over USB with this reader (the owner's hand test) |
+| Switch 2 Pro | done (057e:2069); over USB the port's own reader opens it with Windows' drivers (its HID input, WinUSB on interface 1, which Windows set up by itself on the owner's PC) and makes an SDL pad of it (round "sw2win", [ROUND_SW2WIN_NOTES.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_SW2WIN_NOTES.md); libusb removed); another driver on it, over Bluetooth (when Windows lists it as an input device) or held by another program the F1 menu and a notice say what to do | done; C, GL, GR bindable (unbound by default) | a play test over USB with this reader (the owner's hand test) |
 | Wii U Pro | done (SDL's Wii driver: its name and GUID; the driver on while 057e:0330 is connected; Wii remotes take no slot) | done | Bluetooth pairing on Windows and a play test |
 | GameCube (Mayflash PC mode) | done (SDL type, 0079:1843 / 1844) | game's own pictures; port UI GameCube pictures | trigger clicks, the adapter's reported id |
 | GameCube (Wii U mode, WUP-028) | done (own WinUSB reader, virtual SDL pads) | as above | the whole USB path with Zadig's WinUSB driver |
@@ -100,7 +100,7 @@ USB).
 - **Difficulty rebalancing:** EXP rate and damage dealt / taken options done.
 - **Bug fixes:** reproductions and regression checks against recovered behavior.
 - **Online four-player co-op:** done: lockstep sessions and seamless co-op through the project's server; since 0.2.10 a party follows its leader, joins later and uses `/goto` ([PLAYER_GUIDE.md](PLAYER_GUIDE.md#chat)).
-- **Data Overflow (survival mode):** built in rounds O1a and O1b as the user's exception to gate 4's "no new content" (1 November 2026), then discarded by the owner's decision (2 December 2026) and removed from the game, its tests, tools and docs; players' `saves/overflow.dat` files stay on disk unused (docs/ROUND_REMOVE_DO_NOTES.md).
+- **Data Overflow (survival mode):** built in rounds O1a and O1b as the user's exception to gate 4's "no new content" (1 November 2026), then discarded by the owner's decision (2 December 2026) and removed from the game, its tests, tools and docs; players' `saves/overflow.dat` files stay on disk unused ([ROUND_REMOVE_DO_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_REMOVE_DO_NOTES.md)).
 
 Keep each increment buildable and publish source progress to this repository.
 Do not distribute the user's ISO, DOL, extracted assets or generated asset packs.
