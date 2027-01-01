@@ -18,6 +18,7 @@
 #endif
 
 #include <cerrno>
+#include <cstring>
 #include <deque>
 #include <mutex>
 #include <optional>
@@ -99,6 +100,29 @@ public:
     long long tcp_retransmits() const override {
         const auto info = tcp_info();
         return info ? info->second : -1;
+    }
+    std::optional<TransportEndpoint> peer_endpoint() const override {
+        sockaddr_storage addr{};
+#ifdef _WIN32
+        int size = sizeof addr;
+#else
+        socklen_t size = sizeof addr;
+#endif
+        if (socket_ == kInvalid || getpeername(socket_, reinterpret_cast<sockaddr*>(&addr), &size) != 0)
+            return std::nullopt;
+        TransportEndpoint result;
+        if (addr.ss_family == AF_INET) {
+            const auto& ip = reinterpret_cast<const sockaddr_in&>(addr);
+            result.length = 4;
+            result.port = ntohs(ip.sin_port);
+            std::memcpy(result.address.data(), &ip.sin_addr, 4);
+        } else if (addr.ss_family == AF_INET6) {
+            const auto& ip = reinterpret_cast<const sockaddr_in6&>(addr);
+            result.length = IN6_IS_ADDR_V4MAPPED(&ip.sin6_addr) ? 4 : 16;
+            result.port = ntohs(ip.sin6_port);
+            std::memcpy(result.address.data(), &ip.sin6_addr.s6_addr[16 - result.length], result.length);
+        } else return std::nullopt;
+        return result;
     }
 
 private:

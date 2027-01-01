@@ -243,6 +243,26 @@ void box_one_goes_on() {
 }
 
 // Two characters with the same UNIQUE have their own in-game times; the old entry by UNIQUE is box 1's.
+void resume_saved_clock() {
+    const Folder folder;
+    std::filesystem::create_directories(folder.path);
+    std::ofstream(folder.file(), std::ios::binary)
+        << "DW4PROFILE 1\nonline_char " << kKim << " 6000 1 1 0 0 0\nonline_char " << kLee << " 12 0 0 1 0 0\nend\n";
+    auto kim = playing(folder, 1, kKim);
+    kim.saved_play_seconds = 1001;
+    Harness h(kim);
+    const auto& clocks = h.sync->tracker().profile().numbered;
+    check(clocks.at(kKim).play_frames == 60000 && clocks.at(kLee).play_frames == 12, "resume from a newer save only on the active box");
+    kim.saved_play_seconds = 1;
+    Harness newer(kim);
+    check(newer.sync->tracker().profile().numbered.at(kKim).play_frames == 6000, "a stale save cannot shorten the local clock");
+    auto lee = playing(folder, 2, kLee);
+    lee.saved_play_seconds = 1001;
+    Harness other(lee);
+    const auto& second = other.sync->tracker().profile().numbered.at(kLee);
+    check(!second.from_start && second.assisted, "saved play time alone cannot make a run eligible");
+}
+
 void in_game_times() {
     const Folder folder;
     std::filesystem::create_directories(folder.path);
@@ -391,6 +411,7 @@ int main() {
         mixed_world_counters();
         files_of_030();
         box_one_goes_on();
+        resume_saved_clock();
         in_game_times();
         special_numemon();
         in_between_032();

@@ -399,6 +399,10 @@ void OnlineRun::send_integrity() {
 void OnlineRun::pass(double now) {
     test_cut_at_park(now);
     session_->poll(now);
+    if (character_ && session_->take_earned_kuzuhamon()) {
+        character_->earned_kuzuhamon();
+        earned_kuzuhamon_ = true;
+    }
     // Decide about pending retries before dispatching replies or ticking the card.
     if (session_->replaced()) relay_closed();
     test_cut_at_park(now); // (a cut at the barrier's answer came with this poll: its reconnect waits)
@@ -459,11 +463,8 @@ void OnlineRun::open_log(const std::filesystem::path& path, const std::string& c
         return;
     }
     client_version_ = client_version;
-    log_.line("---- online session: game %s, protocol %u, server %s:%d (%s), relay port %d, account %s, world session (box %d, character %lld, "
-              "camera %d, light %d, randomizer %u)",
-              client_version.c_str(), unsigned(kOnlineProtocol), room_.endpoint.host.c_str(), room_.endpoint.port,
-              room_.endpoint.development ? "development" : "release", room_.relay_port, room_.account.c_str(), room_.box,
-              static_cast<long long>(room_.character),
+    log_.line("---- online session: game %s, protocol %u, %s, camera %d, light %d, randomizer %u",
+              client_version.c_str(), unsigned(kOnlineProtocol), room_.endpoint.development ? "development" : "release",
               room_.settings.camera_mode, room_.settings.light_mode, room_.settings.run.seed);
     session_->set_log(&log_);
     status_request_ = http_->submit(online::api::status_request());
@@ -532,13 +533,13 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
     if (id == status_request_ && status_request_ != 0) {
         status_request_ = 0;
         if (const auto status = online::api::parse_status(response)) {
-            log_.line("server: version %s, protocol %d (minimum %d), relay port %d%s", status->current_version.empty() ? "?" : status->current_version.c_str(),
-                      status->current_protocol, status->minimum_protocol, status->relay_port,
+            log_.line("server: version %s, protocol %d (minimum %d)%s", status->current_version.empty() ? "?" : status->current_version.c_str(),
+                      status->current_protocol, status->minimum_protocol,
                       status->current_protocol != 0 && status->current_protocol != int(kOnlineProtocol)
                           ? " - the server is set for another protocol than this game: update the server or the game"
                           : "");
         } else {
-            log_.line("server: no status (%s)", online::api::problem_text(response).c_str());
+            log_.line("server: no status (HTTP %d)", response.status);
         }
         return;
     }
@@ -565,7 +566,7 @@ void OnlineRun::dispatch(std::uint64_t id, const online::HttpResponse& response,
             integrity_character_ = entry && entry->box == room_.box ? entry->character : 0;
         }
     } else {
-        log_.line("reconnect failed: %s", error.c_str());
+        log_.line("reconnect failed");
     }
 }
 
@@ -617,7 +618,7 @@ void OnlineRun::send_other_boxes(const std::filesystem::path& online_folder) {
     context.protocol = int(kOnlineProtocol);
     context.client_version = client_version_;
     for (auto& told : online::send_unsent_saves(online_folder, room_.account, room_.box, room_.first, context, ask)) {
-        log_.line("%s", told.c_str());
+        log_.line("processed an unsent save"); // The notice may contain a private path.
         notices_.push_back(std::move(told));
     }
 }
@@ -769,6 +770,10 @@ void OnlineRun::after_live_step(double now) {
     auto& engine = engine_();
     // Play time without loads, as the server compares it with real time.
     if (link_.game_started() && engine.presenting() && !engine.loading()) character_->add_play_time(engine::kFieldSeconds);
+    // Confirmed outputs drain this event after the barrier save. Account
+    // for the ride now so the upload already includes its missing time.
+    if (link_.game_started() && !engine.replay() && engine.pending_stage())
+        character_->add_ride_time(engine.pending_ride_fields() * engine::kFieldSeconds);
     // The barrier tick (the step that executed NEXTSTAGE, SEAMLESS.md 6.7):
     // always save the state the member carries into the next stage.
     save_at_barrier();

@@ -82,13 +82,29 @@ inline float hud_edge(int at, float extent, float size, float margin, float norm
 struct StatusLayout {
     float left, top, width, height, scale, dx, dy;
 };
-inline StatusLayout place_status(HudPlacement part, int first, int last) {
+inline StatusLayout place_status(HudPlacement part, int first, int last, int side = 0) {
+    // Keep the original frame of reference for Auto and for HUD zones.
+    // With manual placement the side bands belong to the available space.
+    const float extra = part.x < 0 ? 0.0f : float(std::max(side, 0));
+    const float width = 640.0f + 2.0f * extra;
     const float x = 20.0f + 150.0f * float(first), y = 298.0f;
-    const float w = float(last - first + 1) * 150.0f, h = 162.0f;
-    const float k = std::min(float(part.size) * 0.01f, 616.0f / w);
-    const float left = hud_edge(part.x, 640, w * k, 12, std::min(x, 628.0f - w * k));
+    const float w = float(last - first + 1) * 150.0f, h = 174.0f; // include the line below the level
+    const float k = std::min(float(part.size) * 0.01f, (width - 24.0f) / w);
+    const float left = hud_edge(part.x, width, w * k, 12, std::min(x, 628.0f - w * k)) - extra;
     const float top = hud_edge(part.y, 480, h * k, 12, y + h * (1 - k));
     return {left, top, w * k, h * k, k, left - x * k, top - y * k};
+}
+
+inline StatusLayout place_split_status(HudPlacement part, int slot, bool right, int side) {
+    auto panel = place_status(part, slot, slot);
+    const float half = 320.0f + float(std::max(side, 0));
+    const float x = 320.0f + (right ? 0.0f : -half);
+    // Auto keeps the centre of each camera unobstructed. A manual anchor
+    // describes the same position in either player's own half.
+    const float left = x + hud_edge(part.x, half, panel.width, 12, right ? half - panel.width - 12 : 12);
+    panel.dx += left - panel.left;
+    panel.left = left;
+    return panel;
 }
 
 } // namespace dw4::game

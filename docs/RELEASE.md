@@ -16,7 +16,7 @@ compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.60.0). It sets the APK's versionName
+(CMake's `project(DW4_PC VERSION ...)`, 0.61.0). It sets the APK's versionName
 and versionCode (600000 for build 0), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
@@ -36,7 +36,7 @@ giving tick state 50001. Release 0.6.0 keeps these numbers and uses the
 space reserved for timed runs. Release 0.7.0 uses snapshot 52 and tick state
 52001 for shared battle variants and Randomizer quest credit in Undead Yard.
 
-**Unreleased** builds with boat and train shortcuts use online protocol 67,
+**0.7.1** builds with boat and train shortcuts use online protocol 67,
 LAN 57, snapshot 52 and tick state 52002. These builds cannot share a session
 with the signed 0.7.0 packages.
 
@@ -61,17 +61,18 @@ with the signed 0.7.0 packages.
 | 0.5.1 | 0.58.1 | 64 | 54 | Windows zip and Android APK. Optional Windows x64 rollback. Both play with 0.5.0. |
 | 0.6.0 | 0.59.0 | 65 | 55 | Windows zip and Android APK. Ultimate, Boss Rush and weekly challenges. Everyone playing online or on LAN must update. |
 | 0.7.0 | 0.60.0 | 66 | 56 | Mandatory update. Randomizer quest counts, snapshot 52, connection retries and optional Android rollback. |
+| 0.7.1 | 0.61.0 | 67 | 57 | Required for online play. Repeat rides, split screen, touch controls and optional direct input. |
 
-**For 0.7.0** build Windows and Android locally at the same clean game commit.
-Supply the published 0.6.0 manifest to `-PreviousManifest` and its
-`DW4_PC-0.6.0-windows-x64.zip` to `-CompareWith`. Confirm protocol 66,
-LAN 56, Android versionCode 600000 (build 0) and the existing signing identity.
+**For 0.7.1** build Windows and Android locally at the same clean game commit.
+Supply the published 0.7.0 manifest to `-PreviousManifest` and its
+`DW4_PC-0.7.0-windows-x64.zip` to `-CompareWith`. Confirm protocol 67,
+LAN 57, Android versionCode 610000 (build 0) and the existing signing identity.
 Use `DW4_ROLLBACK=ON` and `DW4_ROLLBACK_PROBE=OFF` on both platforms.
-Rollback remains off until the player enables it. Test the upgrade from 0.6.0
+Rollback remains off until the player enables it. Test the upgrade from 0.7.0
 with existing saves and settings. Check the update prompt on an older client,
 a reconnect during Undead Yard and [timed challenges](TIMED_RUNS.md).
 Keep the release in draft until the server is ready. After publication check
-that `releases/latest` names `v0.7.0`.
+that `releases/latest` names `v0.7.1`.
 
 A release needs the model of Kuzuhamon Maid Mode, `local/kuzuhamon.dw4form` in
 the release checkout ([the converter](../tools/forms/README.md)); without it she

@@ -1,0 +1,46 @@
+Changelog (01.01.2027) - DW4_PC 0.7.1
+
+This update is required for online play. Everyone on LAN needs the same version too.
+The game's own version is 0.61.0, with online protocol 67 and LAN version 57.
+
+## Story and leaderboards
+* Finish NumeNume River on Normal with all ten Digi-Elves rescued to unlock
+  the shortcut on every difficulty. Finish the train ride to the Power Plant
+  on Normal to unlock its shortcut separately.
+* Hold Down together for a second to skip a ride. The boat rescues all ten
+  Digi-Elves. Skipping adds the remaining trip time to your play time.
+  Timed challenges keep the full rides.
+* Finishing your own story can now set a time even if you earned the
+  achievement as a guest or on another character. If the story save arrives
+  late, the game retries the original measured time. Guests still get credit
+  for the victory without setting a time on the host's story.
+* Daemon can no longer transfer to a clone you just defeated.
+
+## Controls and display
+* Two local players can each use a third-person camera in split screen.
+  You can also move the camera with the Disk or Tech menu open.
+* Android has touch controls for movement, menus and combat. Tap Pad to
+  toggle them or Chat to open the keyboard in an online game.
+* Move HUD elements to the edges of a wide screen and preview the chat box
+  while adjusting it. The next level display uses the game's own lettering.
+* Show the number of Mod slots on identified weapon and board drops before
+  picking them up. Set a minimum to show only counts you care about.
+* Discord activity shows the difficulty alongside the area.
+
+## Digimon and Randomizer
+* Kuzuhamon MM holds axes the right way around and falls when knocked down.
+  After clearing Normal, look for the unlock message in the lobby. You can
+  use her without restarting the game.
+* Start a Randomizer character with a weapon for your specialty, a pistol
+  you can equip and a random third weapon. Online, leave the seed blank for
+  a random layout or enter the same number and mode as a friend.
+
+## Online and website
+* Active Discord boosters receive 10,000 Bits per day. Equipped effects
+  also appear in fields and dungeons.
+* Website times follow your device's time zone. Staff can update patch
+  notes without restarting the server.
+* Direct connection is experimental and off by default. When both sides
+  opt in, the host and guest share their IP addresses and send each other
+  inputs for prediction. The server still confirms play and handles saves.
+  If UDP is blocked, play continues through the server.

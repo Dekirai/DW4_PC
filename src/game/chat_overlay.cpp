@@ -189,6 +189,9 @@ bool ChatOverlay::event(const SDL_Event& e, online::Session* session, bool avail
         return true;
     }
     switch (e.key.scancode) {
+#ifdef SDL_PLATFORM_ANDROID
+    case SDL_SCANCODE_AC_BACK:
+#endif
     case SDL_SCANCODE_ESCAPE:
         if (!e.key.repeat) close(window);
         break;
@@ -269,6 +272,14 @@ void ChatOverlay::scroll_by(long rows) {
 
 // ---- The box.
 
+HudBox ChatOverlay::layout_preview(ImFont* font, const Settings& settings, double now, bool lower) {
+    // Keep the live log, scroll position, unread marker and input untouched.
+    ChatOverlay preview;
+    preview.sample_ = true;
+    preview.draw(chat::layout_sample(), {}, font, settings, false, now, lower);
+    return preview.box();
+}
+
 void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
                        double now, bool lower) {
     box_ = {};
@@ -300,13 +311,13 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     const float strength = typing ? 1.0f : (dimmed_ ? kDimmed : 1.0f) * (float(placement.opacity) / 100.0f);
 
     chat::BoxInput in;
-    in.mode = chat::parse_box_mode(settings.chat_box);
+    in.mode = sample_ ? chat::BoxMode::on : chat::parse_box_mode(settings.chat_box);
     in.typing = typing;
     in.system_lines = settings.chat_system_lines;
     in.global = settings.chat_global;
     in.other_looks = settings.other_looks;
     in.timestamps = settings.chat_timestamps;
-    in.show_seconds = settings.chat_fade;
+    in.show_seconds = sample_ ? 0 : settings.chat_fade;
     in.scroll = scroll_;
     in.now = now;
     in.lower_chat = lower_chat_;
@@ -322,7 +333,7 @@ void ChatOverlay::draw(const chat::Log& log, const std::string& label, ImFont* f
     // faded is missed, the marker tells once the box is back.)
     unread_.drawn(log, view, now);
 
-    ImDrawList* draw = ImGui::GetBackgroundDrawList();
+    ImDrawList* draw = sample_ ? ImGui::GetForegroundDrawList() : ImGui::GetBackgroundDrawList();
     const float block = input_height + float(view.rows.size() + (scroll_ ? 1 : 0)) * row + 2 * pad;
     const float top = hud_edge(placement.y, display.y, block, margin, limit - block);
     const float foot = placement.y < 0 ? limit : top + block;

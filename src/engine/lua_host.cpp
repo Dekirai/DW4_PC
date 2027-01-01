@@ -538,6 +538,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         value = to_int(arg(1)) ? 1 : 0;
         online_personal_flag_set(flag, value);
         port_flag_changed(*this, flag, before, value); // observe-only (port_events.hpp)
+        if (rules_071() && !before && value && flag == extra_forms::normal_finished_flag && !timed_run().active()) grant_story_forms();
         if (!before && value && flag >= 89 && flag <= 98) ride_rescue();
         return {};
     }
@@ -595,7 +596,19 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
     }
     if (method == "MDLgetBulletBoxNo") return number(context ? context->bullet_box : 0); // 802EDC44
     if (method == "MDLisLive") {
-        if (args.size() >= 2) return number(explicit_model("ISRUN", std::nullopt).value_or(false) ? 1 : 0);
+        if (args.size() >= 2) {
+            if (!explicit_model("ISRUN", std::nullopt).value_or(false)) return number(0);
+            // ISRUN stays true during the death animation. The clone's own hit
+            // script has already counted its death. Let Daemon try the next
+            // slot instead of transferring to it and spending that clone twice.
+            if (repairs_ && rules_071_ && stage_name_ == "stagbs04" && call.site.source == "hit_f_devl1.lua" &&
+                opt_string(arg(0)) == "f_devl1b") {
+                auto* models = get<ModelCtrlManager>();
+                const auto* clone = models ? models->find("f_devl1b", to_int(arg(1), 0)) : nullptr;
+                return number(clone && clone->hp > 0 ? 1 : 0);
+            }
+            return number(1);
+        }
         auto* model = context_model();
         return number(model && model->generated ? 1 : 0);
     }

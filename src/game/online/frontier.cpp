@@ -543,12 +543,18 @@ bool Frontier::confirm(const TickPads& sealed, bool event) {
     return wrong;
 }
 
-std::optional<Frontier::Guess> Frontier::next_guess(Hold hold) {
+std::optional<Frontier::Guess> Frontier::next_guess(Hold hold, const TickPads* direct) {
     held_ = hold;
     if (!guessing()) held_confirmed_ = hold != Hold::none;
     if (!rollback_ || reused_ || hold != Hold::none || live_ >= target_) return std::nullopt;
     Guess guess{live_, last_sealed_};
-    // (A partner goes on with its last sealed pad. The own pad is the one that was sent for this tick.)
+    // At most a hint for this exact tick. Never create a player or replace
+    // our own input. Record the resulting guess for the usual SEAL comparison.
+    if (direct) {
+        for (int i = 0; i < 4; ++i)
+            if (i != slot_ && (direct->present & guess.pads.present & (1u << i)))
+                guess.pads.pads[std::size_t(i)] = direct->pads[std::size_t(i)];
+    }
     if (guess.pads.present >> slot_ & 1) {
         auto& own = guess.pads.pads[std::size_t(slot_)];
         own = own_pad(live_, own);

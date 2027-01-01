@@ -37,6 +37,9 @@ const char* type_name(Type type) noexcept {
     case Type::checkpoint_ask: return "CHECKPOINT_ASK";
     case Type::snapshot_ask: return "SNAPSHOT_ASK";
     case Type::chat_send: return "CHAT_SEND";
+    case Type::direct_opt: return "DIRECT_OPT";
+    case Type::direct_cookie: return "DIRECT_COOKIE";
+    case Type::direct_peers: return "DIRECT_PEERS";
     case Type::staff_load: return "STAFF_LOAD";
     case Type::staff_loaded: return "STAFF_LOADED";
     case Type::staff_done: return "STAFF_DONE";

@@ -38,6 +38,20 @@ struct Viewport {
     int x{}, y{}, width{}, height{};
 };
 
+// Keep a narrow clear strip between the two cameras. Both widths are
+// measured separately so an odd window width loses no edge pixels.
+inline std::array<Viewport, 2> split_views(Viewport area) {
+    const int half = area.width / 2;
+    const int gap = area.width >= 8 ? 1 : 0;
+    return {{{area.x, area.y, half - gap, area.height},
+             {area.x + half + gap, area.y, area.width - half - gap, area.height}}};
+}
+
+inline float view_x_scale(Viewport screen, Viewport world) {
+    if (screen.height <= 0 || world.height <= 0 || world.width <= 0) return 1.0f;
+    return (float(screen.width) / float(screen.height)) / (float(world.width) / float(world.height));
+}
+
 // OpenGL 3.3 renderer for engine draw lists. Requires a current context.
 class TexturePack;
 
@@ -184,9 +198,10 @@ public:
     // option) shows more of the 3D scene at the same vertical field of view
     // while the 2D layers stay on the 4:3 picture, except full-screen layers
     // (fades, backdrops), which stretch over it.
+    enum class Pass { full, left, right, shared_hud };
     void render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
                 const engine::Vec4f& clear_color, const Viewport& screen, const Viewport& wide, int window_width,
-                int window_height);
+                int window_height, Pass pass = Pass::full);
     // The end of render(), and all of a pass that draws nothing (a minimised
     // window): the pictures' count goes on, which the texture memory budget
     // tells old textures by, and the buffers of geometry not drawn for 120

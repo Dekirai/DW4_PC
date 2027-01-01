@@ -324,6 +324,7 @@ Settings Settings::parse(IniFile document) {
     for (const auto& slider : kCameraSliders)
         settings.camera.*slider.value = ini.get_int("camera", slider.key, settings.camera.*slider.value);
     settings.camera.invert_y = ini.get_bool("camera", "invert_y", settings.camera.invert_y);
+    settings.camera.split_screen = ini.get_bool("camera", "split_screen", settings.camera.split_screen);
     settings.camera = clamp_camera(settings.camera);
     settings.msaa = std::clamp(ini.get_int("window", "msaa", settings.msaa), 0, 16);
     if (const auto scale = ini.get("window", "ui_scale"); scale && *scale != "auto") {
@@ -565,7 +566,10 @@ Settings Settings::parse(IniFile document) {
     settings.achievement_popups = ini.get_bool("achievements", "popups", settings.achievement_popups);
     settings.net_indicator = ini.get_bool("online", "net_indicator", settings.net_indicator);
     settings.follow_popup = ini.get_bool("online", "follow_popup", settings.follow_popup);
-    if (rollback_available()) settings.rollback = ini.get_bool("online", "rollback", false);
+    if (rollback_available()) {
+        settings.rollback = ini.get_bool("online", "rollback", false);
+        settings.direct_connection = settings.rollback && ini.get_bool("online", "direct_connection", false);
+    }
     {
         std::string box = ini.get_or("chat", "box", settings.chat_box);
         std::transform(box.begin(), box.end(), box.begin(), [](unsigned char c) { return char(std::tolower(c)); });
@@ -629,6 +633,7 @@ void Settings::store() {
     ini_.set("camera", "view", kCameraWords[int(saved_camera.view)]);
     for (const auto& slider : kCameraSliders) ini_.set_int("camera", slider.key, saved_camera.*slider.value);
     ini_.set_bool("camera", "invert_y", saved_camera.invert_y);
+    ini_.set_bool("camera", "split_screen", saved_camera.split_screen);
     ini_.set_int("window", "msaa", msaa);
     if (ui_scale > 0) ini_.set_int("window", "ui_scale", ui_scale);
     else if (ini_.get("window", "ui_scale")) ini_.set("window", "ui_scale", "auto");
@@ -761,6 +766,8 @@ void Settings::store() {
     ini_.set_bool("achievements", "popups", achievement_popups);
     ini_.set_bool("online", "net_indicator", net_indicator);
     ini_.set_bool("online", "follow_popup", follow_popup);
+    if (rollback_available() && (direct_connection || ini_.get("online", "direct_connection")))
+        ini_.set_bool("online", "direct_connection", rollback && direct_connection);
     if (rollback_available() && (rollback || ini_.get("online", "rollback"))) ini_.set_bool("online", "rollback", rollback);
     ini_.set("chat", "box", chat_box);
     ini_.set_int("chat", "fade", chat_fade);

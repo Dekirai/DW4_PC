@@ -5,7 +5,7 @@
 // every body once; this suite and the server's test read the same file.
 //
 //   GET    /online-characters                        -> maxBoxes, paused, lastBox, boxes [4], ended
-//   POST   /online-characters/{box}  {kind}          -> the box, taken: the new character's number
+//   POST   /online-characters/{box}  {kind, fixedSeed?} -> the box, taken: the new character's number
 //   DELETE /online-characters/{box}?character=N      -> 204: a taken box without a save is empty again
 //   POST   /online-characters/{box}/erase      {currentPassword, character, name} -> what ended, and until when it can come back
 //   POST   /online-characters/{box}/bring-back {currentPassword, character}       -> the box
@@ -85,7 +85,7 @@ struct List {
 };
 
 HttpRequest list_request();
-HttpRequest take_request(int box, Preset preset = Preset::normal);
+HttpRequest take_request(int box, Preset preset = Preset::normal, int fixed_seed = 0);
 HttpRequest cancel_request(int box, std::int64_t character);
 HttpRequest erase_request(int box, std::int64_t character, const std::string& name, const std::string& password);
 HttpRequest bring_back_request(int box, std::int64_t character, const std::string& password);

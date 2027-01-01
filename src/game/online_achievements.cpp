@@ -82,6 +82,19 @@ void OnlineAchievements::begin_character() {
     }
     if (last != config_.character) stats[kCounting] = config_.character;
     tracker_.set_own_character(config_.character, config_.box == 1);
+    // A previous session may have ended on another device or before the
+    // local profile flush. The loaded save is a lower bound for an existing
+    // clock. Never infer eligibility, clear an assisted flag or alter an
+    // already measured finish awaiting upload.
+    auto& clocks = tracker_.profile().numbered;
+    if (const auto it = clocks.find(config_.character); it != clocks.end() && config_.character > 0 &&
+        config_.saved_play_seconds > 0 && config_.saved_play_seconds <= (INT64_MAX - 1000) / 60000) {
+        const auto fields = (config_.saved_play_seconds * 60000 + 1000) / 1001;
+        if (fields > it->second.play_frames) {
+            it->second.play_frames = fields;
+            tracker_.touch();
+        }
+    }
 }
 
 api::ReportContext OnlineAchievements::report_context() const {
@@ -140,13 +153,22 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
         p.not_before = now;
         pending_.push_back(std::move(p));
     };
-    bool reported_daemon = false;
+    constexpr const char* clears[] = {"clear_normal", "clear_hard", "clear_veryhard", "ultimate_daemon"};
+    const int finish = tracker_.story_finish();
+    bool reported_daemon = false, reported_finish = false;
     for (const auto& unlock : unlocks) {
         if (!unlock.def) continue;
         const auto* online = find_achievement_online(unlock.def->id);
         if (!online || online->kind != AchievementOnlineKind::event) continue;
         queue_event(unlock.def->id, unlock.randomizer);
         reported_daemon |= std::string_view(unlock.def->id) == "ultimate_daemon";
+        reported_finish |= is_clear(unlock.def->id);
+    }
+    // Account achievements only unlock once. A later host finish, including
+    // one on another character, must still submit that character's clock.
+    if (!reported_finish && finish >= 0 && finish < 3 && step.story_owner && me.joined && me.local) {
+        queue_event(clears[finish], randomizer);
+        reported_finish = true;
     }
     // A prior guest victory or another character may already have earned
     // the achievement. The tracker counts only the first defeat per visit.
@@ -154,8 +176,13 @@ std::vector<AchievementUnlock> OnlineAchievements::observe(const AchievementStep
         step.stage.starts_with("stagbs06") && defeated > 0 &&
         std::any_of(events.begin(), events.end(), [](const auto& e) {
             return e.kind == engine::PortEvent::Kind::boss_defeated && e.value == engine::kUltimate && e.text == "devl3";
-        }))
+        })) {
         queue_event("ultimate_daemon", randomizer);
+        reported_finish = true;
+    }
+    // Keep the measured time across a quit between the boss and the reply.
+    // Repeating a time is safe, the server only accepts an improvement.
+    if (reported_finish) save();
     submit_unlocks(now);
     return unlocks;
 }
@@ -175,6 +202,9 @@ void OnlineAchievements::submit_unlocks(double now) {
         context.randomizer = it->randomizer;
         // A retry can happen back in a lobby with a different difficulty.
         if (it->code.starts_with("ultimate_")) context.difficulty = engine::kUltimate;
+        else if (it->code == "clear_normal") context.difficulty = 0;
+        else if (it->code == "clear_hard") context.difficulty = 1;
+        else if (it->code == "clear_veryhard") context.difficulty = 2;
         const auto id = queue_->submit(api::unlock_request(it->code, context, it->evidence, it->character));
         unlocks_in_flight_[id] = std::move(*it);
         it = pending_.erase(it);
@@ -273,6 +303,18 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
     unlocks_in_flight_.erase(found);
     const auto* def = find_achievement(p.code);
     const std::string title = def ? def->title : p.code;
+    const bool clear = is_clear(p.code);
+    // The relay can still be saving the flag when HTTP reaches the story
+    // check. During a reconnect the world can briefly be missing as well.
+    // Retry only those two refusals and keep the original evidence.
+    if (clear && outcome == api::Outcome::refused && p.story_retries < 6 &&
+        ((response.status == 400 && api::problem_code(response) == "requirement_not_met") ||
+         (response.status == 403 && api::problem_code(response) == "world_required"))) {
+        p.not_before = now + retry_seconds(++p.story_retries);
+        pending_.push_back(std::move(p));
+        if (!config_.profile_file.empty()) save_pending();
+        return;
+    }
     switch (outcome) {
     case api::Outcome::done:
         if (const auto a = api::parse_unlock(response); a && a->newly_unlocked)
@@ -288,6 +330,7 @@ void OnlineAchievements::answer(std::uint64_t id, const online::HttpResponse& re
         pending_.push_back(std::move(p));
         break;
     }
+    if (clear && outcome != api::Outcome::retry && !config_.profile_file.empty()) save_pending();
 }
 
 void OnlineAchievements::pass(double now) {
@@ -384,6 +427,8 @@ void OnlineAchievements::load_pending() {
         fields >> character >> list;
         Pending p;
         p.randomizer = list == "randomizer";
+        int retries = 0;
+        if (is_clear(code) && fields >> retries) p.story_retries = std::clamp(retries, 0, 6);
         p.code = code;
         p.character = std::max<std::int64_t>(0, character);
         if (igt >= 0) p.evidence.igt_ms = igt;
@@ -405,8 +450,10 @@ bool OnlineAchievements::save_pending() const {
     auto line = [&](const Pending& p) {
         out << "unlock " << p.code << ' ' << p.evidence.igt_ms.value_or(-1) << ' ' << p.evidence.level.value_or(-1) << ' '
             << (p.evidence.stage.empty() ? std::string("-") : p.evidence.stage);
-        if (p.character || p.randomizer) out << ' ' << p.character;
+        if (p.character || p.randomizer || p.story_retries) out << ' ' << p.character;
         if (p.randomizer) out << " randomizer";
+        else if (p.story_retries) out << " standard";
+        if (p.story_retries) out << ' ' << p.story_retries;
         out << '\n';
     };
     for (const auto& p : pending_) line(p);

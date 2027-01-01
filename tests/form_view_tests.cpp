@@ -77,12 +77,32 @@ Bytes fixture() {
         f(1);
         for (int frame = 0; frame < 2 * 41; ++frame) {
             const int t = frame / 41;
-            f(1); f(0); f(0); f(float(t));
+            const auto clip = std::string_view(code);
+            f(1); f(0); f(0); f(float(t) * (clip == "bd02" ? 2.f : clip == "bd03" ? 3.f : 1.f));
             f(0); f(1); f(0); f(frame % 41 == 25 ? 13.f : frame % 41 == 40 ? 10.f : 0.f);
             f(0); f(0); f(1); f(0);
         }
     }
     return out;
+}
+
+void knockdown(const ExtraFormView& view) {
+    Engine engine{dw4::MountedResources{}};
+    Node actor;
+    auto play = view.ghost_playback(engine);
+    auto root = [&](std::string_view clip, unsigned frame) {
+        std::vector<DrawItem> draws(1);
+        draws[0].owner = &actor;
+        draws[0].palette = std::make_shared<std::vector<Mat4>>();
+        play(&actor, clip, "", frame, {}, draws);
+        return draws.front().palette->front()(3, 0);
+    };
+    root("sdmgD", 0);
+    check(root("sdmgD", 25) == 1, "a light hit plays the flinch");
+    root("ldmgD01", 26);
+    check(root("ldmgD04", 56) == 2 && root("ldmgD05", 67) == 2, "knockback falls and stays down");
+    root("ldmgD06", 68);
+    check(root("ldmgD06", 83) == 3, "the last damage clip gets up");
 }
 
 // The model as a file beside the program: only the exact file is read, and
@@ -300,7 +320,7 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
         if (!engine.held()) engine.traverse_scene();
     };
     for (int i = 0; i < 940; ++i) step();
-    auto picture = [&](bool custom) {
+    auto picture = [&](bool custom, Mat4* grip = nullptr) {
         std::vector<DrawItem> items;
         FrameCamera camera;
         Vec4f clear;
@@ -322,6 +342,7 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
         check(weapon != items.end() && weapon->geometry == mesh && weapon->model.m != original_pose.m,
               "equipped weapon follows the imported hand");
         const auto& m = weapon->model;
+        if (grip) *grip = m;
         const int skill = sys.players[0].stats.weapon_skill_no;
         const float expected = skill == 4 || skill == 5 ? .55f : .66f;
         for (int axis = 0; axis < 3; ++axis)
@@ -361,6 +382,29 @@ void actor(const std::filesystem::path& data, ExtraFormView& view, std::span<con
         check(view.missing_model(engine).empty(), "with the model there is nothing to say");
     }
     check(picture(true) == 0, "motion starts at first sample");
+    {
+        auto& skill = sys.players[0].stats.weapon_skill_no;
+        auto& model = sys.players[0].weapons[0];
+        const auto saved = skill;
+        const auto saved_model = model;
+        Mat4 axe, blade, maul, starter;
+        skill = 0;
+        model = "w_axe03";
+        picture(true, &axe);
+        model = "w_maul01";
+        picture(true, &maul);
+        model = "w_common00";
+        picture(true, &starter);
+        skill = 1;
+        model = "w_sword01";
+        picture(true, &blade);
+        skill = saved;
+        model = saved_model;
+        check(starter.m == axe.m && maul.m == blade.m, "the starter axe follows the axe, the maul keeps its original grip");
+        for (int i = 0; i < 3; ++i)
+            check(std::abs(axe(0, i) + blade(0, i)) < .001f && std::abs(axe(1, i) + blade(1, i)) < .001f &&
+                  axe(2, i) == blade(2, i) && axe(3, i) == blade(3, i), "the axe turns around its shaft, preserving the grip");
+    }
     for (int i = 0; i < 15; ++i) step();
     check(std::abs(picture(true) - 0.25f) < 0.001f, "motion advances with simulation");
     hub_figures(engine, view);
@@ -563,6 +607,7 @@ int main(int argc, char** argv) {
         check(!load(good), "trailing bytes");
         good.pop_back();
         check(load(good), "valid pack after failed loads");
+        knockdown(view);
         model_file(good);
         if (argc > 1 && *argv[1]) {
             const auto file = argc > 2 ? dw4::game::read_form_file(argv[2]) : Bytes{};

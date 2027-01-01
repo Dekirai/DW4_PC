@@ -2130,13 +2130,13 @@ bool Engine::skip_film() const {
     return (play_rules_ & play_rule::kSkipFilm) != 0;
 }
 
-void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs, bool ride_shortcuts) {
+void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bool travel, bool repairs, bool rules_071) {
     DW4_ENGINE_ENTRY(step);
     const detail::MxcsrGuard mxcsr;
     legacy_controls_ = legacy_controls && !online_.enabled;
     travel_allowed_ = travel;
     repairs_ = repairs;
-    ride_shortcuts_ = ride_shortcuts;
+    rules_071_ = rules_071;
     // The aim help's bit is no button: it goes into the step's flags and out of
     // the samples before anything reads them (a chord check, the console reset,
     // the pads a barrier keeps).

@@ -840,6 +840,13 @@ void go_messages() {
         const w::StaffOpMsg op{7, 2, 0x01020304, 2, 1, {0, 10, 1000, -1}};
         const auto bytes = w::encode(op);
         golden("STAFF_OP", bytes);
+        golden("DIRECT_OPT", std::vector<std::uint8_t>{1});
+        std::vector<std::uint8_t> example(32);
+        for (std::size_t n = 0; n < example.size(); ++n) example[n] = std::uint8_t(n + 1);
+        golden("DIRECT_COOKIE", example);
+        std::vector<std::uint8_t> peers = {7, 0, 0, 0, 2, 0, 0, 0, 0, 1, 1, 4, 192, 0, 2, 1, 0x45, 0x11};
+        peers.insert(peers.end(), example.begin(), example.end());
+        golden("DIRECT_PEERS", peers);
         check(w::decode_staff_op(bytes) == op, "STAFF_OP round trip");
         check(throws([&] { (void)w::decode_staff_op(std::span(bytes).first(29)); }), "a STAFF_OP of 29 bytes is refused");
         auto longer = bytes;
@@ -1223,10 +1230,10 @@ void messages() {
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
         check(known == "INPUT LOG HEADING BARRIER BARRIER_CHOICE SPLIT SNAPSHOT SNAPHASH READY JOIN_AT NETFP STATE INTENT STORY PRESENCE RESUME "
                        "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE GESTURE "
-                       "RUN_TOTALS RUN_OP RUN_MARK STAFF_LOADED WELCOME "
+                       "RUN_TOTALS RUN_OP RUN_MARK STAFF_LOADED DIRECT_OPT WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF RUN_STATE STAFF_LOAD",
+                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF RUN_STATE STAFF_LOAD DIRECT_COOKIE DIRECT_PEERS",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).

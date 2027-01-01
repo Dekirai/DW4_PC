@@ -1,9 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(DW4_PC VERSION 0.60.0 LANGUAGES C CXX)
+project(DW4_PC VERSION 0.61.0 LANGUAGES C CXX)
 # The release number (docs/RELEASE.md): the tag v<release>, the packages and the notes docs/changelog/<release>.txt.
 # The game's own version above is what the online server and LAN compare; the updater compares this one with the newest
 # tag on GitHub. scripts/release.ps1 reads both lines.
-set(DW4_PC_RELEASE "0.7.0")
+set(DW4_PC_RELEASE "0.7.1")
 if(NOT DW4_PC_RELEASE MATCHES "^[0-9]+[.][0-9]+[.][0-9]+$")
   message(FATAL_ERROR "DW4_PC_RELEASE must be x.y.z: ${DW4_PC_RELEASE}")
 endif()
@@ -143,7 +143,7 @@ add_library(dw4_online STATIC
   src/game/online/cpu_gate.cpp src/game/online/env_check.cpp src/game/online/pad_wire.cpp src/game/online/pad_stream.cpp src/game/online/wire.cpp
   src/game/online/pacing.cpp src/game/online/frontier.cpp src/game/online/net_stats.cpp src/game/online/net_log.cpp src/game/online/host_priority.cpp src/game/online/server_config.cpp src/game/online/http.cpp src/game/online/token_store.cpp
   src/game/online/json.cpp src/game/online/room_settings.cpp src/game/online/api.cpp src/game/online/characters_api.cpp src/game/online/character_texts.cpp src/game/online/transport.cpp
-  src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/session_timed.cpp
+  src/game/online/direct.cpp src/game/online/session.cpp src/game/online/session_go.cpp src/game/online/session_timed.cpp
   src/game/online/presence.cpp src/game/online/engine_adapter.cpp src/game/online/lobby_api.cpp
   src/game/online/lobby.cpp src/game/online/achievement_api.cpp src/game/online/title_driver.cpp
   src/game/online/prompt_wire.cpp src/game/online/session_prompt.cpp src/game/online/chat.cpp src/game/online/chat_ui.cpp src/game/online/chat_page.cpp src/game/online/session_chat.cpp src/game/online/session_party.cpp src/game/online/session_follow.cpp
@@ -173,6 +173,9 @@ if(MSVC)
 endif()
 if(WIN32)
   target_link_libraries(dw4_online PUBLIC winhttp crypt32 bcrypt ws2_32)
+elseif(NOT ANDROID AND NOT APPLE)
+  find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+  target_link_libraries(dw4_online PRIVATE OpenSSL::Crypto)
 endif()
 # The online character (docs/SEAMLESS.md 9): the virtual card, the uploads
 # with If-Match, the automatic saves; the cloud backup of the local save.
@@ -242,6 +245,10 @@ string(REPLACE ";" "," DW4_PINS_JOINED "${DW4_PIN_LIST}")
 # portable libraries above (android/ndk-core-check.cmd).
 if(ANDROID)
   include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/android.cmake)
+  if(DW4_ANDROID_APP AND NOT DW4_ANDROID_PROBE AND NOT DW4_ANDROID_DET)
+    target_compile_definitions(dw4_online PRIVATE DW4_DIRECT_JNI=1)
+    target_link_libraries(dw4_online PRIVATE SDL3::SDL3)
+  endif()
 endif()
 # The simulation's floating-point flags on every compiler and the configure
 # check that they hold (docs/ANDROID.md, "Determinism across platforms").
@@ -435,6 +442,9 @@ if(BUILD_TESTING)
     target_link_libraries(dw4_online_gestures_tests PRIVATE ws2_32 iphlpapi)
   endif()
   add_test(NAME online_gestures COMMAND dw4_online_gestures_tests)
+  add_executable(dw4_online_direct_tests tests/online_direct_tests.cpp)
+  target_link_libraries(dw4_online_direct_tests PRIVATE dw4_online)
+  add_test(NAME online_direct COMMAND dw4_online_direct_tests)
   # gesture_wheel: sectors, hold and tap, the closing's release rule (no window, no device).
   add_executable(dw4_gesture_wheel_tests tests/gesture_wheel_tests.cpp src/game/gesture_wheel.cpp)
   target_include_directories(dw4_gesture_wheel_tests PRIVATE src/game)
@@ -845,6 +855,7 @@ if(DW4_BUILD_APP)
     src/game/game_font.cpp src/game/hud_next_level.cpp src/game/weapon_preview.cpp src/game/turning_figure.cpp src/game/chat_overlay.cpp src/game/idle_tracker.cpp
     src/game/map_markers.cpp src/game/map_floor.cpp src/game/global_map.cpp src/game/game_updates.cpp)
   target_sources(dw4_game PRIVATE src/game/extra_form_view.cpp src/game/form_portrait.cpp src/game/form_file.cpp src/game/crown_icons.cpp)
+  target_sources(dw4_game PRIVATE src/game/touch_controls.cpp src/game/touch_controls_draw.cpp)
   include(cmake/kuzuhamon.cmake)
   target_compile_definitions(dw4_game PRIVATE DW4_RELEASE_VERSION="${DW4_PC_RELEASE}")
   if(WIN32)
@@ -980,7 +991,7 @@ if(DW4_BUILD_APP)
       -DWORK=${CMAKE_CURRENT_BINARY_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/scripted_pads_check.cmake)
     set_tests_properties(scripted_pads PROPERTIES ENVIRONMENT "DW4_NO_ERROR_BOX=1")
     # Keyboard / controller bindings -> GameCube pad input, settings.ini migration (SDL, no device or window).
-    add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
+    add_executable(dw4_controls_tests tests/controls_tests.cpp src/game/controls.cpp src/game/touch_controls.cpp src/game/settings.cpp src/game/graphics_options.cpp)
     target_link_libraries(dw4_controls_tests PRIVATE dw4_core SDL3::SDL3)
     add_test(NAME controls COMMAND dw4_controls_tests)
     add_executable(dw4_comfort_hud_tests tests/comfort_hud_tests.cpp src/game/hud_item_values.cpp

@@ -1749,6 +1749,7 @@ const std::string* party_card_button(OnlineUiState& s, std::uint32_t member) {
 void wipe_character_forms(OnlineUiState& s) {
     wipe(s.erase_password);
     wipe(s.erase_name);
+    wipe(s.creation_seed);
     wipe(s.bring_back_password);
 }
 
@@ -1893,11 +1894,17 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         const auto& mode = lobby.creation_mode();
         ImGui::Text("Box %d   %s", lobby.creation_box(), mode.label);
         wrapped(mode.description);
+        if (mode.preset != online::characters_api::Preset::normal) {
+            field("Seed", "##creation_seed", state.creation_seed, sizeof state.creation_seed, ImGuiInputTextFlags_CharsDecimal);
+            lobby.creation_seed = state.creation_seed;
+            if (lobby.selected_seed() < 0) wrapped_colored(kWarn, "Enter a whole number from 1 to 2147483647.");
+            else wrapped("Leave blank or enter 0 for a random seed.");
+        }
         wrapped_colored(kWarn, "This cannot be changed later.");
         if (button("Back", true, true)) lobby.back();
         main_item(state);
         ImGui::SameLine();
-        if (button("Create")) lobby.create_character();
+        if (button("Create", lobby.selected_seed() >= 0)) lobby.create_character();
         break;
     }
     case Screen::erase_character: erase_screen(lobby, state); break;

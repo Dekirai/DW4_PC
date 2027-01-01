@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <span>
 
 namespace dw4::game {
 
@@ -109,6 +110,7 @@ struct Orbit {
 } // namespace camera_detail
 
 class FollowCamera {
+    friend class LocalCameras;
     using Actor = engine::ModelCtrlManager::ModelRam;
     camera_detail::Orbit orbit_;
     CameraView view_{CameraView::original};
@@ -122,7 +124,7 @@ class FollowCamera {
         return std::atan2(m(2, 0), m(2, 2));
     }
 
-    const Actor* player(engine::Engine& game, const CameraSettings& cfg, int slot, bool network) {
+    const Actor* player(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view) {
         if (cfg.view == CameraView::original || slot < 0 || slot > 3 || !game.stage_active() ||
             game.loading() || game.rebooting() || game.held() ||
             game.stage_name() == "stag0103" || game.stage_name() == "stag0203") return nullptr;
@@ -131,7 +133,7 @@ class FollowCamera {
         const auto* cameras = game.get<engine::CameraManager>();
         const auto* models = game.get<engine::ModelCtrlManager>();
         if (!system || !cameras || !models || cameras->demo_picture(slot)) return nullptr;
-        if (!network)
+        if (!private_view)
             for (int i = 0; i < 4; ++i)
                 if (i != slot && system->players[std::size_t(i)].joined) return nullptr;
 
@@ -186,13 +188,15 @@ public:
         return changed;
     }
 
-    void sample(engine::Engine& game, const CameraSettings& cfg, int slot, bool network, PadSample& pad, bool advance) {
-        const auto* actor = player(game, cfg, slot, network);
+    void sample(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, PadSample& pad, bool advance) {
+        const auto* actor = player(game, cfg, slot, private_view);
         if (!actor) {
             interrupt();
             return;
         }
-        const bool panel = actor->panel_open || (pad.buttons & (pad_button::l | pad_button::r | pad_button::z | pad_button::start));
+        // Disks and techniques use the D-pad and mouse wheel. Reserve
+        // only the pause transition for the status menu.
+        const bool panel = (pad.buttons & pad_button::start) != 0;
         orbit_.sample(pad, cfg, advance, panel, facing(*actor));
         if (pad.left.x || pad.left.y)
             if (const auto& cam = game.get<engine::CameraManager>()->sampled_camera(slot))
@@ -201,8 +205,8 @@ public:
 
     // A movie, defeat or second couch player may have arrived after input.
     // These are temporary overrides of one picture, alongside the gestures.
-    bool picture(engine::Engine& game, const CameraSettings& cfg, int slot, bool network, engine::PictureOverrides& out) {
-        const auto* actor = player(game, cfg, slot, network);
+    bool picture(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, engine::PictureOverrides& out) {
+        const auto* actor = player(game, cfg, slot, private_view);
         if (!actor) {
             interrupt();
             return false;
@@ -236,6 +240,66 @@ public:
         out.camera->view = engine::look_at(eye, eye - back, {0, 1, 0});
         out.camera->projection = engine::perspective(float(cfg.fov) * camera_detail::degree, 640.f / 448.f, .2f, 4000.f);
         return true;
+    }
+};
+
+// Both private cameras must be usable before either pad turns. In particular
+// a scene, defeat or shared window restores the original view and controls
+// together. A gap in occupied pad slots is allowed.
+class LocalCameras {
+    FollowCamera first_, second_;
+    struct Pair { int left{-1}, right{-1}; };
+
+    Pair select(engine::Engine& game, CameraSettings& cfg, bool network) {
+        Pair slots;
+        if (cfg.split_screen && !network && !game.online().enabled) {
+            if (const auto* sys = game.get<engine::GameSystem>()) {
+                for (int i = 0; i < 4; ++i) {
+                    if (!sys->players[std::size_t(i)].joined) continue;
+                    if (slots.left < 0) slots.left = i;
+                    else if (slots.right < 0) slots.right = i;
+                    else {
+                        slots = {};
+                        break;
+                    }
+                }
+            }
+        }
+        if (slots.right >= 0) {
+            cfg.view = CameraView::follow;
+            if (first_.player(game, cfg, slots.left, true) && second_.player(game, cfg, slots.right, true)) return slots;
+        }
+        second_.interrupt();
+        return {};
+    }
+
+public:
+    bool active() const { return first_.active(); }
+    void mouse(float dx, float dy) { first_.mouse(dx, dy); }
+    void center() { first_.center(); }
+    void reset() { first_.reset(); second_.reset(); }
+    void suspend() { first_.suspend(); second_.suspend(); }
+    bool take_cut() {
+        const bool changed = first_.take_cut();
+        return second_.take_cut() || changed;
+    }
+
+    void sample(engine::Engine& game, CameraSettings cfg, int own, bool network, std::span<PadSample> pads, bool advance) {
+        const auto slots = select(game, cfg, network);
+        if (slots.right < 0) {
+            first_.sample(game, cfg, own, network, pads[0], advance);
+        } else {
+            first_.sample(game, cfg, slots.left, true, pads[std::size_t(slots.left)], advance);
+            second_.sample(game, cfg, slots.right, true, pads[std::size_t(slots.right)], advance);
+        }
+    }
+
+    bool picture(engine::Engine& game, CameraSettings cfg, int own, bool network,
+                 engine::PictureOverrides& left, engine::PictureOverrides& right) {
+        const auto slots = select(game, cfg, network);
+        if (slots.right < 0) return first_.picture(game, cfg, own, network, left);
+        right = left; // identical gestures, independent eye occlusion
+        return first_.picture(game, cfg, slots.left, true, left) && second_.picture(game, cfg, slots.right, true, right);
     }
 };
 

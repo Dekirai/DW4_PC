@@ -12,10 +12,12 @@ namespace dw4::engine { class Engine; }
 
 namespace dw4::game {
 
+bool status_backdrop(const engine::DrawItem& item);
+
 // Only the final draw-list copy may be passed here. The engine's picture
 // and the interpolation and rollback snapshots must keep their coordinates.
 std::optional<StatusLayout> adjust_picture(const engine::Engine& engine, LocalSlots slots, HudPlacement placement,
-                                          Visibility visibility, std::vector<engine::DrawItem>& items);
+                                          Visibility visibility, std::vector<engine::DrawItem>& items, int side = 0, bool split = false);
 
 enum class Danger { strike, area, poison, explosion, ring, cross };
 struct AttackHint {

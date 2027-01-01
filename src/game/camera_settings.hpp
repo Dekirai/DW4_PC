@@ -20,6 +20,7 @@ struct CameraSettings {
     int mouse = 100;
     int stick = 100;
     bool invert_y = false;
+    bool split_screen = false; // two local players only, independent of the solo view
 
     bool operator==(const CameraSettings&) const = default;
 };

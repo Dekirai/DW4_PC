@@ -231,6 +231,18 @@ void extra_form_saves() {
     check(initial && initial->record.extra && !initial->record.extra->active && initial->record.extra->level == 1 &&
               initial->record.extra->skill[8] == 1 && initial->record.bytes == base.bytes,
           "a new server grant starts at level one and keeps the original character");
+    {
+        const OnlineCard before(fresh_folder("earned_form"));
+        FakeHttp wire;
+        auto playing = make_sync(before, wire);
+        std::string error;
+        check(playing.enter(get(2, false, ""), error) && !playing.kuzuhamon_unlocked(), "started without a form");
+        playing.earned_kuzuhamon();
+        playing.auto_save(initial->record, Why::stage_change);
+        const auto upload = wire.take().second;
+        check(playing.kuzuhamon_unlocked() && header(upload, "If-Match") == "\"2\"" &&
+              upload.body.find("\"extraForm\"") != std::string::npos, "the running character saves the first earned row on its existing revision");
+    }
     check(!character_api::parse_character(get(2, true, "AAAA")), "the tail must contain exactly 100 bytes");
     auto invalid = box;
     invalid[save::kRecordSize + 11] ^= 1;
@@ -2093,6 +2105,8 @@ void periodic_saves() {
     sync.game_started();
     sync.tick(600);
     sync.add_play_time(59.5);
+    sync.add_ride_time(160.25);
+    check(sync.play_seconds() == 339 && !sync.periodic_save_due(), "ride duration adds to the character but not to the autosave timer");
     sync.auto_save(next, Why::periodic);
     check(http.sent.empty() && !sync.periodic_save_due(), "loading time does not count towards the minute");
     sync.add_play_time(0.5);

@@ -106,6 +106,8 @@ bool NextLevelHud::prepare(const engine::FontImage& font) {
             look_.font_cap_bottom = g.y_offset + g.height * kCapBottom;
         }
         for (auto& line : lines_) line.clear();
+        for (auto& line : prefixes_) line.clear();
+        for (auto& line : punctuation_) line.clear();
         for (auto& entry : squeeze_) entry = {};
     }
     return !missing_ && font.binding && look_.scale() > 0;
@@ -118,6 +120,71 @@ std::optional<char16_t> NextLevelHud::missing(const engine::Engine& engine) {
     return missing_;
 }
 
+namespace {
+// The LVShape mesh also contains the portrait frame. Only its rotated
+// label cell belongs on the new line. UVs stay relative to the original
+// 32x32 panel, including for higher resolution replacement textures.
+const engine::GeometryData& level_label() {
+    static const auto label = [] {
+        engine::GeometryData g;
+        g.positions = {{0, 11.5f, 0}, {18, 11.5f, 0}, {18, 0, 0}, {0, 0, 0}};
+        g.texcoords = {29.f/32, 21.f/32, 29.f/32, 1.f/32, 15.f/32, 1.f/32, 15.f/32, 21.f/32};
+        g.indices = {0, 2, 1, 0, 3, 2};
+        g.bounds_max = {18, 11.5f, 0};
+        g.valid = true;
+        return g;
+    }();
+    return label;
+}
+
+// lvnm uses ten 24-texel cells of num02's 256-texel strip. Reuse its
+// binding below, independent of the current level and its leading blanks.
+const engine::FontImage& level_digits() {
+    static const auto digits = [] {
+        engine::FontImage font;
+        constexpr float cell = 24.0f / 256.0f;
+        for (int d = 0; d < 10; ++d)
+            font.glyphs[u'0' + d] = {8, 0, 0, 8, 12, float(d) * cell, 0, float(d + 1) * cell, 1};
+        return font;
+    }();
+    return digits;
+}
+} // namespace
+
+void NextLevelHud::panel_line(const engine::DrawItem& anchor, const engine::Attribute* panel, const engine::FontImage& font,
+                             int slot, bool own, std::string_view amount, std::vector<HudInsert>& inserts) {
+    const bool cap = amount == "----";
+    const auto& word = prefixes_[own].get(font, own ? u"Own" : u"Next", 1.28f, look_.top, look_.bottom);
+    const auto& colon = punctuation_[cap].get(font, cap ? u": ----" : u":", 1.15f, look_.top, look_.bottom);
+    const float k = look_.scale();
+    const float z = anchor.geometry->positions.front().z;
+    const float text_y = look_.cap_top - look_.font_cap_top * k;
+    const float base = look_.cap_top - look_.cap_height - 1.5f;
+    float lv = 0;
+    for (const auto& p : word.positions) lv = std::max(lv, p.x * k);
+    lv += 3.5f;
+    const float needed = lv + 25 + float(amount.size()) * 8;
+    const float fit = std::min(1.0f, look_.max_width / needed);
+    auto part = next_level_item(anchor, word, font, look_);
+    auto put = [&](const engine::GeometryData& glyphs, const engine::Attribute* atlas, float x, float y, float scale) {
+        part.geometry = &glyphs;
+        part.state.texture = atlas;
+        part.model = engine::scaling(scale * fit, scale, 1) * engine::translation(look_.left + x * fit, y, z) * anchor.model;
+        ++part.instance;
+        inserts.push_back({anchor.node, part});
+    };
+    // The panel has no other letters. Thicken the text font slightly so
+    // that the prefix stays readable over a bright floor without the strip.
+    put(word, font.binding.get(), 0, text_y, k);
+    put(word, font.binding.get(), 0.5f, text_y, k);
+    put(level_label(), panel, lv, base, 1);
+    put(colon, font.binding.get(), lv + 19, text_y, k);
+    if (!cap) {
+        const auto& digits = amounts_[std::size_t(slot)].get(level_digits(), std::u16string(amount.begin(), amount.end()));
+        put(digits, anchor.state.texture, lv + 25, base, 1);
+    }
+}
+
 std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<HudInsert>& inserts,
                                   bool next_lines) {
     const auto* font = game_font(engine);
@@ -125,8 +192,15 @@ std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vecto
     const auto* sys = engine.get<engine::GameSystem>();
     const auto* numbers = engine.get<engine::NumberCtrlManager>();
     if (!sys || !numbers) return 0;
-    const std::size_t before = inserts.size();
+    std::size_t count = 0;
     const float k = look_.scale();
+    const auto atlas = [](const engine::DrawItem& item, std::string_view name) {
+        const auto* texture = item.state.texture;
+        return texture && texture->image && texture->image.str(22) == name;
+    };
+    const auto panel = std::find_if(in.begin(), in.end(), [&](const auto& item) {
+        return item.node && item.node->name == "LVShape" && atlas(item, "stpnlwn01.png");
+    });
     for (int slot = 0; slot < 4; ++slot) {
         const auto& player = sys->players[std::size_t(slot)];
         if (!player.joined || !player.stats.ready) continue;
@@ -136,6 +210,13 @@ std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vecto
         if (!node) continue;
         const auto anchor = std::find_if(in.begin(), in.end(), [&](const engine::DrawItem& item) { return item.node == node; });
         if (anchor == in.end()) continue; // the level is not drawn: no line either
+        ++count;
+        if (panel != in.end() && atlas(*anchor, "num02.png") && anchor->geometry && !anchor->geometry->positions.empty()) {
+            panel_line(*anchor, panel->state.texture, *font, slot, player.stats.lowered(),
+                       std::string_view(text).substr(text.rfind(' ') + 1), inserts);
+            continue;
+        }
+        // A custom HUD may lack one of the original sheets.
         auto& [wide, x_scale] = squeeze_[std::size_t(slot)];
         if (wide.size() != text.size() || !std::equal(text.begin(), text.end(), wide.begin())) {
             wide.assign(text.begin(), text.end());
@@ -146,7 +227,7 @@ std::size_t NextLevelHud::collect(const engine::Engine& engine, const std::vecto
         const auto& line = lines_[std::size_t(slot)].get(*font, wide, x_scale, look_.top, look_.bottom);
         inserts.push_back({node, next_level_item(*anchor, line, *font, look_)});
     }
-    return inserts.size() - before;
+    return count;
 }
 
 bool NextLevelHud::add(const engine::Engine& engine, const std::vector<engine::DrawItem>& in, std::vector<engine::DrawItem>& out,

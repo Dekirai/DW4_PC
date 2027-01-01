@@ -899,7 +899,8 @@ void GameSystem::create_player(Engine& engine, int slot) {
     // machine's private run to synthesize a player's equipment. A real
     // online character is created alone, before its record is shared.
     const bool own_creation = !engine.online().enabled || (!direct_start && !engine.online_shared());
-    if (const auto run = engine.creation_run(); own_creation && run.starts()) weapons = randomizer::start_weapons(run.seed, weapons[0]);
+    if (const auto run = engine.creation_run(); own_creation && run.starts())
+        weapons = engine.rules_071() ? randomizer::starter_loadout(run.seed, weapons[0]) : randomizer::start_weapons(run.seed, weapons[0]);
     for (int i = 0; i < 3; ++i) {
         ItemDevice weapon;
         weapon.record = weapons[std::size_t(i)];

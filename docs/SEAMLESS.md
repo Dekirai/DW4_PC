@@ -1559,10 +1559,13 @@ decides for them.
 
 ### 6.12 Versions and determinism across machines
 
-**Unreleased** builds use online protocol 67 and LAN 57 for ride shortcuts.
+**Release 0.7.1** uses online protocol 67 and LAN 57 for ride shortcuts.
 After the same input an older game could load the ride while the rest of the
 group loads the destination. The relay therefore requires 67 for entry and
-reconnect. The message layouts stay the same.
+reconnect. Experimental direct input adds DIRECT_OPT, DIRECT_COOKIE and
+DIRECT_PEERS. Both players opt in. Their UDP inputs can inform prediction
+only. TCP still carries every input and the relay still confirms the ticks.
+See [Direct connection tests](DIRECT_CHECK.md).
 
 **Signed release 0.7.0**
 

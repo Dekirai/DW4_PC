@@ -157,6 +157,8 @@ struct BoxView {
     std::size_t scroll = 0;     // the scroll used (at most back to the oldest page)
 };
 BoxView box_view(const Log& log, const BoxInput& in, float width, const std::function<float(std::u32string_view)>& measure);
+// The layout sliders have a local sample even with chat off or offline.
+const Log& layout_sample();
 
 // The text a row of the box starts with ("18:42 kim: hello").
 std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_chars, bool other_looks = true);

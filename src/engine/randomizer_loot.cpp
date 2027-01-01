@@ -193,4 +193,20 @@ std::array<int, 3> start_weapons(std::uint32_t seed, int own) {
     return out;
 }
 
+std::array<int, 3> starter_loadout(std::uint32_t seed, int own) {
+    auto state = draw(sub_seed(seed, "start"), "starter-kit", 0);
+    constexpr int pistol = 275;
+    const int style = start_weapon_style(own);
+    const auto pick = [&](int required, int except) {
+        std::array<int, kStartWeapons> pool{};
+        int count = 0;
+        for (int r = kStartWeapon; r < kStartWeapon + kStartWeapons; ++r)
+            if (r != pistol && r != except && (required < 0 || start_weapon_style(r) == required))
+                pool[count++] = r;
+        return count ? pool[splitmix64(state) % count] : own;
+    };
+    const int first = pick(style, -1);
+    return {first, pistol, pick(-1, first)};
+}
+
 } // namespace dw4::engine::randomizer

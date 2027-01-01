@@ -5,6 +5,7 @@
 // cursor with the C-stick and the D-pad (8034A24C), the player walks with the
 // main stick (8034C4D4) - and settings.ini files from before keep working.
 #include "../src/game/controls.hpp"
+#include "../src/game/touch_controls.hpp"
 #include "../src/game/settings.hpp"
 
 #include "dw4/pad.hpp"
@@ -25,6 +26,77 @@ int checks{};
 void check(bool condition, const char* message) {
     ++checks;
     if (!condition) throw std::runtime_error(message);
+}
+
+void touch_controls() {
+    TouchControls touch;
+    touch.resize(1800, 1000);
+    touch.configure(false, true);
+    const auto finger = [&](SDL_EventType type, int id, float x, float y, int device = 1) {
+        SDL_Event e{};
+        e.type = type;
+        e.tfinger.touchID = device;
+        e.tfinger.fingerID = id;
+        e.tfinger.x = x / 1800;
+        e.tfinger.y = y / 1000;
+        return touch.event(e);
+    };
+    const auto sample = [&](bool follow = true) {
+        HostPadInput pad;
+        touch.apply(pad, follow);
+        return pad;
+    };
+    check(touch.expanded() && !finger(SDL_EVENT_FINGER_DOWN, 0, 900, 500), "the middle remains free for game overlays");
+    check(finger(SDL_EVENT_FINGER_DOWN, 1, 170, 700) && finger(SDL_EVENT_FINGER_DOWN, 1, 1320, 700, 2) &&
+          finger(SDL_EVENT_FINGER_DOWN, 3, 1734, 700), "independent touch devices and a face button");
+    finger(SDL_EVENT_FINGER_MOTION, 1, 170, 555);
+    finger(SDL_EVENT_FINGER_MOTION, 1, 1450, 700, 2);
+    auto held = sample();
+    check(held.stick.y > .99f && held.c_stick.x > .99f && held.buttons == pad_button::a, "move, turn and attack together");
+    finger(SDL_EVENT_FINGER_UP, 3, 1734, 700);
+    finger(SDL_EVENT_FINGER_CANCELED, 1, 0, 0);
+    held = sample(false);
+    check(held.stick == PadStick{} && held.buttons == 0 && held.c_stick.x > .99f, "a release clears only its finger");
+    finger(SDL_EVENT_FINGER_UP, 1, 1450, 700, 2);
+    finger(SDL_EVENT_FINGER_DOWN, 1, 170, 485);
+    check(sample().buttons == pad_button::down, "ride shortcut can hold just Down");
+    finger(SDL_EVENT_FINGER_MOTION, 1, 250, 310);
+    check(sample().buttons == (pad_button::up | pad_button::right), "the D-pad slides to a diagonal");
+    SDL_Event e{};
+    e.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+    touch.event(e);
+    check(sample().buttons == 0, "losing focus clears held input");
+    finger(SDL_EVENT_FINGER_DOWN, 3, 1630, 804);
+    finger(SDL_EVENT_FINGER_UP, 3, 1630, 804);
+    check(sample().buttons == pad_button::b && !sample().buttons, "a tap between frames counts once");
+    touch.configure(true, true);
+    check(!touch.expanded() && !finger(SDL_EVENT_FINGER_DOWN, 4, 170, 700), "a physical controller hides the touch pad");
+    check(finger(SDL_EVENT_FINGER_DOWN, 5, 1165, 75) && touch.chat_pressed() && !touch.chat_pressed(), "chat remains available once");
+    finger(SDL_EVENT_FINGER_DOWN, 6, 815, 75);
+    check(touch.expanded() && finger(SDL_EVENT_FINGER_DOWN, 7, 986, 75) && sample().buttons == pad_button::start,
+          "the pad can be shown at the title with a controller connected");
+    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    e.button.which = SDL_TOUCH_MOUSEID;
+    e.button.x = 986;
+    e.button.y = 75;
+    check(touch.consume_mouse(e), "the same touch does not click through");
+    e.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    e.button.x = 900;
+    e.button.y = 500;
+    check(touch.consume_mouse(e), "the synthetic up stays captured outside the button");
+    e.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    check(!touch.consume_mouse(e), "taps outside the pad can click");
+    touch.resize(1400, 800);
+    check(!sample().buttons, "a resize clears old finger positions");
+    touch.resize(1800, 1000);
+    finger(SDL_EVENT_FINGER_DOWN, 0, 98, 170);
+    finger(SDL_EVENT_FINGER_DOWN, 1, 1700, 500);
+    finger(SDL_EVENT_FINGER_DOWN, 2, 1540, 500);
+    finger(SDL_EVENT_FINGER_DOWN, 3, 1630, 596);
+    finger(SDL_EVENT_FINGER_DOWN, 4, 1526, 700);
+    finger(SDL_EVENT_FINGER_DOWN, 5, 85, 390);
+    check(sample().buttons == (pad_button::l | pad_button::r | pad_button::z | pad_button::x | pad_button::y | pad_button::left),
+          "all shoulder, face and directional controls can be held concurrently");
 }
 
 // The bePadData state after one update with this host input.
@@ -635,6 +707,7 @@ int main() {
         layout.store();
         check(!layout.ini().get("hud_follow_dual", "status_x"), "layout reset removes stored values");
         keyboard_defaults();
+        touch_controls();
         mouse_input();
         controller_defaults();
         migration();

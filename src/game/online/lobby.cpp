@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <charconv>
 #include <fstream>
 #include <future>
 #include <system_error>
@@ -1118,7 +1119,16 @@ void OnlineLobby::start_request() {
 void OnlineLobby::choose_mode(characters_api::Preset preset) {
     if (!start_ || screen_ != Screen::new_mode || busy() || preset > characters_api::Preset::full) return;
     preset_ = preset;
+    creation_seed.clear();
     go(Screen::create_character);
+}
+
+int OnlineLobby::selected_seed() const {
+    if (preset_ == characters_api::Preset::normal || creation_seed.empty()) return 0;
+    int value = 0;
+    const auto end = creation_seed.data() + creation_seed.size();
+    const auto [pos, error] = std::from_chars(creation_seed.data(), end, value);
+    return error == std::errc{} && pos == end && value >= 0 ? value : -1;
 }
 
 void OnlineLobby::create_character() {
@@ -1127,8 +1137,10 @@ void OnlineLobby::create_character() {
     const auto& box = characters_->boxes[std::size_t(start_box_ - 1)];
     if (box.locked || box.state != characters_api::BoxState::empty)
         return start_failed("This box is no longer available.");
+    const int seed = selected_seed();
+    if (seed < 0) return;
     set_screen(Screen::starting);
-    send(Call::take, characters_api::take_request(start_box_, preset_), "Making room for a new character...");
+    send(Call::take, characters_api::take_request(start_box_, preset_, seed), "Making room for a new character...");
 }
 
 void OnlineLobby::start_failed(const std::string& error) {

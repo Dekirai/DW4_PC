@@ -111,6 +111,7 @@ Motion motion(std::string_view sequence) {
     if (sequence.starts_with("SQ_ATCK")) return {"ba01", 24};
     if (sequence == "SQ_JUMP" || sequence == "SQ_FALL") return {"bb01"};
     if (sequence == "SQ_GUARD" || sequence == "SQ_GUARD2") return {"bg01", 16};
+    if (sequence == "SQ_LDMG") return {"bd02", 30};
     if (sequence == "SQ_DDMG" || sequence == "SQ_DEAD") return {"bd02", 35};
     if (sequence == "SQ_CMBK") return {"bd03", 55};
     if (sequence.find("DMG") != std::string_view::npos || sequence == "SQ_STUN") return {"bd01", 22};
@@ -326,9 +327,15 @@ void ExtraFormView::gesture_pose(Pose& pose, const GestureSpot& spot) const {
         move_pose(current, translation(0, -y, 0) *
                   quaternion_matrix(flip ? std::sin(half) : 0, flip ? 0 : std::sin(half), 0, std::cos(half)) * translation(0, y, 0));
     }
-    // The down and get-up clips have no ground correction in the pack.
-    // Lift only the part below the floor, including the hanging sleeves.
-    if (grip_mesh_ && (spot.id == 8 || spot.id == 9 || spot.id == 11)) {
+    if (spot.id == 8 || spot.id == 9 || spot.id == 11) ground_pose(current);
+    fade(current, pose, spot.weight);
+    pose.swap(current);
+}
+
+// The down and get-up clips have no ground correction in the pack.
+// Lift only the part below the floor, including the hanging sleeves.
+void ExtraFormView::ground_pose(Pose& current) const {
+    if (grip_mesh_) {
         float bottom = 0;
         for (const auto& part : parts_) {
             if (part.prop) continue;
@@ -342,13 +349,14 @@ void ExtraFormView::gesture_pose(Pose& pose, const GestureSpot& spot) const {
         }
         if (bottom < 0) move_pose(current, translation(0, -bottom, 0));
     }
-    fade(current, pose, spot.weight);
-    pose.swap(current);
 }
 
 void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequence,
                             std::uint32_t serial, std::uint64_t frame, int skill, bool dual, Phase phase, const GestureSpot& gesture) const {
     auto action = motion(sequence);
+    // The driver stays in SQ_LDMG for both the fall and the recovery.
+    // Follow its actual last clip so a stun or a pause cannot end the fall early.
+    if (phase == Phase::getting_up) action = {"bd03", 15};
     auto take = clips_.find(action.code);
     const char variant = action.code == "bn01" ? 'i' : action.code == "br01" ? 'r'
                        : action.code == "ba01" ? 'a' : action.code == "ba02" ? 'b' : 0;
@@ -408,6 +416,7 @@ void ExtraFormView::animate(Player& p, const Node* node, std::string_view sequen
     const auto blend = phase == Phase::release ? 2u : 5u;
     if (elapsed >= blend) p.previous.reset();
     if (p.previous) fade(*pose, *p.previous, float(elapsed) / blend);
+    if (sequence == "SQ_LDMG") ground_pose(*pose);
     p.base = pose;
     const auto* row = find_gesture(gesture.id);
     p.hide_weapon = row && row->weapon_hidden && gesture.weight > 0;
@@ -428,7 +437,8 @@ namespace {
 // DW4FORM1 stores skin matrices including the inverse bind. The source rig
 // has one prop socket. The opposite grip is on the mirrored wrist. Rebuild
 // unit axes after blending so the model scale never enlarges a retail weapon.
-Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool left, int skill, const GeometryData& mesh) {
+Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool left, int skill,
+                 std::string_view model, const GeometryData& mesh) {
     // The last two matrices in a weapon take are the baked right and left
     // sockets. Original motions and older packs use the two hand joints.
     const auto& joint = pose[sockets ? (left ? 60 : 59) : (left ? 25 : 40)];
@@ -450,6 +460,10 @@ Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool 
         x = forward * sign;
         z = sockets ? axis(1) : Vec3f{0, 1, 0};
     }
+    // The axe's cutting edge faces the opposite side of the imported
+    // hand. Roll it half a turn around the haft, keeping its tip and grip.
+    // The starter axe uses the common model. Mauls share its skill.
+    if (model.starts_with("w_axe") || (skill == 0 && model.starts_with("w_common"))) x = x * -1.f;
     const auto y = normalize(cross(z, x));
     x = normalize(cross(y, z));
     // The two rigs stand about 14 units tall, but the upper arms start
@@ -461,7 +475,8 @@ Mat4 weapon_grip(const std::vector<Mat4>& pose, bool sockets, bool closed, bool 
 }
 } // namespace
 
-void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std::vector<DrawItem>& items, float lift) const {
+void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std::string_view weapon_name,
+                               std::vector<DrawItem>& items, float lift) const {
     // Match the exact instance, never the actor's asset name. Agumon may be
     // standing next to Kuzuhamon in the same scene.
     auto belongs = [&](const DrawItem& item) { return item.owner == node; };
@@ -482,7 +497,7 @@ void ExtraFormView::substitute(const Player& p, const Node* node, int skill, std
         if (p.hide_weapon || !belongs(item) || !weapon(item)) continue;
         const bool left = item.attachment->name == "LArm04";
         const bool closed = grip_mesh_ && p.pose->size() > kBones + unsigned(left);
-        item.model = weapon_grip(*p.pose, p.use_sockets, closed, left, skill, *item.geometry) * draw.model;
+        item.model = weapon_grip(*p.pose, p.use_sockets, closed, left, skill, weapon_name, *item.geometry) * draw.model;
         equipped = true;
     }
     const auto offset = std::find_if(items.begin(), items.end(), belongs) - items.begin();
@@ -647,7 +662,8 @@ std::string_view ghost_sequence(std::string_view clip) {
     if (clip.starts_with("jump")) return "SQ_JUMP";
     if (clip.starts_with("guard")) return "SQ_GUARD";
     if (clip.starts_with("dead")) return "SQ_DEAD";
-    if (clip.starts_with("stun") || clip.starts_with("sdmg") || clip.starts_with("ldmg")) return "SQ_STUN";
+    if (clip.starts_with("ldmg")) return "SQ_LDMG";
+    if (clip.starts_with("stun") || clip.starts_with("sdmg")) return "SQ_STUN";
     if (clip.starts_with("item")) return "SQ_ITEM";
     if (clip == "fireD" || clip == "spellD") return "SQ_WAZA";
     if (clip.starts_with("vatc") || clip.starts_with("hatc") || clip.starts_with("katc") || clip.starts_with("batc"))
@@ -684,10 +700,10 @@ ExtraFormView::GhostPlayback ExtraFormView::ghost_playback(const Engine& engine)
         }
         const int equipped = right && weapon == last_weapon ? skill : -1;
         const auto sequence = ghost_sequence(clip);
-        const auto phase = sequence != "SQ_JUMP" ? Phase::normal :
-                           clip.ends_with("01") ? Phase::rising : Phase::falling;
+        const auto phase = sequence == "SQ_LDMG" && clip.ends_with("06") ? Phase::getting_up :
+                           sequence != "SQ_JUMP" ? Phase::normal : clip.ends_with("01") ? Phase::rising : Phase::falling;
         animate(cursor, actor, sequence, 0, frame, equipped, left, phase, gesture);
-        substitute(cursor, actor, equipped, items);
+        substitute(cursor, actor, equipped, weapon, items);
     };
 }
 
@@ -741,6 +757,11 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
             phase = Phase::release;
             if (const auto head = player_head_joint(engine, actor->info_name, slot, *actor->node))
                 lift = form_head_rise(extra_forms::kuzuhamon, head->y - actor->node->matrix(3, 1));
+        } else if (actor->seq_name == "SQ_LDMG") {
+            if (const auto* actions = engine.get<ActionManager>()) {
+                const auto* action = actions->find(player.digimon, slot);
+                if (action && action->motion.clip.ends_with("06")) phase = Phase::getting_up;
+            }
         } else if (actor->seq_name == "SQ_JUMP" || actor->seq_name == "SQ_FALL") {
             const auto vertical = actor->channels.states()[1];
             phase = actor->seq_name == "SQ_FALL" || (vertical.active && vertical.mode == MotionMode::accelerate_negative)
@@ -749,8 +770,8 @@ void ExtraFormView::replace(Engine& engine, std::vector<DrawItem>& items, Shadow
         const auto gesture = std::size_t(slot) < gestures.size() ? gestures[std::size_t(slot)] : GestureSpot{};
         animate(p, actor->node, actor->seq_name, actor->sequence_serial, engine.frame(),
                 right ? player.stats.weapon_skill_no : -1, left, phase, gesture);
-        substitute(p, actor->node, player.stats.weapon_skill_no, items, lift);
-        substitute(p, actor->node, player.stats.weapon_skill_no, shadow.casters, lift);
+        substitute(p, actor->node, player.stats.weapon_skill_no, player.weapons[0], items, lift);
+        substitute(p, actor->node, player.stats.weapon_skill_no, player.weapons[0], shadow.casters, lift);
     }
     if (std::any_of(players_.begin(), players_.end(), [](const Player& p) { return !p.node.empty(); }))
         align_attacks(*models, items, engine.frame());

@@ -571,7 +571,7 @@ void late_pads() {
 
 // With prediction, the live pad can be neutral by the time the clock
 // assigns the earlier pulses. A restore must use the exact same sent pads.
-void guessed_edges() {
+void guessed_edges(bool direct = false) {
     Frontier f(true);
     for (int k = 0; k < 10; ++k) f.cost().step(0.1), f.cost().commit(0.05);
     f.cost().pass(0.25, 16.6, 0);
@@ -589,9 +589,18 @@ void guessed_edges() {
         for (int k = 0; k < plan.confirm; ++k) {
             TickPads actual{0b11, {}};
             actual.pads[1] = sent.at(f.confirmed()).pad;
+            // Do not change the first delayed ticks before prediction starts.
+            if (direct && f.confirmed() > 45 && f.confirmed() < 90) actual.pads[0] = WirePad{kPress, -70};
             check(!f.confirm(actual, false), "a sealed pad exactly matches its earlier guess");
         }
-        while (const auto guess = f.next_guess(Hold::none)) {
+        while (true) {
+            TickPads peer{0b1111, {}};
+            peer.pads.fill(WirePad{kPress, 99});
+            peer.pads[0] = f.shown() > 45 && f.shown() < 90 ? WirePad{kPress, -70} : WirePad{};
+            const auto guess = f.next_guess(Hold::none, direct && f.shown() < 95 ? &peer : nullptr);
+            if (!guess) break;
+            check(guess->pads.present == 0b11, "a direct hint cannot add players");
+            if (direct) check(guess->pads.pads[0] == peer.pads[0], "only a present peer's hint contributes, then relay fallback");
             check(guess->pads.pads[1] == sent.at(guess->tick).pad, "a re-run uses the sent pad of the own slot");
             ++shown[guess->tick];
         }
@@ -1435,6 +1444,7 @@ int main(int argc, char** argv) {
         pad_edges();
         late_pads();
         guessed_edges();
+        guessed_edges(true);
         stalls();
         reused_stalls();
         gap_reserve();

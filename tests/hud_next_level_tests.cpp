@@ -5,6 +5,7 @@
 // line and the longest line's width at the HUD scale.
 
 #include "hud_next_level.hpp"
+#include "comfort_rig.hpp"
 
 #include "dw4/engine/managers.hpp"
 #include "dw4/igb_document.hpp"
@@ -296,6 +297,36 @@ void overlay_line() {
     check(!overlay_draws(font, u'/'), "no '|': no '/' either");
 }
 
+void panel_texture(const std::filesystem::path& data) {
+    comfort::Rig rig(data, "next_level_panel");
+    rig.engine->flags()[4] = 1;
+    if (!rig.enter("dng101b1")) return check(false, "Next LV: the cave loads");
+    auto& game = *rig.engine;
+    engine::FrameCamera camera;
+    engine::Vec4f clear;
+    engine::ShadowFrame shadow;
+    std::vector<engine::DrawItem> items, shown;
+    game.render(items, camera, clear, &shadow);
+    const auto* node = game.get<engine::NumberCtrlManager>()->geometry_node("lvnm", 0);
+    const auto* original = drawn_item(items, node);
+    if (!original) return check(false, "Next LV: the original level is visible");
+    const auto before = game.net_fingerprint();
+    NextLevelHud line;
+    std::vector<HudInsert> parts;
+    check(line.collect(game, items, parts) == 1, "Next LV: a composite line still counts as a single player");
+    check(insert_after_anchors(items, parts, shown) == parts.size(), "Next LV: every part follows the level position");
+    bool digits = false, lv = false;
+    for (const auto& part : parts) {
+        const auto* texture = part.item.state.texture;
+        if (texture == original->state.texture && part.item.geometry->positions.size() == 12) digits = true;
+        if (texture && texture->image && texture->image.str(22) == "stpnlwn01.png" && part.item.geometry->positions.size() == 4) lv = true;
+    }
+    check(lv && digits, "Next LV: the original LV cell and the level's digit texture show 341");
+    parts.clear();
+    check(!line.collect(game, items, parts, false) && game.net_fingerprint() == before,
+          "Next LV: hiding and showing the label cannot change simulation state");
+}
+
 void real_font(const std::filesystem::path& data, const char* charset) {
     const auto resources = MountedResources::open(data);
     const auto document = read_igb_document(resources.read("bectext.igb"));
@@ -352,7 +383,10 @@ int main(int argc, char** argv) {
         overlay_line();
         const char* env = std::getenv("DW4_TEST_DATA");
         const std::filesystem::path data = argc > 1 && argv[1][0] ? argv[1] : env ? env : "";
-        if (!data.empty() && std::filesystem::exists(data)) real_font(data, argc > 2 ? argv[2] : nullptr);
+        if (!data.empty() && std::filesystem::exists(data)) {
+            real_font(data, argc > 2 ? argv[2] : nullptr);
+            panel_texture(data);
+        }
         else std::cout << "hud_next_level: no game data, the real font skipped\n";
     } catch (const std::exception& e) {
         std::cerr << "FAIL: " << e.what() << '\n';

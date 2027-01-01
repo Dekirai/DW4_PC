@@ -163,6 +163,8 @@ public:
     const characters_api::Mode& creation_mode() const { return characters_api::mode(preset_); }
     int creation_box() const { return start_box_; }
     void create_character();
+    std::string creation_seed; // decimal, blank or zero for a server draw
+    int selected_seed() const; // -1 when invalid
     void give_back(int box);             // a taken box without a save
     // The forms for one character: they keep the number they were opened for.
     void open_erase(int box);

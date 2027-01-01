@@ -3796,6 +3796,22 @@ void fallback_in_world() {
 // The initial GET, a conflict reload and a restarted relay's WELCOME
 // must never leave a character playing under a different grant.
 void form_grant_changes() {
+    {
+        World world;
+        auto& a = world.add("kim", 1);
+        check(a.session->check_kuzuhamon_grant(false) && world.run_until(2, [&] { return a.session->mode() == Mode::solo; }),
+              "locked character at the title");
+        world.hub.room_story.flags[406] = 1;
+        ++world.hub.room_story.revision;
+        world.hub.broadcast_story(world.now);
+        check(world.run_until(2, [&] { return a.session->confirmed_story() && a.session->confirmed_story()->flags[406]; }) &&
+              !a.session->take_earned_kuzuhamon() && !a.engine.kuzuhamon(), "the story alone cannot grant the form");
+        world.hub.kuzuhamon_members.insert(1);
+        a.input = press_in({{"stagis10", 60}}, fake::kExitButton);
+        check(world.run_until(10, [&] { return a.engine.stage() == "stagml11" && a.session->mode() == Mode::solo; }) &&
+              a.engine.kuzuhamon() == 1 && a.session->check_kuzuhamon_grant(true), "the lobby placement brings the server grant without a restart");
+        check(a.session->take_earned_kuzuhamon() && !a.session->take_earned_kuzuhamon(), "the newly earned form is announced once");
+    }
     for (const bool granted : {false, true}) {
         const auto requires_login = [](const Session& session) {
             return session.closed() && session.replaced() && !session.connected() &&

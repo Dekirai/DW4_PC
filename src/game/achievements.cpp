@@ -752,6 +752,7 @@ void observe_finals(AchievementStep& step, const engine::timed::State& run, bool
 std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep& step, std::span<const engine::PortEvent> events,
                                                            AchievementGate gate, bool randomizer, std::int64_t now) {
     std::vector<AchievementUnlock> out;
+    story_finish_ = -1;
     // A new stage: its damage record starts over.
     if (step.stage_serial != stage_serial_ || step.stage_undone != stage_undone_) {
         stage_serial_ = step.stage_serial;
@@ -759,6 +760,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
         stage_damage_ = false;
         have_last_ = false;
         stage_bosses_.clear();
+        stage_finished_ = false;
     }
     // "Full Circle" starts over at the title and with every character made or
     // called for the story's place (whatever the gate says).
@@ -815,14 +817,18 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     if (gate == AchievementGate::disabled || gate == AchievementGate::test_run || gate == AchievementGate::replay ||
         gate == AchievementGate::bot)
         return out;
+    // A skip's NEXTSTAGE step no longer presents a picture. Charge just
+    // the skipped fields even on that non-live step, once per local rider
+    // and once for the profile. The speed goals read these same clocks.
+    const int played = int(step.live) + engine::skipped_ride_fields(events);
     for (const auto& p : step.players) {
-        if (!p.joined || !p.local || !step.live) continue;
+        if (!p.joined || !p.local || !played) continue;
         auto& c = character(p, &p == &p1);
         if (gate != AchievementGate::open && !c.assisted) {
             c.assisted = true;
             dirty_ = true;
         }
-        ++c.play_frames;
+        c.play_frames += played;
         dirty_ = true;
         if (p.species >= 4 && !c.beyond_rookie) {
             c.beyond_rookie = true;
@@ -843,8 +849,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     }
 
     // In-game time: the profile's minutes.
-    if (step.live) {
-        add_stat("play_fields", 1);
+    if (played) {
+        add_stat("play_fields", played);
         const std::int64_t minutes = profile_.stat("play_fields") * 60 / kFieldsPerHour;
         max_stat("play_minutes", minutes);
     }
@@ -860,6 +866,12 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     auto story_clear = [&](int difficulty) {
         // Ultimate shares the retail scripts but earns its own clear below.
         if (difficulty < 0 || difficulty > 2 || engine::is_ultimate(step.difficulty)) return;
+        // A final blow and the script's clear flag can be separate frames.
+        // Capture the first one in this visit, even after a guest unlock.
+        if (!stage_finished_ && step.difficulty == difficulty && starts_with(step.stage, "stagbs06")) {
+            stage_finished_ = true;
+            story_finish_ = difficulty;
+        }
         give(difficulty == 0 ? "clear_normal" : difficulty == 1 ? "clear_hard" : "clear_veryhard");
         // (Online the story is the room owner's: a guest gets the clear, never its challenges.)
         if (!step.story_owner || !story_character || !story_character->from_start || story_character->assisted) return;
@@ -1024,6 +1036,8 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
             break; // (the weapon window, hud_weapon_window.hpp)
         case Kind::damage_dealt:
             break; // (the results after a boss, run_tracker.hpp)
+        case Kind::ride_skipped:
+            break; // already accounted for above
         case Kind::practice_damage:
         case Kind::exp_earned:
             break; // (the optional combat meter only)

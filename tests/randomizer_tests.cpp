@@ -510,8 +510,8 @@ void active_runs(const std::filesystem::path& data) {
     std::array<int, 3> own{};
     for (std::size_t i = 0; i < own.size(); ++i)
         own[i] = db->number("shinka", player.stats.species, "INI_WEAPON" + std::to_string(i + 1)).value();
-    const auto initial = rnd::start_weapons(full.seed, own[0]);
-    check(weapons() == initial && initial != own, "new offline Digimon starts with the seed's three weapons");
+    const auto initial = rnd::starter_loadout(full.seed, own[0]);
+    check(weapons() == initial && initial[1] == 275, "new offline Digimon starts with the seed's three weapons");
     const auto card = sys->make_record(engine, 0);
     int changed = 0;
     for (const auto* table : GameSystem::item_tables)

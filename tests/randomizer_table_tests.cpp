@@ -138,7 +138,7 @@ void lists() {
     check(table::list(rules::kPresetLight, true) == "Loot: each place has its own, as strong as before\nEnemies: another kind in every wave", "and with Light");
     check(table::list(rules::world_options(rules::kPresetFull), true) == table::list(rules::kPresetFull, true), "a guest reads the same from the game's rules");
     const auto own = table::list(rules::kPresetFull, false);
-    check(own.find("Start weapon: Three weapons, drawn once") != std::string::npos && own.find("The strength stays the same.") != std::string::npos, "the list of one's own Digimon:\n" + own);
+    check(own.find("Start weapon: Specialty, pistol and a random weapon") != std::string::npos && own.find("The strength stays the same.") != std::string::npos, "the list of one's own Digimon:\n" + own);
     check(table::list(0, false).empty() && table::list(option::start_weapon, true).empty(), "nothing on, nothing listed");
     check(table::fill(table::sentence("question.title"), "kestrel") == "kestrel plays in the Randomizer", "the host's name");
     check(table::fill(table::sentence("status.host"), "{box}", 3) == "Randomizer ({box}'s rules)", "a name is never read as a place");

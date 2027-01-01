@@ -35,6 +35,7 @@
 #include "chat.hpp"
 #include "chat_page.hpp"
 #include "engine_link.hpp"
+#include "direct.hpp"
 #include "frontier.hpp"
 #include "net_log.hpp"
 #include "net_stats.hpp"
@@ -299,6 +300,10 @@ public:
 
     // Select before entering the game. A solo player, an observer and a
     // catch-up use their ordinary clocks. Only a member predicts.
+    void set_direct(bool enabled) { direct_requested_ = enabled; }
+    bool direct_enabled() const { return direct_requested_ && rollback_enabled_; }
+    std::uint8_t direct_mask() const { return direct_open_ && connected() && rollback_active() ?
+        std::uint8_t(direct_.active_mask() & present_ & ~(1u << slot_)) : 0; }
     void set_rollback(bool enabled) { rollback_enabled_ = enabled; }
     bool rollback_active() const { return rollback_started_ && mode_ == Mode::sealed; }
     // Once after steps_allowed, even on a pass with no sealed step. Apply
@@ -482,9 +487,10 @@ public:
     // connection was lost (false, closed() tells), or `timeout` seconds passed
     // (false). Frames after the answer wait for the next poll.
     bool await_hello(double timeout);
-    // The character GET and every relay WELCOME must agree for the entire
-    // session. Changing forms requires a fresh character load.
+    // The initial GET and WELCOME must agree. A running game may gain its
+    // first earned form from the relay at the next stage placement.
     bool check_kuzuhamon_grant(bool granted);
+    bool take_earned_kuzuhamon() { return std::exchange(earned_kuzuhamon_, false); }
     std::uint32_t member_id() const { return member_id_; }
     int own_slot() const { return slot_; }
     std::uint8_t present() const { return present_; }
@@ -1079,6 +1085,9 @@ private:
     EngineLink& engine_;
     SessionConfig config_;
     std::unique_ptr<Transport> transport_;
+    DirectLink direct_;
+    unsigned direct_predictions_{};
+    bool direct_requested_ = false, direct_open_ = false, direct_tried_ = false, direct_ready_ = false;
     wire::FrameReader reader_;
     std::vector<std::uint8_t> inbox_;
     std::string line_;
@@ -1156,6 +1165,8 @@ private:
     // Join / co-arrival.
     std::vector<std::uint8_t> fallback_;
     std::optional<bool> expected_kuzuhamon_;
+    bool earned_kuzuhamon_ = false;
+    void accept_earned_kuzuhamon(bool granted);
     // This member's last relay grant. The fallback is always its solo load
     // in slot zero, even when its destination assigned a different slot.
     bool own_kuzuhamon_ = false;

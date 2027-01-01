@@ -886,6 +886,18 @@ void counters_and_state() {
     clock.profile().stats["play_fields"] = 215784 - 1; // an hour less one field
     clock.observe(live_step(), {}, AchievementGate::open, false, 2);
     check(clock.unlocked("time_1h") && clock.profile().stat("play_minutes") == 60, "one hour");
+    AchievementTracker riders;
+    auto ride = live_step();
+    ride.players[1] = ride.players[0];
+    ride.players[1].unique = 0x2345;
+    riders.observe(ride, {}, AchievementGate::open, false, 1);
+    ride.live = false; // NEXTSTAGE is already pending
+    const PortEvent skipped[] = {{Kind::ride_skipped, -1, 11106, 0, "stag0103"}};
+    riders.observe(ride, skipped, AchievementGate::open, false, 2);
+    riders.observe(ride, skipped, AchievementGate::replay, false, 3);
+    check(riders.profile().stat("play_fields") == 11107 && riders.profile().stat("play_minutes") == 3 &&
+          riders.profile().characters.at(0x1234).play_frames == 11107 && riders.profile().characters.at(0x2345).play_frames == 11107,
+          "a ride adds the missing time once to the profile and to both local characters, never on replay");
     // Online.
     AchievementTracker online;
     auto session = live_step();

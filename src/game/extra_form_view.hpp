@@ -47,7 +47,7 @@ private:
         float duration{};
         std::vector<engine::Mat4> samples;
     };
-    enum class Phase { normal, rising, falling, charging, full, release };
+    enum class Phase { normal, rising, falling, charging, full, release, getting_up };
     struct Attack {
         AddressKey node;
         std::uint32_t serial{};
@@ -79,9 +79,10 @@ private:
     void animate(Player& player, const engine::Node* node, std::string_view sequence,
                  std::uint32_t serial, std::uint64_t frame, int skill, bool dual, Phase phase, const GestureSpot& gesture) const;
     void gesture_pose(std::vector<engine::Mat4>& pose, const GestureSpot& gesture) const;
+    void ground_pose(std::vector<engine::Mat4>& pose) const;
     void sample(const Clip& clip, double progress, std::vector<engine::Mat4>& pose) const;
-    void substitute(const Player& player, const engine::Node* node, int skill, std::vector<engine::DrawItem>& items,
-                    float lift = 0) const;
+    void substitute(const Player& player, const engine::Node* node, int skill, std::string_view weapon_name,
+                    std::vector<engine::DrawItem>& items, float lift = 0) const;
     void align_attacks(const engine::ModelCtrlManager& models, std::vector<engine::DrawItem>& items,
                        std::uint64_t frame);
 };

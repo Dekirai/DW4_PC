@@ -119,8 +119,15 @@ The APK is made for the AYN Thor (Android 13 or newer, 64-bit ARM, OpenGL ES
    the app's own folder (about 1.4 GB: keep that much free); the image you
    picked can be deleted afterwards. Saves and `settings.ini` live in
    `Android/data/org.dw4pc.game/files` of the device's storage.
-3. Play with the Thor's controller; the *Back* button (or a tap on the menu
-   button right of the picture, or in the top right corner) opens the F1 menu.
+3. Tap **Start** at the title screen. Without a controller, the on-screen
+   pad appears automatically. Use the left stick to move, the right stick
+   to look around in third person and the D-pad to select menu entries.
+   Tap **A** to confirm and **B** to cancel. Hold several buttons at once
+   to move while attacking or blocking.
+4. Tap **Pad** to show or hide the controls, including when a controller
+   is connected. In an online game, tap **Chat** to type using the Android
+   keyboard. Press Enter to send. Back or the menu icon opens the F1 menu
+   during play.
 
 **Updates.** From 0.2.9 the app checks for updates on startup. Android asks you
 to approve the installation at the title screen. On the first update, allow
@@ -831,6 +838,10 @@ for one second. Release early to cancel. You can also keep playing the ride
 as usual. In co-op the host's story decides which shortcuts are available
 and everyone on the ride must hold Down together. Timed runs disable shortcuts.
 
+The story clock includes the skipped part of the trip. The full boat ride
+takes about 3 minutes 5 seconds and the train about 3 minutes 8 seconds.
+Time already spent riding counts once, including the vote.
+
 Older saves did not record arrivals. The game recognizes the river from
 all ten Normal rescues plus the first boss clear on Normal, and the train
 from the completed Power Plant switches on Normal. If the evidence is
@@ -846,7 +857,12 @@ the keyboard, move the mouse without holding a button. The pointer stays
 hidden during play. F1 releases it. The view stays where you aimed it
 until you turn it or middle-click to centre it behind your Digimon. Binding
 middle click to a game action disables this shortcut.
-Scenes, vehicles and local groups use the original view.
+You can still turn the camera with the Disk or Tech panel open.
+
+For two players on one device, enable **Split screen for two local players**
+in the camera settings. Each player controls their own third-person camera.
+Scenes and vehicles use the shared view. The camera setting for solo play
+stays as you left it.
 
 ## Gestures
 
@@ -1179,7 +1195,7 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everyone needs release 0.7.0 to play together online or on LAN.
+**Playing together.** Everyone needs release 0.7.1 to play together online or on LAN.
 Older releases can still play offline.
 
 ## Quest groups
@@ -1344,7 +1360,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.7.0 for new save states. A state remembers the Randomizer settings
+Use 0.7.1 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -1483,7 +1499,7 @@ rebalancing pause achievements.
 | Mode | What changes |
 | --- | --- |
 | **Normal** | Original loot, enemies, starting weapons and dungeon entrances. Offline, set the seed to 0. |
-| **Randomizer: Light** | Each place has its own loot. Enemies change by wave. You start with three weapons of different styles. |
+| **Randomizer: Light** | Each place has its own loot. Enemies change by wave. You start with your specialty weapon, a Shot Pistol and a random third weapon. |
 | **Randomizer: Full** | Everything in Light, plus shuffled dungeon entrances within each area. |
 
 Offline, choose **Light** or **Full** to fill in the settings below. Both
@@ -1495,9 +1511,9 @@ play the same layout. You can also change the four options separately.
   equipment. If you find a particular weapon type in a dungeon, look for
   it on the other floors too. Items stay in their strength range. The shuffle
   keeps key items, signature weapons, EXP Boards and BIT Boards in place.
-- **Start weapons** gives a new character three different weapon styles.
-  The first differs from the form's usual first style. Changing this option
-  later leaves your existing equipment alone.
+- **Start weapons** gives a new character a weapon matching their specialty,
+  a Shot Pistol and a random third weapon. All three are usable at the start.
+  Changing this option later leaves your existing equipment alone.
 - **Enemies** lets you change ordinary waves. Choose one family per
   wave (`wave`) or, offline, let the game draw each enemy separately (`each`).
   The new opponents bring their own attacks and sounds. Each keeps the
@@ -1853,7 +1869,7 @@ The home screen then has:
 - **Your characters**: see [below](#your-characters).
 - **Kuzuhamon MM**, a form of the online game beside the 16 of the
   original: once your account has finished the story on Normal online, you find
-  her at the Digi-Lab from your next *Play* on, with every one of your
+  her at the Digi-Lab on returning to the lobby, with every one of your
   [characters](#your-characters). She has a level, EXP, weapon skills and
   boosts of her own, each character's apart, and fights with Agumon's
   weapons. Offline she belongs to
@@ -1891,7 +1907,7 @@ screen of a handheld) lists the boxes:
 - **New character** in an empty box opens the [mode selection](#online-randomizer-characters).
   If you stopped before your first save, choose **Start** to continue or
   **Give back** to free the box. If you give back a Randomizer box, the
-  server keeps its seed for 24 hours. Taking the same box again during
+  server keeps its automatically chosen seed for 24 hours. Taking the same box again during
   that time gives you the same seed.
 - **History** opens your account page on the website, with the character's
   last saves.
@@ -1951,10 +1967,17 @@ private (a private profile is never on a leaderboard, and visitors see only
 that it is private), listed on the leaderboards or not, and who sees your
 friends list (nobody, the default; your friends; everyone). *View as visitor*
 shows the profile as others see it. The leaderboards (Level, Achievement
-points, Story on Normal, Hard and Very Hard, Enemies defeated, Collection) list
+points, Story on Normal, Hard, Very Hard and Ultimate, Enemies defeated, Collection) list
 public profiles only, staff accounts not, and are read again about once a
 minute; staff can take a player off them. An account has one line on each:
 Level and Collection count its best character.
+
+**Story times.** You can earn the clear as a guest. To set a time, finish
+your own story solo or as host with an eligible character tracked from the
+start. Earning the achievement earlier no longer prevents a timed finish.
+The game keeps an unanswered time locally and retries it when you play
+online. Keep your online profile files on the device until the time is
+confirmed. A clear without a measured time does not create a best time.
 
 ### Online Randomizer characters
 
@@ -1963,10 +1986,12 @@ Level and Collection count its best character.
 2. Choose [Normal, Randomizer: Light or Randomizer: Full](#choosing-a-randomizer-mode).
    This choice is separate from the difficulty. You can play Light or Full
    on Normal difficulty.
-3. Check the box number and mode. **Back** is selected first. Choose **Create**
-   to confirm, then make your Digimon. The server picks the seed for a
-   Randomizer character. Both the mode and the seed stay with that character.
-   You can use another empty box to play a different mode.
+3. For Light or Full, leave the seed empty or enter 0 for automatic selection.
+   To share a layout, enter a number from 1 to 2147483647 and pick the same
+   mode as your friend.
+4. Check the box number, mode and seed. Choose **Create** to confirm and make
+   your Digimon. The mode and seed stay with that character. You can use
+   another empty box to try a different combination.
 
 The box shows **R Light** or **R Full**. A purple **R** by your name
 tells other players that you have a Randomizer character. The mark stays
@@ -2309,7 +2334,7 @@ appears when your group leaves them. Quest rewards count everywhere.
 Link Discord under **Account > Discord & boost rewards** on the website.
 Use **Check now** there or wait for the next check. If you have an active
 boost on the community server when you link, you receive **200 X-Data**
-once. Your game account also receives **5,000 Bits per UTC day** while
+once. Your game account also receives **10,000 Bits per UTC day** while
 boosting. Multiple boosts or characters still count once.
 
 Open **Account > Look** on the website or **Choose a look** on the Online
@@ -2321,7 +2346,7 @@ see your current look and change it on the website.
   colours. **No look** hides your symbol, custom colour and lobby effects.
 - With a symbol, you can have a **ring** around your Digimon's feet or a
   **trail** behind it. The floor effects and the brief arrival effect
-  appear only in the lobby. They work even with name tags switched off.
+  appear in the lobby, fields and dungeons. They work even with name tags switched off.
   Choose **Save look** on the website to apply your selections.
 - You can give your public profile a frame, a background and a favourite
   Digimon even with a plain name. A private profile hides this on the website.
@@ -2589,6 +2614,16 @@ machines run the same frames, about the ping plus 25-40 ms (3 ticks, 50 ms, at
 yellow or red by how the link holds up; F1 > Settings can hide it, F1 > Online
 shows the details.
 
+**Direct connection (experimental, off by default).** Only turn this on
+if you agree to share your IP address with the host or, as host, with
+guests who also opt in. In the Online settings next to Rollback, turn on
+**Direct connection** and restart the game. Both ends must opt in.
+The game can then use direct controller input for prediction. The server
+still confirms each step and manages saves. With the network indicator on,
+**Direct** means a peer answered and **Relay** means the server path is
+in use. You can turn the option off during play. Leave it off on untrusted
+networks or when playing with people you do not wish to share your IP with.
+
 **Rollback (experimental, Windows x64 and Android).** On Windows, open
 F1 > Settings > Players > Online. On Android or with a controller, open
 the menu and choose **Online > Rollback (experimental)**. Fully close the
@@ -2639,9 +2674,8 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- **Unreleased** builds with boat and train shortcuts use online protocol 67.
+- Release 0.7.1 uses client version 0.61.0 and online protocol 67.
   Everyone in the group needs the same build.
-- Release 0.7.0 uses client version 0.60.0 and online protocol 66.
   If you see "Update required", update the game before connecting again.
   The Android version
   plays online, LAN and the cloud backup with the same rules and the same
@@ -2774,10 +2808,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- **Unreleased** builds with boat and train shortcuts use LAN version 57.
-- Release 0.7.0 uses LAN version 56.
+- Release 0.7.1 uses LAN version 57.
   If the host still has 0.5.1, your game says "The host's game is older than
-  yours: the host needs an update to play together (LAN version 56, the
+  yours: the host needs an update to play together (LAN version 57, the
   host's 54)."
 
 ## Content mods

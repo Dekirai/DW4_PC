@@ -71,6 +71,13 @@ void rollback_setting() {
     if (rollback_available()) {
         same("rollback", [](ops::Target t) { ops::set_rollback(t, true); }, [](Settings& s) { s.rollback = true; });
         Settings chosen;
+        check(!chosen.direct_connection && !fresh.direct_connection, "peer discovery starts off");
+        ops::set_direct({chosen, changed, fx}, true);
+        const auto direct = Settings::parse(dw4::IniFile::parse(stored(chosen)));
+        check(changed && direct.direct_connection && direct.rollback, "direct input opts into prediction after restart");
+        ops::set_rollback({chosen, changed, fx}, false);
+        check(!chosen.direct_connection && !Settings::parse(dw4::IniFile::parse(stored(chosen))).direct_connection,
+              "turning rollback off revokes direct connections");
         ops::set_rollback({chosen, changed, fx}, true);
         check(changed && Settings::parse(dw4::IniFile::parse(stored(chosen))).rollback, "rollback survives a restart");
         changed = false;
@@ -93,7 +100,7 @@ void camera_setting() {
     check(bad.camera.view == CameraView::original && bad.camera.fov == 40 && bad.camera.distance == 600 &&
           bad.camera.height == 125 && bad.camera.stick == 20 && bad.camera.mouse == 250, "clamp an edited camera section");
     for (auto mode : {CameraView::original, CameraView::follow}) {
-        const CameraSettings wanted{mode, 81, 390, 95, 140, 80, true};
+        const CameraSettings wanted{mode, 81, 390, 95, 140, 80, true, true};
         same("camera", [wanted](ops::Target t) { ops::set_camera(t, wanted); }, [wanted](Settings& s) { s.camera = wanted; });
         Settings s;
         s.camera = wanted;

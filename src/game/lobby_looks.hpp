@@ -1,9 +1,10 @@
 #pragma once
 
-// Lobby presentation only. The game effect x_099etrns01a runs in ACTION2.
+// Online presentation only. The game effect x_099etrns01a runs in ACTION2.
 // Replaying its controller would enter the simulation. These silent effects
 // share the floor's one streamed, depth-tested host mesh.
 #include "online/look.hpp"
+#include "presence_data.hpp"
 #include "dw4/engine/scene_graph.hpp"
 
 #include <algorithm>
@@ -25,6 +26,13 @@ inline bool town(std::string_view stage) {
     for (std::size_t i = 0; i < prefix.size(); ++i)
         if ((stage[i] | 32) != prefix[i]) return false;
     return stage.substr(6) == "02" || (stage[6] == '1' && stage[7] >= '1' && stage[7] <= '4');
+}
+
+inline bool adventure(std::string_view stage) {
+    const auto* area = find_area(stage);
+    if (!area) return false;
+    const std::string_view kind = area->kind;
+    return kind == "field" || kind == "dungeon";
 }
 
 class LobbyLooks {
@@ -250,7 +258,7 @@ public:
     std::optional<engine::DrawItem> draw(std::string_view stage, Id self, std::optional<Point> own, std::span<const Figure> figures,
                                         std::span<const Id> arrived, Style style, bool others, bool handheld, double now) {
         if (stage_ != stage || self_ != self) clear();
-        if (!town(stage) || !self) return std::nullopt;
+        if (!self || (!town(stage) && !adventure(stage))) return std::nullopt;
         self_ = self;
         stage_ = stage;
         mesh_.positions.clear();

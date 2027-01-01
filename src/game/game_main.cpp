@@ -38,6 +38,7 @@
 #include "discord_presence.hpp"
 #include "overhead_labels.hpp"
 #include "chat_overlay.hpp"
+#include "touch_controls.hpp"
 #include "idle_tracker.hpp"
 #include "ghost_figures.hpp"
 #include "lobby_looks.hpp"
@@ -1228,7 +1229,8 @@ struct LoggedStep {
     bool legacy_controls{};
     bool travel{}; // the lobby fast travel could open in it (travel_host.hpp)
     bool repairs = true; // false: a game up to 0.56.0 made it (Engine::repairs)
-    bool ride_shortcuts = true;
+    bool rules_071 = true;
+    std::uint8_t form_page{};
 };
 
 struct SaveState {
@@ -1276,7 +1278,8 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
             a.io(pad.buttons);
         }
         std::uint8_t flags = (step.drawn ? 1 : 0) | (step.legacy_controls ? 2 : 0) | (step.travel ? kStepTravel : 0) |
-                             (step.repairs ? kStepRepairs : 0) | (step.ride_shortcuts ? dw4::game::kStepRideShortcuts : 0);
+                             (step.repairs ? kStepRepairs : 0) | (step.rules_071 ? dw4::game::kStepRules071 : 0) |
+                             dw4::game::FormNotices::step_bits(step.form_page);
         a.io(flags);
     }
     std::uint64_t fingerprint = state.fingerprint;
@@ -1330,7 +1333,8 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
             step.legacy_controls = version == 1 || (flags & 2) != 0;
             step.travel = version >= kStateFileTravel && (flags & kStepTravel) != 0;
             step.repairs = (flags & kStepRepairs) != 0;
-            step.ride_shortcuts = (flags & dw4::game::kStepRideShortcuts) != 0;
+            step.rules_071 = (flags & dw4::game::kStepRules071) != 0;
+            step.form_page = dw4::game::FormNotices::step_page(flags);
         }
         a.io(state.fingerprint);
         std::int32_t frame = 0;
@@ -1384,6 +1388,7 @@ std::unique_ptr<dw4::game::OnlineAchievements> make_online_achievements(dw4::gam
     config.randomizer = room.settings.randomizer();
     config.box = room.box;
     config.character = room.character;
+    if (const auto* character = online.character()) config.saved_play_seconds = character->play_seconds();
     config.protocol = int(dw4::game::kOnlineProtocol);
     config.client_version = DW4_PC_VERSION;
     std::string account;
@@ -2140,6 +2145,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // The online account's achievements in the room (SEAMLESS.md 11).
         online_achievements = make_online_achievements(*online, created, options.smoke_frames != 0, online_folder);
         online->session().set_rollback(engine_home.enabled());
+        online->session().set_direct(settings.direct_connection);
 #if defined(DW4_ONLINE_DEV)
         torture = dw4::game::RollbackTorture::from_environment(engine_home);
 #endif
@@ -2220,7 +2226,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
     dw4::engine::EnemyWatch enemy_watch;
     // Interactive free camera (F2): position + yaw/pitch.
     bool free_camera = false;
-    dw4::game::FollowCamera follow;
+    dw4::game::LocalCameras follow;
     dw4::game::camera_detail::LookPointer look_pointer;
     dw4::game::MousePad game_mouse;
     dw4::engine::Vec3f free_eye{0, 60, 200};
@@ -2876,6 +2882,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             activity.details = std::string(form ? form->name : "Digimon") + " Lv " + std::to_string(player.stats.level);
             const auto* area = dw4::game::find_area(stage);
             activity.state = area ? dw4::game::area_display_name(*area) : stage;
+            activity.state += " - ";
+            activity.state += dw4::game::difficulty_name(sys->difficulty);
             activity.large_image = area ? area->key : dw4::game::kLogoImageKey;
             activity.large_text = area ? area->region : "Digimon World 4";
             if (net.active()) activity.large_text += " - online co-op, " + std::to_string(net.start().players) + " players";
@@ -2938,6 +2946,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::engine::BonusRates last_bonus;
         // Release 0.2.6: the online chat's keys, box and notice (chat_overlay.hpp; presentation only).
         dw4::game::ChatOverlay chat_overlay;
+        dw4::game::TouchControls touch;
+#if defined(SDL_PLATFORM_ANDROID) && !defined(DW4_ANDROID_DET)
+        const bool touch_enabled = !options.smoke_frames;
+#elif defined(DW4_LOCAL_TEST_ONLY)
+        const bool touch_enabled = std::getenv("DW4_TOUCH_UI") != nullptr;
+#else
+        constexpr bool touch_enabled = false;
+#endif
         dw4::game::FolderNotices folder_notices; // (a refused pickup's toast, folder_notice.hpp)
         dw4::game::StoryNotices story_notices;   // (the way to the Dread Note, story_notice.hpp)
         dw4::game::FormNotices form_notices;     // (the additional form of a finished story, form_notice.hpp)
@@ -3183,7 +3199,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::F1Actions f1;
         bool previous_lan = false, previous_world = false;
         // After every step: the step's events into the tracker.
-        auto observe_step = [&](const dw4::game::StepOutputs& out) {
+        auto observe_step = [&](const dw4::game::StepOutputs& out, std::uint8_t& form_page) {
             const auto& events = out.events;
             for (const auto& event : events) {
                 using Kind = dw4::engine::PortEvent::Kind;
@@ -3249,24 +3265,32 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                 }
             // The additional form a finished story brings (form_notice.hpp).
-            if (!online && !engine.replay()) {
-                for (const auto& e : events) form_notices.observe(e, view.slots(e.slot));
+            if (!engine.replay()) {
+                // Every LAN peer runs the same shared dialog. Online hub
+                // visits run alone, after the relay granted this character.
+                if (!online)
+                    for (const auto& e : events) form_notices.observe(e, true);
                 int joined = 0;
-                if (const auto* sys = engine.get<dw4::engine::GameSystem>())
+                const auto* sys = engine.get<dw4::engine::GameSystem>();
+                if (sys)
                     for (const auto& player : sys->players) joined += player.joined ? 1 : 0;
-                const bool ready = engine.stage_active() && !dw4::game::is_menu_stage(engine.stage_name()) && !dw4::game::OverheadLabels::hidden(engine);
+                const bool ready = joined && engine.stage_active() && engine.main_lobby() && !engine.pending_stage() &&
+                                   (!online || (online->session().own_step() && online->session().mode() == dw4::game::online::Mode::solo)) &&
+                                   !dw4::game::OverheadLabels::hidden(engine) && engine.messenger().count("MODELCTRL", "i_messwn", 0) &&
+                                   engine.messenger().count("SELECTCTRL", "i_messky", 0);
+                if (ready && online && engine.extra_forms_enabled(own_slot()) && online->take_earned_kuzuhamon()) {
+                    const auto unique = sys->players[std::size_t(own_slot())].unique;
+                    form_notices.observe({dw4::engine::PortEvent::Kind::extra_form_unlocked, own_slot(), std::int32_t(unique), 0, {}}, true);
+                }
                 const auto has_form = [&](int slot, std::uint32_t unique) {
-                    const auto* sys = engine.get<dw4::engine::GameSystem>();
                     if (!sys || slot < 0 || std::size_t(slot) >= sys->players.size()) return false;
                     const auto& player = sys->players[std::size_t(slot)];
                     const auto form = player.base_isuse.find(dw4::engine::extra_forms::kuzuhamon);
                     return player.joined && player.unique == unique && form != player.base_isuse.end() && form->second != 0;
                 };
-                for (auto& text : form_notices.take(ready, !net.active() && joined > 1, has_form)) {
-                    if (options.smoke_frames) std::printf("[%d] toast %s: %s\n", frame, dw4::game::FormNotices::kTitle, text.c_str());
-                    toasts.push_back({dw4::game::FormNotices::kTitle, std::move(text),
-                                      std::chrono::steady_clock::now() + std::chrono::seconds(dw4::game::FormNotices::kSeconds)});
-                }
+                form_page = form_notices.take(ready, joined > 1, has_form);
+                if (options.smoke_frames && form_page) std::printf("[%d] form unlocked in lobby\n", frame);
+                dw4::game::FormNotices::show(engine, form_page);
             }
             // The way to the Dread Note (story_notice.hpp): the talk that opens
             // it; and what the floor switches before a gate wait for
@@ -3522,7 +3546,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             std::size_t index = 0;
             for (const auto& step : state.inputs) {
                 update_run(index++);
-                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs, step.ride_shortcuts);
+                engine.step(step.pads, step.legacy_controls, step.travel, step.repairs, step.rules_071);
+                if (step.form_page && engine.main_lobby()) dw4::game::FormNotices::show(engine, step.form_page);
                 if (sound) {
                     const auto mixed = options.smoke_frames ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                     sound->render(scratch.data(), std::size_t(step_samples(engine.frame()))); // music position
@@ -4449,6 +4474,19 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // the last frame's: a field active there takes this pass's keys.)
             const bool field_typing = (ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput) || dw4::game::screen2_typing();
             const auto chat_available = [&] { return online && !show_menu && !title_online.active && !title_driver.covering() && !field_typing; };
+            // The original title, pause and in-game windows take the normal
+            // first player's pad. Leave port dialogs and text fields tappable.
+            const auto touch_visible = [&] {
+                return touch_enabled && !show_menu && !title_online.active && !field_typing && !chat_overlay.typing() &&
+                       !free_camera && !view.unfocused && !view.results.open() && !net.in_lobby();
+            };
+            if (touch_visible()) {
+                touch.configure(!view.gamepads.empty(), chat_available());
+                if (ImGui::GetCurrentContext()) {
+                    const auto size = ImGui::GetIO().DisplaySize;
+                    if (size.x > 0 && size.y > 0) touch.resize(size.x, size.y);
+                }
+            } else if (touch_enabled) touch.reset();
             if (!online) idle.start(steady_seconds());
             engine_home.before_events();
             dw4::PadStick mouse_motion{};
@@ -4477,6 +4515,14 @@ int run(const Options& options, dw4::game::Settings& settings) {
             };
             while (SDL_PollEvent(&event)) {
                 if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
+                if (touch_enabled && (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WILL_ENTER_BACKGROUND))
+                    touch.reset();
+                if (touch_visible() && (touch.event(event) || touch.consume_mouse(event))) {
+#ifdef SDL_PLATFORM_ANDROID
+                    if (event.type == SDL_EVENT_FINGER_DOWN) view.last_touch = std::chrono::steady_clock::now();
+#endif
+                    continue;
+                }
                 if (chat_overlay.event(event, online ? &online->session() : nullptr, chat_available(), settings, steady_seconds(), view.window))
                     continue;
                 // A binding being edited, ImGui, quit, the window size,
@@ -4543,6 +4589,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (F1 opened or the session ended: the line closes. A line that
             // closed latches the pads until every key is up: the Enter that
             // sent it, the Esc that closed it never reach the game.)
+            if (touch_enabled && touch.chat_pressed() && touch_visible() && chat_available()) {
+                touch.reset();
+                game_mouse = {};
+                chat_overlay.open_touch(view.window);
+            }
             chat_overlay.update(chat_available(), view.window);
             if (chat_overlay.take_closed()) view.pad_latch = true;
             // (A field that let go of the keyboard latches the pads the same
@@ -4629,6 +4680,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // the own pads stay neutral, through the normal sealed path,
                 // as with the F1 menu open; chat design 4, plan 1.6.)
                 live = dw4::game::read_live_input(view, game_mouse.buttons());
+                if (touch_visible() && !view.pad_latch) touch.apply(live[0], follow.active());
                 if (console_after_close > 0) {
                     --console_after_close;
                     char text[64];
@@ -4699,7 +4751,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     wheel_input.allowed[std::size_t(pad)] = dw4::game::gesture_wheel_allowed(standing);
                     if (pad == 0) {
                         own_stands = wheel_input.allowed[0] && standing.sequence == "SQ_WAIT";
-                        camera_control = standing.control && standing.present && standing.alive && !standing.panel;
+                        camera_control = standing.control && standing.present && standing.alive;
                     }
                 }
                 gesture_wheel.update(wheel_input); // (every pass: it closes when nobody may have it open)
@@ -4710,7 +4762,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const bool panels = settings.screen2_overlay &&
                                     !(settings.screen2_mode == dw4::game::Screen2Mode::automatic && dw4::game::screen2_display().surface);
                 const bool can_look = camera_control && !view.unfocused && !gesture_wheel.open() && !view.results.open() &&
-                                      settings.camera.view == dw4::game::CameraView::follow && follow.active() && !panels &&
+                                      follow.active() && !panels &&
                                       !(ImGui::GetCurrentContext() && ImGui::GetIO().WantCaptureMouse);
                 const bool keyboard = view.pads.player_family(0) == dw4::game::PadFamily::keyboard;
                 const bool look = look_pointer.capture(gesture_now, can_look, keyboard, pad_event, live[0], mouse_motion);
@@ -4929,6 +4981,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The preceding picture is restored by now, even on a pass
                 // with no live steps. Poll itself can replace the whole state.
                 check_integrity();
+                online->session().set_direct(settings.direct_connection);
                 online->pass(steady_seconds());
                 // (A join's state or a catch-up's ticks came with this pass: one
                 // commit for all of them, docs/ROLLBACK_D1.md.)
@@ -5037,7 +5090,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         traced_prompt = line;
                     }
                 }
-                if (engine.port_events_enabled()) observe_step(out);
+                std::uint8_t form_page = 0;
+                if (engine.port_events_enabled()) observe_step(out, form_page);
                 if (refresh_options || previous_lan != net.active() || previous_world != bool(online)) {
                     if (auto* text = engine.get<dw4::engine::TextCtlManager>()) {
                         using Key = dw4::engine::game_options::Key;
@@ -5079,6 +5133,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (snapshot && !net.active())
                         run_log.observe(input_log.size(), snapshot->cheats.randomizer, step_run);
                     input_log.push_back({out.pads, false, false, travel});
+                    input_log.back().form_page = form_page;
                 }
                 last_step_loaded = out.loaded;
                 mix_audio(step_samples(frame_base + engine.frame()));
@@ -5220,7 +5275,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (engine.reboot_due()) reboot_console();
             };
             const auto local_camera = [&] {
-                return settings.camera.view != dw4::game::CameraView::original && !free_camera && !view.picture.view.debug_camera &&
+                const bool split = settings.camera.split_screen && !net.active() && !online;
+                return (split || settings.camera.view != dw4::game::CameraView::original) && !free_camera && !view.picture.view.debug_camera &&
                        !net.in_lobby() && !title_online.active && !title_driver.covering();
             };
             // Online: a step runs once every player's input for it is here.
@@ -5235,7 +5291,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                     online->session().boss_choice() || online->session().follow_prompt())))
                         follow.suspend();
                     else
-                        follow.sample(engine, settings.camera, own_slot(), one_pad, local[0], advance);
+                        follow.sample(engine, settings.camera, own_slot(), one_pad, local, advance);
                 }
                 // Sample after the follow camera so that the wheel cannot
                 // turn the view. This is the machine's own pad before send,
@@ -6311,7 +6367,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
             }
             const bool predict = online && online->session().rollback_active();
-            if (!predict && steps > 0 && draw) interpolator.advance();
+            if (!predict && steps > 0 && draw) {
+                interpolator.advance();
+                if (view.picture.split) view.picture.other.motion.advance();
+            }
             if (!online) { // (offline couch co-op and LAN: the saves' names)
                 labels.set_slot_members(std::nullopt);
                 labels.set_own_name({});
@@ -6460,22 +6519,25 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     labels.capture(engine, own_slot(), &rollback_display.partners.offsets(), replace_picture);
             }
             const dw4::engine::PictureOverrides* gesture_poses = engine.held() ? nullptr : gestures.overrides(engine);
-            dw4::engine::PictureOverrides local_picture;
+            dw4::engine::PictureOverrides local_picture, other_picture;
             if (local_camera() && draw) {
                 if (gesture_poses) local_picture = *gesture_poses;
-                if (follow.picture(engine, settings.camera, own_slot(), net.active() || online, local_picture))
+                if (follow.picture(engine, settings.camera, own_slot(), net.active() || online, local_picture, other_picture))
                     gesture_poses = &local_picture;
             } else if (!local_camera()) {
                 follow.reset();
             }
-            if (follow.take_cut()) interpolator.reset();
+            if (follow.take_cut()) {
+                interpolator.reset();
+                view.picture.other.motion.reset();
+            }
             // Smooth motion: the picture is drawn between the previous step
             // and this one (MotionInterpolator::blend below).
             const bool smooth_blending = view.smooth_blending();
             // The draw list of this pass, or its traversal without pictures
             // (a field the running update covers keeps the last one).
             if ((!predict || draw) && dw4::game::make_picture(view, engine, picture_steps, smooth_blending, gesture_poses,
-                                                               gestures.extra_poses()) == dw4::game::PictureMade::drawn) {
+                                                               gestures.extra_poses(), other_picture.camera ? &other_picture : nullptr) == dw4::game::PictureMade::drawn) {
                 if (replace_picture) interpolator.capture(items, camera, shadow);
                 // The title menu's third entry "Online" (title_entry.hpp).
                 if (static const bool trace = std::getenv("DW4_TRACE_TITLE_ENTRY") != nullptr; trace && options.smoke_frames)
@@ -6552,22 +6614,49 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 remote_view.ghosts = &ghosts;
                 remote_view.samples = &present_remote;
                 if ((online || ghosts.active()) && engine.presenting()) remote_view.own_position = own_position();
-                if (online && online->session().hub() && dw4::game::online::look::town(engine.stage_name())) {
+                const bool town_looks = online && online->session().hub() && dw4::game::online::look::town(engine.stage_name());
+                if (online && (town_looks || dw4::game::online::look::adventure(engine.stage_name()))) {
                     const bool shown = !dw4::game::OverheadLabels::hidden(engine, false);
-                    if (shown && !look_hint && (online->session().own_style() & dw4::game::online::look::first_choice)) {
+                    if (town_looks && shown && !look_hint && (online->session().own_style() & dw4::game::online::look::first_choice)) {
                         look_hint = true;
                         toasts.push_back({"Thank you for boosting!", "Choose your look on the website under Account > Look.",
                                           std::chrono::steady_clock::now() + std::chrono::seconds(9)});
                     }
-                    remote_view.lobby_floor = [&, shown] {
+                    remote_view.lobby_floor = [&, shown, town_looks] {
                         auto& s = online->session();
 #if defined(SDL_PLATFORM_ANDROID)
                         constexpr bool handheld = true;
 #else
                         constexpr bool handheld = false;
 #endif
-                        return lobby_looks.draw(engine.stage_name(), s.member_id(), shown ? remote_view.own_position : std::nullopt,
-                                                ghosts.presented(), s.take_entrances(), [&](std::uint32_t id) { return s.style(id); },
+                        // Field and dungeon players are local actors of our
+                        // instance. Hub ghosts can linger across a stage change.
+                        using Figure = dw4::game::online::look::LobbyLooks::Figure;
+                        std::array<Figure, 4> party;
+                        std::span<const Figure> figures = ghosts.presented();
+                        auto own = shown ? remote_view.own_position : std::nullopt;
+                        if (!town_looks) {
+                            std::size_t count = 0;
+                            const auto* models = engine.get<dw4::engine::ModelCtrlManager>();
+                            const auto* system = engine.get<dw4::engine::GameSystem>();
+                            for (int slot = 0; shown && models && system && slot < 4; ++slot) {
+                                const auto* player = models->player(slot);
+                                if (!player || !player->generated || !player->node || player->hp <= 0 ||
+                                    !system->players[std::size_t(slot)].joined) {
+                                    if (slot == own_slot()) own.reset();
+                                    continue;
+                                }
+                                if (slot == own_slot() || !settings.other_looks) continue;
+                                if (const auto id = s.slot_member(slot)) {
+                                    auto p = dw4::engine::transform_point({}, player->node->matrix);
+                                    if (view.rollback_display) p = p + view.rollback_display->partners.offsets()[std::size_t(slot)];
+                                    party[count++] = {*id, p};
+                                }
+                            }
+                            figures = std::span<const Figure>(party.data(), count);
+                        }
+                        return lobby_looks.draw(engine.stage_name(), s.member_id(), own,
+                                                figures, s.take_entrances(), [&](std::uint32_t id) { return s.style(id); },
                                                 settings.other_looks, handheld, steady_seconds());
                     };
                 } else {
@@ -8060,6 +8149,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         text += recent.samples ? "  Input " + std::to_string(int(recent.exec_avg() * 1000.0 + 0.5)) + " ms" : "  Input -";
                         if (session.rollback_active())
                             text += "  RB " + std::to_string(session.prediction_ticks()) + "/" + std::to_string(session.delay());
+                        if (session.direct_enabled() && session.instance_players() > 1)
+                            text += session.direct_mask() ? "  Direct" : "  Relay";
                     }
                     // (Lower left, or upper left while the HUD shows the Next LV or
                     // Own LV lines: the first panel's stands there; under a state notice
@@ -8158,7 +8249,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // The online chat's box and input line (left, above player 1's
                 // status panel) and the /notice (centred, over everything), in
                 // the online screens' font (chat_overlay.hpp). Presentation only.
-                if (online) {
+                if (std::exchange(view.preview_chat_layout, false) && show_menu) {
+                    view.zones.report(dw4::game::HudZone::chat,
+                        dw4::game::ChatOverlay::layout_preview(body_font, settings, steady_seconds(), dw4::game::dual_hud(settings)));
+                } else if (online) {
                     const auto& session = online->session();
                     const bool scene = dw4::game::OverheadLabels::hidden(engine, false) || title_driver.covering();
                     chat_overlay.set_lower_chat(dw4::game::screen2_chat_shown());
@@ -8166,8 +8260,6 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     chat_overlay.draw(session.chat_log(), session.chat_label(chat_overlay.line().text()), body_font, settings, scene, steady_seconds(),
                                       dw4::game::dual_hud(settings));
                     view.zones.report(dw4::game::HudZone::chat, chat_overlay.box());
-                    chat_overlay.draw_notice(session.chat_log(), body_font, steady_seconds());
-                    view.zones.report(dw4::game::HudZone::notice, chat_overlay.notice_box());
                 }
 #ifdef DW4_ONLINE_DEV
                 // (Dev builds: DW4_CHAT_PREVIEW=idle|typing|notice|faded draws the box
@@ -8176,6 +8268,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 else if (const char* preview = std::getenv("DW4_CHAT_PREVIEW"))
                     chat_overlay.preview(preview, body_font, settings, steady_seconds());
 #endif
+                if (online) {
+                    chat_overlay.draw_notice(online->session().chat_log(), body_font, steady_seconds());
+                    view.zones.report(dw4::game::HudZone::notice, chat_overlay.notice_box());
+                }
+                if (touch_visible()) touch.draw(chat_available(), follow.active());
                 // The gesture wheel over the chat's box, under the notices ("P2" in
                 // its middle while several pads of this machine play).
                 if (gesture_wheel.open()) {
@@ -8229,7 +8326,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const bool rapid_touch = view.touch_ui && (engine.play_rules() & dw4::engine::play_rule::kFightRules) &&
                                          !free_camera && !title_online.active && !chat_overlay.typing() && !field_typing &&
                                          !gesture_wheel.open() && dw4::game::PadHelper::ready_player(engine, own_slot());
-                dw4::game::draw_touch_menu_button(view, rapid_touch);
+                dw4::game::draw_touch_menu_button(view, rapid_touch, touch_visible() && touch.expanded());
                 dw4::game::render_ui();
 
                 const bool shoot = (!options.screenshot.empty() &&

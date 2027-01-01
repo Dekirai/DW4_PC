@@ -142,6 +142,7 @@ enum class Type : std::uint8_t {
     run_totals = 0x22,  // the own row of a finished dungeon's result
     run_op = 0x23,
     run_mark = 0x24,
+    direct_opt = 0x26, // explicitly allow peer address exchange for this connection
     staff_loaded = 0x25, // reply to a spawn asset hint
     // server -> client (0x80-0xBF)
     welcome = 0x80,
@@ -191,6 +192,8 @@ enum class Type : std::uint8_t {
     entrance_of = 0xA4,   // lobby arrival, once
     run_totals_of = 0xA5, // a member's row of the result
     run_state = 0xA6,
+    direct_cookie = 0xA8,
+    direct_peers = 0xA9,
     staff_load = 0xA7,    // prefetch only, never a simulation operation
 };
 const char* type_name(Type type) noexcept;

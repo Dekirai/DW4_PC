@@ -8,6 +8,7 @@
 #include "dw4/lua4.hpp"
 #include "dw4/save_data.hpp"
 #include "../src/engine/subwnd_windows.hpp"
+#include "../src/game/form_notice.hpp"
 
 #include <algorithm>
 #include <array>
@@ -297,6 +298,17 @@ void digi_lab(const std::filesystem::path& data) {
     };
     check(entered("stagml12", 0), "player entered stagml12");
     for (int i = 0; i < 240; ++i) step();
+    check(engine.main_lobby() && !engine.demo().running() && engine.messenger().count("MODELCTRL", "i_messwn", 0) &&
+          engine.messenger().count("SELECTCTRL", "i_messky", 0), "the lobby has the native message window");
+    dw4::game::FormNotices::show(engine, 5);
+    for (int i = 0; i < 90; ++i) step();
+    const auto menus = engine.get<SelectCtrlManager>()->open_selects();
+    check(engine.demo().running() == 1 && std::any_of(menus.begin(), menus.end(), [](const auto& menu) {
+        return menu.name == "i_messky" && menu.taking_input;
+    }), "the unlock dialog waits for the game's own confirm key");
+    press(b::a, 90);
+    check(!engine.demo().running() && engine.get<ModelCtrlManager>()->player(0)->control_enabled,
+          "dismiss the unlock and return to the lobby");
     auto& db = *engine.get<DatabaseManager>();
     check(db.rows("shinka") == 16 && db.find_row("shinka", "MODEL_NAME", p.digimon) == 0, "retail table remains unmodified");
     growth_and_techniques(engine, sys);

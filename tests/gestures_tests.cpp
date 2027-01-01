@@ -20,6 +20,7 @@
 // Argument 2: only the runs whose name contains it (development).
 #include "gesture_pose.hpp"
 #include "follow_camera.hpp"
+#include "gl_renderer.hpp"
 #include "gestures.hpp"
 #include "ghost_figures.hpp"
 
@@ -1013,9 +1014,9 @@ void camera_controls() {
     check(orbit.yaw == yaw, "a second picture in the same tick does not turn twice");
     pad.right.x = .75f;
     orbit.sample(pad, cfg, true, true, 0);
-    check(pad.right.x == .75f && orbit.yaw == yaw, "a panel owns its right stick");
+    check(pad.right.x == .75f && orbit.yaw == yaw, "pause retains its right stick");
     orbit.sample(pad, cfg, true, false, 0);
-    check(orbit.yaw == yaw && pad.right.x == 0.f, "held panel stick waits for release");
+    check(orbit.yaw == yaw && pad.right.x == 0.f, "held pause stick waits for release");
     orbit.sample(pad, cfg, true, false, 0);
     pad.right.x = .7f;
     orbit.sample(pad, cfg, true, false, 0);
@@ -1042,6 +1043,13 @@ void camera_controls() {
     const auto forward = camera_detail::stage_stick({0, 1}, 90.f * camera_detail::degree, stage);
     check(std::abs(forward.x - 1.f) < 1e-5f && std::abs(forward.y) < 1e-5f,
           "looking east turns a local forward press into a stage-right press");
+    const Viewport screen{240, 0, 1440, 1080};
+    const auto halves = split_views({0, 0, 1921, 1080});
+    check(halves[0].x == 0 && halves[0].width + 2 == halves[1].x && halves[1].x + halves[1].width == 1921,
+          "the two viewports cover both edges with a clean divider on an odd width");
+    for (const auto& area : halves)
+        check(std::abs(area.width * view_x_scale(screen, area) - screen.width) < .001f,
+              "narrowing either camera keeps its aspect ratio");
 }
 
 // How a run makes its pictures.
@@ -1103,6 +1111,68 @@ bool is_ready(Engine& engine, const Scene& scene) {
     for (int slot = 0; slot < scene.players; ++slot)
         if (const auto s = gesture_standing(engine, slot); !s.present || !s.control) return false; // (a scene at the entrance)
     return true;
+}
+
+void split_cameras(const std::string& data, const Scene& scene) {
+    Engine game(data);
+    set_up(game, scene);
+    std::array<PadSample, 4> pads{};
+    pads[0].connected = pads[1].connected = true;
+    for (int i = 0; i < 2000 && !is_ready(game, scene); ++i) game.step(pads);
+    if (!is_ready(game, scene)) return check(false, "two players ready for split screen");
+    for (int i = 0; i < 30; ++i) game.step(pads);
+    game.traverse_scene();
+    const auto before = game.net_fingerprint();
+    LocalCameras cameras;
+    CameraSettings cfg;
+    PictureOverrides left, right;
+    check(!cameras.picture(game, cfg, 0, false, left, right), "two local players start on the shared camera");
+    cfg.split_screen = true;
+    if (!cameras.picture(game, cfg, 0, false, left, right) || !left.camera || !right.camera)
+        return check(false, "two local views work independently of the solo preference");
+    const auto a = left.camera->view, b = right.camera->view;
+    check(!same(a, b), "the cameras follow different actors");
+    pads[1].right = {.9f, .5f};
+    cameras.sample(game, cfg, 0, false, pads, true);
+    left = right = {};
+    cameras.picture(game, cfg, 0, false, left, right);
+    check(pads[1].right == dw4::PadStick{} && left.camera && right.camera && same(a, left.camera->view) && !same(b, right.camera->view),
+          "the second stick turns only the second view");
+    if (!right.camera) return;
+    const auto turned = right.camera->view;
+    cameras.mouse(42, 0);
+    cameras.sample(game, cfg, 0, false, pads, true);
+    left = right = {};
+    cameras.picture(game, cfg, 0, false, left, right);
+    check(left.camera && right.camera && !same(a, left.camera->view) && same(turned, right.camera->view),
+          "the mouse turns only the first view");
+    for (const auto* picture : {&left, &right}) {
+        std::vector<DrawItem> items;
+        FrameCamera camera;
+        Vec4f clear;
+        ShadowFrame shadow;
+        game.render(items, camera, clear, &shadow, picture);
+        check(picture->camera && same(camera.view, picture->camera->view) && !items.empty(), "each eye draws its own scene");
+    }
+    check(game.net_fingerprint() == before, "two local views do not advance simulation");
+    left = right = {};
+    check(!cameras.picture(game, cfg, 0, true, left, right) && !right.camera, "the local split preference never splits a network session");
+    pads[0].buttons = button::l;
+    for (int i = 0; i < 3; ++i) game.step(pads);
+    pads[0].buttons = 0;
+    for (int i = 0; i < 20; ++i) game.step(pads);
+    check(game.get<ModelCtrlManager>()->player(0)->panel_open, "a quick panel is open");
+    left = right = {};
+    cameras.picture(game, cfg, 0, false, left, right);
+    const auto panel = left.camera;
+    cameras.sample(game, cfg, 0, false, pads, true);
+    pads[0].right = {.8f, 0};
+    pads[0].buttons = button::right;
+    cameras.sample(game, cfg, 0, false, pads, true);
+    left = right = {};
+    cameras.picture(game, cfg, 0, false, left, right);
+    check(panel && left.camera && right.camera && !same(panel->view, left.camera->view) && pads[0].buttons == button::right,
+          "the disk and technique panels keep the D-pad while the camera turns");
 }
 
 Track play(const std::string& data, GhostFigures& figures, const Scene& scene, Mode mode) {
@@ -1263,6 +1333,7 @@ void unchanged(const std::string& data, GhostFigures& figures, const std::string
     for (const auto& scene : scenes) {
         if (scene.name.find(only) == std::string::npos) continue;
         const auto from = std::chrono::steady_clock::now();
+        if (!scene.online && scene.players == 2) split_cameras(data, scene);
         const auto plain = play(data, figures, scene, Mode::plain);
         check(Engine::hub_stage(scene.stage) || plain.attacks > 0, scene.name + ": the pads attack");
         check(!scene.online || Engine::hub_stage(scene.stage) || !plain.states.empty(), scene.name + ": tick states were taken");

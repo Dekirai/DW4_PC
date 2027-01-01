@@ -197,6 +197,16 @@ void dealing() {
 // The start weapons
 // ---------------------------------------------------------------------------
 void start_weapons() {
+    for (int own = 266; own <= 269; ++own) {
+        std::set<int> third;
+        for (std::uint32_t seed = 1; seed <= 256; ++seed) {
+            const auto rolls = rnd::starter_loadout(seed, own);
+            check(rolls == rnd::starter_loadout(seed, own) && rnd::start_weapon_style(rolls[0]) == rnd::start_weapon_style(own) &&
+                  rolls[1] == 275 && rolls[2] >= 266 && rolls[2] < 275 && rolls[2] != rolls[0], "usable specialty, pistol, random third");
+            third.insert(rolls[2]);
+        }
+        check(third.size() == 9, "each non-pistol starter can be third");
+    }
     std::map<int, int> hand, bag;
     std::set<std::set<int>> sets;
     for (int own = 266; own <= 270; ++own) { // (270 stands for "no start weapon known" below)

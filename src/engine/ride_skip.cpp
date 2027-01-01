@@ -39,7 +39,7 @@ void mark(Engine& game, int flag) {
 void Engine::ride_rescue() {
     // A player can sink after opening the final cage. Do not treat
     // a later save of those elves and an earlier boss win as an old clear.
-    if (!ride_shortcuts_ || stage_name_ != "stag0103" || timed_run_.active() || flag_on(kRiver)) return;
+    if (!rules_071_ || stage_name_ != "stag0103" || timed_run_.active() || flag_on(kRiver)) return;
     const auto* sys = get<GameSystem>();
     if (sys && sys->difficulty == 0 && all_elves(*this, kFirstElf)) mark(*this, kNewRescue);
 }
@@ -48,14 +48,14 @@ void Engine::ride_arrival(std::string_view target, int point) {
     // Only the actual matz00 / matz04 transition, never a GO, a shortcut,
     // the bomb, a wrong siding, a death or a manual stage request.
     const auto* sys = get<GameSystem>();
-    if (!ride_shortcuts_ || !sys || sys->difficulty != 0 || point != 0 || timed_run_.active()) return;
+    if (!rules_071_ || !sys || sys->difficulty != 0 || point != 0 || timed_run_.active()) return;
     if (stage_name_ == "stag0103" && target == "stag0104" && all_elves(*this, kFirstElf)) mark(*this, kRiver);
     if (stage_name_ == "stag0203" && target == "stag0205") mark(*this, kTrain);
 }
 
 Engine::RideVote Engine::ride_vote() const {
     const bool river = stage_name_ == "stag0103";
-    if ((!river && stage_name_ != "stag0203") || !ride_shortcuts_ || !stage_active_ || loading() ||
+    if ((!river && stage_name_ != "stag0203") || !rules_071_ || !stage_active_ || loading() ||
         !pad_input_enabled_ || !pending_stage_.empty() || demo_.running() || timed_run_.active() ||
         (online_.enabled && (online_.leaving || busy_slots()))) return {};
     const auto* sys = get<GameSystem>();
@@ -95,6 +95,15 @@ void Engine::ride_step() {
     next.strings.emplace_back(river ? "stag0104" : "stag0205");
     next.ints.push_back(1); // as named, never a new Normal finish
     messenger_.send(*this, "PLAYERPOINT", std::nullopt, -1, "SETGENERATEPOS", point);
+    // Measured from the first presented field to the successful NEXTSTAGE
+    // (excluded). Time already played includes the vote and any retries.
+    // Only host clocks receive the difference. Nothing advances in-world.
+    const std::uint64_t duration = river ? 11107 : 11250;
+    if (load_end_frame_ && frame_ >= load_end_frame_) {
+        const auto played = frame_ - load_end_frame_;
+        if (played < duration)
+            port_event({PortEvent::Kind::ride_skipped, -1, std::int32_t(duration - played), 0, stage_name_});
+    }
     messenger_.send(*this, "STAGECTL", std::nullopt, -1, "NEXTSTAGE", next);
 }
 } // namespace dw4::engine

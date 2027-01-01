@@ -3,6 +3,7 @@
 //             corner under it and turn into the boss's machine there. Their
 //             point is a text "V<x,y,z>", which the port read as 0, 0, 0 up
 //             to 0.3.1 (MDLsetWorldPosTarget, lua_host.cpp);
+//   transfer  Daemon can only take over a machine that still has HP;
 //   entrance  Mummymon climbs out of the ground: its clip leaves one bone out
 //             (Clip::bone_track);
 //   drop      nothing an enemy drops lies behind a barrier that only stops
@@ -13,7 +14,7 @@
 //   fall      an enemy struck down beside such a pot.
 // The steps of a save state a game up to 0.56.0 made replay without the merge
 // and the drops' places (Engine::repairs).
-// Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|entrance|drop|open|ledge|fall]
+// Usage: dw4_enemy_repairs_tests DATA_ROOT [merge|transfer|entrance|drop|open|ledge|fall]
 // (skipped without the data).
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
@@ -75,11 +76,11 @@ struct Stage {
         for (int i = 0; i < 4000 && !(engine.stage_active() && !engine.loading() && models->player(0)); ++i) step();
         check(engine.stage_active() && models->player(0), std::string(stage) + ": a player stands there");
     }
-    void step() {
+    void step(bool live_daemon_targets = true) {
         // (God mode is off online: they stay alive this way.)
         for (int slot = 0; slot < 4; ++slot)
             if (const auto* player = models->player(slot); player && player->hp > 0) const_cast<ModelCtrlManager::ModelRam*>(player)->hp = 1000000;
-        engine.step(pads, false, false, repairs);
+        engine.step(pads, false, false, repairs, live_daemon_targets);
         if (!engine.held()) engine.traverse_scene();
     }
     void send(const char* category, std::optional<std::string_view> name, int index, const char* command, Packet packet = {}) {
@@ -203,6 +204,53 @@ void merge(const std::filesystem::path& data) {
         std::cout << "merge: online, " << members << " present: " << text_of(o) << '\n';
         check(o.merged && o.targets_seen == std::set<int>{o.corner}, "in a stage group too: " + text_of(o));
     }
+}
+
+// --- transfer ------------------------------------------------------------
+void transfer(const std::filesystem::path& data) {
+    // Keep only the last machine. For the live fallback, leave two and let
+    // Daemon look past the dying one in the lower slot.
+    const auto run = [&](int delay, bool survivor, bool legacy, int players) {
+        Stage arena(data, "stagbs04", players, true, players > 1);
+        check(saucer(arena, 7919u).merged, "the machines arrive");
+        for (int i = 0; i < 310; ++i) arena.step();
+        const auto kill = [&](const char* name, int slot) {
+            auto* m = arena.models->find(name, slot);
+            check(m && m->generated && m->hp > 0, std::string(name) + " is alive before the strike");
+            m->hp = 1;
+            arena.strike(*m);
+            check(m->hp == 0, std::string(name) + " took a lethal hit");
+        };
+        kill("f_devl1b", 0);
+        if (!survivor) kill("f_devl1b", 1);
+        for (int i = 0; i < 230; ++i) arena.step(!legacy);
+        const int last = survivor ? 1 : 2;
+        check(!arena.live("f_devl1b", last - 1), "earlier machine has disappeared");
+        kill("f_devl1b", last);
+        for (int i = 0; i < delay; ++i) arena.step(!legacy);
+        check(arena.live("f_devl1b", last) == (delay < 60), "dying machine stays generated until erase");
+        arena.engine.set_port_events(true);
+        kill("f_devl1", 0);
+        const bool transfer_expected = legacy || survivor;
+        const auto* chosen = arena.model("f_devl1b", 2);
+        if (transfer_expected)
+            check(chosen && chosen->seq_name == "SQ_CHADMG", "Daemon takes the correct machine");
+        if (!legacy && delay < 60)
+            check(arena.model("f_devl1b", last)->seq_name != "SQ_CHADMG", "a dying machine cannot receive Daemon");
+        int defeats = 0;
+        for (const auto& event : arena.engine.take_port_events())
+            if (event.kind == PortEvent::Kind::enemy_defeated && event.text == "f_devl1") ++defeats;
+        check(defeats == (transfer_expected ? 0 : 1), "only a real phase finish awards EXP");
+        for (int i = 0; i < 350; ++i) arena.step(!legacy);
+        const auto* boss = arena.model("f_devl1", 0);
+        check(bool(boss && boss->hp > 0) == transfer_expected, "only a valid transfer restores HP");
+    };
+    run(0, false, false, 1);   // both hits in one step
+    run(1, false, false, 1);   // one step apart
+    run(30, false, false, 2);  // shared stage
+    run(120, false, false, 1); // already erased
+    run(1, true, false, 1);    // a later slot can still save him
+    run(1, false, true, 1);    // replay of the old hit order
 }
 
 // --- entrance ------------------------------------------------------------
@@ -481,7 +529,8 @@ int main(int argc, char** argv) {
     }
     const std::string_view only = argc > 2 ? argv[2] : "";
     int failed = 0;
-    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"entrance", &entrance}, {"drop", &drop}, {"open", &open_floor}, {"ledge", &ledge}, {"fall", &fall}}) {
+    for (const auto& [name, run] : {std::pair{"merge", &merge}, {"transfer", &transfer}, {"entrance", &entrance}, {"drop", &drop},
+                                   {"open", &open_floor}, {"ledge", &ledge}, {"fall", &fall}}) {
         if (!only.empty() && only != name) continue;
         try {
             run(argv[1]);

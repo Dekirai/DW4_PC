@@ -107,5 +107,8 @@ int start_weapon_style(int record);
 // `own` is the weapon the original gives its form first (shinka
 // INI_WEAPON1): the new one is wielded another way. No two are wielded alike.
 std::array<int, 3> start_weapons(std::uint32_t seed, int own);
+// 0.7.1: same specialty as INI_WEAPON1, the training pistol and a free draw.
+// Keep the original draw above for pre-0.7.1 input logs.
+std::array<int, 3> starter_loadout(std::uint32_t seed, int own);
 
 } // namespace dw4::engine::randomizer

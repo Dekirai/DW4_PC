@@ -18,14 +18,15 @@ public:
     using Id = std::uint64_t;
     bool held() const { return owner_.has_value(); }
 
-    std::optional<TouchRect> position(float width, float height, TouchRect menu) {
-        const float side = (menu.x1 - menu.x0) * 1.35f;
-        const float top = std::max(height * 0.55f, menu.y1 + 0.2f * side);
-        if (side <= 0 || width < side * 1.2f || top + side > height * 0.85f) {
+    std::optional<TouchRect> position(float width, float height, TouchRect menu, bool pad = false) {
+        const float unit = std::min(height, width / 1.65f);
+        const float side = pad ? unit * .10f : (menu.x1 - menu.x0) * 1.35f;
+        const float top = pad ? height - .138f * unit : std::max(height * 0.55f, menu.y1 + 0.2f * side);
+        if (side <= 0 || width < side * 1.2f || (!pad && top + side > height * 0.85f)) {
             *this = {};
             return std::nullopt;
         }
-        const float left = std::clamp((menu.x0 + menu.x1 - side) * 0.5f, side * 0.1f, width - side * 1.1f);
+        const float left = pad ? width - .42f * unit : std::clamp((menu.x0 + menu.x1 - side) * 0.5f, side * 0.1f, width - side * 1.1f);
         const TouchRect box{left, top, left + side, top + side};
         hit_ = TouchRect{box.x0 / width, box.y0 / height, box.x1 / width, box.y1 / height};
         return box;

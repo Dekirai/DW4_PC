@@ -3,13 +3,24 @@
 // The byte stream under a DW4R2 session: a TCP connection to the relay
 // (non-blocking after the connect, TCP_NODELAY) or, in tests, an in-memory
 // pipe to a fake hub.
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 namespace dw4::game::online {
+
+// Exact remote address of the connected socket. IP bytes are in network
+// order, the port is in host order. No DNS lookup or native handle escapes.
+struct TransportEndpoint {
+    std::array<std::uint8_t, 16> address{};
+    std::uint8_t length{}; // IPv4 4, IPv6 16
+    std::uint16_t port{};
+    bool operator==(const TransportEndpoint&) const = default;
+};
 
 class Transport {
 public:
@@ -29,6 +40,7 @@ public:
     // TCP loss episodes on this connection so far (fast retransmissions and
     // retransmission timeouts; -1: unknown).
     virtual long long tcp_retransmits() const { return -1; }
+    virtual std::optional<TransportEndpoint> peer_endpoint() const { return std::nullopt; }
 };
 
 // Connects to host:port (blocking up to `timeout_ms`), then switches to

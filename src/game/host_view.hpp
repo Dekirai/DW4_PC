@@ -95,6 +95,16 @@ inline int step_samples(std::uint64_t frame) {
 // The picture of the last update and what the pictures keep between passes
 // (an engine switch starts it over: reset()).
 struct PictureState {
+    // A second traversal of the same step, using the other local camera.
+    bool split = false;
+    struct {
+        std::vector<engine::DrawItem> items;
+        engine::ShadowFrame shadow;
+        engine::FrameCamera camera;
+        engine::Vec4f clear{};
+        MotionInterpolator motion;
+        bool at_eye{};
+    } other;
     std::vector<engine::DrawItem> items;
     engine::ShadowFrame shadow;
     engine::FrameCamera camera;
@@ -212,6 +222,7 @@ struct HostView {
 
     // The F1 menu.
     bool show_menu = false;
+    bool preview_chat_layout = false; // consumed by the main screen once per picture
     // It shows on the second screen (its Menu tab, screen2.hpp), where it was
     // opened by touch; the window shows the game meanwhile. Closing it ends
     // that.
@@ -386,7 +397,8 @@ enum class PictureMade { kept, drawn, traversed };
 // field the running update covers (Engine::held) keeps the last picture.
 // `overrides`: gestures and the local camera, for the picture alone.
 PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending,
-                         const engine::PictureOverrides* overrides = nullptr, std::span<const GestureSpot> extra_poses = {});
+                         const engine::PictureOverrides* overrides = nullptr, std::span<const GestureSpot> extra_poses = {},
+                         const engine::PictureOverrides* second = nullptr);
 // Every OpenGL object again in the context that is current now (a lost one
 // before it: Android's return from the background, a reset of the driver);
 // throws when it cannot. forget_graphics: the context is gone for good, no
@@ -401,19 +413,22 @@ void restart_menu_graphics();
 // that does not play through the bindings).
 const char* gesture_button_clash(const HostView& view);
 
-// What present_scene drew, for the ImGui frame and the dumps after it.
-struct PresentedScene {
-    int width = 0, height = 0;
-    Viewport screen, wide;
-    std::optional<StatusLayout> status_layout;
-    float present_alpha = 0;
-    BlendReport blend_report;
+struct PresentedTags {
     LabelRule tag_rule{LabelMode::off};
     bool tags_shown = false;   // the name tags
     bool arrows_shown = false; // the arrows to team mates; both read `tags` and `tag_view`
     std::vector<OverheadLabel> tags, enemies;
     std::vector<BattleMark> battle_marks;
     LabelView tag_view;
+};
+// What present_scene drew, for the ImGui frame and the dumps after it.
+struct PresentedScene : PresentedTags {
+    int width = 0, height = 0;
+    Viewport screen, wide;
+    std::optional<StatusLayout> status_layout;
+    float present_alpha = 0;
+    BlendReport blend_report;
+    std::optional<PresentedTags> second;
 };
 // The picture into the window: smooth motion's blend, the 4:3 screen and the
 // widescreen viewport, the scene, the name tags' (and AFK marks') places and
@@ -626,7 +641,7 @@ TouchRect touch_menu_rect(float width, float height, float below = 0);
 // is open, then fading out; its tap (host_event) opens and closes the menu.
 inline constexpr double kTouchButtonSeconds = 4.0;
 // The separate rapid attack button is shown only in combat.
-void draw_touch_menu_button(HostView& view, bool rapid);
+void draw_touch_menu_button(HostView& view, bool rapid, bool pad = false);
 
 // ---- Android's display and the app's lifecycle
 // The rate the game presents at asked of the display (Android: 60, or a

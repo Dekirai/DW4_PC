@@ -671,6 +671,7 @@ void display_hud(Builder& b) {
 
 void display_layout(Builder& b) {
     auto& view = b.view;
+    if (b.st.nav.focus_id.starts_with("layout.chat_")) view.preview_chat_layout = true;
     const auto index = active_layout(b);
     const auto& layout = view.settings.layouts[index];
     b.section("Combat visibility");
@@ -711,6 +712,7 @@ void display_layout(Builder& b) {
                          auto next = view.settings.layouts[index];
                          (next.*c.part).*f.value = int(std::lround(v));
                          ops::set_hud_layout(host_ops(view), index, next);
+                         if (c.part == &HudLayout::chat) view.preview_chat_layout = true;
                      }).desc = std::string(c.name) + " / " + kHudProfiles[index];
         }
     }
@@ -745,8 +747,13 @@ void display_camera(Builder& b) {
                               next.view = CameraView(i);
                               ops::set_camera(host_ops(view), next);
                           });
-    mode.desc = "One local player, including LAN and online. Scenes and couch co-op keep the original camera.";
-    if (cfg.view == CameraView::original) return;
+    mode.desc = "For one local player, including LAN and online. Scenes keep the original camera.";
+    b.toggle("camera.split_screen", "Split screen for two local players", cfg.split_screen, [&view](bool on) {
+        auto next = view.settings.camera;
+        next.split_screen = on;
+        ops::set_camera(host_ops(view), next);
+    }).desc = "Side by side in third person. Each player controls their camera with the right stick.";
+    if (cfg.view == CameraView::original && !cfg.split_screen) return;
     b.info(b.st.platform == MenuPlatform::android ? "Look with the right stick."
                                                  : "Look with the right stick or move the mouse. Middle-click to center.");
     for (const auto& slider : kCameraSliders) {
@@ -768,6 +775,7 @@ void display_camera(Builder& b) {
     b.action("camera.reset", "Reset camera adjustments", [&view] {
         CameraSettings next;
         next.view = view.settings.camera.view;
+        next.split_screen = view.settings.camera.split_screen;
         ops::set_camera(host_ops(view), next);
     });
 }
@@ -2112,6 +2120,15 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
             const auto& mode = lobby.creation_mode();
             b.info(mode.label);
             b.info(mode.description);
+            if (mode.preset != online::characters_api::Preset::normal) {
+                Row& seed = b.add(RowKind::number, "online.create.seed", "Seed");
+                seed.text = lobby.creation_seed.empty() ? "0" : lobby.creation_seed;
+                seed.desc = "0 draws a random seed. Enter 1 to 2147483647 for a fixed seed.";
+                seed.min = 0;
+                seed.max = 2147483647.0;
+                seed.max_length = 10;
+                seed.commit = [&lobby](const std::string& value) { lobby.creation_seed = value; };
+            }
             b.info("This cannot be changed later.", InfoTone::warn);
             b.action("online.create.back", "Back", [&lobby] { lobby.back(); });
             b.action("online.create.submit", "Create", [&lobby] { lobby.create_character(); });
@@ -2668,6 +2685,10 @@ void online_root(Builder& b) {
                           [&view](bool on) { ops::set_rollback(host_ops(view), on); });
         r.badge = "Next start";
         r.desc = std::string("Restart the game to apply. ") + ops::kRollbackHelp;
+        const bool german = view.settings.language == "de";
+        Row& direct = b.toggle("online.direct", german ? ops::kDirectLabelDe : ops::kDirectLabel, view.settings.direct_connection,
+                               [&view](bool on) { ops::set_direct(host_ops(view), on); });
+        direct.desc = german ? ops::kDirectHelpDe : ops::kDirectHelp;
     }
 }
 

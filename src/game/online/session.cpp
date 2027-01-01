@@ -1,6 +1,7 @@
 #include "session.hpp"
 
 #include "dw4/engine/online.hpp"
+#include "dw4/engine/extra_forms.hpp"
 
 #include "api.hpp"
 #include "level_sync_text.hpp"
@@ -200,6 +201,13 @@ void Session::report_window(double now, bool force) {
                 l.exec_quantile(0.95) * 1000.0, l.exec_max * 1000.0, static_cast<unsigned long long>(net_.sealed),
                 static_cast<unsigned long long>(net_.filled), static_cast<unsigned long long>(net_.late), backlog_runs_, starved_steps(),
                 drained_steps(), net_.tcp_loss);
+        const auto direct = direct_.take_window();
+        if (mode_ == Mode::sealed && l.samples)
+            log("direct v1 enabled=%u rollback=%u players=%u cookie=%u pairs=%u active=%u sent=%u received=%u used=%u confirmed=%llu",
+                unsigned(direct_enabled()), unsigned(rollback_active()), unsigned(std::popcount(unsigned(present_))),
+                unsigned(direct.cookie), direct.peers, unsigned(std::popcount(unsigned(direct_mask()))), direct.sent, direct.received,
+                direct_predictions_, static_cast<unsigned long long>(l.samples));
+        direct_predictions_ = 0;
         log_window_ = {};
     }
     if (!w.samples && !force) return;
@@ -350,6 +358,8 @@ std::string Session::slot_name(int slot) const {
 void Session::attach(std::unique_ptr<Transport> transport, double now, std::string ticket) {
     now_ = now;
     if (!ticket.empty()) config_.ticket = ticket;
+    direct_.close();
+    direct_ready_ = direct_open_ = direct_tried_ = false;
     transport_ = std::move(transport);
     reader_ = {};
     late_pads_.pads.clear();
@@ -367,6 +377,8 @@ void Session::attach(std::unique_ptr<Transport> transport, double now, std::stri
 }
 
 void Session::lose_connection(double now) {
+    direct_.close();
+    direct_ready_ = direct_open_ = direct_tried_ = false;
     if (transport_) transport_->close();
     transport_.reset();
     late_pads_.pads.clear();
@@ -487,6 +499,19 @@ bool Session::await_hello(double timeout) {
 
 void Session::poll(double now) {
     now_ = now;
+    // Opt in once per authenticated link. Unsupported UDP is a normal relay
+    // connection. Do not retry every frame or wait on a connectivity check.
+    if (!direct_enabled() || !connected()) {
+        const bool withdraw = direct_open_ && connected();
+        if (direct_open_) direct_.close();
+        direct_open_ = direct_tried_ = false;
+        if (withdraw) send(w::Type::direct_opt, {0});
+    } else if (direct_ready_ && !direct_tried_ && config_.protocol >= 67) {
+        direct_tried_ = true;
+        direct_open_ = direct_.open(*transport_);
+        if (direct_open_) send(w::Type::direct_opt, {1});
+    }
+    if (direct_open_) direct_.pump(now, inst_, visit_, slot_, tick_);
     if (rollback_started_ && frontier_.window_ticks() >= 600 && !frontier_.guessing()) report_rollback();
     const double gap = last_poll_at_ >= 0 ? std::max(0.0, now - last_poll_at_) : 0.0;
     poll_gap_ = std::min(gap, 1.0);
@@ -813,7 +838,8 @@ void Session::track_figure(double now) {
 }
 
 bool Session::informational(w::Type type) noexcept {
-    return type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
+    return type == w::Type::direct_cookie || type == w::Type::direct_peers ||
+           type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
            type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state ||
            type == w::Type::follow || type == w::Type::gesture_of || type == w::Type::look_of ||
@@ -824,6 +850,12 @@ void Session::handle(const w::Frame& frame, double now) {
     const auto& p = frame.payload;
     switch (frame.type) {
     case w::Type::welcome: on_welcome(w::decode_welcome(p), now); break;
+    case w::Type::direct_cookie:
+        if (direct_open_) direct_.cookie(p);
+        break;
+    case w::Type::direct_peers:
+        if (direct_open_ && mode_ != Mode::parked) direct_.peers(p, inst_, visit_, slot_);
+        break;
     case w::Type::sealed:
     case w::Type::live: {
         auto m = w::decode_ticks(p);
@@ -1080,6 +1112,7 @@ void Session::handle(const w::Frame& frame, double now) {
         const auto m = w::decode_reassign(p);
         if (m.inst == inst_ && m.visit == visit_) {
             previous_inst_ = inst_;
+            direct_.forget();
             inst_ = m.new_inst;
             for (auto& line : lines_)
                 if (line.awaiting_id) {
@@ -1156,7 +1189,13 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     if (tick < tick_ && mode_ != Mode::transition && mode_ != Mode::waiting_state) return;
     if (mode_ == Mode::parked) return; // ticks sealed after B are discarded (after BARRIER_OK inst / visit are the new ones)
     // (Release 0.2.6: a membership event the newest INSTANCE_INFO did not see; the relay's next one names its slots.)
-    for (const auto& e : body.events) info_stale_ = std::uint8_t(info_stale_ | membership_slots(e));
+    for (const auto& e : body.events) {
+        const auto changed = membership_slots(e);
+        info_stale_ = std::uint8_t(info_stale_ | changed);
+        // The relay sends a new grant only after the slot change on this
+        // stream. Retire the old key before a different player can use it.
+        if (direct_open_ && changed && !ticks_.contains(tick)) direct_.forget(changed);
+    }
     if (rollback_active()) {
         if (!ticks_.contains(tick)) note_sealed(tick, body);
     } else if ((mode_ == Mode::sealed || join_at_) && (body.present & (1u << slot_))) {
@@ -1164,6 +1203,15 @@ void Session::on_sealed(std::uint32_t inst, std::uint32_t visit, std::uint32_t t
     }
     ticks_[tick] = std::move(body);
     last_tick_at_ = now;
+}
+
+void Session::accept_earned_kuzuhamon(bool granted) {
+    // Neither a local story flag nor another player's permission is a grant.
+    if (hello_seen_ && granted && expected_kuzuhamon_ == false && own_confirmed_ &&
+        own_confirmed_->flags[engine::extra_forms::normal_finished_flag]) {
+        expected_kuzuhamon_ = true;
+        earned_kuzuhamon_ = true;
+    }
 }
 
 bool Session::check_kuzuhamon_grant(bool granted) {
@@ -1200,10 +1248,17 @@ void Session::on_welcome(const w::Welcome& m, double now) {
         close_reason_ = "The character's rules changed. Press Play again.";
         return;
     }
-    const bool granted = (m.flags & w::Welcome::kuzuhamon) != 0;
+    bool granted = (m.flags & w::Welcome::kuzuhamon) != 0;
+    // A resumed shared visit keeps its original mask until all peers get
+    // the new one together. Never change just one replica mid-fight.
+    if (resume_after_lost_ && (m.flags & w::Welcome::resumable) && m.mode != w::Mode::hub &&
+        !own_kuzuhamon_ && granted && own_confirmed_ && own_confirmed_->flags[engine::extra_forms::normal_finished_flag])
+        granted = false;
+    if (resume_after_lost_) accept_earned_kuzuhamon(granted);
     if (!check_kuzuhamon_grant(granted)) return;
     if (!hello_seen_) welcome_at_ = now;
     hello_seen_ = true;
+    direct_ready_ = true;
     member_id_ = m.member;
     styles_.clear();
     entrances_.clear();
@@ -1473,6 +1528,7 @@ void Session::take_decision(const w::BarrierOk& ok) {
     visit_ = ok.new_visit;
     slot_ = ok.own_slot;
     own_kuzuhamon_ = (ok.kuzuhamon & (1u << slot_)) != 0;
+    accept_earned_kuzuhamon(own_kuzuhamon_);
     relay_slot_ = -1;
     present_ = ok.present();
     // (The others' players that still waited for a step to go do not come into
@@ -1755,6 +1811,7 @@ void Session::on_world_notice_toasts(const w::WorldNotice& m) {
 
 bool Session::leave_instance() {
     if (wid_ == 0) return false;
+    direct_.forget();
     leave_wanted_ = true;
     send_pending_leave();
     // (Not sent yet: a barrier, a load, a catch-up, a reconnect, or an engine
@@ -1816,7 +1873,7 @@ bool Session::remove_member(std::uint32_t member) {
         return false;
     send(w::Type::instance_op, w::encode(w::InstanceOp{w::InstanceOpKind::remove, member}));
     trace("remove member=%u wid=%u", member, wid_);
-    log("remove %s (%u) from instance %u", member_name(member).c_str(), member, wid_);
+    log("remove member %u from instance %u", member, wid_);
     return true;
 }
 
@@ -1829,7 +1886,7 @@ bool Session::report(std::uint32_t member, w::ReportReason reason) {
             if (m.member == member) wid = instance_->wid;
     send(w::Type::report, w::encode(w::Report{member, reason, wid}));
     trace("report member=%u reason=%u wid=%u", member, unsigned(reason), wid);
-    log("report %s (%u), reason %u", member_name(member).c_str(), member, unsigned(reason));
+    log("report member %u, reason %u", member, unsigned(reason));
     return true;
 }
 
@@ -1939,8 +1996,19 @@ std::optional<std::array<PadSample, 4>> Session::next_guess(Hold hold, std::opti
     // The driver passes the hold of the current picture. Never ask the
     // engine here: it can be showing a guess.
     if (story_hold_) hold = Hold::loading;
-    const auto guess = frontier_.next_guess(hold);
+    TickPads peers{};
+    if (direct_open_) {
+        for (int s = 0; s < 4; ++s) {
+            if (s == slot_ || !(present_ & (1u << s))) continue;
+            if (const auto sample = direct_.query(s, frontier_.shown())) {
+                peers.present |= std::uint8_t(1u << s);
+                peers.pads[std::size_t(s)] = *sample;
+            }
+        }
+    }
+    const auto guess = frontier_.next_guess(hold, peers.present ? &peers : nullptr);
     if (!guess) return std::nullopt;
+    direct_predictions_ += unsigned(std::popcount(unsigned(peers.present & guess->pads.present)));
     if (guess->pads.present & (1u << slot_))
         stats_.predicted(visit_, guess->tick, execution.value_or(now_), rollback_sample_step_, guess->pads.pads[std::size_t(slot_)]);
     std::array<PadSample, 4> pads{};
@@ -2267,7 +2335,9 @@ void Session::send_pad(std::uint32_t tick, w::WirePad pad) {
 
 void Session::send_input_ahead(std::uint32_t tick, const w::WirePad& pad) {
     flush_late_pads(); // (in tick order)
-    send(w::Type::input, w::encode(w::Input{inst_, visit_, tick, {pad}}));
+    const w::Input input{inst_, visit_, tick, {pad}};
+    if (direct_open_ && rollback_active()) direct_.send(input);
+    send(w::Type::input, w::encode(input));
 }
 
 void Session::queue_late_pad(std::uint32_t tick, const w::WirePad& pad) {
@@ -2287,7 +2357,9 @@ void Session::flush_late_pads() {
     if (b.pads.empty()) return;
     if (rollback_active()) frontier_.late(b.first, b.pads);
     else own_pads_.late(b.pads);
-    send(w::Type::input, w::encode(w::Input{b.inst, b.visit, b.first, std::move(b.pads)}));
+    const w::Input input{b.inst, b.visit, b.first, std::move(b.pads)};
+    if (direct_open_ && rollback_active()) direct_.send(input);
+    send(w::Type::input, w::encode(input));
     b.pads.clear();
 }
 
@@ -2758,6 +2830,7 @@ void Session::park(double now) {
     }
     boss_choice_ = boss_wait_sent_ = false;
     parked_at_ = now;
+    direct_.forget();
     mode_ = Mode::parked;
 }
 

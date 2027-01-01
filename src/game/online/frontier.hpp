@@ -199,7 +199,7 @@ public:
     };
     // The next guessed step, or nothing: the picture is where it belongs, or `hold` stands in its way. Asked before every
     // step, with the state the last one left.
-    std::optional<Guess> next_guess(Hold hold);
+    std::optional<Guess> next_guess(Hold hold, const TickPads* direct = nullptr);
     // The step next_guess gave threw: the caller restores, and the picture stays at confirmed() for this pass.
     void failed();
     // A disconnected member keeps the send cursor and the sealed stream,

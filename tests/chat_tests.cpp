@@ -509,6 +509,9 @@ void box() {
     auto view = chat::box_view(log, in, 46, measure);
     check(view.visible && view.rows.size() == 6 && view.rows.front().line->text == "line 4" && view.rows.back().line->text == "line 9",
           "idle: the newest 6 rows, top to bottom");
+    const auto preview = chat::box_view(chat::layout_sample(), {.show_seconds = 0, .now = 600}, 46, measure);
+    check(preview.visible && preview.rows.size() == 4 && preview.rows.back().line->text == "Chat preview" && log.size() == 10,
+          "the layout sample stays visible without writing to the real chat");
     check(view.rows.back().name == 3 && view.rows.back().alpha == 1, "the name's span, full");
     in.now = 14.25;
     view = chat::box_view(log, in, 46, measure);

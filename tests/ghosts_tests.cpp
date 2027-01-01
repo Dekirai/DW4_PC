@@ -601,11 +601,18 @@ void lobby_looks() {
     const Vec3f p{0, 0, 0};
     std::vector<LobbyLooks::Figure> figures;
     for (std::uint32_t n = 2; n <= 35; ++n) figures.push_back({n, {float(n), 0, 0}});
-    check(!looks.draw("stag0101", 1, p, figures, {}, ring, true, false, 1), "no floor in a field");
+    check(!looks.draw("stagIS08", 1, p, figures, {}, ring, true, false, 1), "no floor behind the menus");
     check(!looks.draw("stagML02", 1, p, figures, {}, plain, true, false, 1), "no floor for R alone");
     const auto one = looks.draw("stagML02", 1, p, figures, {}, ring, false, false, 2);
     check(one && !one->state.depth_write && one->state.depth_test && one->state.blend_enabled && one->geometry->streamed, "a single depth-tested ring");
     const auto size = one->geometry->positions.size();
+    const std::array<LobbyLooks::Figure, 2> party{{{1, p}, {2, {5, 0, 0}}}};
+    for (const auto* stage : {"stag0101", "DNG101B1"}) {
+        const auto all = looks.draw(stage, 1, p, party, {}, ring, true, false, 2);
+        check(all && all->geometry->positions.size() == 2 * size, "field and dungeon show the local party once");
+        const auto mine = looks.draw(stage, 1, p, party, {}, ring, false, true, 2);
+        check(mine && mine->geometry->positions.size() == size, "my ring remains when other looks are off");
+    }
     // StreamPack skips the upload if the same geometry still has the same serial.
     // Moving the player leaves the vertex count unchanged.
     const auto ring_serial = one->geometry->serial.value;
@@ -655,7 +662,8 @@ void staff_lobby_looks() {
     const auto x = first->geometry->positions.front().x;
     const auto next = looks.draw("stagML11", 1, p, {}, {}, solar, false, false, 1.3);
     check(mesh_size(next) == corona && !near(x, next->geometry->positions.front().x), "the orbit moves around a stationary player");
-    check(!looks.draw("stag0101", 1, p, {}, {}, storm, true, false, 2), "Storm Wake stays in town");
+    check(mesh_size(looks.draw("stag0101", 1, p, {}, {}, storm, true, false, 2)) > 0, "Storm Wake reaches the field");
+    check(mesh_size(looks.draw("dng101b1", 1, p, {}, {}, storm, true, false, 2.2)) > 0, "Storm Wake reaches the dungeon");
     const auto wake = [&](float distance, double now) {
         return mesh_size(looks.draw("stagML11", 1, Vec3f{distance, 0, 0}, {}, {}, storm, false, false, now));
     };

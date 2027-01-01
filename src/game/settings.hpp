@@ -340,6 +340,7 @@ struct Settings {
     // [online] rollback: local prediction for the next launch. Never
     // renegotiate a running session when the player changes this setting.
     bool rollback = false;
+    bool direct_connection = false; // opt in to sharing the UDP endpoint with the host / guests
     // [lan] the F1 menus' LAN page (lan_page.hpp): the port it hosts on and
     // the address it joined last. Written only once they are not the
     // defaults (a file without a LAN game stays as it was).

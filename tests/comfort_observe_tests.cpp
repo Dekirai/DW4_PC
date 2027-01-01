@@ -188,6 +188,10 @@ void field(const std::filesystem::path& data) {
     {
         auto copy = overlay.items;
         const auto before = rig.engine->net_fingerprint();
+        const auto panels = std::count_if(copy.begin(), copy.end(), status_backdrop);
+        adjust_picture(*rig.engine, {}, {}, {}, copy);
+        check(panels > 0 && copy.size() + std::size_t(panels) == overlay.items.size() &&
+                  std::none_of(copy.begin(), copy.end(), status_backdrop), "field: only the shared strip is removed at default settings");
         const auto layout = adjust_picture(*rig.engine, {}, {100, 0, 80, 50}, {25, 50, true, true}, copy);
         check(layout && layout->top == 12 && std::abs(layout->left + layout->width - 628) < 1, "field: HP panels can be moved to the upper right");
         for (const char* meter : {"hpnm", "mpnm", "lvnm"}) {
@@ -197,6 +201,25 @@ void field(const std::filesystem::path& data) {
             check(original && moved && moved->model(3, 1) > original->model(3, 1) + 100 &&
                       moved->state.modulate && moved->state.modulate->w <= 0.5f, std::string("field: digit placement and alpha of ") + meter);
         }
+        for (const int horizontal : {0, 100}) {
+            auto wide = overlay.items;
+            const auto placed = adjust_picture(*rig.engine, {}, {horizontal, 100, 117, 100}, {}, wide, 107);
+            const auto* node = rig.engine->get<NumberCtrlManager>()->geometry_node("lvnm", 0);
+            const auto* moved = drawn_item(wide, node);
+            check(placed && (horizontal == 0 ? placed->left < -94 : placed->left + placed->width > 734) &&
+                      moved && moved->state.viewport && (*moved->state.viewport)[0] == -107 && (*moved->state.viewport)[2] == 854,
+                  "field: a 117% panel can use either 16:9 edge without 4:3 clipping");
+            const auto* original = drawn_item(overlay.items, node);
+            check(original && moved && moved->state.projection && original->state.projection &&
+                      std::abs((*moved->state.projection)(0, 0) * 854 - (*original->state.projection)(0, 0) * 640) < 0.001f,
+                  "field: a wider viewport does not stretch the digits");
+        }
+        const auto left = place_split_status({}, 0, false, 107);
+        const auto right = place_split_status({}, 2, true, 107);
+        check(left.left == -95 && right.left + right.width == 735 &&
+                  right.dx + 320 == right.left, "field: split status panels use opposite edges even with a vacant slot");
+        const auto middle = place_split_status({50, 50, 125, 100}, 2, true, 107);
+        check(std::abs(middle.left + middle.width * .5f - 533.5f) <= .5f, "field: manual split HUD placement is relative to each half");
         (void)attack_hints(*rig.engine, {LocalSlots::Mode::online, 1});
         check(before == rig.engine->net_fingerprint(), "field: HUD layout and warnings are purely local");
     }

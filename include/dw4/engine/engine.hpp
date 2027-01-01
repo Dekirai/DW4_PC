@@ -1168,7 +1168,8 @@ public:
     // `repairs` is false only for a step of a save state a game up to 0.56.0
     // made: it replays as that game computed it (repairs()).
     void step(const std::array<PadSample, 4>& samples, bool legacy_controls = false, bool travel = false, bool repairs = true,
-              bool ride_shortcuts = true);
+              bool rules_071 = true);
+    bool rules_071() const { return rules_071_; }
     bool legacy_controls() const { return legacy_controls_; }
     // The simulation's repairs of 0.3.2 hold in every step played: the status
     // effects end with their model, the last boss's mechas find their merge
@@ -1467,6 +1468,7 @@ public:
         if (!port_events_enabled_) port_events_.clear();
     }
     bool port_events_enabled() const { return port_events_enabled_; }
+    int pending_ride_fields() const { return skipped_ride_fields(port_events_); }
     void port_event(PortEvent event) {
         if (port_events_enabled_ && port_events_.size() < kMaxPortEvents) port_events_.push_back(std::move(event));
     }
@@ -1822,7 +1824,7 @@ private:
     void timed_step(const std::array<PadSample, 4>& samples);
     void ride_step();
     void ride_rescue();
-    bool ride_shortcuts_ = true; // off in steps recorded before the shortcut existed
+    bool rules_071_ = true; // old input logs keep the previous rides, Daemon transfers and starter draw
     std::uint8_t ride_hold_{};
     void timed_clean();
     randomizer::Run creation_run_;

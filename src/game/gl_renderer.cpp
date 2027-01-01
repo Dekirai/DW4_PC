@@ -2661,10 +2661,12 @@ void GlRenderer::render_shadow_receivers(const engine::FrameCamera& camera) {
 
 void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& screen_camera,
                         const engine::Vec4f& clear, const Viewport& screen, const Viewport& wide, int window_width,
-                        int window_height) {
+                        int window_height, Pass pass) {
     auto& gl = *gl_;
+    const bool hud = pass == Pass::shared_hud;
+    const bool half = pass == Pass::left || pass == Pass::right;
     if (!figure_) stream_geometry(items);
-    if (!id_pass_ && !figure_) render_shadow_map();
+    if (!id_pass_ && !figure_ && !hud) render_shadow_map();
     // Dev item-id pass: no blending and no multisampling (every sample of a
     // pixel gets the item's exact number), no shadow receivers.
     const bool multisample = !gl.gles && glIsEnabled(GL_MULTISAMPLE);
@@ -2674,9 +2676,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     }
     // Widescreen: perspective projections keep their vertical field of view
     // and widen horizontally to the wide area.
-    const float widen = wide.width > screen.width && wide.height > 0 && screen.height > 0
-                            ? (float(screen.width) / float(screen.height)) / (float(wide.width) / float(wide.height))
-                            : 1.0f;
+    const float widen = half || wide.width > screen.width ? view_x_scale(screen, wide) : 1.0f;
     auto widened = [&](engine::Mat4 projection) {
         for (int r = 0; r < 4; ++r) projection(r, 0) *= widen;
         return projection;
@@ -2698,13 +2698,13 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         }
         return x0 <= -0.99f && x1 >= 0.99f && y0 <= -0.99f && y1 >= 0.99f;
     };
-    bool receivers_drawn = false;
+    bool receivers_drawn = hud;
     glDisable(GL_SCISSOR_TEST);
     glViewport(0, 0, window_width, window_height);
     glClearColor(0, 0, 0, 1);
     glDepthMask(GL_TRUE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (pass == Pass::full || pass == Pass::left) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_SCISSOR_TEST);
     glScissor(wide.x, wide.y, wide.width, wide.height);
     // The GX copy clear colour each picture starts from is igClearAttr's
@@ -2715,7 +2715,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     // background is 8 / 30 / 8, not 7 / 29 / 7.
     if (id_pass_) glClearColor(0, 0, 0, 1);
     else glClearColor(engine::gx_round(clear.x), engine::gx_round(clear.y), engine::gx_round(clear.z), 1);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    if (!hud) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     gl.UseProgram(program_);
     gl.Uniform1i(gl.u_id_mode, id_pass_ ? 1 : 0);
     gl.Uniform1i(gl.u_tex, 0);
@@ -2734,6 +2734,13 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     std::uint32_t item_number = 0;
     for (const auto& item : items) {
         ++item_number;
+        // All orthographic layers and explicit subwindows belong to
+        // the one shared HUD. World geometry is drawn once per camera.
+        if (pass != Pass::full) {
+            const auto& state = item.state;
+            const bool shared = state.viewport || (state.projection && (*state.projection)(2, 3) == 0.0f);
+            if (shared != hud) continue;
+        }
         const auto* m = mesh(item.geometry);
         if (!m || !m->index_count) continue;
         const auto& s = item.state;
@@ -2754,7 +2761,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         const auto view = s.view.value_or(screen_camera.view);
         const auto authored = s.projection.value_or(screen_camera.projection);
         const bool flat = authored(2, 3) == 0.0f;
-        const bool on_wide = widen != 1.0f && !s.viewport && (!flat || full_screen(item, view, authored));
+        const bool on_wide = half || (widen != 1.0f && !s.viewport && (!flat || full_screen(item, view, authored)));
         const auto proj = !flat && !s.viewport ? widened(authored) : authored;
         if (on_wide) {
             glViewport(wide.x, wide.y, wide.width, wide.height);
@@ -2958,7 +2965,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     // their textures' own parameters.)
     gl.BindSampler(0, 0);
     // Sharpening (an option) over the game picture, before the menus.
-    if (!id_pass_ && !figure_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
+    if (!half && !id_pass_ && !figure_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -2970,7 +2977,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (multisample) glEnable(GL_MULTISAMPLE);
         glEnable(GL_DITHER);
     }
-    if (!figure_) end_picture();
+    if (!figure_ && !half) end_picture();
 }
 
 void GlRenderer::end_picture() {

@@ -222,6 +222,7 @@ struct OnlineUiState {
     // "Your characters" (release 0.4.0): the forms of erase and bring back.
     char erase_password[160]{}, erase_name[64]{}, bring_back_password[160]{};
     char friend_name[24]{};
+    char creation_seed[32]{};
     std::string friend_remove;
     // Online > Settings (round I1a): the online preferences' form, filled
     // from the server's when the screen opens.

@@ -10,6 +10,8 @@
 
 #include "online/json.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <deque>
 #include <filesystem>
@@ -149,20 +151,25 @@ void owner_and_evidence() {
     auto s = room_step(0, true);
     t.sync->observe(s, {}, AchievementGate::open, false, 1, 0);
     for (int i = 0; i < 599; ++i) t.sync->observe(s, {}, AchievementGate::open, false, 1, 0);
+    auto ride = s;
+    ride.live = false;
+    const PortEvent skipped[] = {{Kind::ride_skipped, -1, 10507, 0, "stag0103"}};
+    t.sync->observe(ride, skipped, AchievementGate::open, false, 1, 0);
+    constexpr auto expected_ms = std::int64_t(601 + 10507) * 1001 / 60;
     t.sent.clear();
     const PortEvent vh[] = {{Kind::story_flag, -1, 406, 1, {}}};
     t.sync->observe(s, vh, AchievementGate::open, false, 2, 0);
     bool timed_clear = false, timed_speed = false;
     for (const auto& p : t.sent) {
         const auto b = body(p);
-        if (b["code"].str() == "clear_normal") timed_clear = b["evidence"]["igtMs"].i64() == std::int64_t(601) * 1001 / 60;
-        if (b["code"].str() == "speed_fast") timed_speed = b["evidence"]["igtMs"].i64() == std::int64_t(601) * 1001 / 60;
+        if (b["code"].str() == "clear_normal") timed_clear = b["evidence"]["igtMs"].i64() == expected_ms;
+        if (b["code"].str() == "speed_fast") timed_speed = b["evidence"]["igtMs"].i64() == expected_ms;
     }
-    check(timed_clear, "the owner's clear carries the in-game time (601 live fields, the clear's own included: 10,026 ms)");
+    check(timed_clear, "the owner's clear includes the 601 live fields and the remaining time on the boat");
     // speed_fast may still wait (four in flight): the deque holds it with its time.
     bool queued_speed = false;
     for (const auto& p : t.sync->pending())
-        if (p.code == "speed_fast") queued_speed = p.evidence.igt_ms == std::int64_t(601) * 1001 / 60;
+        if (p.code == "speed_fast") queued_speed = p.evidence.igt_ms == expected_ms;
     check(timed_speed || queued_speed, "the speed goal carries the in-game time");
 
     // Underdog: the own slot's level.
@@ -353,6 +360,61 @@ void server_unlocks() {
     check(notices.size() == 1 && notices[0].text == "Online achievement: First Contact", "the standard list needs no mark");
 }
 
+// A guest earned the trophy first. A later host finish has its own time,
+// even when the flag and the boss arrive on separate steps.
+void ranked_finish_after_guest(int difficulty, bool randomizer) {
+    OnlineAchievementConfig config;
+    config.max_in_flight = 32;
+    config.character = 123;
+    Harness h(config);
+    const char* codes[] = {"clear_normal", "clear_hard", "clear_veryhard", "ultimate_daemon"};
+    const auto code = codes[difficulty];
+    auto step = room_step(1, false);
+    step.stage = "stagbs06";
+    step.difficulty = difficulty;
+    const PortEvent daemon[] = {{Kind::boss_defeated, -1, difficulty, 0, "devl3"}};
+    const PortEvent flag[] = {{Kind::story_flag, -1, 406 + difficulty, 1, {}}};
+    auto clear = [&] {
+        std::vector<FakeQueue::Sent> found;
+        for (auto& post : h.take("/achievements/unlock")) {
+            if (body(post)["code"].str() == code) found.push_back(std::move(post));
+            else h.reply(post.id, 200, "{}");
+        }
+        return found;
+    };
+    h.sync->observe(step, daemon, AchievementGate::open, randomizer, 1, 0);
+    const auto guest = clear();
+    check(guest.size() == 1 && !body(guest.front())["evidence"]["igtMs"].i64(), "guest gets credit without a time");
+    h.reply(guest.front().id, 200, "{}");
+    h.sync->pass(0);
+    ++step.stage_serial;
+    step.hosting = step.story_owner = true;
+    h.sync->observe(step, daemon, AchievementGate::open, randomizer, 2, 1);
+    h.sync->observe(step, daemon, AchievementGate::open, randomizer, 3, 1);
+    if (difficulty < 3) h.sync->observe(step, flag, AchievementGate::open, randomizer, 3, 1);
+    const auto host = clear();
+    check(host.size() == 1, "one timed submission on the host's own finish");
+    const auto measured = body(host.front())["evidence"]["igtMs"].i64();
+    check(measured == 2 * 1001 / 60, "the first finish tick supplies the time");
+    h.reply(host.front().id, 400, R"({"code":"requirement_not_met"})");
+    h.sync->pass(2);
+    step.stage = "stagml12";
+    ++step.stage_serial;
+    step.difficulty = 0;
+    h.sync->observe(step, {}, AchievementGate::open, false, 4, 3);
+    check(clear().empty(), "do not retry on every frame");
+    h.sync->pass(15);
+    const auto retry = clear();
+    check(retry.size() == 1, "the story can be confirmed after the first post");
+    const auto message = body(retry.front());
+    check(message["evidence"]["igtMs"].i64() == measured && message["context"]["difficulty"].i64() == difficulty &&
+          message["context"]["randomizer"].flag() == randomizer, "retry keeps the original measured time, difficulty and rules");
+    h.reply(retry.front().id, 200, "{}");
+    h.sync->pass(16);
+    h.sync->pass(400);
+    check(clear().empty(), "confirmed time is never sent again");
+}
+
 void ultimate_retry(bool randomizer) {
     OnlineAchievementConfig config;
     config.max_in_flight = 32;
@@ -409,6 +471,58 @@ void ultimate_retry(bool randomizer) {
     check(h.sync->report_context().difficulty == 2, "subsequent play on Very Hard");
     h.sync->pass(12);
     reports();
+}
+
+void ranked_restart(bool randomizer) {
+    const auto folder = std::filesystem::temp_directory_path() / ("dw4_igt_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    check(std::filesystem::create_directory(folder), "separate test profile");
+    OnlineAchievementConfig config;
+    config.profile_file = folder / "account" / "achievements.dat";
+    config.character = 321;
+    config.max_in_flight = 32;
+    std::int64_t measured = 0;
+    {
+        Harness h(config);
+        auto step = room_step(0, true);
+        step.stage = "stagbs06";
+        step.difficulty = 2;
+        const PortEvent daemon[] = {{Kind::boss_defeated, -1, 2, 0, "devl3"}};
+        h.sync->observe(step, daemon, AchievementGate::open, randomizer, 1, 0);
+        for (auto& post : h.take("/achievements/unlock"))
+            if (body(post)["code"].str() == "clear_veryhard")
+                measured = body(post)["evidence"]["igtMs"].i64().value_or(0);
+        check(measured > 0, "timed clear pending before shutdown");
+        // No flush or pass. The game closes before the response.
+    }
+    for (int attempt = 0; attempt <= 6; ++attempt) {
+        Harness h(config);
+        check(std::any_of(h.sync->pending().begin(), h.sync->pending().end(), [attempt](const auto& p) {
+            return p.code == "clear_veryhard" && p.story_retries == attempt;
+        }), "restart keeps story retry count");
+        h.sync->pass(0);
+        bool seen = false;
+        for (auto& post : h.take("/achievements/unlock")) {
+            const auto payload = body(post);
+            if (payload["code"].str() != "clear_veryhard") {
+                h.reply(post.id, 200, "{}");
+                continue;
+            }
+            check(!seen && payload["character"].i64() == 321 && payload["context"]["difficulty"].i64() == 2 &&
+                  payload["context"]["randomizer"].flag() == randomizer && payload["evidence"]["igtMs"].i64() == measured,
+                  "restart preserves a single matching time");
+            seen = true;
+            if (attempt == 0) h.reply(post.id, 403, R"({"code":"world_required"})");
+            else h.reply(post.id, 400, R"({"code":"requirement_not_met"})");
+        }
+        check(seen, "pending time loaded");
+        h.sync->pass(1);
+    }
+    Harness last(config);
+    check(std::none_of(last.sync->pending().begin(), last.sync->pending().end(), [](const auto& p) {
+        return p.code == "clear_veryhard";
+    }), "restarts cannot reset the retry limit");
+    std::error_code error;
+    std::filesystem::remove_all(folder, error);
 }
 
 void retries_and_pending() {
@@ -539,8 +653,11 @@ int main() {
         boss_batches();
         server_unlocks();
         lexicon_kinds_batches();
+        for (int difficulty = 0; difficulty <= 3; ++difficulty)
+            for (const bool randomizer : {false, true}) ranked_finish_after_guest(difficulty, randomizer);
         ultimate_retry(false);
         ultimate_retry(true);
+        for (const bool randomizer : {false, true}) ranked_restart(randomizer);
         retries_and_pending();
         std::cout << checks << " online achievement checks passed\n";
         return 0;

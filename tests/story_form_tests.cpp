@@ -358,25 +358,43 @@ void notice() {
     std::map<int, std::uint32_t> playing{{1, 77}}; // slot, UNIQUE: who has the form
     const auto has_form = [&](int slot, std::uint32_t unique) { return playing.contains(slot) && playing[slot] == unique; };
     notices.observe(event, false);
-    check(notices.take(true, false, has_form).empty(), "another machine's player");
+    check(!notices.take(true, false, has_form), "another machine's player");
     notices.observe(event, true);
     notices.observe(event, true); // (called, back out, called again)
-    check(notices.take(false, true, has_form).empty(), "waits for a stage and control");
+    check(!notices.take(false, true, has_form), "waits for a stage and control");
     // Backed out at the title, and another character or nobody plays in the slot.
     dw4::game::FormNotices other;
     for (const std::map<int, std::uint32_t>& now : {std::map<int, std::uint32_t>{{1, 78}}, {{0, 77}}, {}}) {
         playing = now;
         other.observe(event, true);
-        check(other.take(true, true, has_form).empty(), "only the character that has her is told");
+        check(!other.take(true, true, has_form), "only the character that has her is told");
     }
     playing = {{1, 77}};
-    check(other.take(true, true, has_form).empty(), "and the old notice is gone");
+    check(!other.take(true, true, has_form), "and the old notice is gone");
     other.observe(event, true);
-    check(other.take(true, true, has_form).size() == 1, "but comes when that character is really played");
+    check(other.take(true, false, has_form) == 5, "a solo notice when that character is really played");
     const auto told = notices.take(true, true, has_form);
-    check(told.size() == 1 && told[0].starts_with("Player 2 ") && told[0].find("Digi-Lab") != std::string::npos, "names the player and the place");
+    const auto text = notices.text(told);
+    check(told == 2 && text.starts_with("Player 2 ") && text.find("Digi-Lab") != std::string::npos, "names the player and the place");
+    for (std::uint8_t page = 0; page <= 5; ++page) {
+        const auto bits = notices.step_bits(page);
+        check(!(bits & 47) && notices.step_page(std::uint8_t(bits | 47)) == page, "save replay keeps the dialog and all other step bits");
+    }
+    World world;
+    dw4::game::FormNotices::show(world.engine, told);
+    check(world.engine.demo().running() == 1 && !world.engine.demo().has_port(), "one native dialog that can be saved");
+    const auto& records = world.engine.demo().works().front()->records;
+    const auto has = [&](std::string_view category, std::string_view command, std::string_view argument) {
+        return std::any_of(records.begin(), records.end(), [&](const DemoRecord& r) {
+            return r.category == category && r.command == command && r.argument && *r.argument == argument;
+        });
+    };
+    check(has("MODELCTRL", "GENERATE", "SQ_OPEN") && has("TEXTCTL", "TEXTSET", "TALKFONT01/font00/" + text) &&
+          std::any_of(records.begin(), records.end(), [](const DemoRecord& r) {
+              return r.name == "i_messky" && r.command == "ISEND" && r.type == 1;
+          }) && records.back().command == "ONCTRL", "the game window waits for a confirm and returns control");
     notices.observe(event, true);
-    check(notices.take(true, true, has_form).empty(), "once a session");
+    check(!notices.take(true, true, has_form), "once a session");
 }
 } // namespace
 

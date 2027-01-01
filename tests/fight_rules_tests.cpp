@@ -33,6 +33,9 @@ void touch_control() {
         check(!touch.move(2, 1, x, y) && !touch.held(), "moving back in without down never starts attacks");
         check(touch.down(2, 1, x, y) && touch.up(2, 1) && !touch.held(), "release stops rapid attack");
         check(touch.down(2, 1, x, y) && !touch.position(width, 250, menu) && !touch.held(), "no room cancels touch");
+        const auto beside = touch.position(width, 720.f, menu, true);
+        check(beside && beside->y0 > 720.f * .84f && beside->y1 < 720 && beside->x1 < width - 150,
+              "rapid sits below the right stick and clear of X when the touch pad is expanded");
     }
 }
 

@@ -1,48 +1,82 @@
 #pragma once
 
-// "Kuzuhamon Maid Mode is yours": told once when a character of this machine
-// has her for the first time, offline and on LAN (PortEvent
-// extra_form_unlocked): a save that finished the story on Normal before she
-// was there, at its load, or the running game after the end of that story.
-// Both come where nobody can read a toast (the character select, the staff
-// roll), so it waits until the player has control. Once she is in the save the
-// event does not come again; a character loaded twice without a save between
-// is told once a session. Who was called at the title can go back out again,
-// and another character takes the slot: then nothing is told. Port UI
-// (English), it only reads the engine's events.
+// The clear, an old save's first load or an online grant can come at the
+// title or during the staff roll. Wait until that character has control in
+// the lobby. A different character can have taken the same slot by then.
+#include "dw4/engine/engine.hpp"
 #include "dw4/engine/extra_forms.hpp"
 #include "dw4/engine/port_events.hpp"
 
-#include <algorithm>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <set>
 #include <string>
-#include <vector>
 
 namespace dw4::game {
 
 class FormNotices {
 public:
-    static constexpr int kSeconds = 12; // how long it stands
-    static constexpr const char* kTitle = "New Digimon";
-
     void observe(const engine::PortEvent& event, bool local) {
         if (event.kind != engine::PortEvent::Kind::extra_form_unlocked || !local) return;
         waiting_.push_back({event.slot, std::uint32_t(event.value)});
     }
-    // `ready`: a stage, no window, talk or scene. `several`: more than one
-    // player at this machine, so the notice says whose. `has_form`: the slot
-    // is joined, plays the character with this UNIQUE and has the form.
-    std::vector<std::string> take(bool ready, bool several, const std::function<bool(int slot, std::uint32_t unique)>& has_form) {
-        std::vector<std::string> out;
-        if (!ready) return out;
-        for (const auto& [slot, unique] : waiting_)
-            if (has_form(slot, unique) && told_.insert(unique).second)
-                out.push_back((several ? "Player " + std::to_string(slot + 1) + " has finished the story on Normal: " : std::string("You have finished the story on Normal: ")) +
-                              std::string(engine::extra_forms::name) + " waits at the Digi-Lab, under Digivolve on the last page.");
-        waiting_.clear();
-        return out;
+    // At most one dialog per step. 0 none, 1..4 that player, 5 a solo game.
+    // The slot must still be playing the character with this UNIQUE.
+    std::uint8_t take(bool ready, bool several, const std::function<bool(int slot, std::uint32_t unique)>& has_form) {
+        while (ready && !waiting_.empty()) {
+            const auto [slot, unique] = waiting_.front();
+            waiting_.pop_front();
+            if (has_form(slot, unique) && told_.insert(unique).second) return several ? std::uint8_t(slot + 1) : 5;
+        }
+        return 0;
+    }
+
+    // Three free bits in a logged step. Replaying a save state must stop on
+    // the same frame and consume the same button press as the original.
+    static constexpr std::uint8_t step_bits(std::uint8_t page) {
+        return std::uint8_t(((page & 1) << 4) | ((page & 6) << 5));
+    }
+    static constexpr std::uint8_t step_page(std::uint8_t flags) {
+        return std::uint8_t(((flags >> 4) & 1) | ((flags >> 5) & 6));
+    }
+    static std::string text(std::uint8_t page) {
+        return (page == 5 ? std::string("You") : "Player " + std::to_string(page)) +
+               " unlocked " + std::string(engine::extra_forms::name) + "!\r\nDigivolve at the Digi-Lab.";
+    }
+
+    // func.lua's funcOpenMessage("mess"), funcOneMessage, funcCloseMessage.
+    // Plain demo records keep the window and its confirm key in save states.
+    static void show(engine::Engine& game, std::uint8_t page) {
+        if (!page || page > 5) return;
+        DW4_ENGINE_WRITE(game);
+        auto work = std::make_unique<engine::DemoWork>();
+        auto send = [&](const char* category, const char* name, const char* command, std::string argument = {}, int wait = 0) {
+            auto& record = work->records.emplace_back();
+            record.category = category;
+            if (name) record.name = name;
+            record.index = name ? 0 : -1;
+            record.command = command;
+            record.type = wait;
+            if (!argument.empty()) record.argument = std::move(argument);
+        };
+        send("PLAYER", nullptr, "OFCTRL");
+        send("MODELCTRL", "i_messwn", "GENERATE", "SQ_OPEN");
+        send("MODELCTRL", "i_messwn", "ISRUN", {}, 1);
+        send("MODELCTRL", "i_messwn", "ISSEQNAME", "SQ_OPEN", 1);
+        send("MODELCTRL", "i_messwn", "ISSEQNAME", "SQ_OPEN", 2);
+        send("TEXTCTL", nullptr, "ALIGN", "TALKFONT01/font00/LEFT");
+        send("TEXTCTL", nullptr, "DEFAULTCOLOR", "TALKFONT01/font00");
+        send("TEXTCTL", nullptr, "TEXTSET", "TALKFONT01/font00/" + text(page));
+        send("TEXTCTL", nullptr, "SWITCH", "TALKFONT01/font00/SET");
+        send("SELECTCTRL", "i_messky", "GENERATE");
+        send("SELECTCTRL", "i_messky", "ISEND", {}, 2);
+        send("SELECTCTRL", "i_messky", "ISEND", {}, 1);
+        send("TEXTCTL", nullptr, "SWITCH", "TALKFONT01/font00/CLR");
+        send("MODELCTRL", "i_messwn", "SQ_CLOSE");
+        send("MODELCTRL", "i_messwn", "ISRUN", {}, 2);
+        send("PLAYER", nullptr, "ONCTRL");
+        game.demo().start(std::move(work));
     }
 
 private:
@@ -51,7 +85,7 @@ private:
         std::uint32_t unique;
     };
     std::set<std::uint32_t> told_; // UNIQUEs
-    std::vector<Waiting> waiting_;
+    std::deque<Waiting> waiting_;
 };
 
 } // namespace dw4::game

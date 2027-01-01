@@ -8,6 +8,7 @@
 // so save states, lockstep sessions and the Dolphin comparisons are the same
 // with and without a host reading them.
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -96,7 +97,7 @@ struct PortEvent {
         damage_dealt,
         // slot has the additional form for the first time (offline and LAN: its
         // own story has finished Normal): at the load of a save without her
-        // progress, or at the stage load after the end of the story. value: its
+        // progress, when the story ends or on a legacy stage load. value: its
         // UNIQUE as int32. The host's notice (src/game/form_notice.hpp).
         extra_form_unlocked,
         // Net wallet credit from a pickup, reward or sale. Transfers do not count.
@@ -114,6 +115,9 @@ struct PortEvent {
         exp_earned,
         // As damage_dealt for a staff spawn. Keep this out of boss results.
         practice_damage,
+        // A successful repeat-ride shortcut. value: only the unplayed
+        // portion of the route, in fields. Shared by all local riders.
+        ride_skipped,
     };
     Kind kind{};
     std::int32_t slot = -1;
@@ -124,6 +128,14 @@ struct PortEvent {
 };
 
 const char* port_event_name(PortEvent::Kind kind);
+
+// NEXTSTAGE can depart only once. The barrier save sees this same event
+// just before the host drains it for the confirmed step's achievements.
+inline int skipped_ride_fields(std::span<const PortEvent> events) {
+    for (const auto& event : events)
+        if (event.kind == PortEvent::Kind::ride_skipped && event.value > 0) return event.value;
+    return 0;
+}
 
 // Whether a model of the category ENEMY is one of the game's enemies: turrets,
 // towers, levers and walls (g_, x_) and the bits round Apokarimon are of that

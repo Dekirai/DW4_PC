@@ -27,6 +27,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace dw4::game {
@@ -198,6 +199,7 @@ public:
     // load goes on.
     bool load_character(const std::filesystem::path& online_folder, const std::string& client_version, std::string& error);
     online::CharacterSync* character() { return character_.get(); }
+    bool take_earned_kuzuhamon() { return std::exchange(earned_kuzuhamon_, false); }
     // The card store of the online character (slot A the cache file). A
     // guest's store writes the account's own story into every used box (round
     // G-core: the save room's write never puts the owner's story on the card).
@@ -339,6 +341,7 @@ private:
     void save_at_barrier();       // the stage change's save, once per NEXTSTAGE
     bool pending_before_ = false; // the last live step (or the parked session) had a NEXTSTAGE pending
     bool saved_on_leave_ = false;
+    bool earned_kuzuhamon_ = false;
     bool left_ = false;
     double test_cut_park_ = 0;    // DW4_ONLINE_TEST_CUT_AT_PARK (development builds, W7e): seconds the link stays cut
     bool test_cut_done_ = false;

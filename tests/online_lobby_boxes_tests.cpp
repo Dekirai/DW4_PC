@@ -55,7 +55,7 @@ struct Harness {
         LobbyConfig config;
         config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 777;
-        config.client_version = "0.60.0";
+        config.client_version = "0.61.0";
         config.folder = folder;
         config.server_key = "127.0.0.1:54200";
         lobby = std::make_unique<OnlineLobby>(std::move(q), config);
@@ -95,7 +95,7 @@ struct Harness {
         // four-character flow exercises the actual 0.4.0 version gate.
         if (r.path == "/status")
             return answer(200, R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-                "client":{"minimumVersion":"0.60.0","currentVersion":"0.60.0","minimumProtocol":67,"currentProtocol":67},
+                "client":{"minimumVersion":"0.61.0","currentVersion":"0.61.0","minimumProtocol":67,"currentProtocol":67},
                 "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})");
         if (r.path == "/auth/login") return answer(200, R"({"token":"T","account":{"id":5,"username":"kim"}})");
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","mustChangePassword":false})");
@@ -114,8 +114,8 @@ struct Harness {
         if (refuse) return *std::exchange(refuse, std::nullopt);
         const auto body = json::parse(r.body.empty() ? "{}" : r.body);
         if (r.path == "/world/enter") {
-            check(body && (*body)["protocol"].i64() == 67 && (*body)["clientVersion"].str() == "0.60.0",
-                  "world entry sends protocol 67 and game version 0.60.0");
+            check(body && (*body)["protocol"].i64() == 67 && (*body)["clientVersion"].str() == "0.61.0",
+                  "world entry sends protocol 67 and game version 0.61.0");
             const int box = int((*body)["box"].i64().value_or(0));
             auto& s = slots[std::size_t(box - 1)];
             if ((*body)["character"].i64().value_or(0) != s.character) return problem(409, "character_replaced", "This box holds another character now.");
@@ -284,6 +284,11 @@ void new_character() {
     lobby.confirm_start();
     check(lobby.screen() == Screen::new_mode && lobby.creation_mode().preset == chars::Preset::normal, "normal first");
     lobby.choose_mode(chars::Preset::light);
+    lobby.creation_seed = "2147483648";
+    lobby.create_character();
+    check(lobby.selected_seed() < 0 && !h.count("POST", "/online-characters/3"), "a seed beyond int32 cannot take a box");
+    lobby.creation_seed = "42";
+    check(lobby.selected_seed() == 42 && chars::take_request(3, chars::Preset::light, 42).body == R"({"kind":"light","fixedSeed":42})", "fixed seed");
     check(lobby.screen() == Screen::create_character && lobby.creation_box() == 3, "confirm rules");
     lobby.back();
     check(lobby.screen() == Screen::new_mode && !h.count("POST", "/online-characters/3"), "back does not take a box");

@@ -54,6 +54,7 @@ struct OnlineAchievementConfig {
     double stats_interval = 60.0;       // seconds between counter batches
     double room_interval = 30.0;        // seconds between room checks (0: none; the world has no room, set_world_facts)
     int max_in_flight = 4;              // unlock reports waiting for an answer at once
+    std::int64_t saved_play_seconds = 0; // initial character clock, including sessions on another device
 };
 
 class OnlineAchievements {
@@ -120,6 +121,7 @@ public:
         int attempts = 0;
         std::int64_t character = 0; // who did it, whoever is played when it goes out (0: 0.3.2's, box 1's)
         bool randomizer = false;    // the character or the host was playing a randomizer run
+        int story_retries = 0;      // separate from HTTP outages and retained across restarts
     };
     const std::deque<Pending>& pending() const { return pending_; }
     // Counters another character of the account left unsent: a batch of their own, with its number.

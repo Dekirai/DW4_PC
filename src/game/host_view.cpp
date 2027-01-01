@@ -48,6 +48,10 @@ namespace dw4::game {
 
 void PictureState::reset() {
     items.clear();
+    split = false;
+    other.items.clear();
+    other.shadow = {};
+    other.motion.reset();
     view = {};
     items_current = false;
     at_eye = false;
@@ -72,6 +76,9 @@ void drop_engine_pointers(HostView& view) {
     // keeps the old pointers in its buffer, which the root scan would find.)
     auto& picture = view.picture;
     release_list(picture.items);
+    release_list(picture.other.items);
+    picture.other.shadow = {};
+    picture.split = false;
     picture.shadow = {};
     picture.items_current = false;
     release_list(picture.ghost_items);
@@ -838,7 +845,7 @@ bool note_stage(HostView& view, engine::Engine& engine, GhostFigures& ghosts) {
 }
 
 PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool smooth_blending, const engine::PictureOverrides* overrides,
-                         std::span<const GestureSpot> extra_poses) {
+                         std::span<const GestureSpot> extra_poses, const engine::PictureOverrides* second) {
     auto& picture = view.picture;
     // The module reload's held fields (a stage change's teardown, Engine::
     // step): the outgoing stage's managers are reset and its scene graph is
@@ -854,6 +861,9 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     // reload, where the list is still whole: the kept picture covers them.)
     if (engine.held() && !engine.presenting()) {
         picture.items.clear();
+        picture.other.items.clear();
+        picture.other.shadow = {};
+        picture.split = false;
         picture.shadow = {};
         picture.items_current = false;
         return PictureMade::kept;
@@ -895,6 +905,25 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
     dev_hide(view.dev, picture.items, picture.shadow);
     if (view.rollback_display) view.rollback_display->place_partners(engine, picture.items, picture.shadow);
+    auto& other = picture.other;
+    if (second && second->camera) {
+        // Engine::render with a local camera peeks after the single
+        // simulating traversal. Each pass gets its own culling, billboards,
+        // close-up hiding, shadows and smooth motion history.
+        auto other_view = picture.view;
+        other_view.previous_view = smooth_blending ? other.motion.previous_view() : std::nullopt;
+        engine.render(other.items, other.camera, other.clear, &other.shadow, other_view, second);
+        other.at_eye = !second->eye_hidden.empty();
+        view.crowns.add(engine, other.items, other.camera);
+        if (view.extra_forms) view.extra_forms->replace(engine, other.items, other.shadow, extra_poses);
+        dev_hide(view.dev, other.items, other.shadow);
+        picture.split = true;
+    } else if (picture.split) {
+        other.items.clear();
+        other.shadow = {};
+        other.motion.reset();
+        picture.split = false;
+    }
     picture.items_current = true;
     return PictureMade::drawn;
 }
@@ -929,6 +958,11 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     scene.present_alpha = present_alpha;
     // (DW4_DEV_DUMP: what the blend did, for presents.csv.)
     if (smooth_blending) view.interpolator.blend(items, camera, shadow, present_alpha, report_blend ? &scene.blend_report : nullptr);
+    auto& other = picture.other;
+    if (picture.split) {
+        if (!other.motion.captured()) other.motion.capture(other.items, other.camera, other.shadow);
+        if (smooth_blending) other.motion.blend(other.items, other.camera, other.shadow, present_alpha);
+    }
     // Ghost figures (ghost_figures.hpp, the story loop online): at the
     // present's own time, into a copy of the picture's list and shadow (a held
     // field draws the list again as it is), never the simulation's.
@@ -1000,13 +1034,6 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         if (technique_folder) fit_technique_folder(hud_items, technique_folder);
         frame_items = &hud_items;
     }
-    const auto& placement = view.settings.hud_layout(dual_hud(view.settings)).status;
-    const auto& visibility = view.settings.visibility;
-    if (engine.presenting() && (placement != HudPlacement{} || visibility.own < 100 || visibility.team < 100 || visibility.reduce_flashes)) {
-        if (frame_items != &hud_items) hud_items = *frame_items;
-        scene.status_layout = adjust_picture(engine, view.slots, placement, visibility, hud_items);
-        frame_items = &hud_items;
-    }
     // (The pictures in the game's own lines: at the renderer's split of a line.)
     view.stat_icons.update(&engine, view.comfort(&ComfortOptions::stat_icons));
     renderer->set_stat_icons(&view.stat_icons);
@@ -1028,6 +1055,15 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     }
     scene.screen = screen;
     scene.wide = wide;
+    const auto& placement = view.settings.hud_layout(dual_hud(view.settings)).status;
+    const auto& visibility = view.settings.visibility;
+    if (engine.presenting() && (picture.split || placement != HudPlacement{} || visibility.own < 100 || visibility.team < 100 || visibility.reduce_flashes ||
+                                std::any_of(frame_items->begin(), frame_items->end(), status_backdrop))) {
+        if (frame_items != &hud_items) hud_items = *frame_items;
+        const int side = int(std::lround(320.0f * float(wide.width - screen.width) / float(std::max(screen.width, 1))));
+        scene.status_layout = adjust_picture(engine, view.slots, placement, visibility, hud_items, side, picture.split);
+        frame_items = &hud_items;
+    }
     // The 3D weapon preview (weapon_preview.hpp): its panel into a copy of
     // the list this picture presents, at the picture's own game time.
     if (engine.presenting()) {
@@ -1044,18 +1080,29 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     // drawn). A window of this member's own hides the tags and the others'
     // AFK marks, not the own mark (tag_shown, mark_shown).
     LabelRule tag_rule = view.label_rule(engine.online().enabled);
-    if (picture.at_eye) tag_rule.own = false; // looking up would put the own tag in the middle of the view
     tag_rule.window = OverheadLabels::window_open(engine);
-    scene.tag_rule = tag_rule;
-    auto& tags = scene.tags;
-    auto& tag_view = scene.tag_view;
     auto& labels = view.labels;
     const bool minimized = window_minimized(view);
     if (minimized) renderer->end_picture(); // (what else went on, the textures read ahead, counts by pictures)
     // The Digimon Lexicon's own pictures, before the scene is drawn over them.
     if (!minimized) view.lexicon_pictures.pass(*renderer, engine, hud.now);
     if (engine.presenting() || (!minimized && !renderer->draw_kept_picture(width, height))) {
-        if (!minimized) renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
+        const auto halves = split_views(wide);
+        const bool split = picture.split && !minimized && wide.width >= 2;
+        if (split) {
+            renderer->render(*frame_items, camera, picture.clear, screen, halves[0], width, height, GlRenderer::Pass::left);
+            renderer->set_shadow(&other.shadow);
+            const bool dim = visibility.own < 100 || visibility.team < 100 || visibility.reduce_flashes;
+            if (dim) {
+                ghost_items = other.items; // shared scratch, no remote ghosts in local co-op
+                adjust_picture(engine, view.slots, {}, visibility, ghost_items);
+            }
+            renderer->render(dim ? ghost_items : other.items, other.camera, other.clear, screen, halves[1], width, height, GlRenderer::Pass::right);
+            renderer->set_shadow(frame_shadow);
+            renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height, GlRenderer::Pass::shared_hud);
+        } else if (!minimized) {
+            renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
+        }
         // (The arrows to team mates read the same labels, also with the tags
         // off. None while a window of this member's own is open, where of the
         // tags only the own AFK mark is left, and none beside the F1 menu
@@ -1066,17 +1113,19 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         const bool tags_visible = !minimized && !OverheadLabels::hidden(engine, false);
         if (tags_visible && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2))
             scene.battle_marks = battle_marks(engine);
-        if (tags_visible && (tags_on || arrows_on || health_on || !scene.battle_marks.empty())) {
-            scene.tags_shown = tags_on;
-            scene.arrows_shown = arrows_on;
-            tag_view.camera = camera;
-            tag_view.widen = wide.width > screen.width && wide.height > 0 && screen.height > 0
-                                 ? (float(screen.width) / float(screen.height)) / (float(wide.width) / float(wide.height))
-                                 : 1.0f;
-            tag_view.wide_x = float(wide.x);
-            tag_view.wide_y = float(wide.y);
-            tag_view.wide_width = float(wide.width);
-            tag_view.wide_height = float(wide.height);
+        const auto place_tags = [&](PresentedTags& layer, const engine::FrameCamera& eye, Viewport area, bool at_eye, int slot) {
+            auto& tags = layer.tags;
+            auto& tag_view = layer.tag_view;
+            layer.tag_rule = tag_rule;
+            if (at_eye) layer.tag_rule.own = false;
+            layer.tags_shown = tags_on;
+            layer.arrows_shown = arrows_on;
+            tag_view.camera = eye;
+            tag_view.widen = view_x_scale(screen, area);
+            tag_view.wide_x = float(area.x);
+            tag_view.wide_y = float(area.y);
+            tag_view.wide_width = float(area.width);
+            tag_view.wide_height = float(area.height);
             tag_view.window_height = float(height);
             // (Last frame's scale: ImGui sets it with the next NewFrame.)
             const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
@@ -1084,6 +1133,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             tag_view.scale_y = scale.y > 0 ? scale.y : 1.0f;
             // (Between the two steps like the picture: smooth motion's condition.)
             tags = labels.blended(smooth_blending ? present_alpha : 1.0f);
+            if (split)
+                for (auto& tag : tags) tag.own = tag.slot == slot;
             // Remote tags at the presence sample of this pass, the one their
             // ghost figures stand at (no tag trails its figure).
             if (remote.samples)
@@ -1094,7 +1145,6 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                                 tag.feet = {sample.x, sample.y, sample.z};
                                 tag.head = remote_head(tag.feet, sample.species);
                             }
-            view.traced_occlusion.clear();
             // Every shown tag's and mark's probes read in one go (on OpenGL ES
             // one pass and one read-back, GlRenderer::read_depths). None with
             // a window open: its panels may stand in the depth buffer, in
@@ -1107,7 +1157,7 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             std::vector<Probed> probed;
             std::vector<std::array<int, 2>> pixels;
             const auto probe_tag = [&](OverheadLabel& tag) {
-                if (tag_rule.window || (!tag_shown(tag_rule, tag, labels.players()) && !mark_shown(tag_rule, tag))) return;
+                if (tag_rule.window || (!tag_shown(layer.tag_rule, tag, labels.players()) && !mark_shown(layer.tag_rule, tag))) return;
                 auto probes = occlusion_probes(tag.head, tag_view);
                 // One central sample per enemy. Desktop reads each pixel
                 // separately. Player tags keep their three-point fade.
@@ -1119,8 +1169,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             if (tags_on)
                 for (auto& tag : tags) probe_tag(tag);
             if (health_on) {
-                scene.enemies = enemy_labels(engine, tag_view);
-                for (auto& tag : scene.enemies) probe_tag(tag);
+                layer.enemies = enemy_labels(engine, tag_view);
+                for (auto& tag : layer.enemies) probe_tag(tag);
             }
             const auto depths = !pixels.empty() ? renderer->read_depths(pixels, width, height) : std::vector<std::optional<float>>{};
             for (const auto& entry : probed) {
@@ -1138,9 +1188,21 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
                     tag.occlusion = sampled && !hidden_now ? 0.0f : 1.0f;
                     continue;
                 }
-                tag.occlusion = labels.ease_occlusion(tag.key, hidden_now);
+                tag.occlusion = split ? float(hidden_now) : labels.ease_occlusion(tag.key, hidden_now);
                 if (hidden_now) view.traced_occlusion.insert(tag.key);
             }
+        };
+        if (tags_visible && (tags_on || arrows_on || health_on || !scene.battle_marks.empty())) {
+            view.traced_occlusion.clear();
+            if (split) {
+                const auto& players = engine.get<engine::GameSystem>()->players;
+                int left = -1, right = -1;
+                for (int i = 0; i < 4; ++i)
+                    if (players[std::size_t(i)].joined) (left < 0 ? left : right) = i;
+                scene.second.emplace().battle_marks = scene.battle_marks;
+                place_tags(scene, camera, halves[0], picture.at_eye, left);
+                place_tags(*scene.second, other.camera, halves[1], other.at_eye, right);
+            } else place_tags(scene, camera, wide, picture.at_eye, -1);
         }
         // A playing movie covers the screen with its current picture.
         // After its end Sofdec's last picture stays up until the stage
@@ -1279,13 +1341,14 @@ static float tag_scale(const HostView& view, const PresentedScene& scene) {
     return std::max(float(scene.height) / scene.tag_view.scale_y / 960.0f * float(view.settings.label_scale) / 100.0f, 0.5f);
 }
 
-void draw_tags(HostView& view, const PresentedScene& scene) {
+static void draw_tag_layer(HostView& view, const PresentedTags& scene, float size, bool split) {
     draw_battle_marks(ImGui::GetBackgroundDrawList(), scene.tag_view, scene.battle_marks);
     if (!scene.tags_shown && scene.enemies.empty()) return;
     const auto draw = [&](const std::vector<OverheadLabel>& tags) {
-        draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), tag_scale(view, scene),
+        draw_overhead_labels(ImGui::GetBackgroundDrawList(), tags, scene.tag_view, scene.tag_rule, view.labels.players(), size,
                              view.settings.label_numbers, view.tag_font,
-                             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), &view.labels.stacking());
+                             std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                             split ? nullptr : &view.labels.stacking());
     };
     // (A mark takes over from the name tag of its member, the AFK mark too.)
     if (!scene.tags_shown) draw(scene.enemies);
@@ -1295,6 +1358,21 @@ void draw_tags(HostView& view, const PresentedScene& scene) {
         draw(all);
     } else if (scene.arrows_shown) draw(view.arrows.unmarked(scene.tags));
     else draw(scene.tags);
+}
+
+void draw_tags(HostView& view, const PresentedScene& scene) {
+    if (!scene.second) return draw_tag_layer(view, scene, tag_scale(view, scene), false);
+    auto* list = ImGui::GetBackgroundDrawList();
+    const auto draw = [&](const PresentedTags& layer) {
+        const auto& v = layer.tag_view;
+        const float bottom = v.window_height - v.wide_y;
+        list->PushClipRect({v.wide_x / v.scale_x, (bottom - v.wide_height) / v.scale_y},
+                           {(v.wide_x + v.wide_width) / v.scale_x, bottom / v.scale_y}, true);
+        draw_tag_layer(view, layer, tag_scale(view, scene), true);
+        list->PopClipRect();
+    };
+    draw(scene);
+    draw(*scene.second);
 }
 
 HudFrame hud_frame(const PresentedScene& scene) {
@@ -1949,6 +2027,8 @@ void settings_hud_section(HostView& view) {
                     int step = v < 0 ? -1 : v;
                     if (settings_slider(f.name, step, -1, 100, step < 0 ? "Auto" : "%d%%")) v = step < 0 ? HudPlacement::automatic : step;
                 } else settings_slider(f.name, v, f.low, f.high, "%d%%");
+                if (c.part == &HudLayout::chat && (ImGui::IsItemActive() || ImGui::IsItemFocused() || ImGui::IsItemHovered()))
+                    view.preview_chat_layout = true;
             }
             ImGui::PopID();
         }
@@ -2032,7 +2112,9 @@ void settings_display_section(HostView& view, bool network) {
         if (settings_choice(on_android ? "View" : "View (F3)", mode, kCameraViews, int(std::size(kCameraViews)))) cfg.view = CameraView(mode);
         settings_help(on_android ? "For one local player, including LAN and online."
                                  : "For one local player, including LAN and online. F3 switches views unless already assigned.");
-        if (cfg.view != CameraView::original) {
+        settings_toggle("Split screen for two local players", cfg.split_screen);
+        settings_help("Side by side in third person. Each player controls their camera with the right stick.");
+        if (cfg.view != CameraView::original || cfg.split_screen) {
             ImGui::TextWrapped(on_android ? "Look with the right stick."
                                           : "Look with the right stick or mouse. Middle-click centers unless bound. F1 releases the pointer.");
             for (const auto& slider : kCameraSliders) {
@@ -2042,8 +2124,10 @@ void settings_display_section(HostView& view, bool network) {
             }
             settings_toggle("Invert vertical look", cfg.invert_y);
             if (ImGui::Button("Reset camera adjustments")) {
+                const bool split = cfg.split_screen;
                 cfg = {};
                 cfg.view = CameraView(mode);
+                cfg.split_screen = split;
             }
         }
         if (cfg != settings.camera) ops::set_camera(host_ops(view), cfg);
@@ -2282,7 +2366,11 @@ void settings_presence_section(HostView& view, const char* discord_status) {
     if (rollback_available()) {
         if (bool on = settings.rollback; settings_toggle(ops::kRollbackLabel, on)) ops::set_rollback(host_ops(view), on);
         settings_help(ops::kRollbackHelp);
+        const bool german = settings.language == "de";
+        if (bool on = settings.direct_connection; settings_toggle(german ? ops::kDirectLabelDe : ops::kDirectLabel, on))
+            ops::set_direct(host_ops(view), on);
         ImGui::PushTextWrapPos(0.0f);
+        ImGui::TextUnformatted(german ? ops::kDirectHelpDe : ops::kDirectHelp);
         ImGui::TextDisabled("Restart the game to apply changes to rollback.");
         ImGui::PopTextWrapPos();
     }
@@ -2624,7 +2712,7 @@ TouchRect touch_menu_rect(float width, float height, float below) {
     return r;
 }
 
-void draw_touch_menu_button(HostView& view, bool rapid) {
+void draw_touch_menu_button(HostView& view, bool rapid, bool pad) {
     if (!view.touch_ui || !view.window) {
         view.touch_rapid = {};
         return;
@@ -2659,7 +2747,7 @@ void draw_touch_menu_button(HostView& view, bool rapid) {
     // A held button stays visible. Its only effect is the same local flag
     // as the bound key, so all weapon timings and panel checks still apply.
     if (!rapid) return;
-    const auto box = view.touch_rapid.position(size.x, size.y, r);
+    const auto box = view.touch_rapid.position(size.x, size.y, r, pad);
     if (!box) return;
     view.zones.report(HudZone::touch_menu, {box->x0, box->y0, box->x1, box->y1});
     const float d = box->x1 - box->x0;

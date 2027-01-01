@@ -40,6 +40,10 @@ public:
     // available (F1 opened, the session ended).
     void update(bool available, SDL_Window* window);
     bool typing() const { return line_.is_open(); }
+    void open_touch(SDL_Window* window) {
+        open(false, window);
+        swallow_ = false; // no keyboard shortcut to consume
+    }
     // The line closed since the last call (the caller latches the pads).
     bool take_closed() {
         const bool c = closed_;
@@ -50,6 +54,7 @@ public:
     // windows; `hide`: a movie or a story scene (with [chat] hide_in_scenes).
     void draw(const online::chat::Log& log, const std::string& label, ImFont* font, const Settings& settings, bool hide,
               double now, bool lower = false);
+    static HudBox layout_preview(ImFont* font, const Settings& settings, double now, bool lower);
     // Where the box (or its marker of missed lines) stood in the last draw,
     // ImGui units (empty: nothing shown).
     const HudBox& box() const { return box_; }
@@ -87,6 +92,7 @@ private:
     double full_until_ = 0; // a shortcut could not fit the complete code
     bool lower_chat_ = false;
     bool dimmed_ = false;
+    bool sample_ = false;
     HudBox box_, notice_box_;
 };
 

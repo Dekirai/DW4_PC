@@ -390,6 +390,8 @@ public:
     bool settle(const std::function<HttpResponse(std::uint64_t)>& wait, std::string& error);
     const OnlineCard& card() const { return config_.card; }
     bool kuzuhamon_unlocked() const { return kuzuhamon_unlocked_; }
+    // The relay added a first, empty row to this character's running game.
+    void earned_kuzuhamon() { kuzuhamon_unlocked_ = true; }
 
     // The save room wrote the card (card_written for the own slot, card A):
     // the record of `box` in the cache file goes up.
@@ -421,6 +423,9 @@ public:
         session_play_ += seconds;
         since_snapshot_ += seconds;
     }
+    // Ride shortcuts affect the reported play time only, never the
+    // periodic-save clock, retries, or any real-time deadline.
+    void add_ride_time(double seconds) { session_play_ += seconds; }
     bool periodic_save_due() const;
     // The room's context changes (members, ...).
     void set_context(const character_api::Context& context) { config_.context = context; }

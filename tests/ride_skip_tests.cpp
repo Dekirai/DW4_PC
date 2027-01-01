@@ -119,8 +119,17 @@ void skip(const std::filesystem::path& data, bool river, int difficulty, int pla
         e.apply_tick_state(state);
         check(e.net_fingerprint() == hash && e.ride_vote().progress == kHold - 1, label + " mid-vote checkpoint");
     }
-    rig.step(pads);
+    // The host updates the character and saves at the barrier, then takes
+    // this same step's events for the offline profile and online IGT.
+    e.step(pads, false, false);
+    const int before_save = e.pending_ride_fields();
+    rig.events = e.take_port_events();
+    if (!e.held()) e.traverse_scene();
     const std::string goal = river ? "stag0104" : "stag0205";
+    const auto duration = river ? 11107u : 11250u;
+    const auto remaining = duration - (e.frame() - e.load_end_frame());
+    check(before_save == int(remaining) && eng::skipped_ride_fields(rig.events) == before_save && !e.pending_ride_fields(),
+          label + " only the missing time, visible before the save and drained once");
     if (!check(e.pending_stage() == goal && e.get<eng::PlayerPointManager>()->point_no() == 0,
                label + " takes the successful exit")) return;
     for (int i = 89; i <= 98; ++i) check(e.flag_on(i) == river, label + " exact elf flags");
@@ -140,6 +149,7 @@ void skip(const std::filesystem::path& data, bool river, int difficulty, int pla
         e.set_barrier(door);
     }
     for (int i = 0; i < 1400 && (e.stage_name() != goal || !e.stage_active() || e.loading()); ++i) rig.step();
+    check(!eng::skipped_ride_fields(rig.events), label + " arrival adds no more time");
     check(e.stage_name() == goal && e.stage_active() && !e.loading() && !e.ride_vote().riders, label + " loads the destination");
     check(rig.settle(), label + " returns control after the arrival scene");
     if (river) check(e.flag_on(89) && e.flag_on(98), label + " keeps the rescues after loading");
@@ -160,6 +170,69 @@ void old_save(const std::filesystem::path& data) {
     check(e.ride_vote().riders == 1, "old Normal boss clear and ten rescued elves");
     e.flags()[896] = 1;
     check(!e.ride_vote().riders, "last elf rescued but boat sank");
+}
+
+void river_clock(const std::filesystem::path& data) {
+    Rig rig(data, "ride_clock");
+    if (!start(rig, true)) return;
+    auto& e = *rig.engine;
+    // The automatic route after the factories were destroyed. No shortcut.
+    e.cheats().god = true;
+    for (int i = 0; i < 18000 && !e.pending_stage(); ++i) {
+        e.flags()[489] = 1;
+        if (i == 5800) {
+            eng::Packet packet;
+            e.messenger().send(e, "MODELCTRL", "g_annihilativebomz06", -1, "SQ_DEAD", packet);
+            e.messenger().send(e, "MODELCTRL", "g_dumperz06", 0, "SQ_DDMG", packet);
+        }
+        rig.step(i % 2 == 0 ? b::b : 0);
+    }
+    std::cout << "River automatic route: " << e.frame() - e.load_end_frame() << " fields to "
+              << e.pending_stage().value_or("none") << "\n";
+    check(e.pending_stage() == "stag0104" && e.frame() - e.load_end_frame() == 11107 && !eng::skipped_ride_fields(rig.events),
+          "the full successful river ride reaches the destination in 11107 fields with no extra charge");
+}
+void train_clock(const std::filesystem::path& data) {
+    Rig rig(data, "ride_clock_train");
+    auto& e = *rig.engine;
+    e.request_stage("stag0203");
+    e.cheats().god = true;
+    // The survey's successful matz04 path (campaign.cpp kRideTargets).
+    // Hit the signs as the train passes them. Their actual hit scripts and
+    // the original junction mats decide which branch the train takes.
+    struct Switch { const char* sequence; int offset; const char* model; int index; };
+    static constexpr Switch route[]{
+        {"SQ_RAIL00", 1008, "g_turnright", 0}, {"SQ_RAILDD", 1321, "g_turnright", 4},
+        {"SQ_RAILEE", 585, "g_turnleft", 2}, {"SQ_RAILII", 2371, "g_gatesign", 0}, {"SQ_RAILJJ", 917, "g_gatesign", 1},
+    };
+    int begin = 0;
+    std::string sequence;
+    for (int i = 0; i < 18000 && (!i || !e.pending_stage()); ++i) {
+        if (const auto* train = e.get<eng::ModelCtrlManager>()->find("r_trainz02", 0); train && train->generated) {
+            if (sequence != train->seq_name) {
+                sequence = train->seq_name;
+                begin = i;
+            }
+            for (const auto& target : route) {
+                if (sequence != target.sequence || i - begin != target.offset) continue;
+                eng::ModelScriptContext hit;
+                hit.name = target.model;
+                hit.index = target.index;
+                hit.shooter = 0;
+                hit.shooter_name = rig.player().digimon;
+                hit.bullet_kind = 10000;
+                e.push_model_context(std::move(hit));
+                const bool ran = e.run_script(std::string("hit_") + target.model + ".lua");
+                (void)e.pop_model_context();
+                check(ran, std::string("train switch ") + target.model);
+            }
+        }
+        rig.step(i >= 80 && i < 637 && (i - 80) % 15 < 2 ? b::a : 0);
+    }
+    std::cout << "Train automatic route: " << e.frame() - e.load_end_frame() << " fields to "
+              << e.pending_stage().value_or("none") << "\n";
+    check(e.pending_stage() == "stag0205" && e.frame() - e.load_end_frame() == 11250 && !eng::skipped_ride_fields(rig.events),
+          "the full successful train ride reaches the destination in 11250 fields with no extra charge");
 }
 
 void old_train(const std::filesystem::path& data) {
@@ -189,6 +262,8 @@ int main(int argc, char** argv) {
         unlock(data, false);
         old_save(data);
         old_train(data);
+        river_clock(data);
+        train_clock(data);
         for (int d = 0; d < 4; ++d) {
             skip(data, true, d, 1, false);
             skip(data, false, d, 1, false);

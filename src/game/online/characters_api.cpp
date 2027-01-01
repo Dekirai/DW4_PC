@@ -83,8 +83,10 @@ HttpRequest list_request() {
     r.path = "/online-characters";
     return r;
 }
-HttpRequest take_request(int box, Preset preset) {
-    return post(address(box), std::string("{\"kind\":\"") + mode(preset).kind + "\"}");
+HttpRequest take_request(int box, Preset preset, int fixed_seed) {
+    std::string body = std::string("{\"kind\":\"") + mode(preset).kind + "\"";
+    if (fixed_seed > 0 && preset != Preset::normal) body += ",\"fixedSeed\":" + std::to_string(fixed_seed);
+    return post(address(box), body + "}");
 }
 HttpRequest cancel_request(int box, std::int64_t character) {
     HttpRequest r;

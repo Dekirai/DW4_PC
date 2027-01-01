@@ -256,6 +256,8 @@ public:
     const AchievementProfile::Character* own_character(std::uint32_t unique) const;
     bool dirty() const { return dirty_; }
     void clear_dirty() { dirty_ = false; }
+    // A finish on this step is distinct from a new account achievement.
+    int story_finish() const { return story_finish_; }
     // Something else than the achievements wrote into the profile (the
     // Digimon Lexicon): it is saved with the next save.
     void touch() { dirty_ = true; }
@@ -283,6 +285,8 @@ private:
     std::uint32_t ultimate_player_{};
     // The bosses that fell in it: one hit again while it falls is no second one.
     std::vector<std::string> stage_bosses_;
+    int story_finish_ = -1;
+    bool stage_finished_ = false;
     // The bosses seen to fall on Hard or higher since the title (bit n:
     // kLoopBosses[n]), for "Full Circle"; never saved.
     std::uint32_t boss_loop_{};

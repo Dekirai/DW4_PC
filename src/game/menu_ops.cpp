@@ -187,6 +187,14 @@ void set_follow_popup(Target t, bool on) {
 void set_rollback(Target t, bool on) {
     if (!rollback_available()) return;
     t.settings.rollback = on;
+    if (!on) t.settings.direct_connection = false;
+    t.changed = true;
+}
+
+void set_direct(Target t, bool on) {
+    if (!rollback_available()) return;
+    if (on) t.settings.rollback = true;
+    t.settings.direct_connection = on;
     t.changed = true;
 }
 

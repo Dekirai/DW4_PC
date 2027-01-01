@@ -83,6 +83,11 @@ void set_net_indicator(Target t, bool on);
 void set_follow_popup(Target t, bool on);
 inline constexpr char kRollbackLabel[] = "Rollback (experimental)";
 inline constexpr char kRollbackHelp[] = "Predict other players' moves to reduce input delay online. Corrections can make them jump.";
+inline constexpr char kDirectLabel[] = "Direct connection";
+inline constexpr char kDirectHelp[] = "Shares your IP with the host or guests if both opt in. Enables rollback on restart.";
+inline constexpr char kDirectLabelDe[] = "Direktverbindung";
+inline constexpr char kDirectHelpDe[] = "Teilt deine IP mit Host oder Gästen, wenn beide zustimmen. Aktiviert Rollback nach Neustart.";
+void set_direct(Target t, bool on);
 void set_rollback(Target t, bool on); // next launch only
 // ---- The online chat's [chat] (release 0.2.6, chat_overlay.hpp)
 void set_chat_box(Target t, const std::string& word); // "on", "whispers", "off"

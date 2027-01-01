@@ -278,6 +278,26 @@ std::u32string box_text(const Line& line, bool timestamps, std::size_t* name_cha
     return text;
 }
 
+const Log& layout_sample() {
+    static const Log sample = [] {
+        Log log;
+        const auto add = [&](w::ChatChannel channel, const char* name, const char* text) {
+            Line line;
+            line.channel = channel;
+            line.sender_name = name;
+            line.text = text;
+            line.wall = std::int64_t(std::time(nullptr));
+            log.add(std::move(line));
+        };
+        add(w::ChatChannel::room, "Kai", "Anyone going to Goblin Pass?");
+        add(w::ChatChannel::instance, "Luna", "Meet me at the gate.");
+        add(w::ChatChannel::room, "Kai", "On my way!");
+        add(w::ChatChannel::system, "", "Chat preview");
+        return log;
+    }();
+    return sample;
+}
+
 BoxView box_view(const Log& log, const BoxInput& given, float width, const std::function<float(std::u32string_view)>& measure) {
     BoxView view;
     // ([chat] box=auto with the lower screen's Chat tab: the log is down
