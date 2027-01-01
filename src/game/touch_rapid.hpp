@@ -11,6 +11,14 @@ struct TouchRect {
     bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
 };
 
+// With the on-screen pad expanded, keep the menu next to Pad instead
+// of following the minimap down into the shoulder buttons.
+inline TouchRect pad_menu_rect(float width, float height) {
+    const float unit = std::min(height, width / 1.65f);
+    const float center = width * .5f - .225f * unit;
+    return {center - .043f * unit, .032f * unit, center + .043f * unit, .118f * unit};
+}
+
 // Finger coordinates are relative to the window. Only a touch that starts
 // on the last visible button may hold it. No latch, including after a drag.
 class RapidTouch {

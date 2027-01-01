@@ -18,6 +18,10 @@ constexpr float degree = std::numbers::pi_v<float> / 180.f;
 void touch_control() {
     using namespace dw4::game;
     for (float width : {960.f, 1280.f}) {
+        const auto pad_menu = pad_menu_rect(width, 720.f);
+        const float unit = std::min(720.f, width / 1.65f);
+        check(pad_menu.x0 > 0 && pad_menu.x1 < width * .5f - .159f * unit && pad_menu.y1 < 720.f - .543f * unit,
+              "pad menu leaves Pad and the R shoulder clear");
         RapidTouch touch;
         check(!touch.down(2, 1, .9f, .6f), "hidden rapid button takes no touches");
         TouchRect menu{width - 54.f, 256.f, width - 10.f, 300.f};

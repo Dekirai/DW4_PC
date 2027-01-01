@@ -267,6 +267,7 @@ struct HostView {
     // few seconds after a touch and while the F1 menu is open
     // (draw_touch_menu_button); the last touch anywhere on the window.
     bool touch_ui = false;
+    bool touch_pad_shown = false; // layout used for the last menu button
     RapidTouch touch_rapid;
     std::chrono::steady_clock::time_point last_touch;
     // The AYN Thor's controller style as the device reports it (Android's

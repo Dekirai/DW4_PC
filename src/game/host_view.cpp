@@ -351,7 +351,9 @@ bool host_event(HostView& view, const SDL_Event& event) {
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(view.window, &width, &height);
         const float below = view.show_menu ? 0.f : view.minimap.below();
-        on_button = touch_menu_rect(float(width), float(height), below).contains(event.tfinger.x * float(width), event.tfinger.y * float(height));
+        const auto button = view.touch_pad_shown && !view.show_menu ? pad_menu_rect(float(width), float(height))
+                                                                    : touch_menu_rect(float(width), float(height), below);
+        on_button = button.contains(event.tfinger.x * float(width), event.tfinger.y * float(height));
     }
     // The button is drawn over everything (ImGui's foreground draw list), so
     // a tap on it is the button's even where a large menu reaches under it
@@ -2713,6 +2715,7 @@ TouchRect touch_menu_rect(float width, float height, float below) {
 }
 
 void draw_touch_menu_button(HostView& view, bool rapid, bool pad) {
+    view.touch_pad_shown = pad && !view.show_menu;
     if (!view.touch_ui || !view.window) {
         view.touch_rapid = {};
         return;
@@ -2732,7 +2735,8 @@ void draw_touch_menu_button(HostView& view, bool rapid, bool pad) {
         if (since > kTouchButtonSeconds) alpha = float(1.0 - (since - kTouchButtonSeconds) / 0.5);
     }
     const ImVec2 size = ImGui::GetIO().DisplaySize;
-    const TouchRect r = touch_menu_rect(size.x, size.y, view.show_menu ? 0.f : view.minimap.below());
+    const TouchRect r = view.touch_pad_shown ? pad_menu_rect(size.x, size.y)
+                                            : touch_menu_rect(size.x, size.y, view.show_menu ? 0.f : view.minimap.below());
     view.zones.report(HudZone::touch_menu, {r.x0, r.y0, r.x1, r.y1});
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     const auto a = [&](float value) { return int(std::lround(std::clamp(value * alpha, 0.0f, 1.0f) * 255.0f)); };
