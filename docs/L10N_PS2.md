@@ -568,7 +568,7 @@ end. Spanish and Italian show the English hint, as every text their disc
 lacks. The rows of the earlier map are 4,544 German, 167 of them fan. The
 game's own import with the new map writes `de-pal` / `es-pal` / `it-pal`
 byte for byte as the tool, md5 `6f1d22c8` / `312893ea` / `50c49996`, each
-with `pal_map=60d094d2cfc9db26`; docs/ROUND_INT_023_NOTES.md 7.)
+with `pal_map=60d094d2cfc9db26`; [ROUND_INT_023_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_023_NOTES.md) 7.)
 
 ### The code
 
@@ -643,7 +643,7 @@ priority behind a load gate:
   only (the page is one row longer), each at both scales. (Seven tabs since
   Data Overflow's Gameplay tab was removed; the "General page" picture,
   taken with `DW4_MENU_TAB=General`, which is no one-shot, showed the
-  default Saves page: docs/ROUND_INT_023_NOTES.md 4 compares the real one.)
+  default Saves page: [ROUND_INT_023_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_023_NOTES.md) 4 compares the real one.)
 * **Deutsch (PAL) on screen** (1920x1080): character creation, the status
   window's techniques, a talk at the Digi-Labor, the menus of the Data
   manager, Disk, Weapon and Chip shops. Every text inside its box, umlauts

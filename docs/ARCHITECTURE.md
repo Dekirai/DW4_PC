@@ -163,7 +163,7 @@ exactly n steps. In order:
    every `sd(..., delay)`, also a delay of 0, and the engine's own posts
    arrive here, in a later frame than they were sent; none while a SUBWND
    program or the soft reset pauses the queue, see
-   docs/research/DEFERRED_MESSENGER.md). The serial scheduler runs the
+   [DEFERRED_MESSENGER](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research/DEFERRED_MESSENGER.md)). The serial scheduler runs the
    modules in this order (Dolphin, round 44: the viewer 8040DA1C, beSystem
    80316258, beMessenger 80304C58, beCri 802F53B8, the stage loader
    802F8A64, bePadManager 80311F84, beDemoManager 802F7EC0, then the

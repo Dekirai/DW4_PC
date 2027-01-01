@@ -88,7 +88,7 @@ What runs today:
   devices, Y's quick equip from the device list; break with a count, sort and
   give disks; give bits; a host notice when a full folder refuses a pickup)
   and the skill page (forms, weapon
-  skills, techniques). docs/ROUND_PAUSE_LOADOUT_NOTES.md has the details.
+  skills, techniques). [ROUND_PAUSE_LOADOUT_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_PAUSE_LOADOUT_NOTES.md) has the details.
 - Lobby programs: weapon, armor and chip shops with their level-based stock
   and stat previews, the disk shop, selling, the junk shop with bit donations,
   the bank (devices and bits), the X data keeper (stats, from 0.3.0 at the
@@ -233,7 +233,7 @@ The native source port is the active local validation scope:
   Builds never start an interactive game. Keep generated builds, packages and
   original game data out of Git.
 - Historical test records of the former core are kept in
-  [research/VALIDATION.md](research/VALIDATION.md); they do not establish
+  [research/VALIDATION.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research/VALIDATION.md); they do not establish
   engine gameplay.
 
 ## Tests
@@ -1351,9 +1351,9 @@ WinUSB on its interface 1; each connected controller becomes an SDL pad with
 the controller's ids, so the pictures, the bindings and the player slots treat
 it like any other.
 
-Details: [ROUND_PADS_NOTES.md](ROUND_PADS_NOTES.md),
-[ROUND_SW2WIN_NOTES.md](ROUND_SW2WIN_NOTES.md) (the Switch 2 Pro Controller;
-[ROUND_LIBUSB_NOTES.md](ROUND_LIBUSB_NOTES.md) the earlier libusb round).
+Details: [ROUND_PADS_NOTES.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_PADS_NOTES.md),
+[ROUND_SW2WIN_NOTES.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_SW2WIN_NOTES.md) (the Switch 2 Pro Controller;
+[ROUND_LIBUSB_NOTES.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_LIBUSB_NOTES.md) the earlier libusb round).
 
 ### Crash reports
 
@@ -1712,4 +1712,8 @@ builds the Android APK from the same commit.
 | [L10N.md](L10N.md), [LOCALIZATION.md](LOCALIZATION.md), [L10N_PS2.md](L10N_PS2.md) | Display languages and language packs; the PAL PS2 release's German text |
 | [SEAMLESS.md](SEAMLESS.md) | The online co-op design: the client and the protocol |
 | [ANDROID.md](ANDROID.md), [CONSOLE_MENU.md](CONSOLE_MENU.md) | The Android port in progress (AYN Thor) and its console-style F1 menu |
-| [research/](research/) | Reverse-engineering notes (DOL addresses, recovered behavior) |
+| [Research archive](https://github.com/Dekirai/DW4_PC/tree/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research) | Reverse-engineering notes (DOL addresses, recovered behavior) |
+
+## Historical notes
+
+The [original research](https://github.com/Dekirai/DW4_PC/tree/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research) and [round reports](https://github.com/Dekirai/DW4_PC/tree/027be8840cf67befdf05f7c28290fd0e807b28c3/docs) are preserved in the 0.7.0 snapshot. To read a file mentioned in an older source comment, use its original path with `git show 027be884:docs/research/VALIDATION.md` or `git show 027be884:docs/ROUND_PADS_NOTES.md`.

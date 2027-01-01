@@ -77,12 +77,12 @@ into both programs. The programs GitHub builds read it as a file
 `src/game/form_file.hpp`: a new model changes that line, or the preflight stops.
 
 0.2.5 raises both protocols: the dungeon floor map's own classes
-(docs/ROUND_FIX_MAP_NOTES.md) move the map and its markers inside the
-simulation, and the start weapons' Break and Sell (docs/ROUND_WEAPON_NOTES.md)
+([ROUND_FIX_MAP_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_FIX_MAP_NOTES.md)) move the map and its markers inside the
+simulation, and the start weapons' Break and Sell ([ROUND_WEAPON_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_WEAPON_NOTES.md))
 answer the same button presses differently. A 0.2.4 and a 0.2.5 game would
 part at the first floor map or the first such sale, online and on LAN, so
 neither plays with the other: online 54, LAN 46. It also brings the comfort
-round (docs/ROUND_COMFORT_NOTES.md) and the notice before a planned restart of
+round ([ROUND_COMFORT_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_COMFORT_NOTES.md)) and the notice before a planned restart of
 the server.
 
 0.2.6 raises both protocols again (docs/SEAMLESS.md 6.3 "Round 026"): online
@@ -109,7 +109,7 @@ the lobby fast travel. That changes the simulation, so it holds only where nobod
 else computes the step (`Engine::steps_shared`): offline and online in the lobby.
 In a dungeon online and on LAN the steps stay those of 0.3.2 until the next protocol.
 
-0.2.4 fixes the sounds of a member's own windows online (docs/ROUND_FIX_OWS_NOTES.md),
+0.2.4 fixes the sounds of a member's own windows online ([ROUND_FIX_OWS_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_FIX_OWS_NOTES.md)),
 which changes the online tick state: a 0.2.3 client and a 0.2.4 client in one
 instance would disagree on its hash, so the online protocol goes to 53. Its
 LAN protocol stays 45: no LAN session has own windows, and a 0.2.3 and a 0.2.4
@@ -117,7 +117,7 @@ game play a LAN session with equal fingerprints and audio.
 
 0.2.2 was skipped (the owner's decision of 2 December 2026): its draft, signed
 from d30249d6, is never published, and players update from 0.2.1 straight to
-0.2.3 (docs/ROUND_INT_023_NOTES.md). What these docs date "from 0.2.2" (this
+0.2.3 ([ROUND_INT_023_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_023_NOTES.md)). What these docs date "from 0.2.2" (this
 script, the Android APK and its release key, the German fan translation in
 the packages) reaches players with 0.2.3; the player docs (README.md,
 docs/PLAYER_GUIDE.md) name 0.2.3. `docs/changelog/0.2.2.txt` says so in its
@@ -713,7 +713,7 @@ line, the online client's version). The changelog may name both.
 
 (On branch `feat-android-f`, before release 0.2.2's changes: the game 0.46.0
 named the packages, the run made the Windows zip itself, and the protocol was
-49. Round int-022's checks of the pipeline for 0.2.2: docs/ROUND_INT_022_NOTES.md.)
+49. Round int-022's checks of the pipeline for 0.2.2: [ROUND_INT_022_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_022_NOTES.md).)
 
 On `feat-android-f`, the PC at idle priority with at most 4 compile jobs, the
 x86_64 emulator `dw4cux33` (AOSP `android-33;default;x86_64`, headless) with

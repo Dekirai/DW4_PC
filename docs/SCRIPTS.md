@@ -8,7 +8,7 @@ complete; it does not execute bytecode or complete the native loading stages.
 
 ## Source evidence
 
-[STARTUP_RESEARCH.md](research/STARTUP_RESEARCH.md) records the original USA DOL hash,
+[STARTUP_RESEARCH.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research/STARTUP_RESEARCH.md) records the original USA DOL hash,
 guest addresses, registration path, scheduling states and selected chunk hashes.
 The relevant serialized graph is:
 

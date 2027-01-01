@@ -41,7 +41,7 @@ everywhere and the det pair 4004f056 / 396cb219 is the same on the PC, the
 x86_64 emulator and the Thor ("Determinism across platforms"). The UX line
 went to main (04816add) and with it into round 0.2.1's branch `int-021`;
 branch `feat-android-det51` merges int-021 into the determinism line
-(18.11.2026, docs/ROUND_DET51_NOTES.md) on its way to protocol 51, with which
+(18.11.2026, [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md)) on its way to protocol 51, with which
 Android plays online and LAN together with PCs. Its gate stage (branch
 `det51-gate`) made that bump: online protocol 51 on the client, the server
 and the relay, LAN protocol 44 with one hello tag for both platforms, the
@@ -63,7 +63,7 @@ command line.
 
 **Release 0.2.2** (round int-022, 20.11.2026: branch `int-022` merges
 `feat-android-det51`, the Data Overflow balance `fix-do-balance` and phase
-F's release pipeline `feat-android-f`; docs/ROUND_INT_022_NOTES.md) was signed
+F's release pipeline `feat-android-f`; [ROUND_INT_022_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_022_NOTES.md)) was signed
 as the first release with the Android APK: `DW4_PC-0.2.2-android-arm64.apk` (the
 game 0.47.0, versionCode 470000, arm64-v8a, signed with the project's
 release key, whose certificate `android/release_certificate.txt` names)
@@ -75,15 +75,15 @@ with one of the earlier debug test builds (the owner's Thor) changes to the
 release APK once, with a backup and an uninstall ("Release signing and the
 players" below). The owner skipped 0.2.2 on 2 December 2026: that draft,
 signed from d30249d6, is never published, and 0.2.3
-(docs/ROUND_INT_023_NOTES.md) is the first release that brings the APK to
+([ROUND_INT_023_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_023_NOTES.md)) is the first release that brings the APK to
 players.
 
-Round pause loadout (docs/ROUND_PAUSE_LOADOUT_NOTES.md) raises both protocols
+Round pause loadout ([ROUND_PAUSE_LOADOUT_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_PAUSE_LOADOUT_NOTES.md)) raises both protocols
 again, on Android as on the PC (one source): online protocol 52 and LAN
 protocol 45, because the START menu's Weapon Slot became the Digi-Lab's
 loadout and an older build reads the same input there differently.
 
-**Release 0.2.3** (round int-023, docs/ROUND_INT_023_NOTES.md: 0.2.2's
+**Release 0.2.3** (round int-023, [ROUND_INT_023_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_023_NOTES.md): 0.2.2's
 content without Data Overflow, the PAL import and the pause loadout) is the
 first published release with the APK: `DW4_PC-0.2.3-android-arm64.apk`, the
 game 0.48.0, versionCode 480000, arm64-v8a, online protocol 52 and LAN
@@ -93,7 +93,7 @@ and an uninstall (RELEASE.md section 4, PLAYER_GUIDE's *Android* section:
 "Once, if you had a test build"); every later release installs over it as an update.
 
 **Release 0.2.4** (round int-024: the own
-windows' sounds online, docs/ROUND_FIX_OWS_NOTES.md) is the first update of
+windows' sounds online, [ROUND_FIX_OWS_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_FIX_OWS_NOTES.md)) is the first update of
 the published APK: `DW4_PC-0.2.4-android-arm64.apk`, the game 0.49.0,
 versionCode 490000, arm64-v8a, online protocol 53 and LAN protocol 45 (as
 0.2.3: the LAN simulation is unchanged), signed with the same release key,
@@ -3011,7 +3011,7 @@ protocol bump's gate); its merge with this line takes cdet's gate and this
 line's Android texts (done on `feat-android-det51`, 18.11.2026:
 `online_refusal_for(android, development_server, self_test_failure)` is
 cdet's rule with this line's Android text, `lan_refusal` is this line's
-`lan_refusal_for` plus cdet's gate; docs/ROUND_DET51_NOTES.md). With the protocol bump (the same math on both) the
+`lan_refusal_for` plus cdet's gate; [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md)). With the protocol bump (the same math on both) the
 LAN tag goes back to one tag for both platforms; the cloud refusal stays
 until Android has an HTTPS transport (the tag: done since protocol 51,
 "Online and LAN play since protocol 51").
@@ -3146,7 +3146,7 @@ committed):
 
 ## Online and LAN play since protocol 51 (round det51's gate stage, 18.11.2026)
 
-Branch `det51-gate` (from `feat-android-det51` 39a14faa; docs/ROUND_DET51_NOTES.md
+Branch `det51-gate` (from `feat-android-det51` 39a14faa; [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md)
 "Stage 2"). The determinism line's math reaches players with its own
 protocol bump, after the 0.2.0 release as the owner decided:
 
@@ -3201,7 +3201,7 @@ protocol bump, after the 0.2.0 release as the owner decided:
   addresses come from `getifaddrs` (every IPv4 interface that is up, not
   loopback or link-local); the join's connect runs without blocking the
   game. The checks (a PC pair through the console F1's scripts, the AYN
-  Thor through adb tunnels): docs/ROUND_DET51_NOTES.md "Stage 7".
+  Thor through adb tunnels): [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md) "Stage 7".
 
 Android's HTTPS transport came from the other lane (`det51-transport`, "The
 online transport" below); the online refusal is keyed on the transport, not
@@ -3211,7 +3211,7 @@ console page's screens and the cloud backup are open on Android.
 ## The online transport (phase D's transport, 18.11.2026)
 
 Branch `det51-transport` (worktree `DW4_PC-wt/det51-transport`, from
-`feat-android-det51` 39a14faa; progress notes in docs/ROUND_DET51_NOTES.md).
+`feat-android-det51` 39a14faa; progress notes in [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md)).
 Before it, Android had no way to reach the DW4Online server at all: the
 online screens and the cloud backup showed only a refusal ("... comes with a
 later update."). Now the app talks to the server as the PC does, with the
@@ -3323,7 +3323,7 @@ Logs in the worktree's `build/t51/logs` (not committed).
      android-sync-020): a run with an unknown option ended at once without a
      message box (int-021's pre-scan reads `--env` wherever it stands).
 - **The final code** (19.11.2026, after the lane was stopped and resumed;
-  docs/ROUND_DET51_NOTES.md "The stop and the resume"): ctest 84 of 84 in
+  [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md) "The stop and the resume"): ctest 84 of 84 in
   `dev` and `plain` again; det.sh twice on the release game: all four runs
   4004f056 / audio 396cb219; the profile arm64-v8a APK with the development
   override off (the player's build type) and the x86_64 debug APK with it on
@@ -3450,7 +3450,7 @@ so the game was not started while the owner was away ("The main merge of
 
 ## Mixed PC / Android sessions (round det51's integration, 19.11.2026)
 
-The integration of both lanes on `feat-android-det51` (docs/ROUND_DET51_NOTES.md "Stage 3") was checked with the AYN
+The integration of both lanes on `feat-android-det51` ([ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md) "Stage 3") was checked with the AYN
 Thor and a PC in one session, over `adb reverse` / `adb forward` tunnels to the PC's loopback (the test server, the
 other machine's LAN port), never another host.
 
@@ -3486,7 +3486,7 @@ other machine's LAN port), never another host.
 - **The app's lifecycle in a session** (scenario `A51b`, an emulator as `b`: `"android_lifecycle"` steps at lines of the
   client's log, on an emulator only): HOME, the screen off and on, the app
   switcher and a GL context loss (`DW4_TEST_CONTEXT_LOSS=background`) while sealed, then HOME for longer than
-  the relay waits for a member that stopped answering; docs/ROUND_DET51_NOTES.md "Stage 5" has the run.
+  the relay waits for a member that stopped answering; [ROUND_DET51_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_DET51_NOTES.md) "Stage 5" has the run.
 
 ## Phase F: the release pipeline (14.11.2026) and release 0.2.2
 
@@ -3552,11 +3552,11 @@ gate), and int-022 fitted the pipeline to the release:
 - The emulator gate starts the AVD `dw4cux33` by default.
 
 The real run (with the key's password) is the owner's; int-022 ran the dry
-run ("Checks" in docs/ROUND_INT_022_NOTES.md).
+run ("Checks" in [ROUND_INT_022_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_INT_022_NOTES.md)).
 
 ## The comfort round (feat-comfort, 10.12.2026)
 
-Four player-facing comfort items on both platforms (docs/ROUND_COMFORT_NOTES.md);
+Four player-facing comfort items on both platforms ([ROUND_COMFORT_NOTES](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/ROUND_COMFORT_NOTES.md));
 on Android:
 
 - **Import a GameCube save** (F1 > Saves > *Import a GameCube save ›*): *Choose

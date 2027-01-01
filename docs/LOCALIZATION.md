@@ -82,7 +82,7 @@ With the original pack-only result, the helper queues the active folder's
 `separate/<prefix>pack.igb`. The native resolver converts ASCII uppercase to
 lowercase before matching the logical catalog, so the original `USA_pack.igb`
 request resolves to `usa_pack.igb`. The original script's prefix order matters:
-it differs from alphabetical order. See [STARTUP_HOST_RESEARCH.md](research/STARTUP_HOST_RESEARCH.md)
+it differs from alphabetical order. See [STARTUP_HOST_RESEARCH.md](https://github.com/Dekirai/DW4_PC/blob/027be8840cf67befdf05f7c28290fd0e807b28c3/docs/research/STARTUP_HOST_RESEARCH.md)
 for the verified queue, registration and resolver behavior.
 
 This identifies a concrete game-specific selection point. It does not prove
