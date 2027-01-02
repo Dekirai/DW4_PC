@@ -145,6 +145,9 @@ enum class Type : std::uint8_t {
     direct_opt = 0x26, // explicitly allow peer address exchange for this connection
     staff_loaded = 0x25, // reply to a spawn asset hint
     // server -> client (0x80-0xBF)
+    vr_pose = 0x27,
+    social = 0x28,
+    style = 0x29,
     welcome = 0x80,
     sealed = 0x81,
     live = 0x82,
@@ -194,6 +197,9 @@ enum class Type : std::uint8_t {
     run_state = 0xA6,
     direct_cookie = 0xA8,
     direct_peers = 0xA9,
+    vr_pose_of = 0xAA,
+    social_of = 0xAB,
+    style_of = 0xAC,
     staff_load = 0xA7,    // prefetch only, never a simulation operation
 };
 const char* type_name(Type type) noexcept;
@@ -288,7 +294,7 @@ enum class Mode : std::uint8_t { hub = 0, solo = 1, sealed = 2 }; // WELCOME, BA
 // group (no slot of its own): cap u16 | grade u16 | exempt slot u8 (0xFF:
 // none) | flags u8 (engine::GuestLevel; "none" is 0, 0, 0xFF, 0).
 enum class EventKind : std::uint8_t {
-    join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, level_cap = 10, test = 0xF0
+    join = 1, leave = 2, intent = 3, lead_from = 4, delay = 5, home = 6, go = 7, staff = 8, bonus = 9, level_cap = 10, bridge = 11, test = 0xF0
 };
 inline constexpr std::size_t kStaffEventBytes = 22;
 inline constexpr std::size_t kGuestLevelBytes = 6;
@@ -385,6 +391,7 @@ struct Event {
     engine::BonusRates bonus{};
     engine::GuestLevel guest_level{}; // LEVEL_CAP
     bool kuzuhamon = false; // bit 6 of the JOIN seat byte, from the relay
+    std::uint32_t bridge{};
     bool operator==(const Event&) const = default;
 };
 struct TickBody {
@@ -427,6 +434,7 @@ struct Barrier {       // inst | visit | u32 barrier tick | str stage | u8 point
     std::uint32_t token{};
     std::uint16_t plan{};
     Settings own;
+    std::uint32_t bridge{};
     static constexpr std::uint16_t plan_new_instance = 0xFFFF;
 };
 struct BarrierChoice { // inst | u8 choice
@@ -699,6 +707,7 @@ struct BarrierOk {
     engine::BonusRates bonus{};
     engine::GuestLevel guest_level{};
     std::uint8_t kuzuhamon{}; // admitted slots in the upper nibble of mode
+    std::uint32_t bridge{};
     // The instance's members after the decision (NEW: the slot map's new
     // slots and the co-arrivals; DISSOLVE: slot 0).
     std::uint8_t present() const;
@@ -830,6 +839,7 @@ struct MemberInfo {
     std::uint16_t level{};
     std::uint8_t flags{};
     static constexpr std::uint8_t friend_ = 1, party = 2, staff = 4, own_instance = 8;
+    static constexpr std::uint8_t enemy_stats = 16; // own MEMBER_INFO only, never on a public tag
 };
 // INSTANCE_OP (client): u8 op (1 visibility, 2 remove member: I1b, 3 end) | u32 argument.
 enum class InstanceOpKind : std::uint8_t { visibility = 1, remove = 2, end = 3 };

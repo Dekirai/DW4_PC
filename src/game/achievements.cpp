@@ -107,6 +107,7 @@ constexpr AchievementDef kAchievements[] = {
     {"item_rank5", "Master Craft", "Hold a device of rank 5.", C::collection},
     {"item_pink", "Legendary Find", "Hold a purple device (+1000 or more).", C::collection},
     {"numemon_free", "Numemon Liberator", "Free all ten Numemon.", C::collection, "numemon_freed", 10},
+    {"lexicon_complete", "Walking Encyclopaedia", "Meet all 34 kinds in the Digimon Lexicon.", C::collection},
     // Equipment (the folder and the bank together; what is equipped where the words say so).
     {"sig_first", "Signature Move", "Own the signature weapon of any Digimon.", C::equipment, "best_signatures", 1},
     {"sig_equipped", "Made for Each Other", "Equip a Digimon with its own signature weapon.", C::equipment},
@@ -249,6 +250,7 @@ constexpr AchievementOnline kOnline[] = {
     {"item_rank5", OK::state, 5},
     {"item_pink", OK::state, 1000},
     {"numemon_free", OK::event},
+    {"lexicon_complete", OK::stat, 34, "lexicon_found", false, true, true},
     {"sig_first", OK::state, 1},
     {"sig_equipped", OK::state},
     {"sig_rookies", OK::state, 4},
@@ -841,6 +843,7 @@ std::vector<AchievementUnlock> AchievementTracker::observe(const AchievementStep
     }
     if (gate != AchievementGate::open) return out;
     auto give = [&](const char* id) { unlock(id, randomizer, now, out); };
+    if (step.live && step.lexicon_complete) give("lexicon_complete");
     if (!step.shared_story && !randomizer && step.finals_difficulty >= 0) {
         give("rush_finals");
         if (step.finals_difficulty == 2) give("rush_veryhard");

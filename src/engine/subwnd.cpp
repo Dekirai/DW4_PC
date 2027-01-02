@@ -5,6 +5,7 @@
 #include "dw4/host_alloc.hpp"
 
 #include "dw4/engine/game_options.hpp"
+#include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/weapon_fusion.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 
@@ -1362,6 +1363,29 @@ void SubWindowManager::fill_stocks(Engine& engine) {
             const int record = cell("shopWeapon", row, column(i));
             if (record == -1) stocks_[0].emplace_back();
             else stocks_[0].push_back(roll_item_device(3, record, level));
+        }
+        // Keep every original offer. Select up to three more from the other
+        // forms' rows of this same shop level, without touching combat RNG.
+        const auto& run = engine.cheats().randomizer;
+        if ((run.options & randomizer::option::shop) && db->has_column("shopWeapon", "00")) {
+            std::vector<int> pool;
+            for (int form = 0; form < 7; ++form)
+                for (int i = 0; i < 36; ++i) {
+                    const int record = cell("shopWeapon", form * 25 + row_of(24), column(i));
+                    if (record < 0 || record == 276 || record >= db->rows("weapon")) continue;
+                    if (std::any_of(stocks_[0].begin(), stocks_[0].end(), [&](const auto& d) { return d && d->record == record; })) continue;
+                    if (std::find(pool.begin(), pool.end(), record) == pool.end()) pool.push_back(record);
+                }
+            auto state = randomizer::draw(run.seed, "shop weapons", row);
+            for (int i = 0; i < 3 && !pool.empty(); ++i) {
+                const auto pick = std::size_t(randomizer::splitmix64(state) % pool.size());
+                const ItemDevice offer{0, pool[pick]};
+                pool[pick] = pool.back();
+                pool.pop_back();
+                const auto empty = std::find(stocks_[0].begin(), stocks_[0].end(), std::nullopt);
+                if (empty == stocks_[0].end()) stocks_[0].push_back(offer);
+                else *empty = offer;
+            }
         }
     } else if (main_.program == 7 && stocks_[1].empty()) {
         // Boards on lines 0..11, accessories on 12..35.

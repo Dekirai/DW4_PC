@@ -21,6 +21,7 @@
 #include "dw4/resources.hpp"
 #include "dw4/state_scope.hpp"
 
+#include <algorithm>
 #include <array>
 #include <span>
 #include <random>
@@ -591,7 +592,7 @@ public:
     // options into the host's world, nor into a checkpoint or a replay.
     bool set_creation_run(randomizer::Run run) {
         DW4_ENGINE_ENTRY(write);
-        if (run != randomizer::Run{} && randomizer::check_run(run.rules, run.seed, run.options) != randomizer::OptionFault::none) return false;
+        if (!randomizer::online_run(run, true)) return false;
         creation_run_ = run;
         return true;
     }
@@ -1179,6 +1180,9 @@ public:
     // The player of `slot` has the aim help on in this step (pad_button::aim in
     // its sample; an absent or leaving slot has not) and the stage runs with the
     // new fight rules.
+    PadStick strike_vector(int slot) const {
+        return slot >= 0 && slot < 4 ? strike_vector_[std::size_t(slot)] : PadStick{};
+    }
     bool aim_help(int slot) const {
         return slot >= 0 && slot < 4 && aim_help_[std::size_t(slot)] && (play_rules_ & play_rule::kFightRules) != 0;
     }
@@ -1879,6 +1883,7 @@ private:
     bool legacy_controls_{}; // an input property of this step only
     bool travel_allowed_{};  // the same
     bool repairs_ = true;    // the same
+    std::array<PadStick, 4> strike_vector_{}; // only the current pad step, including replays
     std::array<bool, 4> aim_help_{}; // the same (aim_help)
     int view_slot_ = 0;
     int trigger_slot_ = -1;
@@ -1963,6 +1968,7 @@ private:
     // 6.5: the exit prompt of a leaving member closes as No (before each online step).
     void close_leaving_prompt();
     friend struct ExitPortAccess;
+    friend void restore_dread_bridge(Engine&, std::uint32_t);
     void set_trigger(int slot) {
         trigger_slot_ = slot;
         messenger_.set_trigger(slot);

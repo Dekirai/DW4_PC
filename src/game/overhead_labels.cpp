@@ -422,6 +422,11 @@ void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name,
     label.relation = member && !member->name.empty() ? member->relation : std::uint8_t(0);
     label.away = member && member->away;
     label.style = member ? member->style : 0;
+    label.vr = member && member->vr;
+}
+
+float label_badge_width(const OverheadLabel& label, float text_size) {
+    return (float(online::look::marks(label.style)) + (label.vr ? kVrTagWidth : 0.f)) * text_size;
 }
 
 void name_own_label(OverheadLabel& label, int slot, std::string_view save_name, std::string_view account) {
@@ -525,7 +530,7 @@ void OverheadLabels::capture(engine::Engine& engine, int own_slot, const std::ar
     const std::uint64_t frame = engine.frame();
     const int steps = follow_frame_ && frame > *follow_frame_ ? int(std::min<std::uint64_t>(frame - *follow_frame_, 240)) : 1;
     follow_frame_ = frame;
-    // (Online only: offline couch co-op and LAN hand in no members.)
+    // LAN can supply a headset flag without an account name.
     const std::array<SlotMember, 4>* members = slot_members_ ? &*slot_members_ : nullptr;
     for (int slot = 0; sys && models && slot < 4; ++slot) {
         const auto& player = sys->players[std::size_t(slot)];
@@ -593,7 +598,10 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
     current_ = std::move(local);
     players_ = local_players;
     for (auto& label : current_)
-        if (label.own) label.away = own_away_; // (this machine's word, whatever the slots' members say)
+        if (label.own) {
+            label.away = own_away_; // this machine's word, whatever the slots' members say
+            label.vr = own_vr_;
+        }
     for (const auto& remote : remote_) {
         if (remote.stage.empty() || remote.stage.size() != stage.size() ||
             !std::equal(stage.begin(), stage.end(), remote.stage.begin(),
@@ -613,6 +621,7 @@ void OverheadLabels::capture(std::vector<OverheadLabel> local, int local_players
         label.max_mp = remote.max_mp;
         label.relation = remote.relation;
         label.style = remote.style;
+        label.vr = remote.vr;
         label.away = remote.away;
         label.mark_only = remote.busy; // (many leave with the menu open: the mark alone)
         current_.push_back(std::move(label));

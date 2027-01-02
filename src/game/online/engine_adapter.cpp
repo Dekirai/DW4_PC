@@ -1,4 +1,5 @@
 #include "engine_adapter.hpp"
+#include "dw4/engine/bridge_flags.hpp"
 #include "dw4/engine/difficulty.hpp"
 
 #include "dw4/engine/level_sync.hpp"
@@ -577,6 +578,7 @@ void GameEngineLink::set_barrier(const wire::BarrierOk& ok, bool join_redirect) 
     result.rules.enabled = true;
     result.rules.present = ok.present();
     put_rules(result.rules, VisitRules::of(ok));
+    result.bridge = ok.bridge;
     // The settings before the module reload (19.8.7, M1; 19.30.4): a DISSOLVE
     // sets the own back (the load then reads the files of a Game Start with
     // them); an arrival from home into an
@@ -737,6 +739,14 @@ void GameEngineLink::test_hook(int slot, wire::TestHook hook, int argument) {
 }
 
 void GameEngineLink::set_bonus_rates(engine::BonusRates rates) { e().set_bonus_rates(rates); }
+
+std::uint32_t GameEngineLink::bridge_progress() const { return engine::bridge_progress(e()); }
+
+void GameEngineLink::merge_bridge(std::uint32_t mask) {
+    auto& game = e();
+    DW4_ENGINE_WRITE(game);
+    engine::apply_bridge_progress(game, mask);
+}
 
 void GameEngineLink::set_guest_level(const engine::GuestLevel& level) { e().set_guest_level(level); }
 

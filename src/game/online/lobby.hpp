@@ -74,6 +74,7 @@ enum class Screen {
     confirm,          // "the offline game ends"
     starting,         // the request and the session start
     playing,          // the world session runs (the F1 Online tab's Instance page)
+    appearance,       // edits the same saved look as the account website
 };
 const char* screen_name(Screen screen);
 std::optional<Screen> screen_from_name(const std::string& name);
@@ -120,7 +121,7 @@ public:
 
     // Network answers, timers. `shown`: the lobby is on screen (the room list
     // and the room state refresh only then).
-    void update(double now, bool shown);
+    void update(double now, bool shown, bool wrist_mail_open = false);
     // The first use: the version gate and the remembered login. Again after
     // "Try again". Nothing happens before (no network at all).
     void open();
@@ -163,7 +164,11 @@ public:
     const characters_api::Mode& creation_mode() const { return characters_api::mode(preset_); }
     int creation_box() const { return start_box_; }
     void create_character();
-    std::string creation_seed; // decimal, blank or zero for a server draw
+    std::string creation_seed; // decimal, a Custom share code, blank or zero for a server draw
+    unsigned custom_flags{};
+    unsigned creation_flags() const;
+    void set_creation_flag(unsigned mask, bool enabled);
+    std::string creation_code() const;
     int selected_seed() const; // -1 when invalid
     void give_back(int box);             // a taken box without a save
     // The forms for one character: they keep the number they were opened for.
@@ -200,6 +205,14 @@ public:
     std::string friends_label() const;
     bool friends_busy() const;
     bool can_refresh_friends() const;
+    const std::vector<std::string>& mail_preview(bool wrist = false) const {
+        static const std::vector<std::string> empty;
+        return wrist == wrist_mail_ ? mail_preview_ : empty;
+    }
+    void toggle_mail(bool wrist = false);
+    const std::optional<look::Editor>& appearance() const { return appearance_; }
+    void choose_look(std::size_t group, int id);
+    void save_look();
     bool friend_action(api::FriendAction action, const std::string& name);
     // The online preferences (GET /me/online-prefs; Online > Settings).
     const std::optional<api::OnlinePrefs>& prefs() const { return prefs_; }
@@ -261,7 +274,7 @@ public:
 private:
     enum class Call {
         status, me, characters, take, give_back, erase, bring_back, login, register_account, recover, logout, logout_all, change_password, reset_character, world, prefs, put_prefs,
-        quests, enter, leave, friends, friend_action
+        quests, enter, leave, friends, friend_action, mail, get_look, put_look
     };
     struct Pending {
         std::uint64_t id = 0;
@@ -273,6 +286,7 @@ private:
     void send(Call call, HttpRequest request, std::string busy_text = {});
     bool in_flight(Call call) const;
     void handle(const Pending& call, const HttpResponse& response);
+    void hide_mail();
     bool handle_common(const HttpResponse& response, bool authorized);
     void become_logged_in(const std::string& account, const std::string& token, bool remember);
     void become_logged_out(const std::string& why);
@@ -323,6 +337,10 @@ private:
     std::string friends_error_;
     api::FriendAction friend_action_{};
     double friends_at_ = -1e9;
+    std::vector<std::string> mail_preview_;
+    bool wrist_mail_ = false;
+    double mail_until_ = 0.0;
+    std::optional<look::Editor> appearance_;
     std::uint64_t counts_serial_ = 0;
     double counts_at_ = -1e9;
     std::optional<api::OnlinePrefs> prefs_;

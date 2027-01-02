@@ -43,6 +43,11 @@ void set_camera(Target t, CameraSettings camera) {
     t.changed = true;
 }
 
+void set_vr(Target t, VrComfort vr) {
+    t.settings.vr = clamp_vr(vr);
+    t.changed = true;
+}
+
 void set_hud_layout(Target t, std::size_t index, HudLayout layout) {
     if (index >= t.settings.layouts.size()) return;
     t.settings.layouts[index] = clamp_layout(layout);

@@ -119,6 +119,7 @@ struct F1Actions {
     // account's, else this machine's), the gate's warning, the pictures of the
     // kinds and their introduction cards.
     std::function<const AchievementProfile&()> lexicon_book;
+    std::function<bool()> lexicon_inspect; // Live authenticated world, checked on every draw.
     std::function<std::vector<InfoLine>()> lexicon_notes;
     LexiconPictures* lexicon_pictures = nullptr;
     std::function<LexiconTexts&()> lexicon_texts;

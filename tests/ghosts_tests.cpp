@@ -645,6 +645,7 @@ void staff_lobby_looks() {
     const Vec3f p{};
     const auto solar = [](auto) { return 0xFEu; };   // Crown, Solar, Solar Orbit
     const auto storm = [](auto) { return 0x1C00u; }; // Wings, Arc, Storm Wake
+    const auto bloom = [](auto) { return 0x1452u; }; // Comet, Jade, Data Bloom
     const auto mesh_size = [](const std::optional<DrawItem>& item) {
         check(item && item->geometry && item->geometry->streamed && item->state.depth_test &&
               !item->state.depth_write && item->state.blend_enabled, "the effect is a single blended, depth-tested mesh");
@@ -663,6 +664,7 @@ void staff_lobby_looks() {
     const auto next = looks.draw("stagML11", 1, p, {}, {}, solar, false, false, 1.3);
     check(mesh_size(next) == corona && !near(x, next->geometry->positions.front().x), "the orbit moves around a stationary player");
     check(mesh_size(looks.draw("stag0101", 1, p, {}, {}, storm, true, false, 2)) > 0, "Storm Wake reaches the field");
+    check(mesh_size(looks.draw("stag0101", 1, p, {}, {}, bloom, true, false, 2.1)) > 0, "Data Bloom reaches the field");
     check(mesh_size(looks.draw("dng101b1", 1, p, {}, {}, storm, true, false, 2.2)) > 0, "Storm Wake reaches the dungeon");
     const auto wake = [&](float distance, double now) {
         return mesh_size(looks.draw("stagML11", 1, Vec3f{distance, 0, 0}, {}, {}, storm, false, false, now));

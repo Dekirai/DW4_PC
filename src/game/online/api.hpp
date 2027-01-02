@@ -19,6 +19,7 @@
 //                                         lastBox
 //   PUT  /me/online-prefs              any subset of the same -> the stored object
 #include "http.hpp"
+#include "look.hpp"
 #include "room_settings.hpp"
 
 #include <array>
@@ -137,10 +138,16 @@ struct Friends {
 };
 enum class FriendAction { send, accept, decline, cancel, remove };
 HttpRequest friends_request();
+HttpRequest mail_request();
+// The latest eight incoming messages. A preview never marks a message as read.
+std::optional<std::vector<std::string>> parse_mail(const HttpResponse& response);
 std::optional<HttpRequest> friend_action_request(FriendAction action, const std::string& name);
 std::optional<Friends> parse_friends(const HttpResponse& response);
 std::string friend_action_message(FriendAction action, const HttpResponse& response);
 HttpRequest online_prefs_request();
+HttpRequest look_request();
+std::optional<look::Editor> parse_look(const HttpResponse& response);
+std::optional<HttpRequest> put_look_request(const look::Editor& edit);
 HttpRequest put_online_prefs_request(const OnlinePrefs& prefs);
 
 std::optional<ServerStatus> parse_status(const HttpResponse& response);

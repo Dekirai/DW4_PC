@@ -196,10 +196,27 @@ std::vector<std::string> stage_pool(std::uint64_t enemy_seed, std::string_view s
 
 std::span<const ZoneEntrance> zone_entrances() { return kZoneEntrances; }
 
+int dungeon_key(std::uint32_t seed, int record) {
+    // The four gates each require a complete set. Never move a key across these
+    // boundaries or touch the boat key, an objective handed out in the lobby.
+    if (!seed || record < 0 || record > 10 || record == 2 || record == 3) return record;
+    const int first = record < 2 ? 0 : record < 6 ? 4 : record < 9 ? 6 : 9;
+    const int count = first == 6 ? 3 : 2;
+    const int offset = int(draw(seed, "dungeon keys", first) % count);
+    return first + (record - first + offset) % count;
+}
+
+int resistance_element(std::uint32_t seed, int enemy_record, int element) {
+    if (!seed || element < 0 || element > 3 || enemy_record < 0) return element;
+    return (element + 1 + int(draw(seed, "weak points", enemy_record) % 3)) % 4;
+}
+
 const char* zone_rule_text(int rule) {
     switch (rule) {
     case 0: return "off";
     case kZoneRuleDerangement: return "rule 1: no entrance keeps its own dungeon";
+    case kZoneRuleFields: return "rule 3: field links";
+    case kZoneRuleBoth: return "rule 4: field links and dungeon entrances";
     default: return "rule 2: any arrangement, an entrance may keep its own dungeon";
     }
 }
@@ -208,6 +225,7 @@ std::vector<int> zone_permutation(std::uint64_t zone_seed, int rule) {
     const int count = int(std::size(kZoneEntrances));
     std::vector<int> perm(static_cast<std::size_t>(count));
     for (int i = 0; i < count; ++i) perm[std::size_t(i)] = i;
+    if (rule == kZoneRuleFields) return perm;
     // Each area draws from its own stream.
     std::array<std::uint64_t, 5> states{};
     for (int area = 1; area <= 4; ++area) states[std::size_t(area)] = zone_seed ^ (std::uint64_t(area) * 0x9E3779B97F4A7C15ull);
@@ -261,7 +279,59 @@ std::vector<int> zone_permutation(std::uint64_t zone_seed, int rule) {
     return perm;
 }
 
+namespace {
+// A pair of adjacent entries describes two physical ends. Swapping the
+// *roles* of two exits on the same field moves their return spawns as well.
+// Only free exits can trade places. In particular the locked exit on
+// stag0301 can never be the route to the console that unlocks it.
+struct Door {
+    const char* stage;
+    int point;
+    int text;
+};
+constexpr std::size_t kFirstLink = 2 * std::size(kZoneEntrances);
+constexpr auto kDoors = [] {
+    std::array<Door, kFirstLink + 6> doors{};
+    for (std::size_t i = 0; i < std::size(kZoneEntrances); ++i) {
+        const auto& d = kZoneEntrances[i];
+        doors[2 * i] = Door{d.field, d.back_point, d.text};
+        doors[2 * i + 1] = Door{d.dungeon, 0, kWayBackText};
+    }
+    doors[kFirstLink + 0] = {"stag0101", 4, 34};
+    doors[kFirstLink + 1] = {"stag0102", 0, 17};
+    doors[kFirstLink + 2] = {"stag0201", 3, 17};
+    doors[kFirstLink + 3] = {"stag0202", 0, 13};
+    doors[kFirstLink + 4] = {"stag0301", 1, 16};
+    doors[kFirstLink + 5] = {"stag0302", 0, 19};
+    return doors;
+}();
+
+auto field_destinations(std::uint64_t seed, int rule) {
+    const auto permutation = zone_permutation(seed, rule);
+    std::array<std::size_t, kDoors.size()> physical{}, destinations{};
+    for (std::size_t i = 0; i < kDoors.size(); ++i) physical[i] = i;
+    for (std::size_t i = 0; i < permutation.size(); ++i)
+        physical[2 * i + 1] = 2 * std::size_t(permutation[i]) + 1;
+    for (std::size_t area = 0; area < 3; ++area) {
+        const auto sides = 1u + draw(seed, "field links", area) % 3;
+        for (std::size_t side = 0; side < 2; ++side)
+            if (sides & (1u << side)) std::swap(physical[area * 4 + side * 2], physical[kFirstLink + area * 2 + side]);
+    }
+    for (std::size_t i = 0; i < kDoors.size(); ++i) destinations[physical[i]] = physical[i ^ 1];
+    return destinations;
+}
+} // namespace
+
 std::optional<StageTarget> zone_remap(std::uint64_t zone_seed, int rule, std::string_view from, std::string_view target, int point) {
+    if (rule == kZoneRuleFields || rule == kZoneRuleBoth) {
+        for (std::size_t i = 0; i < kDoors.size(); ++i) {
+            const auto& old = kDoors[i ^ 1];
+            if (from != kDoors[i].stage || target != old.stage || point != old.point) continue;
+            const auto& to = kDoors[field_destinations(zone_seed, rule)[i]];
+            return StageTarget{to.stage, to.point};
+        }
+        return std::nullopt;
+    }
     const auto perm = zone_permutation(zone_seed, rule);
     const int count = int(std::size(kZoneEntrances));
     for (int i = 0; i < count; ++i) {
@@ -277,6 +347,14 @@ std::optional<StageTarget> zone_remap(std::uint64_t zone_seed, int rule, std::st
 }
 
 std::optional<StageTarget> zone_dialog_source(std::uint64_t zone_seed, int rule, std::string_view stage, int text) {
+    if (rule == kZoneRuleFields || rule == kZoneRuleBoth) {
+        for (std::size_t i = 0; i < kDoors.size(); ++i) {
+            if (stage != kDoors[i].stage || text != kDoors[i].text) continue;
+            const auto& line = kDoors[field_destinations(zone_seed, rule)[i] ^ 1];
+            return StageTarget{line.stage, line.text};
+        }
+        return std::nullopt;
+    }
     const auto perm = zone_permutation(zone_seed, rule);
     const int count = int(std::size(kZoneEntrances));
     for (int i = 0; i < count; ++i) {
@@ -491,7 +569,13 @@ std::string spoiler(const Cheats& cheats) {
         out << "rules 2, options " << cheats.randomizer.options << "\n";
     out << "item drops: " << (cheats.randomizer.places() ? "one kind per place, same strength"
                                  : cheats.randomizer.drops() ? "shuffled within their kind (key items stay)" : "original") << "\n";
-    if (cheats.randomizer.starts()) out << "start weapons: three different styles\n";
+    if (cheats.randomizer.starts()) out << "start weapons: specialty, pistol and random weapon\n";
+    if (cheats.randomizer.rules == kRulesPlaces && custom_options(custom_flags(cheats.randomizer.options)) == cheats.randomizer.options)
+        out << "share code: " << custom_flags(cheats.randomizer.options) << "-" << cheats.randomizer.seed << "\n";
+    if (cheats.randomizer.options & option::keys)
+        for (int key : {0, 1, 4, 5, 6, 7, 8, 9, 10}) out << "key " << key << " -> " << dungeon_key(cheats.randomizer.seed, key) << "\n";
+    if (cheats.randomizer.options & option::weak_points) out << "elemental weaknesses shuffled\n";
+    if (cheats.randomizer.options & option::shop) out << "extra weapon shop offers\n";
     out << "enemies: "
         << (!cheats.enemy_shuffle() ? "original" : cheats.randomizer.enemies() == 2 ? "one family per wave" : "every enemy drawn on its own")
         << " (stats, EXP and drops of the original enemy; bosses, mid-bosses and story fights stay)\n";
@@ -509,7 +593,14 @@ std::string spoiler(const Cheats& cheats) {
             out << '\n';
         }
     }
-    if (cheats.zone_shuffle()) {
+    if (cheats.randomizer.options & option::field_links) {
+        out << "\n[loading zones]\n";
+        const auto destinations = field_destinations(sub_seed(cheats.randomizer.seed, "zones"), cheats.randomizer.zones());
+        for (std::size_t i = 0; i < kDoors.size(); ++i) {
+            const auto& to = kDoors[destinations[i]];
+            out << kDoors[i].stage << " at point " << kDoors[i].point << " -> " << to.stage << " point " << to.point << "\n";
+        }
+    } else if (cheats.zone_shuffle()) {
         out << "\n[loading zones]\n";
         const auto perm = zone_permutation(sub_seed(cheats.randomizer.seed, "zones"), cheats.randomizer.zones());
         for (std::size_t i = 0; i < perm.size(); ++i) {

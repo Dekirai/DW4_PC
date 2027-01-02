@@ -34,6 +34,8 @@
 // it as if nothing had been. All of a gesture follows from its age, which
 // comes with the target; only the blends in and out are the figure's own.
 #include "extra_form_view.hpp"
+#include "vr_pose.hpp"
+#include "carry_pose.hpp"
 #include "dw4/engine/actor.hpp"
 #include "dw4/engine/scene_graph.hpp"
 #include "dw4/resources.hpp"
@@ -54,6 +56,11 @@ namespace dw4::game {
 
 class GestureForm;
 
+struct GhostStyle {
+    std::optional<engine::Vec4f> tint, finish;
+    carry::Choice arms{};
+};
+
 struct GhostTarget {
     std::uint64_t key{};         // the room member
     std::uint32_t segment{};     // changes at a jump: the figure fades over instead of gliding
@@ -70,6 +77,8 @@ struct GhostTarget {
     int gesture{};
     double gesture_frame{};
     double gesture_up = -1;
+    std::optional<VrPose> tracking{};
+    GhostStyle style{};
 };
 
 // The world matrix of a figure (row vectors: a point is p * M).

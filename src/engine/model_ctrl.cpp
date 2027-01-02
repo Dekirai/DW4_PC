@@ -1,6 +1,7 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/fight_rules.hpp"
+#include "dw4/engine/strike.hpp"
 #include "dw4/engine/lobby_travel.hpp"
 #include "dw4/engine/quick_menus.hpp"
 #include "dw4/engine/randomizer.hpp"
@@ -807,6 +808,9 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
         if (ram.category == "ITEM" && packet.ints.size() >= 2) {
             ram.item_record = packet.ints[0];
             ram.item_table = packet.ints[1];
+            const auto& run = engine.cheats().randomizer;
+            if (ram.item_table == 2 && (run.options & randomizer::option::keys) && engine.stage_name().starts_with("dng"))
+                ram.item_record = randomizer::dungeon_key(run.seed, ram.item_record);
             ram.item_label = -1;
             // (Player 1's level is the one he plays at: the level sync.)
             int level = 1;
@@ -1049,8 +1053,17 @@ bool ModelCtrlManager::command(Engine& engine, Ram& base, std::string_view comma
             ram.attach_offset = packet.vectors.empty() ? Vec3f{} : packet.vectors[0];
             ram.aim_height = ram.attach_offset.y; // 0x8030D5E0: info work +0x54
             ram.attach_rotation = packet.vectors.size() > 1 ? packet.vectors[1] : Vec3f{};
+            const bool player_shot = ram.owner_name.starts_with("p_") && !packet.boolean(0);
+            if (player_shot && ram.info_name == "x_100gunv01" && engine.stage_name() != "stag0103") {
+                if (const auto* shooter = player(ram.owner_index); shooter && shooter->aim_height != 0.f) {
+                    // Pitch just this projectile. The upright shooter, muzzle
+                    // placement, native delay, damage and hit count stay intact.
+                    shot_pitch = -shooter->aim_height;
+                    ram.attach_rotation.x = shot_pitch;
+                }
+            }
             place_attached(ram);
-            if (engine.aim_help(ram.owner_index) && ram.owner_name.starts_with("p_") && !packet.boolean(0)) {
+            if (player_shot && !shot_pitch && engine.aim_help(ram.owner_index)) {
                 auto& m = ram.node->matrix;
                 if (fight::aim(m, ram.info_name, engine.stage_name(), rams_, player(ram.owner_index)) &&
                     ram.info_name == "x_100gunv01" && m(2, 1) != 0)
@@ -1378,6 +1391,28 @@ const ModelCtrlManager::ModelRam* ModelCtrlManager::player(int index) const {
     return nullptr;
 }
 
+// Choose the bearing only at a real attack transition. A blocked input,
+// pickup, dialogue or cooldown must never rotate a player. This uses the
+// same quantized input on all machines, including rollback re-simulation.
+static void face_strike(Engine& engine, ModelRam& ram) {
+    // Keep elevation until the action emits its delayed bullet. This work
+    // field is already saved by rollback and used for homing on effects
+    // only. Players clear it on every new attack, including flat controls.
+    ram.aim_height = 0.f;
+    const auto v = engine.strike_vector(ram.index);
+    if (v == PadStick{} || !ram.control_enabled || !ram.node || ram.frozen || ram.ride || !ram.on_ground) return;
+    if (ram.status && (ram.status->timer[3] || ram.status->timer[8] || ram.status->timer[9])) return;
+    ram.aim_height = strike::pitch(v).value_or(0.f);
+    const auto yaw = dw4::sim::atan2(v.x, v.y);
+    auto& m = ram.node->matrix;
+    auto basis = m.m;
+    auto angles = ram.applied;
+    angles[1] = yaw;
+    dw4::original_model_turn_basis(basis, angles);
+    std::copy_n(basis.begin(), 12, m.m.begin());
+    ram.applied[1] = ram.desired[1] = yaw;
+}
+
 void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
     // (Online: the neutral pad while the member is in its own window or
     // scene - their cursors read the pad - Engine::player_pad; offline and
@@ -1580,6 +1615,7 @@ void ModelCtrlManager::update_player(Engine& engine, ModelRam& ram) {
                 timer_start(*ram.attack_delay, engine.time(), std::int64_t(delay) * 1000000000 / 60);
                 ram.combo_phase = 0;
                 if (spiral) ram.spin.fill(0);
+                face_strike(engine, ram);
                 select_sequence(engine, ram, spiral ? "SQ_ATCK2" : "SQ_ATCK1");
                 // 8034D084..8034D0B0: the HUD portrait ring blinks for the
                 // delay, sd MODELCTRL i_stpnl05 <player> with the sequence
@@ -2442,6 +2478,7 @@ bool ModelCtrlManager::player_wait(Engine& engine, ModelRam& ram, std::string_vi
         if (!held) select_sequence(engine, ram, "SQ_WAIT");
         return action_done();
     }
+    if (!held) face_strike(engine, ram);
     return !held;
 }
 

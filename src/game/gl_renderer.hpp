@@ -7,6 +7,7 @@
 #include "stream_geometry.hpp"
 #include "texture_pack.hpp"
 #include "texture_stream.hpp"
+#include "vr_head.hpp"
 
 #include "dw4/engine/scene_graph.hpp"
 
@@ -29,6 +30,15 @@ struct FontImage;
 }
 
 namespace dw4::game {
+
+struct VrComfort;
+struct VrCut {
+    AddressMark owner{}; // Compare draw owners without retaining a simulation pointer between frames.
+    engine::Vec3f eye{};
+    float radius{};
+    bool hide{};
+    VrHeadSkin skin;
+};
 
 class TextureStreamer;
 struct TexturePayload;
@@ -202,6 +212,14 @@ public:
     void render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
                 const engine::Vec4f& clear_color, const Viewport& screen, const Viewport& wide, int window_width,
                 int window_height, Pass pass = Pass::full);
+#ifdef DW4_STEAMVR
+    // Stream geometry and build shadows once, before binding either eye.
+    void prepare_vr_scene(const std::vector<engine::DrawItem>& items);
+    // Signed lateral offset from the head centre in metres (left negative).
+    void render_vr_eye(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
+                       const engine::Vec4f& clear, int width, int height, float eye_x_metres, const VrComfort& comfort,
+                       const VrCut* cut = nullptr);
+#endif
     // The end of render(), and all of a pass that draws nothing (a minimised
     // window): the pictures' count goes on, which the texture memory budget
     // tells old textures by, and the buffers of geometry not drawn for 120
@@ -310,6 +328,7 @@ public:
     struct Impl;
 
 private:
+    const VrCut* vr_cut_{};
     void create_objects();
     // check_gl_errors' counting and logging of an error already taken.
     void note_gl_error(unsigned error, const char* where);
@@ -465,6 +484,9 @@ private:
     void make_figure_texture(FigureTexture& out, int width, int height, const std::uint8_t* rgba);
     void render_shadow_map();
     void render_shadow_receivers(const engine::FrameCamera& camera);
+    template<bool Eye>
+    void draw_view(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
+                   const engine::Vec4f& clear, const Viewport& screen, const Viewport& wide, int width, int height, Pass pass);
 
     std::unique_ptr<Impl> gl_;
     unsigned program_{};

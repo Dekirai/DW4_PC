@@ -1,0 +1,34 @@
+{
+  "action_sets": [
+    { "name": "/actions/dw4", "usage": "single" }
+  ],
+  "actions": [
+    { "name": "/actions/dw4/in/pose",      "type": "pose" },
+    { "name": "/actions/dw4/in/stick",     "type": "vector2" },
+    { "name": "/actions/dw4/in/click",     "type": "boolean" },
+    { "name": "/actions/dw4/in/trigger",   "type": "vector1" },
+    { "name": "/actions/dw4/in/grip",      "type": "vector1" },
+    { "name": "/actions/dw4/in/primary",   "type": "boolean" },
+    { "name": "/actions/dw4/in/secondary", "type": "boolean" },
+    { "name": "/actions/dw4/in/menu",      "type": "boolean", "requirement": "optional" },
+    { "name": "/actions/dw4/out/haptic",   "type": "vibration", "requirement": "optional" }
+  ],
+  "default_bindings": [
+    { "controller_type": "oculus_touch", "binding_url": "bindings_oculus_touch.json" }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/dw4": "Digimon World 4",
+      "/actions/dw4/in/pose": "Hand motion",
+      "/actions/dw4/in/stick": "Thumbstick",
+      "/actions/dw4/in/click": "Thumbstick press",
+      "/actions/dw4/in/trigger": "Index trigger",
+      "/actions/dw4/in/grip": "Grip trigger",
+      "/actions/dw4/in/primary": "X (left) or A (right)",
+      "/actions/dw4/in/secondary": "Y (left) or B (right)",
+      "/actions/dw4/in/menu": "Menu",
+      "/actions/dw4/out/haptic": "Combat vibration"
+    }
+  ]
+}

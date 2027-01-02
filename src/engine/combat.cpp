@@ -2,10 +2,12 @@
 #include "dw4/engine/ultimate_combat.hpp"
 #include "dw4/engine/randomizer.hpp"
 #include "dw4/engine/timed_run.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 #include "dw4/engine/level_sync.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/gear.hpp"
+#include "dw4/engine/gear_presets.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 #include "dw4/engine/randomizer_loot.hpp"
 #include "playable_forms.hpp"
@@ -53,13 +55,13 @@ const LevelRow& level_row(int level) {
 }
 
 // 8036F808 / 8036FB80: ((level-origin)*slope + base) * grow / 100 + upcnt + initial.
-int grown_value(int level, bool health, int grow, int initial, int upcnt, int cap) {
+int grown_value(int level, bool health, int grow, int initial, int upcnt, int cap, bool defensive = false) {
     const auto& row = level_row(level);
     const int base = (level - row.origin) * (health ? row.hp_slope : row.attr_slope) + (health ? row.hp_base : row.attr_base);
     // Only the five primary stats of an uncapped Ultimate character
     // have the higher attribute limit. Preserve the retail growth rounding
     // and add the bonus exactly once, also in the Data Keeper preview.
-    const int extra = !health && cap > 9999 ? ultimate::growth_bonus(level, grow) : 0;
+    const int extra = !health && cap > 9999 ? ultimate::stat_bonus(level, grow, defensive) : 0;
     return std::min(base * grow / 100 + extra + upcnt + initial, cap);
 }
 
@@ -178,6 +180,13 @@ int player_attack_attribute(Engine& engine, const GameSystem::PlayerSlot& player
 
 const char* const kResistColumns[5] = {"RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK", "RES_POISON"};
 
+static const char* resistance_column(const Engine& engine, int record, int element) {
+    const auto& run = engine.cheats().randomizer;
+    if (run.options & randomizer::option::weak_points)
+        element = randomizer::resistance_element(run.seed, record, element);
+    return kResistColumns[element];
+}
+
 // P2EISCRITICAL (80372C00): weapons CHIMEIRITSU > random % 200; techniques
 // (kind group 4) scale the pcTech CHIMEIRITSU by the enemy's resistance to the
 // element, or compare it with random % 100 without one.
@@ -189,7 +198,7 @@ bool player_critical(Engine& engine, const GameSystem::PlayerSlot& player, int e
     const int element = technique_element(*db, row);
     const int critical = db->number("pcTech", row, "CHIMEIRITSU").value_or(0);
     if (element < 0) return critical > int(random() % 100u);
-    const int resist = db->number("enemy", enemy_record, kResistColumns[element]).value_or(0);
+    const int resist = db->number("enemy", enemy_record, resistance_column(engine, enemy_record, element)).value_or(0);
     const int value = (critical + 100) * (10000 / (resist * 12 / 10 + 50)) / 100;
     return value > int(random() % 1000u);
 }
@@ -197,7 +206,24 @@ bool player_critical(Engine& engine, const GameSystem::PlayerSlot& player, int e
 namespace {
 bool ultimate_build(const Engine& engine, const GameSystem::Stats& stats) {
     const auto* sys = engine.get<GameSystem>();
-    return sys && ultimate::active(sys->difficulty, stats.level_cap, engine.timed_run().active());
+    return sys && ultimate::active(sys->difficulty, stats.level_cap, engine.timed_run().competitive());
+}
+
+bool boss_target(Engine& engine, int record) {
+    const auto* db = engine.get<DatabaseManager>();
+    if (!db || record < 0) return false;
+    const auto model = db->text("enemy", record, "MODEL");
+    if (randomizer::boss_family(model)) return true;
+    for (const auto& arena : timed::story)
+        if (arena.stage == engine.stage_name() && arena.model == model) return true;
+    return false;
+}
+
+bool specialist_gear(const GameSystem::PlayerSlot& player, bool magic) {
+    const auto& slot = magic ? player.main_slot : player.sub_slot;
+    const auto* item = slot.empty() ? nullptr : player.device(slot.front());
+    // Wizard Core gamma for MP attacks, Beast Board gamma for melee only.
+    return item && item->type == (magic ? 1 : 2) && item->record == (magic ? 17 : 26);
 }
 
 int weapon_damage(int strength, int skill, int defense) {
@@ -234,7 +260,7 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
         }
         if (damage != 0) {
             const int element = technique_element(*db, row);
-            const int resist = element >= 0 ? db->number("enemy", enemy_record, kResistColumns[element]).value_or(0) : 0;
+            const int resist = element >= 0 ? db->number("enemy", enemy_record, resistance_column(engine, enemy_record, element)).value_or(0) : 0;
             damage = damage * (1000 - resist) / 1000;
             result.attribute = element;
         }
@@ -246,6 +272,8 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
             else bonus = (skill - 2000) / 100 + 100;
             damage += damage * bonus / 100;
         }
+        if (power > 0 && damage > 0 && ultimate_build(engine, stats) && specialist_gear(player, true))
+            damage = ultimate::specialist(damage);
         result.damage = variance(damage, result.flag);
         return result;
     }
@@ -255,8 +283,7 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
     int damage = weapon_damage(strength, skill, defense);
     // Attack attribute: the enemy's resistance may add up to the full damage again.
     if (damage != 0 && stats.attack_zokusei >= 0 && stats.attack_zokusei <= 4) {
-        static const char* resist[] = {"RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK", "RES_POISON"};
-        const int res = db->number("enemy", enemy_record, resist[stats.attack_zokusei]).value_or(1000);
+        const int res = db->number("enemy", enemy_record, resistance_column(engine, enemy_record, stats.attack_zokusei)).value_or(1000);
         if (res < int(random() % 1000u)) damage += damage * (1000 - res) / 1000;
         result.attribute = stats.attack_zokusei;
     }
@@ -270,6 +297,8 @@ FightResult player_damage(Engine& engine, const GameSystem::PlayerSlot& player, 
             damage += damage * bonus / 100;
         }
     }
+    if (damage > 0 && stats.weapon_skill_no != 4 && ultimate_build(engine, stats) && specialist_gear(player, false))
+        damage = ultimate::specialist(damage);
     if (engine.play_rules() & play_rule::kFightRules) damage = charged_damage(damage, kind, enemy_record);
     result.damage = variance(damage, result.flag);
     return result;
@@ -282,11 +311,14 @@ bool enemy_hits(Engine& engine, const GameSystem::Stats& stats, int enemy_record
     if (stats.bougyoritsu > int(random() % 100u)) return false;
     const int enemy_speed = database(engine, "enemy", enemy_record, "SUBAYASA");
     const int accuracy = database(engine, "eneatk", attack, "MEICHURITSU");
-    if (stats.subayasa > 5000 && ultimate_build(engine, stats))
-        return ultimate::physical_chance(stats.subayasa, stats.kaihiritsu, accuracy, enemy_speed) > int(random() % 10000u);
+    const bool extended = ultimate_build(engine, stats);
+    const int minimum = extended && accuracy > 0 && enemy_speed > 0 && boss_target(engine, enemy_record) ? 20 : 0;
+    if (stats.subayasa > 5000 && extended)
+        return std::max(minimum * 100, ultimate::physical_chance(stats.subayasa, stats.kaihiritsu, accuracy, enemy_speed)) >
+               int(random() % 10000u);
     const auto divisor = std::int64_t(stats.subayasa) * (stats.kaihiritsu + 100LL) / 100;
     const auto value = divisor != 0 ? std::int64_t(accuracy) * enemy_speed / divisor : 100;
-    return value > int(random() % 100u);
+    return std::max<std::int64_t>(minimum, value) > int(random() % 100u);
 }
 
 FightResult enemy_damage(Engine& engine, const GameSystem::Stats& stats, int max_hp, int enemy_record, int kind,
@@ -328,10 +360,14 @@ FightResult enemy_damage(Engine& engine, const GameSystem::Stats& stats, int max
             else if (resist <= 4200) damage = damage * ((5000 - resist) / 80) / 100;
             else damage = damage / 10;
         }
-        if (system && is_ultimate(system->difficulty) && !engine.timed_run().active()) {
+        if (system && is_ultimate(system->difficulty) && !engine.timed_run().competitive()) {
             const auto* db = engine.get<DatabaseManager>();
             if (db && ultimate::ordinary(engine.stage_name(), db->text("enemy", enemy_record, "MODEL"), enemy_record))
                 damage = ultimate::spell_damage(damage, max_hp);
+            // Only the identified final-form projectile. Do not boost all
+            // magical attacks, helper monsters, or proportional damage.
+            else if (attack == 90 && enemy_record == 368 && engine.stage_name() == "stagbs06" && ultimate_build(engine, stats))
+                damage = ultimate::boss_spell(damage, max_hp);
         }
         const int attack_critical = database(engine, "eneatk", attack, "CHIMEIRITSU");
         if (damage != 0 && attack_critical != 0) {
@@ -445,7 +481,9 @@ int technique_status_time(Engine& engine, const GameSystem::PlayerSlot& player, 
 // whole group defeat everything with one blow.
 int technique_down(Engine& engine, const GameSystem::PlayerSlot& player, int enemy_record, int kind, const char* column) {
     const auto use = technique_use(engine, player, kind);
-    const int percent = (player.stats.lowered() || engine.timed_run().active()) ? kLoweredDownPercent : 80;
+    const bool boss_defense = std::string_view(column) == "MAMORI" && ultimate_build(engine, player.stats) &&
+                              boss_target(engine, enemy_record);
+    const int percent = boss_defense ? 25 : (player.stats.lowered() || engine.timed_run().competitive()) ? kLoweredDownPercent : 80;
     const int floor = -database(engine, "enemy", enemy_record, column) * percent / 100;
     const int value = std::max(database(engine, "pcTech", use.row, column) - use.skill / 20, floor);
     return -value;
@@ -796,6 +834,7 @@ int skill_up_chance(const Engine& engine, int slot, int type, bool critical) {
 // growth for that skill. The hit flag folds away in the original: only a
 // critical changes the column.
 void skill_up(Engine& engine, int shooter, int kind, int /*hit*/, int critical) {
+    if (engine.timed_run().practice()) return;
     auto* sys = engine.get<GameSystem>();
     if (!sys) return;
     const int slot = std::clamp(shooter, 0, 3);
@@ -1039,7 +1078,8 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
     const auto& buff = player.updata;
     const auto& down = player.downdata;
     auto grown = [&](const char* ini, const char* grow, int upcnt) {
-        return grown_value(level, false, cell("shinka", row, grow), cell("shinka", row, ini), upcnt, maximum);
+        return grown_value(level, false, cell("shinka", row, grow), cell("shinka", row, ini), upcnt, maximum,
+                           std::string_view(grow) == "AC_GROW" || std::string_view(grow) == "MND_GROW");
     };
     auto limit = [maximum](int v) { return std::clamp(v, 1, maximum); };
 
@@ -1146,7 +1186,32 @@ Derived derive(const DatabaseManager& db, const GameSystem::PlayerSlot& player, 
     stats.weapon_model = out.weapons[0];
     return out;
 }
+
+void cap_derived(Derived& played, const Derived& values) {
+    const auto& real = values.stats;
+    played.max_hp = std::min(played.max_hp, values.max_hp);
+    played.max_mp = std::min(played.max_mp, values.max_mp);
+    played.stats.tsuyosa = std::min(played.stats.tsuyosa, real.tsuyosa);
+    played.stats.kashikosa = std::min(played.stats.kashikosa, real.kashikosa);
+    played.stats.subayasa = std::min(played.stats.subayasa, real.subayasa);
+    for (std::size_t i = 0; i < 4; ++i) played.stats.resist[i] = std::min(played.stats.resist[i], real.resist[i]);
+}
 } // namespace
+
+gear::Numbers gear::numbers(Engine& engine, const Player& p, bool synced) {
+    const auto* db = engine.get<DatabaseManager>();
+    const auto* sys = engine.get<GameSystem>();
+    if (!db || !sys) return {};
+    const int cap = synced ? p.stats.level_cap : 0;
+    auto values = derive(*db, p, 0, 0, attribute_limit(sys->difficulty, cap, synced && engine.timed_run().competitive()));
+    if (cap > 0) {
+        auto played = derive(*db, p, cap, p.stats.grade_cap, attribute_limit(sys->difficulty, cap));
+        cap_derived(played, values);
+        values = std::move(played);
+    }
+    const auto& s = values.stats;
+    return {values.max_hp, values.max_mp, s.tsuyosa, s.mamori, s.kashikosa, s.seishin, s.subayasa, s.chimeiritsu, s.attack_delay};
+}
 
 void GameSystem::recalc_player(Engine& engine, int slot) {
     DW4_OBJECT_ENTRY(write);
@@ -1173,18 +1238,12 @@ void GameSystem::recalc_player(Engine& engine, int slot) {
     // of the cap in their place, but none that helps the player: the smaller
     // penalties of a lower Board would. Defence and spirit are left out, or a
     // fighter whose own Board takes all his spirit falls to a single spell.
-    auto values = derive(*db, player, 0, 0, attribute_limit(difficulty, stats.level_cap, engine.timed_run().active()));
+    auto values = derive(*db, player, 0, 0, attribute_limit(difficulty, stats.level_cap, engine.timed_run().competitive()));
     const int real_max_hp = values.max_hp, real_max_mp = values.max_mp;
     auto real_wazalist = values.wazalist;
     if (stats.level_cap > 0) {
         auto played = derive(*db, player, stats.level_cap, stats.grade_cap, attribute_limit(difficulty, stats.level_cap));
-        const auto& real = values.stats;
-        played.max_hp = std::min(played.max_hp, values.max_hp);
-        played.max_mp = std::min(played.max_mp, values.max_mp);
-        played.stats.tsuyosa = std::min(played.stats.tsuyosa, real.tsuyosa);
-        played.stats.kashikosa = std::min(played.stats.kashikosa, real.kashikosa);
-        played.stats.subayasa = std::min(played.stats.subayasa, real.subayasa);
-        for (std::size_t i = 0; i < 4; ++i) played.stats.resist[i] = std::min(played.stats.resist[i], real.resist[i]);
+        cap_derived(played, values);
         values = std::move(played);
     }
     player.max_hp = values.max_hp;
@@ -1264,9 +1323,20 @@ void GameSystem::store_bit_chip(int slot) {
 void GameSystem::change_hp(Engine& engine, int slot, int delta) {
     auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
     if (player.hp == 0) return;
+    if (delta > 0 && timed::active_weekly_rules(engine.timed_run()).no_healing) return;
     if (delta < 0 && engine.god_for(slot)) return;
     player.hp = std::clamp(player.hp + delta, 0, player.max_hp);
-    if (player.hp == 0) player.hp_rest = player.mp_rest = 0;
+    if (player.hp == 0) {
+        player.hp_rest = player.mp_rest = 0;
+        // A damage test keeps the actual hit and number, then refills before the KO script.
+        // Leave absolute HP writes (pits, scripted events) and MP alone.
+        const auto& room = engine.online();
+        if (slot >= 0 && slot < 4 && room.enabled && room.present == (1u << slot) && !room.leaving &&
+            (room.staff.auto_revive & (1u << slot)) && !engine.timed_run().competitive()) {
+            player.hp = player.max_hp;
+            post_effect(engine, "PLAYER", player.digimon, slot, "x_250healhit00", "SQ_HEALEFONLY");
+        }
+    }
     if (player.hp == player.max_hp) player.hp_rest = 0;
     if (auto* models = engine.get<ModelCtrlManager>())
         if (auto* model = models->find(player.digimon, slot)) model->hp = player.hp;
@@ -1290,6 +1360,7 @@ void GameSystem::change_mp(Engine& engine, int slot, int delta) {
 }
 
 int GameSystem::experience_up(Engine& engine, int killer, int enemy_record, int variant_rate) {
+    if (engine.timed_run().practice()) return 0;
     auto* db = engine.get<DatabaseManager>();
     const int enemy_exp = db ? db->number("enemy", enemy_record, "EXP").value_or(0) : 0;
     int joined = 0;
@@ -1347,7 +1418,9 @@ bool GameSystem::apply_level_ups(Engine& engine, int slot) {
     if (!leveled) return false;
     engine.port_event({PortEvent::Kind::level_up, slot, stats.level, 0, {}}); // observe-only
     store_species(slot);
-    player.hp = player.max_hp;
+    // Keep the new maximum, but don't let a low-level character heal by
+    // earning EXP in a no-healing week. MP still refills as usual.
+    if (!timed::active_weekly_rules(engine.timed_run()).no_healing) player.hp = player.max_hp;
     player.mp = player.max_mp;
     player.hp_rest = player.mp_rest = 0;
     auto* models = engine.get<ModelCtrlManager>();
@@ -1370,7 +1443,9 @@ bool GameSystem::apply_level_ups(Engine& engine, int slot) {
     hp.ints.push_back(player.hp);
     mp.ints.push_back(player.mp);
     send("NUMBERCTRL", "lvnm", "SETVALUE", level);
-    send("METERCTRL", "hpmt", "SETPERCENT", full);
+    auto health = full;
+    if (player.hp != player.max_hp) health.floats.front() = 100.0f * float(player.hp) / float(std::max(player.max_hp, 1));
+    send("METERCTRL", "hpmt", "SETPERCENT", health);
     send("NUMBERCTRL", "hpnm", "SETVALUE", hp);
     send("METERCTRL", "mpmt", "SETPERCENT", full);
     send("NUMBERCTRL", "mpnm", "SETVALUE", mp);
@@ -1602,8 +1677,8 @@ std::array<int, 7> GameSystem::grown_stats(const Engine& engine, int species, in
     static const char* ini[5] = {"STR_INI", "AC_INI", "INT_INI", "MND_INI", "DEX_INI"};
     static const char* grow[5] = {"STR_GROW", "AC_GROW", "INT_GROW", "MND_GROW", "DEX_GROW"};
     const auto* sys = engine.get<GameSystem>();
-    const int maximum = attribute_limit(sys ? sys->difficulty : 0, 0, engine.timed_run().active());
-    for (std::size_t i = 0; i < 5; ++i) out[i + 2] = grown_value(level, false, cell(grow[i]), cell(ini[i]), up[i + 2], maximum);
+    const int maximum = attribute_limit(sys ? sys->difficulty : 0, 0, engine.timed_run().competitive());
+    for (std::size_t i = 0; i < 5; ++i) out[i + 2] = grown_value(level, false, cell(grow[i]), cell(ini[i]), up[i + 2], maximum, i == 1 || i == 3);
     return out;
 }
 
@@ -1630,6 +1705,9 @@ bool GameSystem::command(Engine& engine, Ram&, std::string_view command, Packet&
         if (command == "ADDHP") {
             const int absolute = packet.ints.size() >= 4 ? packet.integer(3, -1) : -1;
             auto& player = players[std::size_t(std::clamp(slot, 0, 3))];
+            // Keep the pit respawn at 1 HP and revival of a fallen teammate.
+            if (player.hp > 0 && (absolute == -1 ? amount > 0 : absolute > player.hp) &&
+                timed::active_weekly_rules(engine.timed_run()).no_healing) return true;
             if (absolute != -1) {
                 player.hp = std::clamp(absolute, 0, player.max_hp);
                 if (player.hp == 0) player.hp_rest = player.mp_rest = 0;

@@ -10,6 +10,8 @@
 
 #include <unordered_set>
 
+struct ImDrawList;
+
 namespace dw4::game {
 
 struct Viewport;
@@ -39,9 +41,30 @@ public:
     const std::vector<engine::DrawItem>& replace_floor(engine::Engine& engine, const std::vector<engine::DrawItem>& items);
     void draw(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
               const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results, HudPlacement placement);
+#ifdef DW4_STEAMVR
+    // Collect once before the stereo pair. Each eye supplies its own HUD
+    // square in top-down pixels and a draw list with the atlas bound.
+    bool prepare_vr(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
+                    const MapOptions& options, HudPlacement placement);
+    void draw_vr(ImDrawList& draw, float x, float y, float side) const;
+    void draw_vr_table(ImDrawList& draw, const engine::FrameCamera& eye, const engine::Mat4& eye_to_head,
+                       float width, float height, float scale) const;
+#endif
 
 private:
     void upload(engine::Engine& engine);
+    std::optional<MapView> prepare(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
+                                   const MapOptions& options, float width, float height, const std::optional<HudPart>& results,
+                                   HudPlacement placement);
+    void paint(ImDrawList& draw, const MapView& v, float s, const MapOptions& options, int opacity) const;
+#ifdef DW4_STEAMVR
+    std::optional<MapView> vr_view_;
+    MapOptions vr_options_;
+    int vr_opacity_ = 100;
+    static constexpr int kCells=56;
+    std::vector<float> relief_;
+    void sample_relief(const engine::CollisionWorld& world);
+#endif
     MapMarkers reader_;
     std::vector<MapMarker> markers_;
     std::unordered_set<AddressKey> nodes_; // the recorder's floor and cursors in this picture

@@ -538,6 +538,39 @@ void slot_names() {
     check(labels.own_name().empty(), "gone with the session");
 }
 
+void vr_badges() {
+    std::array<SlotMember, 4> members{};
+    members[1].vr = true;
+    auto peer = label(1, {});
+    name_slot_label(peer, 1, "Taiki", &members);
+    check(peer.vr && peer.name == "Taiki" && !peer.relation && !peer.style, "LAN headset keeps the save's name");
+    check(near(label_badge_width(peer, 20), 27), "one headset cell");
+    members[1] = {"Robin", 2, false, 0x53, true};
+    name_slot_label(peer, 1, "Taiki", &members);
+    check(peer.vr && peer.name == "Robin" && peer.relation == 2, "the headset leaves account and relation intact");
+    check(near(label_badge_width(peer, 10), 33.5f), "headset, booster and randomizer share the scaled row");
+    name_slot_label(peer, 1, "Taiki", nullptr);
+    check(!peer.vr && label_badge_width(peer, 17) == 0, "offline reuse clears the headset");
+
+    OverheadLabels labels;
+    auto own = label(0, {});
+    own.own = true;
+    OverheadLabels::RemotePlayer remote{7, "Kira", "stagml11", {}, 0, 12, 80, 100, 10, 20};
+    remote.vr = true;
+    labels.set_remote_players({remote});
+    labels.capture({own, peer}, 2, "stagml11");
+    check(labels.current().size() == 3 && !labels.current()[0].vr && labels.current()[2].vr, "remote VR only");
+    labels.set_own_vr(true);
+    labels.reset();
+    remote.vr = false;
+    labels.set_remote_players({remote});
+    labels.capture({own, peer}, 2, "stagml11");
+    check(labels.current()[0].vr && !labels.current()[2].vr, "stage change keeps local VR, remote switched to monitor");
+    labels.set_own_vr(false);
+    labels.capture({own, peer}, 2, "stagml11");
+    check(!labels.blended(.5f)[0].vr, "headset status follows the latest sample");
+}
+
 // The one place a name's colour comes from.
 void name_colours() {
     const auto colour_of = [](bool own, int relation) {
@@ -1000,6 +1033,7 @@ int main() {
         blending();
         engine_capture();
         slot_names();
+        vr_badges();
         name_colours();
         occlusion();
         layout();

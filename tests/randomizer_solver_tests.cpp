@@ -191,7 +191,7 @@ std::vector<Way> arranged_ways(const std::vector<int>& perm) {
     return out;
 }
 
-World build(const std::vector<Way>& ways) {
+World build(const std::vector<Way>& ways, std::uint32_t key_seed = 0) {
     World world;
     const auto stage = [&](std::string_view name) {
         const auto [at, fresh] = world.stages.emplace(std::string(name), int(world.stages.size()));
@@ -246,6 +246,10 @@ World build(const std::vector<Way>& ways) {
             }
         }
         const std::string_view place = o.stage;
+        if (key_seed && place.starts_with("dng") && first == 'K') {
+            step.gives.front().number = rnd::dungeon_key(key_seed, step.gives.front().number);
+            step.done.front().front().number = step.gives.front().number;
+        }
         check(known || !(place.starts_with("stagml") || place.starts_with("stagis")), "a step of the lobby has a rule here: " + step.name);
         for (const auto& atom : step.gives)
             check(!atom.negated && std::string_view("FKP").find(atom.kind) != std::string_view::npos, "a step leaves a flag, a key item or a phase: " + step.name);
@@ -447,6 +451,69 @@ void run() {
         const auto name = "the arrangement " + text(perm);
         check(finishable(build(ways), name) == stages, name + ": every stage of the original is reached");
     }
+
+    // Include both directions of all three field links, independently of
+    // the dungeon option. The map of arrivals must be a perfect pairing.
+    struct Door {
+        std::string stage;
+        int point;
+        int text;
+    };
+    std::vector<Door> doors;
+    for (const auto& e : entrances) {
+        doors.push_back({e.field, e.back_point, e.text});
+        doors.push_back({e.dungeon, 0, 10});
+    }
+    doors.insert(doors.end(), {{"stag0101", 4, 34}, {"stag0102", 0, 17}, {"stag0201", 3, 17},
+                               {"stag0202", 0, 13}, {"stag0301", 1, 16}, {"stag0302", 0, 19}});
+    std::set<std::vector<std::size_t>> layouts;
+    std::set<std::vector<int>> key_sets;
+    for (std::uint32_t seed = 1; seed <= 256; ++seed) {
+        std::vector<int> keys;
+        for (int i = 0; i < 12; ++i) keys.push_back(rnd::dungeon_key(seed, i));
+        key_sets.insert(keys);
+        std::sort(keys.begin(), keys.begin() + 2);
+        std::sort(keys.begin() + 4, keys.begin() + 6);
+        std::sort(keys.begin() + 6, keys.begin() + 9);
+        std::sort(keys.begin() + 9, keys.begin() + 11);
+        for (int i = 0; i < 12; ++i) check(keys[std::size_t(i)] == i, "each gate keeps its own complete set of keys");
+        const auto zones = rnd::sub_seed(seed, "zones");
+        for (const int rule : {rnd::kZoneRuleFields, rnd::kZoneRuleBoth}) {
+            auto ways = original_ways();
+            std::vector<std::size_t> layout;
+            for (std::size_t i = 0; i < doors.size(); ++i) {
+                const auto& d = doors[i];
+                const auto& old = doors[i ^ 1];
+                const auto moved = rnd::zone_remap(zones, rule, d.stage, old.stage, old.point);
+                check(bool(moved), "all movable exits have destinations");
+                const auto arrival = std::find_if(doors.begin(), doors.end(), [&](const Door& a) {
+                    return moved->stage == a.stage && moved->point == a.point;
+                });
+                check(arrival != doors.end() && moved->stage != d.stage, "the new arrival is a real door in a different stage");
+                const auto dest = std::size_t(arrival - doors.begin());
+                layout.push_back(dest);
+                const auto prompt = rnd::zone_dialog_source(zones, rule, d.stage, d.text);
+                check(prompt && prompt->stage == doors[dest ^ 1].stage && prompt->point == doors[dest ^ 1].text, "exit text follows the destination");
+            }
+            for (std::size_t i = 0; i < doors.size(); ++i) check(layout[layout[i]] == i, "the way back reaches this exact exit");
+            for (auto& way : ways) {
+                for (std::size_t i = 0; i < doors.size(); ++i)
+                    if (way.stage == doors[i].stage && way.target == doors[i ^ 1].stage) {
+                        way.target = doors[layout[i]].stage;
+                        way.entry = doors[layout[i]].point;
+                        break;
+                    }
+            }
+            layouts.insert(layout);
+            const auto story = build(ways, seed);
+            const Player player(story);
+            Game game;
+            std::string last;
+            check(player.play(game, story_order(story), &last), "field and key shuffle stuck at seed " + std::to_string(seed) + " after " + last);
+            if (seed <= 4) check(finishable(story, "custom seed " + std::to_string(seed)) == stages, "all stages after reloads");
+        }
+    }
+    check(layouts.size() > 200 && key_sets.size() == 24, "varied field layouts and every key rotation");
 
     // The solver sees a dead end.
     const auto stuck = [](const std::vector<Way>& ways, const std::string& what, std::string_view after) {

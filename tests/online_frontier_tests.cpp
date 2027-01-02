@@ -271,6 +271,33 @@ struct Row {
 constexpr Row kRows[] = {{0.020, 3}, {0.040, 5}, {0.080, 7}, {0.120, 9}, {0.200, 14}};
 constexpr double kRates[] = {60000.0 / 1001.0, 60.0, 144.0}; // in step with the relay, a 60.000 Hz display, a fast one
 
+void remote_recovery() {
+    // A long path with burst loss, a temporary outage and a delayed relay
+    // schedule. The local view must return to the same lead after the gap.
+    for (double hz : {60.0, 144.0}) {
+        Setup net;
+        net.round_trip = 0.200;
+        net.delay = 14;
+        net.hz = hz;
+        net.frame_ms = 1000.0 / hz;
+        net.jitter = 0.006;
+        net.step_ms = 0.16;
+        World link(net);
+        link.down.stalls.emplace_back(3.0, 3.40);
+        link.up.stalls.emplace_back(3.1, 3.44);
+        link.down.stalls.emplace_back(7.0, 7.82);
+        link.run(12);
+        const auto first = link.now;
+        const auto late = link.late;
+        link.run(12);
+        const auto p95 = link.latency_ms(0.95, first);
+        check(link.frontier.p() == net.delay && link.frontier.held() == Hold::none,
+              "long path: restored prediction after interruptions");
+        check(p95 >= 0 && p95 <= 2 * kFieldMs && link.late == late,
+              "long path: input delay recovered on a stable link");
+    }
+}
+
 // The own press: 0 with p at the delay, the delay without rollback. The guesses on the screen: the delay, less up to
 // a tick. The picture never stands without loss.
 void table(bool print) {
@@ -1439,6 +1466,7 @@ int main(int argc, char** argv) {
         line();
         growth();
         table(false);
+        remote_recovery();
         delayed(false);
         same_as_today();
         pad_edges();

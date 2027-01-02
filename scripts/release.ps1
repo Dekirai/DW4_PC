@@ -416,6 +416,26 @@ $release = $Matches[1]
 $form = Get-FormFile $repoRoot
 if (-not $FormFile) { $FormFile = if ($FromGitHub) { Find-InTrees "local\$($form.Name)" } else { Join-Path $repoRoot "local\$($form.Name)" } }
 $formProblem = Get-FormFileProblem $FormFile $form
+# Windows embeds OpenVR so the updater's 17-file allowlist remains unchanged.
+# Pin the SDK before asking for the signing password. Nothing is downloaded here.
+$vrSdk = Join-Path $repoRoot 'build\openvr'
+$vrExpected = [ordered]@{
+    'bin/win64/openvr_api.dll' = '5d2ab20db40a68d5042ae52b1caaeabe55e9df09ffe9445ae07e1a3969ef7135'
+    'lib/win64/openvr_api.lib' = 'a0bf57c5920f569e8d21ab3e5bc95bac4b73e2016217f8b5b93495a2a7197bbb'
+    'headers/openvr.h' = '09bb181b22e41d2d43a1ad57acd008a2562806f66123249ca39d3c73b99cea37'
+    'LICENSE' = '9e6d1480fb68e86ceafed312f7e67dadcdc2a99b350b710d624b8f0f0f1a2329'
+}
+$vrCache = @('DW4_STEAMVR:BOOL=ON', 'DW4_VR_ADDON:BOOL=ON', 'DW4_LOCAL_TEST_ONLY:BOOL=OFF',
+    "DW4_OPENVR_SDK:PATH=$($vrSdk.Replace('\','/'))")
+$vrArgs = @($vrCache | ForEach-Object { "-D$_" })
+$vrProblems = @(foreach ($part in $vrExpected.Keys) {
+    $vrSource = Join-Path $vrSdk $part
+    if (-not (Test-Path -LiteralPath $vrSource -PathType Leaf) -or
+        (Get-Sha256 $vrSource) -cne $vrExpected[$part]) { $part }
+})
+Add-Check 'OpenVR SDK' ($vrProblems.Count -eq 0) $(if ($vrProblems.Count) {
+    "Check build/openvr (docs/RELEASE.md): $($vrProblems -join ', ')"
+} else { 'Valve OpenVR 2.18.4, four files verified' })
 $formBytes = $null
 if (-not $formProblem -and -not $FromGitHub) { $formBytes = [System.Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($FormFile)) }
 Add-Check 'Kuzuhamon model' (-not $formProblem -or ($TestSign -and $FormFile -and (Test-Path -LiteralPath $FormFile))) "$(if ($formProblem) { "$formProblem " } else { "$FormFile " })(tools/forms/README.md)"
@@ -861,11 +881,11 @@ try {
     # without tests, as every release zip since 0.2.1).
     $testDir = Join-Path $buildDir 'tests'
     $configure = @($vsCmake, '-S', $repoRoot, '-B', $testDir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release', '-DDW4_BUILD_APP=ON',
-        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF', '-DDW4_ROLLBACK=ON', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_TEST_DATA=$(([string]$TestData).Replace('\', '/'))") + $releaseDefinitions + $fetchContent
+        '-DBUILD_TESTING=ON', '-DDW4_GHOST_PROBE=OFF', '-DDW4_ROLLBACK=ON', '-DDW4_ROLLBACK_PROBE=OFF', "-DDW4_TEST_DATA=$(([string]$TestData).Replace('\', '/'))") + $releaseDefinitions + $fetchContent + $vrArgs
     $vcvarsLine = "call $(ConvertTo-CmdArgument $vcvars) >nul 2>nul || exit /b 1"
     Assert-IdleStep 'win_configure' @($vcvarsLine, (Join-CmdLine $configure))
     $cache = Get-Content -LiteralPath (Join-Path $testDir 'CMakeCache.txt')
-    foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
+    foreach ($expected in $vrCache + @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF')) {
         if ($cache -notcontains $expected) { Stop-Release "$testDir\CMakeCache.txt lacks $expected" }
     }
     if ((Get-Content -Raw -LiteralPath (Join-Path $logDir 'win_configure.log')) -notmatch 'DW4Online server pins: 2 ') { Stop-Release 'the configure did not take two server pins' }
@@ -924,7 +944,7 @@ try {
         $apkFromGitHub = Join-Path $GitHubFolder (Get-GitHubFileNames $release)[1]
     } else {
         $literal = { param([string]$Value) "'" + $Value.Replace("'", "''") + "'" }
-        $packageCMakeArgs = @($fetchContent) + @("-DDW4_PC_COMMIT=$commit")
+        $packageCMakeArgs = @($fetchContent) + @("-DDW4_PC_COMMIT=$commit") + $vrArgs
         $packageCall = "& $(& $literal (Join-Path $repoRoot 'scripts\package_windows.ps1')) -Version $(& $literal $release)" +
             " -BuildDirectory $(& $literal $packageBuildDir) -OutputDirectory $(& $literal $staging) -PinsFile $(& $literal $PinsFile)" +
             " -Jobs $Jobs -CMakeArgs @(" + ((@($packageCMakeArgs | ForEach-Object { & $literal $_ })) -join ', ') + ')'
@@ -932,7 +952,7 @@ try {
         Write-TextFile $packageScript ((@("`$ErrorActionPreference = 'Stop'", $packageCall, 'exit 0') -join "`r`n") + "`r`n")
         Assert-IdleStep 'win_package' @((Join-CmdLine @('powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', $packageScript)))
         $cache = Get-Content -LiteralPath (Join-Path $packageBuildDir 'CMakeCache.txt')
-        foreach ($expected in @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
+        foreach ($expected in $vrCache + @('DW4_ONLINE_DEV:BOOL=OFF', 'DW4_ONLINE_REQUIRE_PINS:BOOL=ON', "DW4_PC_COMMIT:STRING=$commit", 'CMAKE_BUILD_TYPE:STRING=Release', 'DW4_GHOST_PROBE:BOOL=OFF', 'DW4_ROLLBACK:BOOL=ON', 'DW4_ROLLBACK_PROBE:BOOL=OFF', 'BUILD_TESTING:BOOL=OFF', 'DW4_GAME_CONSOLE:BOOL=OFF')) {
             if ($cache -notcontains $expected) { Stop-Release "$packageBuildDir\CMakeCache.txt lacks $expected" }
         }
     }
@@ -951,6 +971,13 @@ try {
     # (The game reads the model from beside the program only when it knows the hash.)
     if (-not (Test-BinaryContains $exeBytes $form.Sha256)) { Stop-Release "DW4_PC.exe does not know the model file $($form.Name)" }
     if ($formBytes -and -not (Test-BinaryContains $exeBytes $formBytes)) { Stop-Release 'DW4_PC.exe lacks the expected Kuzuhamon model' }
+    if (-not (Test-BinaryContains $exeBytes 'DW4_VR_MODE')) { Stop-Release 'DW4_PC.exe lacks SteamVR support' }
+    foreach ($asset in @((Join-Path $vrSdk 'bin\win64\openvr_api.dll'),
+                          (Join-Path $repoRoot 'scripts\steamvr\input\actions.json'),
+                          (Join-Path $repoRoot 'scripts\steamvr\input\bindings_oculus_touch.json'))) {
+        $raw = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($asset))
+        if (-not $raw -or -not (Test-BinaryContains $exeBytes $raw)) { Stop-Release "DW4_PC.exe lacks the expected $asset" }
+    }
     $exeBytes = $null
     Write-Log "   $zipName`: $($zipFiles.Count) files, $([math]::Round((Get-Item -LiteralPath $zipPath).Length / 1MB, 1)) MB ($(if ($FromGitHub) { 'built by GitHub' } else { 'package_windows.ps1' }))"
 

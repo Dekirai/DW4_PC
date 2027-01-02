@@ -181,7 +181,12 @@ std::string follow_prompt_text(const online::Session::FollowPrompt& p) {
     std::string text = p.name + " plays in the Randomizer";
     if (p.options & engine::randomizer::option::loot_places) text += "\nLoot varies by place. Its strength stays the same.";
     if (p.options & engine::randomizer::option::enemies_wave) text += "\nEnemies change with each wave.";
+    if (p.options & engine::randomizer::option::enemies_each) text += "\nEach enemy is drawn separately.";
     if (p.options & engine::randomizer::option::entrances_areas) text += "\nEntrances lead to other dungeons in this area.";
+    if (p.options & engine::randomizer::option::weak_points) text += "\nEnemy elemental weaknesses change.";
+    if (p.options & engine::randomizer::option::shop) text += "\nWeapon shops have extra offers.";
+    if (p.options & engine::randomizer::option::field_links) text += "\nRoutes between fields move.";
+    if (p.options & engine::randomizer::option::keys) text += "\nDungeon keys move within each area.";
     return text + "\n\nYou keep your loot. Your story stays where it is.\nTimes and achievements go to the Randomizer lists.";
 }
 

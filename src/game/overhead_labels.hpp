@@ -155,6 +155,7 @@ struct SlotMember {
     std::uint8_t relation{};
     bool away{};
     std::uint32_t style{};
+    bool vr{}; // headset presence, independent of the player's cosmetics
 };
 // Seamless co-op notices for this machine's member (presentation only,
 // SEAMLESS.md 4.1 and 5.2; empty unless the instance has two or more
@@ -242,7 +243,11 @@ struct OverheadLabel {
     bool mark_only{};
     std::uint32_t style{};
     bool enemy{};
+    bool vr{};
 };
+// Inline tag decorations use the same extent for stacking and drawing.
+inline constexpr float kVrTagWidth = 1.35f; // in units of the name's text size
+float label_badge_width(const OverheadLabel& label, float text_size);
 // Presentation only. Never feed these labels to presence or team arrows.
 std::vector<OverheadLabel> enemy_labels(const engine::Engine& engine, const LabelView& view);
 
@@ -267,8 +272,8 @@ bool mark_shown(const LabelRule& rule, const OverheadLabel& label);
 // A slot's tag name and colour: online (`members` given) the member's account
 // name and relation once its name is known, else the save's player name
 // (`save_name`, ASCII; "Player N" when empty) without a relation; offline
-// couch co-op and LAN (no `members`) always the save's name. The member's
-// `away` too, whether its name is known or not (none offline and on LAN).
+// couch co-op and LAN always the save's name. LAN may supply a headset
+// flag with an empty name. A member can be away before its name is known.
 void name_slot_label(OverheadLabel& label, int slot, std::string_view save_name, const std::array<SlotMember, 4>* members);
 // The own tag's name: online the own account name (`account`), as everybody
 // else sees it, else (`account` empty: offline couch co-op and LAN) the
@@ -307,11 +312,12 @@ public:
         std::uint8_t relation{}; // round I1a: 1 friend, 2 party, 4 staff tag (the name's colour)
         bool away{}; // release 0.3.0: the AFK mark; with `busy` a label of the mark alone (mark_only)
         std::uint32_t style{};
+        bool vr{};
     };
     void set_remote_players(std::vector<RemotePlayer> players) { remote_ = std::move(players); }
     const std::vector<RemotePlayer>& remote_players() const { return remote_; }
     // Online: the members in this engine's slots (name_slot_label), handed in
-    // by the netcode with the remote players; nullopt offline and on LAN.
+    // by the netcode with the remote players. LAN can supply just headset flags.
     void set_slot_members(std::optional<std::array<SlotMember, 4>> members) { slot_members_ = std::move(members); }
     const std::optional<std::array<SlotMember, 4>>& slot_members() const { return slot_members_; }
     // Online: this member's own account name, for its own tag (name_own_label);
@@ -322,6 +328,7 @@ public:
     // word); false offline and on LAN.
     void set_own_away(bool away) { own_away_ = away; }
     bool own_away() const { return own_away_; }
+    void set_own_vr(bool vr) { own_vr_ = vr; }
 
     // After the simulation advanced (once per presented update): the
     // labels at the step's state become current, the last ones previous.
@@ -382,6 +389,7 @@ private:
     std::uint32_t own_style_{};
     std::string own_name_;
     bool own_away_{};
+    bool own_vr_{};
     struct Occlusion {
         std::uint64_t key{};
         float value{};        // eased: 0 seen .. 1 hidden

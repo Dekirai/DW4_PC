@@ -41,13 +41,14 @@ rnd::Run RandomizerConfig::run() const {
     if (rules == rnd::kRulesFree) return rnd::legacy_run(seed, drops, enemies, zones);
     return {seed, std::uint8_t(rules), (drops ? (whole_tables ? rnd::option::loot_tables : rnd::option::loot_places) : 0u) |
                                             (std::uint32_t(enemies) << 2) | (zones ? rnd::option::entrances_areas : 0u) |
-                                            (start_weapon ? rnd::option::start_weapon : 0u)};
+                                            (start_weapon ? rnd::option::start_weapon : 0u) | extras};
 }
 
 static RandomizerConfig from_run(rnd::Run run) {
     if (!run.active()) return {};
-    return {run.seed, run.drops(), run.enemies(), run.zones(), run.rules, run.starts(),
-            run.rules == rnd::kRulesPlaces && (run.options & rnd::option::loot) == rnd::option::loot_tables};
+    return {run.seed, run.drops(), run.enemies(), run.zones() == 3 ? 0 : run.zones() == 4 ? 2 : run.zones(), run.rules, run.starts(),
+            run.rules == rnd::kRulesPlaces && (run.options & rnd::option::loot) == rnd::option::loot_tables,
+            run.options & rnd::kExtraRules};
 }
 
 void apply_randomizer(const RandomizerConfig& config, engine::Cheats& cheats) {
@@ -60,12 +61,16 @@ RandomizerConfig randomizer_from_cheats(const engine::Cheats& cheats) {
 }
 
 std::optional<RandomizerConfig> parse_randomizer(std::string_view text) {
+    if (text.find('-') != std::string_view::npos && text.find(',') == std::string_view::npos) {
+        if (const auto code = rnd::parse_code(text)) return from_run({code->seed, rnd::kRulesPlaces, rnd::custom_options(code->flags)});
+        return std::nullopt;
+    }
     unsigned seed = 0;
-    if (text.ends_with(",light") || text.ends_with(",full")) {
+    if (text.ends_with(",light") || text.ends_with(",full") || text.ends_with(",chaos")) {
         const char* end = text.data() + text.find(',');
         const auto result = std::from_chars(text.data(), end, seed);
         if (result.ec != std::errc{} || result.ptr != end || !seed || seed > rnd::kSeedLast) return std::nullopt;
-        return from_run({seed, rnd::kRulesPlaces, text.ends_with(",full") ? rnd::kPresetFull : rnd::kPresetLight});
+        return from_run({seed, rnd::kRulesPlaces, text.ends_with(",chaos") ? rnd::kPresetChaos : text.ends_with(",full") ? rnd::kPresetFull : rnd::kPresetLight});
     }
     int enemies = 1, zones = engine::randomizer::kZoneRuleCurrent, drops = 1;
     const std::string copy(text);
@@ -95,6 +100,12 @@ std::string describe_randomizer(const RandomizerConfig& config) {
     text += ", item drops: ";
     text += !config.drops ? "original" : config.run().places() ? "each place has its own" : "shuffled";
     if (config.start_weapon) text += ", start weapons: shuffled";
+    if (config.extras & rnd::option::field_links) text += ", field links";
+    if (config.extras & rnd::option::keys) text += ", dungeon keys";
+    if (config.extras & rnd::option::weak_points) text += ", elemental weaknesses";
+    if (config.extras & rnd::option::shop) text += ", weapon shop offers";
+    if (config.rules == rnd::kRulesPlaces && rnd::custom_options(rnd::custom_flags(config.run().options)) == config.run().options)
+        text += ", share code: " + std::to_string(rnd::custom_flags(config.run().options)) + "-" + std::to_string(config.seed);
     return text;
 }
 

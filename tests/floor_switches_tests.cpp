@@ -14,12 +14,14 @@
 //            waves or after them;
 //   others   the other four gates with such switches when a member leaves;
 //   floors   the five dungeon floors with switches of the same kind;
+//   bridge   Dread Bridge floors, including switches pressed by another group;
 //   lan      a LAN game whose guest has left: the slot stays joined;
 //   copies   an engine from the load's snapshot and one from a tick state stay
 //            the same as the first one when a member leaves.
 // Without the data only the rules of the notices (switch_notice.hpp).
 // Usage: dw4_floor_switches_tests DATA_ROOT [part]
 #include "comfort_rig.hpp"
+#include "dw4/engine/bridge_flags.hpp"
 #include "dw4/engine/floor_switches.hpp"
 #include "dw4/engine/online.hpp"
 #include "dw4/engine/online_membership.hpp"
@@ -1023,6 +1025,130 @@ void floors(const std::filesystem::path& data) {
            [](Gate& copy) { return !copy.engine->get<eng::HitLandManager>()->child_hit("doorwall07").value_or(true); });
 }
 
+// --- bridge ----------------------------------------------------------------
+// The three floors share the same dungeon flags. An arrival runs start.lua;
+// members already inside get only the new flags, without reloading the floor.
+bool blocked(Gate& gate, const char* wall, bool expected) {
+    return gate.engine->get<eng::HitLandManager>()->child_hit(wall) == expected;
+}
+
+// A model jumps straight from the power or silent command into SQ_WAIT.
+// Check the selected label there (the security hole plays its own sequence).
+bool waiting_at(Gate& gate, const char* name, int index, std::string_view expected) {
+    const auto* ram = gate.models().find(name, index);
+    if (!ram || !ram->generated || ram->seq_name != "SQ_WAIT") return false;
+    const auto at = ram->labels.find("SQ_WAIT");
+    return at == ram->labels.end() ? expected.empty() : at->second == expected;
+}
+
+std::uint32_t bridge_mask(std::initializer_list<int> flags) {
+    std::uint32_t mask = 0;
+    for (const int flag : flags) {
+        const auto& ids = eng::kBridgeFlags;
+        const auto at = std::find(ids.begin(), ids.end(), flag);
+        if (!check(at != ids.end(), "shared bridge flag " + std::to_string(flag))) return 0;
+        mask |= 1u << (at - ids.begin());
+    }
+    return mask;
+}
+
+void share(Gate& gate, std::initializer_list<int> flags) {
+    gate.act([mask = bridge_mask(flags)](Gate& copy) { eng::apply_bridge_progress(*copy.engine, mask); });
+}
+
+void bridge(const std::filesystem::path& data) {
+    // Neither 3F switch may restore the other one's path.
+    for (const int flag : {183, 184}) {
+        Gate gate(data, 0);
+        gate.engine->counters()[2] = 310;
+        gate.engine->flags()[flag] = 1;
+        if (!check(gate.enter_floor("dng310f3"), "3F offline arrival")) return;
+        check(blocked(gate, "doorwall04", flag != 183) && blocked(gate, "barrierwall03", flag != 184),
+              "3F restores only switch " + std::to_string(flag));
+    }
+    // Inspect the start orders just before the models' first update.
+    for (const int flag : {145, 146}) {
+        Gate gate(data, 0);
+        gate.engine->counters()[2] = 310;
+        gate.engine->flags()[flag] = 1;
+        gate.engine->get<eng::PlayerPointManager>()->set_point_no(0);
+        gate.engine->request_stage("dng310f2");
+        for (int i = 0; i < 4000 && gate.engine->loader_state() != "state 8"; ++i) gate.tick();
+        if (!check(gate.engine->loader_state() == "state 8", "2F offline start")) return;
+        for (int i : {2, 3, 10, 11}) {
+            const bool powered = i < 10 ? flag != 145 : flag != 146;
+            check(waiting_at(gate, "g_dbarrierp", i, powered ? "ON" : ""),
+                  "2F switch " + std::to_string(flag) + ", post " + std::to_string(i));
+        }
+    }
+    {
+        Gate gate(data, 2, 2, true);
+        gate.engine->counters()[2] = 310;
+        for (const int id : {101, 102, 148, 185, 291}) gate.engine->flags()[id] = 1;
+        if (!check(gate.enter_floor("dng310f1"), "1F online arrival")) return;
+        check(gate.flag(102) && blocked(gate, "doorwall04", false) && eng::bridge_progress(*gate.engine) == bridge_mask({102}),
+              "1F return in the same visit keeps progress and shares only local paths");
+        eng::apply_bridge_progress(*gate.engine, 0x80000000u | bridge_mask({130}));
+        check(!gate.flag(130), "an unknown bit rejects the entire report");
+        share(gate, {144, 180});
+        check(gate.flag(144) && gate.flag(180) && blocked(gate, "doorwall01", true) && blocked(gate, "doorwall03", true) &&
+                  eng::bridge_progress(*gate.engine) == bridge_mask({102}), "other floors are remembered without opening 1F");
+        share(gate, {100, 129});
+        check(waiting_at(gate, "g_dbutton1", 0, "ON") && waiting_at(gate, "g_dtdoor", 2, "ON"),
+              "1F lights the switch and opens its door");
+        gate.ticks(60);
+        const auto before = gate.engine->net_fingerprint();
+        share(gate, {100, 129});
+        check(before == gate.engine->net_fingerprint() && eng::bridge_progress(*gate.engine) == bridge_mask({100, 102, 129}),
+              "repeating a report preserves old flags and does not restart the models");
+        check(blocked(gate, "doorwall01", false) && blocked(gate, "doorwall02", false) && blocked(gate, "doorwall03", false) &&
+                  blocked(gate, "doorwall10", true), "1F opens only the three new passages");
+        gate.engine->counters()[2] = 309;
+        share(gate, {130});
+        check(!gate.flag(130) && eng::bridge_progress(*gate.engine) == 0 && blocked(gate, "doorwall10", true),
+              "another dungeon's flag bank is never synchronized");
+    }
+    {
+        Gate gate(data, 2, 2, true);
+        gate.engine->counters()[2] = 310;
+        if (!check(gate.enter_floor("dng310f2"), "2F online arrival")) return;
+        share(gate, {133, 146});
+        check(eng::bridge_progress(*gate.engine) == bridge_mask({133, 146}), "2F progress");
+        const auto* hole = gate.models().find("g_security", 0);
+        check(hole && hole->generated && hole->seq_name == "SQ_POWERON" && waiting_at(gate, "g_dbutton1", 2, "ON") &&
+                  waiting_at(gate, "g_dbarrierp", 10, "OFF"), "2F security hole, switch and barrier post");
+        gate.ticks(60);
+        check(blocked(gate, "doorwall03", false) && blocked(gate, "doorwall02", false) && blocked(gate, "barrierwall06", false) &&
+                  blocked(gate, "barrierwall02", true), "2F opens switch 146 and leaves 145 alone");
+    }
+    Taken taken;
+    taken.name = "3F online switch sync: ";
+    taken.members = 2;
+    {
+        Gate gate(data, 2, 2, true);
+        gate.engine->counters()[2] = 310;
+        if (!check(gate.enter_floor("dng310f3"), "3F online arrival")) return;
+        taken.arrival(gate);
+        share(gate, {158, 184, 187});
+        check(waiting_at(gate, "g_dbutton1", 4, "ON") && waiting_at(gate, "g_dwbutton1", 1, "ON") &&
+                  waiting_at(gate, "g_dbossgate", 0, ""), "3F floor and wall switch, boss gate still locked");
+        gate.ticks(60);
+        taken.tick_state(gate);
+        share(gate, {159, 183});
+        check(eng::bridge_progress(*gate.engine) == bridge_mask({158, 159, 183, 184, 187}), "3F progress");
+        // The powered gate waits at OFF until somebody enters it.
+        check(waiting_at(gate, "g_dbossgate", 0, "OFF"), "3F both conditions power the boss gate");
+        gate.ticks(240);
+        taken.finish(gate);
+    }
+    replay(data, taken,
+           [](Gate& gate) { return blocked(gate, "doorwall04", true) && blocked(gate, "barrierwall03", false); },
+           [](Gate& gate) {
+               return blocked(gate, "doorwall04", false) && blocked(gate, "barrierwall01", false) &&
+                      blocked(gate, "barrierwall02", true) && blocked(gate, "barrierwall03", false);
+           });
+}
+
 // --- lan -------------------------------------------------------------------
 // A LAN game's guest leaves: no online rules, the slot stays joined and its
 // Digimon stands there without input (netplay.cpp).
@@ -1123,6 +1249,7 @@ int main(int argc, char** argv) try {
     }
     if (wants("others")) others(data);
     if (wants("floors")) floors(data);
+    if (wants("bridge")) bridge(data);
     if (wants("lan")) lan(data);
     if (wants("copies")) copies(data);
     return finish("floor_switches");

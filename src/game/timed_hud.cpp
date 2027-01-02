@@ -3,6 +3,7 @@
 #include "achievements.hpp"
 #include "dw4/engine/engine.hpp"
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 #include "dw4/i18n/game_text.hpp"
 
 #include <imgui.h>
@@ -73,7 +74,7 @@ void ride_hint(const engine::Engine& game) {
 bool record_timed_result(const engine::Engine& game, AchievementProfile& profile, bool assisted, TimedBest& previous) {
     const auto& r = game.timed_run();
     if (!r.summary() && !previous.key.empty()) previous = {};
-    if (!r.summary() || !r.cleared || r.invalid || assisted || r.wait != 599) return false;
+    if (!r.summary() || r.rules.practice() || !r.cleared || r.invalid || assisted || r.wait != 599) return false;
     if (previous.key.empty()) previous = personal_times(r, profile);
     const auto times = timed_display(r, previous);
     bool changed = profile.record(previous.key, times.elapsed);
@@ -82,10 +83,11 @@ bool record_timed_result(const engine::Engine& game, AchievementProfile& profile
     return changed;
 }
 
-TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const AchievementProfile& profile, const TimedBest& previous, bool travel_enabled) {
+TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const AchievementProfile& profile, const TimedBest& previous,
+                            bool travel_enabled, std::uint32_t weekly_target) {
     if (game.stage_name() == "stag0103" || game.stage_name() == "stag0203") ride_hint(game);
     const auto& r = game.timed_run();
-    if ((!r.active() && !r.summary()) || !game.presenting() || (r.summary() && r.wait >= 600)) return {};
+    if (r.rules.practice() || (!r.active() && !r.summary()) || !game.presenting() || (r.summary() && r.wait >= 600)) return {};
     auto times = timed_display(r, r.summary() && previous.key == prefix(r) ? previous : personal_times(r, profile));
     times.retry = r.summary() && travel_enabled && t::solo_retry(game) >= 0;
     if (const auto* windows = game.get<engine::SubWindowManager>(); r.summary() && windows && windows->window_open()) return times;
@@ -101,8 +103,9 @@ TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const Achievem
     const float line = 23.0f * scale;
     const int bosses = r.rules.bosses();
     const bool split = times.done && (phase == t::Phase::won || phase == t::Phase::rest) && r.won == times.done + (r.cleared ? 2 : 0);
-    const float width = (r.summary() || split ? 422.0f : 290.0f) * scale;
-    const int count = r.summary() ? 3 + times.done + int(times.retry) : 2 + int(split);
+    const bool target = !finals && weekly_target && (!r.summary() || r.cleared);
+    const float width = (r.summary() || split || target ? 422.0f : 290.0f) * scale;
+    const int count = (r.summary() ? 3 + times.done + int(times.retry) : 2 + int(split)) + int(target);
     const float height = count * line + 16 * scale;
     const ImVec2 top{(screen.x - width) * 0.5f, (r.summary() ? 54 : 12) * scale};
     auto* list = ImGui::GetBackgroundDrawList();
@@ -134,6 +137,14 @@ TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const Achievem
         text(row, std::string(b.name), white);
         measured(row, b.elapsed, b.best);
     };
+    if (target) {
+        const auto row = count - 1;
+        const auto label = r.rules.players == 1 ? "Weekly solo best" : "Weekly party best";
+        text(row, label, white);
+        text(row, timed_text(weekly_target), white, true, 127.0f);
+        const auto color = times.elapsed <= weekly_target ? aqua : IM_COL32(255, 175, 152, 255);
+        text(row, timed_delta(times.elapsed, weekly_target), color, true);
+    }
     if (r.summary()) {
         text(0, r.cleared ? t::title(r.rules.kind, r.rules.course) : "Not finished", aqua);
         measured(0, times.elapsed, r.cleared ? times.best : 0);
@@ -156,7 +167,7 @@ TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const Achievem
         text(1, std::to_string((r.wait + 59) / 60) + " s", gold, true);
     } else if (phase == t::Phase::won) text(1, r.cleared ? "Finished" : "Battle won", white);
     else if (phase == t::Phase::returning) text(1, "Returning home", white);
-    else if (r.rules.one_life()) text(1, "One life. No loot.", white);
+    else if (const auto m = t::weekly_rules(r.rules); m.one_life || m.no_healing) text(1, m.label(), white);
     else if (own) {
         text(1, "Device best", white);
         text(1, timed_text(own), white, true);

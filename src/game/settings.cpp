@@ -326,6 +326,14 @@ Settings Settings::parse(IniFile document) {
     settings.camera.invert_y = ini.get_bool("camera", "invert_y", settings.camera.invert_y);
     settings.camera.split_screen = ini.get_bool("camera", "split_screen", settings.camera.split_screen);
     settings.camera = clamp_camera(settings.camera);
+    const auto turn = ini.get_or("vr", "turn", "snap");
+    for (std::size_t i = 0; i < std::size(kVrTurnWords); ++i)
+        if (turn == kVrTurnWords[i]) settings.vr.turn = VrTurn(i);
+    for (const auto& slider : kVrSliders)
+        settings.vr.*slider.value = ini.get_int("vr", slider.key, settings.vr.*slider.value);
+    for (const auto& toggle : kVrToggles)
+        settings.vr.*toggle.value = ini.get_bool("vr", toggle.key, settings.vr.*toggle.value);
+    settings.vr = clamp_vr(settings.vr);
     settings.msaa = std::clamp(ini.get_int("window", "msaa", settings.msaa), 0, 16);
     if (const auto scale = ini.get("window", "ui_scale"); scale && *scale != "auto") {
         // (A percent; a value this build cannot read stays auto.)
@@ -351,6 +359,7 @@ Settings Settings::parse(IniFile document) {
         settings.rand_seed = std::uint32_t(std::max(0, ini.get_int("randomizer", "seed", 0)));
         settings.rand_drops = ini.get_bool("randomizer", "drops", false);
         settings.rand_start_weapon = ini.get_bool("randomizer", "start_weapon", false);
+        settings.rand_extras = std::uint32_t(std::max(0, ini.get_int("randomizer", "extras", 0))) & engine::randomizer::kExtraRules;
         const std::string enemies = ini.get_or("randomizer", "enemies", "off");
         settings.rand_enemies = enemies == "wave" ? 2 : enemies == "each" ? 1 : 0;
         settings.rand_zones = ini.get_or("randomizer", "zones", "off") == "dungeons" ? 1 : 0;
@@ -634,6 +643,16 @@ void Settings::store() {
     for (const auto& slider : kCameraSliders) ini_.set_int("camera", slider.key, saved_camera.*slider.value);
     ini_.set_bool("camera", "invert_y", saved_camera.invert_y);
     ini_.set_bool("camera", "split_screen", saved_camera.split_screen);
+    const auto saved_vr = clamp_vr(vr);
+    constexpr VrComfort defaults_vr{};
+    if (saved_vr.turn != defaults_vr.turn || ini_.get("vr", "turn"))
+        ini_.set("vr", "turn", kVrTurnWords[int(saved_vr.turn)]);
+    for (const auto& slider : kVrSliders)
+        if (saved_vr.*slider.value != defaults_vr.*slider.value || ini_.get("vr", slider.key))
+            ini_.set_int("vr", slider.key, saved_vr.*slider.value);
+    for (const auto& toggle : kVrToggles)
+        if (saved_vr.*toggle.value != defaults_vr.*toggle.value || ini_.get("vr", toggle.key))
+            ini_.set_bool("vr", toggle.key, saved_vr.*toggle.value);
     ini_.set_int("window", "msaa", msaa);
     if (ui_scale > 0) ini_.set_int("window", "ui_scale", ui_scale);
     else if (ini_.get("window", "ui_scale")) ini_.set("window", "ui_scale", "auto");
@@ -653,6 +672,7 @@ void Settings::store() {
     ini_.set_int("randomizer", "seed", int(rand_seed & 0x7FFFFFFF));
     ini_.set_bool("randomizer", "drops", rand_drops);
     ini_.set_bool("randomizer", "start_weapon", rand_start_weapon);
+    ini_.set_int("randomizer", "extras", int(rand_extras));
     ini_.set("randomizer", "enemies", rand_enemies == 2 ? "wave" : rand_enemies == 1 ? "each" : "off");
     ini_.set("randomizer", "zones", rand_zones ? "dungeons" : "off");
     ini_.set("gameplay", "loading", fast_loading ? "fast" : "original");

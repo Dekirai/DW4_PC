@@ -132,7 +132,7 @@ void hazard(Engine& engine, const Model& target, int percent) {
 void ModelCtrlManager::start_variant(Engine& engine, ModelRam& ram, bool generator) {
     const auto* sys = engine.get<GameSystem>();
     if (!sys || ram.staff_spawned || !ram.generated || ram.category != "ENEMY" || ram.record < 0 ||
-        ram.hp <= 1 || engine.timed_run().active()) return;
+        ram.hp <= 1 || engine.timed_run().competitive()) return;
     const auto& stage = engine.stage_name();
     if (!generator) {
         // Story bosses can come from Lua directly as well as a generator.

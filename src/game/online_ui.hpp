@@ -29,10 +29,10 @@ namespace dw4::game {
 
 // In place of the online settings' randomizer (online::online_settings).
 inline constexpr const char* kOnlineRandomizerNote =
-    "Online, choose Normal, Light or Full when you create a Digimon. The host's rules apply when you join a game.";
+    "Online, choose Normal, Light, Full, Chaos or Custom when you create a Digimon. The host's rules apply when you join a game.";
 // Why the offline randomizer's rows are locked: in the online world, and in a LAN game (`session`: either of them).
 inline constexpr const char* randomizer_lock(bool session, bool online_world) {
-    return !session ? "" : online_world ? "Online, choose Normal, Light or Full when you create a Digimon." : "On LAN, the host's settings apply.";
+    return !session ? "" : online_world ? "Online, choose Normal, Light, Full, Chaos or Custom when you create a Digimon." : "On LAN, the host's settings apply.";
 }
 
 // The running world session as this machine's session sees it (the relay's
@@ -422,6 +422,7 @@ struct TitleOnline {
     bool active = false;                 // shown over the title, takes the input
     bool focus = false;                  // give it the keyboard / controller focus this frame
     bool close = false;                  // out: back from the first screen
+    bool vr_controls = false;            // show Touch hints on the virtual screen
 };
 void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOnline& screens, const RoomLive* live, ImFont* heading,
                        ImFont* body);

@@ -153,7 +153,8 @@ std::string clears_text(int clears) {
 std::string settings_line(const online::RoomSettings& s) {
     std::string text = std::string(online_difficulty_name(s.difficulty)) + ", camera " + camera_mode_name(s.camera_mode) + ", light " +
                        light_mode_name(s.light_mode);
-    if (s.randomizer()) text += ", randomizer (seed " + std::to_string(s.rand_seed) + ")";
+    if (s.run.active()) text += ", code " + std::to_string(engine::randomizer::custom_flags(s.run.options)) + "-" + std::to_string(s.run.seed);
+    else if (s.randomizer()) text += ", randomizer (seed " + std::to_string(s.rand_seed) + ")";
     return text;
 }
 
@@ -419,7 +420,7 @@ void characters_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
         ImGui::Text("Box %d", box.box);
         ImGui::SameLine(label_width() * 0.5f);
         if (box.preset != chars::Preset::normal) {
-            ImGui::TextColored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), "%s", box.preset == chars::Preset::light ? "R Light" : "R Full");
+            ImGui::TextColored(ImVec4(0.82f, 0.65f, 1.0f, 1.0f), "%s", chars::badge(box.preset));
             ImGui::SameLine();
         }
         if (box.state == chars::BoxState::living) {
@@ -551,7 +552,7 @@ void home(online::OnlineLobby& lobby) {
     }
     if (button(lobby.friends_label().c_str(), !lobby.busy())) lobby.go(Screen::friends);
     if (button("Daily and weekly quests", !lobby.busy())) lobby.go(Screen::quests);
-    if (button("Choose a look (website)")) online::open_website(online::WebPage::look, lobby.account());
+    if (button("Choose a look", !lobby.busy())) lobby.go(Screen::appearance);
     if (button("Player trade (website)")) online::open_website(online::WebPage::trade, lobby.account());
     website_buttons(lobby);
     ImGui::Spacing();
@@ -560,6 +561,34 @@ void home(online::OnlineLobby& lobby) {
                             counts->instances == 1 ? "instance" : "instances");
     wrapped_disabled("Play takes you to your own lobby with your online character and your own story. Leaving home for a field puts "
                      "you into an instance of that area: a running one you may join, or a new one you host.");
+}
+
+void look_screen(online::OnlineLobby& lobby) {
+    if (button("Back", !lobby.busy())) {
+        lobby.back();
+        return;
+    }
+    ImGui::SameLine();
+    if (button("Look on website")) online::open_website(online::WebPage::look, lobby.account());
+    ImGui::SeparatorText("Choose a look");
+    const auto& editor = lobby.appearance();
+    if (!editor) return;
+    ImGui::BeginDisabled(lobby.busy());
+    for (std::size_t i = 0; i < online::look::groups.size(); ++i) {
+        const auto& group = online::look::groups[i];
+        if (ImGui::BeginCombo(group.title, group.names[std::size_t(editor->picks[i])].data())) {
+            for (int id = 0; id < int(group.names.size()); ++id) {
+                if (!group.allows(id, editor->staff)) continue;
+                const bool selected = editor->picks[i] == id;
+                if (ImGui::Selectable(group.names[std::size_t(id)].data(), selected)) lobby.choose_look(i, id);
+                if (selected) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (editor->picks[0] == 0) wrapped_disabled("Choose a symbol to show name and ground effects.");
+    if (button("Save look")) lobby.save_look();
+    ImGui::EndDisabled();
 }
 
 void quest_screen(online::OnlineLobby& lobby) {
@@ -596,6 +625,13 @@ void friends_screen(online::OnlineLobby& lobby, OnlineUiState& s) {
     }
     ImGui::SameLine();
     if (button("Refresh", lobby.can_refresh_friends())) lobby.refresh_friends();
+    if (button(lobby.mail_preview().empty() ? "Preview private mail" : "Hide private mail")) lobby.toggle_mail();
+    if (button("Write mail and check deliveries (website)")) online::open_website(online::WebPage::mail, lobby.account());
+    if (!lobby.mail_preview().empty()) {
+        ImGui::SeparatorText("Latest incoming mail");
+        for (const auto& line : lobby.mail_preview()) wrapped(line.c_str());
+        ImGui::Separator();
+    }
     const bool ready = !lobby.busy() && !lobby.friends_busy();
     if (!lobby.friends_error().empty()) wrapped_colored(kWarn, lobby.friends_error());
     const bool enter = field("User name", "##friend_name", s.friend_name);
@@ -1018,7 +1054,7 @@ void playing(online::OnlineLobby& lobby, OnlineUiState& s, const RoomLive* live)
     if (live && live->active) {
         if (live->own_style & online::look::extras) {
             { online::look::Name badge(live->own_style); ImGui::Text("Look: %s", online::look::label(live->own_style).c_str()); }
-            if (button("Change on the website")) online::open_website(online::WebPage::look, lobby.account());
+            if (button("Change look", !lobby.busy())) lobby.go(Screen::appearance);
         }
         if (live->in_game) {
             if (!live->character.empty()) wrapped_disabled(live->character.c_str());
@@ -1884,7 +1920,10 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         for (const auto& mode : online::characters_api::kModes) {
             ImGui::Spacing();
             const bool first = mode.preset == online::characters_api::Preset::normal;
-            if (button(mode.label, true, first)) lobby.choose_mode(mode.preset);
+            if (button(mode.label, true, first)) {
+                state.creation_seed[0] = 0;
+                lobby.choose_mode(mode.preset);
+            }
             if (first) main_item(state);
             wrapped_disabled(mode.description);
         }
@@ -1895,9 +1934,22 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
         ImGui::Text("Box %d   %s", lobby.creation_box(), mode.label);
         wrapped(mode.description);
         if (mode.preset != online::characters_api::Preset::normal) {
-            field("Seed", "##creation_seed", state.creation_seed, sizeof state.creation_seed, ImGuiInputTextFlags_CharsDecimal);
+            const bool custom = mode.preset == online::characters_api::Preset::custom;
+            field(custom ? "Seed or code" : "Seed", "##creation_seed", state.creation_seed, sizeof state.creation_seed, ImGuiInputTextFlags_CharsDecimal);
             lobby.creation_seed = state.creation_seed;
-            if (lobby.selected_seed() < 0) wrapped_colored(kWarn, "Enter a whole number from 1 to 2147483647.");
+            if (custom) {
+                unsigned mask = 1;
+                for (const auto* label : online::characters_api::kCustomLabels) {
+                    bool enabled = (lobby.creation_flags() & mask) != 0;
+                    if (ImGui::Checkbox(label, &enabled)) {
+                        lobby.set_creation_flag(mask, enabled);
+                        std::snprintf(state.creation_seed, sizeof state.creation_seed, "%s", lobby.creation_seed.c_str());
+                    }
+                    mask <<= 1;
+                }
+            }
+            if (lobby.selected_seed() < 0) wrapped_colored(kWarn, custom ? "Enter a valid seed or a shared code like 3-12345." : "Enter a whole number from 1 to 2147483647.");
+            else if (lobby.selected_seed() > 0) ImGui::Text("Share code: %s", lobby.creation_code().c_str());
             else wrapped("Leave blank or enter 0 for a random seed.");
         }
         wrapped_colored(kWarn, "This cannot be changed later.");
@@ -1911,6 +1963,7 @@ void draw_online_screens(online::OnlineLobby& lobby, OnlineUiState& state, const
     case Screen::bring_back: bring_back_screen(lobby, state); break;
     case Screen::home: home(lobby); break;
     case Screen::settings: settings_screen(lobby, state); break;
+    case Screen::appearance: look_screen(lobby); break;
     case Screen::quests: quest_screen(lobby); break;
     case Screen::friends: friends_screen(lobby, state); break;
     case Screen::confirm: confirm(lobby); break;
@@ -2019,7 +2072,10 @@ void draw_title_online(online::OnlineLobby& lobby, OnlineUiState& state, TitleOn
     const bool code = lobby.screen() == Screen::registered || lobby.screen() == Screen::recovered;
     const char* back_text = code ? "" : first ? (lobby.in_world() ? "     {BACK} Close" : "     {BACK} Title menu") : "     {BACK} Back";
     const auto* prompts = ButtonPrompts::active_prompts();
-    if (prompts && prompts->family() == PadFamily::keyboard)
+    if (screens.vr_controls)
+        ImGui::TextDisabled("%s", state.keyboard.open ? "Stick: move     A: type     X: delete     Y: shift     B: done" :
+                            code ? "Stick: move     A: select" : "Stick: move     A: select or type     B: back");
+    else if (prompts && prompts->family() == PadFamily::keyboard)
         prompt_text_disabled(std::string("{OK} Select") + back_text + "     (the arrows move; or the mouse)");
     else
         prompt_text_disabled(std::string("{OK} Select") + back_text + "     (keyboard: arrows, Enter, Esc; or the mouse)");

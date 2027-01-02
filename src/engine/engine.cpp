@@ -1,6 +1,7 @@
 #include "dw4/engine/preview.hpp"
 #include "dw4/engine/trip_bank.hpp"
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/strike.hpp"
 #include "dw4/sim_math.hpp"
 #include "dw4/sim_format.hpp"
 #include "online_detail.hpp"
@@ -2145,7 +2146,11 @@ void Engine::step(const std::array<PadSample, 4>& pads, bool legacy_controls, bo
         auto& pad = samples[std::size_t(slot)];
         const bool plays = online_.enabled ? ((online_.present & ~online_.leaving) >> slot & 1) != 0 : pad.connected;
         aim_help_[std::size_t(slot)] = plays && (pad.buttons & pad_button::aim) != 0;
-        pad.buttons &= ~pad_button::aim;
+        const bool directed = (pad.buttons & pad_button::directed) != 0;
+        strike_vector_[std::size_t(slot)] = plays && directed && strike::valid(pad.right)
+            ? pad.right : PadStick{};
+        if (directed) pad.right = {};
+        pad.buttons &= ~(pad_button::aim | pad_button::directed);
     }
     if (!online_.enabled) {
         step_impl(samples);

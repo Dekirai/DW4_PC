@@ -257,6 +257,24 @@ void packet_checks(LoopbackListener& listener, UDP& relay) {
     proxy.send(guest.udp, proxy.receive(source));
     until([&] { guest.pump(); return guest.link.query(2, 69) == a; });
     CHECK(guest.link.query(2, 67) == b && !guest.link.query(2, 68));
+    host.link.send({123, 8, 70, {b}});
+    const auto delayed = proxy.receive(source);
+    host.link.send({123, 8, 71, {a}});
+    proxy.receive(source); // drop
+    CHECK(!guest.link.query(2, 70) && !guest.link.query(2, 71));
+    host.link.send({123, 8, 72, {b}});
+    const auto recovered = proxy.receive(source);
+    CHECK(recovered.size() == first.size() + 2 * kWirePadBytes);
+    proxy.send(guest.udp, recovered);
+    until([&] { guest.pump(); return guest.link.query(2, 72) == b; });
+    CHECK(guest.link.query(2, 70) == b && guest.link.query(2, 71) == a);
+    proxy.send(guest.udp, delayed);
+    host.link.send({123, 8, 76, {a}});
+    const auto gap = proxy.receive(source);
+    CHECK(gap.size() == first.size()); // no fabricated ticks after a jump
+    proxy.send(guest.udp, gap);
+    until([&] { guest.pump(); return guest.link.query(2, 76) == a; });
+    CHECK(!guest.link.query(2, 74) && !guest.link.query(2, 75));
     guest.pump(0.6, 101);
     CHECK(!guest.link.query(2, 67)); // cursor has moved past the window
     proxy.send(guest.udp, second);

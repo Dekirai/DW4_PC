@@ -55,7 +55,7 @@ struct Harness {
         LobbyConfig config;
         config.protocol = dw4::game::kOnlineProtocol;
         config.data_hash = 777;
-        config.client_version = "0.61.0";
+        config.client_version = "0.62.0";
         config.folder = folder;
         config.server_key = "127.0.0.1:54200";
         lobby = std::make_unique<OnlineLobby>(std::move(q), config);
@@ -95,7 +95,7 @@ struct Harness {
         // four-character flow exercises the actual 0.4.0 version gate.
         if (r.path == "/status")
             return answer(200, R"({"service":"DW4Online","api":1,"maintenance":false,"motd":"","registration":"open",
-                "client":{"minimumVersion":"0.61.0","currentVersion":"0.61.0","minimumProtocol":67,"currentProtocol":67},
+                "client":{"minimumVersion":"0.62.0","currentVersion":"0.62.0","minimumProtocol":68,"currentProtocol":68},
                 "relay":{"host":"127.0.0.1","port":54210,"protocol":"DW4R2"}})");
         if (r.path == "/auth/login") return answer(200, R"({"token":"T","account":{"id":5,"username":"kim"}})");
         if (r.path == "/me") return answer(200, R"({"id":5,"username":"kim","mustChangePassword":false})");
@@ -114,15 +114,15 @@ struct Harness {
         if (refuse) return *std::exchange(refuse, std::nullopt);
         const auto body = json::parse(r.body.empty() ? "{}" : r.body);
         if (r.path == "/world/enter") {
-            check(body && (*body)["protocol"].i64() == 67 && (*body)["clientVersion"].str() == "0.61.0",
-                  "world entry sends protocol 67 and game version 0.61.0");
+            check(body && (*body)["protocol"].i64() == 68 && (*body)["clientVersion"].str() == "0.62.0",
+                  "world entry sends protocol 68 and game version 0.62.0");
             const int box = int((*body)["box"].i64().value_or(0));
             auto& s = slots[std::size_t(box - 1)];
             if ((*body)["character"].i64().value_or(0) != s.character) return problem(409, "character_replaced", "This box holds another character now.");
             last_box = box;
             const std::string run = s.kind == "light" ? R"({"seed":123,"rules":2,"options":265})" :
                                     s.kind == "full" ? R"({"seed":456,"rules":2,"options":281})" : R"({"seed":0,"rules":0,"options":0})";
-            return answer(200, R"({"characterRun":)" + run + R"(,"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":67,"box":)" +
+            return answer(200, R"({"characterRun":)" + run + R"(,"relayTicket":"WT","ticket":"WT","relay":{"host":"127.0.0.1","port":54211},"protocol":68,"box":)" +
                                    std::to_string(answer_box ? answer_box : box) + R"(,"character":)" +
                                    std::to_string(answer_character ? answer_character : s.character) + R"(,"prefs":{"defaultVisibility":"friends"}})");
         }
@@ -292,7 +292,18 @@ void new_character() {
     check(lobby.screen() == Screen::create_character && lobby.creation_box() == 3, "confirm rules");
     lobby.back();
     check(lobby.screen() == Screen::new_mode && !h.count("POST", "/online-characters/3"), "back does not take a box");
+    lobby.choose_mode(chars::Preset::custom);
+    check(lobby.creation_flags() == 3 && !lobby.selected_seed(), "new Custom starts with Chaos and a fresh seed");
+    lobby.creation_seed = "64-12345";
+    lobby.create_character();
+    check(lobby.selected_seed() < 0 && !h.count("POST", "/online-characters/3"), "unknown flags cannot reserve a box");
+    lobby.creation_seed = "63-2147483647";
+    check(lobby.creation_code() == lobby.creation_seed && lobby.creation_flags() == 63, "full-length shared code");
+    lobby.set_creation_flag(32, false);
+    check(lobby.creation_code() == "31-2147483647" && lobby.creation_seed == "2147483647", "toggling preserves imported seed");
+    lobby.back();
     lobby.choose_mode(chars::Preset::full);
+    check(lobby.creation_flags() == 2 && !lobby.selected_seed(), "new preset clears imported options");
     lobby.create_character();
     lobby.create_character();
     h.pass();
@@ -475,7 +486,7 @@ void list_missing() {
     HttpResponse older;
     older.status = 404;
     check(characters_api::list_failed_text(older, dw4::game::kOnlineProtocol) ==
-              "The server runs another version of the game's online protocol (this game's is 67): the game or the server needs an update.",
+              "The server runs another version of the game's online protocol (this game's is 68): the game or the server needs an update.",
           "the update hint names the current protocol");
     // A previous development client's hint still names that client's protocol.
     check(characters_api::list_failed_text(older, 62) == "The server runs another version of the game's online protocol (this game's is 62): the game or the server needs an update.",

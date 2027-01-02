@@ -581,6 +581,10 @@ void carries_and_barriers() {
     check(bb.story && bb.story->flags[5] == 1 && bb.story->revision == 7 && bb.dropped.flags == barrier.dropped.flags, "story fields");
     check(bb.rules == barrier.rules && bb.own_dungeon == barrier.own_dungeon, "rules, the own dungeon");
     check(encode_barrier(bb) == b, "barrier bytes are stable");
+    barrier.bridge = (1u << 25) | (1u << 13);
+    const auto marked = encode_barrier(barrier);
+    check(marked.size() == b.size() + 4 && decode_barrier(marked).bridge == barrier.bridge && !bb.bridge,
+          "only a bridge transition extends the pending barrier");
     auto broken = b;
     broken[8] = 9; // the decision byte after magic and version
     bool unknown = false;
@@ -4483,7 +4487,7 @@ void own_cave_after_a_visit(const std::filesystem::path& data) {
     RoomStory story;
     story.flags[1] = 1;
     story.revision = 1;
-    const auto go = [&](const char* stage, w::Decision decision, w::StoryMode mode, std::uint32_t wid) {
+    const auto go = [&](const char* stage, w::Decision decision, w::StoryMode mode, std::uint32_t wid, std::uint32_t bridge = 0) {
         w::BarrierOk ok;
         ok.decision = decision;
         ok.slot_map = {0, -1, -1, -1};
@@ -4492,6 +4496,7 @@ void own_cave_after_a_visit(const std::filesystem::path& data) {
         ok.story = story::encode_story(story);
         ok.story_revision = story.revision;
         ok.wid = wid;
+        ok.bridge = bridge;
         engine.request_stage(stage);
         link.set_barrier(ok);
         for (int i = 0; i < 40 && engine.barrier_set(); ++i) host_step(engine, {}, nullptr);
@@ -4521,6 +4526,14 @@ void own_cave_after_a_visit(const std::filesystem::path& data) {
     int waited = 0;
     for (; waited < 1200 && !boss(); ++waited) host_step(engine, {}, nullptr);
     check(boss(), "own cave: its boss waits for the member (flag 119 is " + std::to_string(int(engine.flags()[119])) + ")");
+    go("dng310f1", w::Decision::new_instance, w::StoryMode::merge, 8, 1 | (1u << 25));
+    check(engine.counter(2) == 310 && engine.flag_on(100) && engine.flag_on(186) && !engine.flag_on(119),
+          "NEW runs floor 1 with shared switches but no foreign dungeon flags");
+    link.merge_bridge((1u << 13) | (1u << 25));
+    check(link.bridge_progress() == 1 && engine.flag_on(147), "JOIN retains other floors and reports only the current floor");
+    go("dng310f2", w::Decision::new_instance, w::StoryMode::merge, 8, 1);
+    check(engine.flag_on(100) && engine.flag_on(186) && (link.bridge_progress() & (1u << 13)),
+          "return to floor 2 keeps the group switches");
     std::cout << "  own cave after a visit: Blossomon after " << waited << " frames on its mat\n";
     engine.set_online(OnlineRules{});
 }

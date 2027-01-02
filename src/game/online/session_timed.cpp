@@ -25,6 +25,8 @@ void Session::on_run_state(const w::RunState& m) {
             return;
         }
         timed_id_ = m.id;
+        weekly_target_id_ = m.id;
+        weekly_target_ms_ = rules.kind == t::Kind::weekly ? m.milliseconds : 0;
         timed_leave_sent_ = false;
         timed_index_ = timed_phase_ = 0;
         departure_plan_ = 0;
@@ -64,6 +66,9 @@ void Session::timed_after_step(std::uint32_t executed) {
             timed_leave_sent_ = connected();
         }
     }
+
+    // Practice returns through the normal barrier, without any ranking marks.
+    if (r->rules.practice()) return;
 
     // This is the committed frontier, before the next BARRIER. A predicted
     // kill or a load-state replay must never generate a mark.

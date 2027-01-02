@@ -69,6 +69,7 @@ struct BarrierResult {
     // DISSOLVE from somebody else's world: the member's own last dungeon (3.7).
     std::optional<DungeonState> own_dungeon;
     OnlineRules rules;
+    std::uint32_t bridge{}; // shared Dread Bridge latches for a NEW visit
 };
 
 // The version's high bit denotes additional progression rows immediately

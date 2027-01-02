@@ -230,6 +230,48 @@ std::optional<std::uint32_t> Session::slot_member(int slot) const {
     return slot_members_[std::size_t(slot)];
 }
 
+void Session::send_style(const w::Style& style) {
+    if (config_.protocol < 68 || !connected() || !inst_ || departing_ || resume_after_lost_ ||
+        (mode_ != Mode::solo && mode_ != Mode::sealed) || !w::valid_style(style)) return;
+    if (hub_ && (!presence_sent_ || presence_sent_->stage.empty() || presence_sent_->species != style.form)) return;
+    send(w::Type::style, w::encode_style({0, inst_, visit_, style}, false));
+}
+
+bool Session::style_visible(const w::StyleMessage& m, double now) const {
+    if (config_.protocol < 68 || !connected() || !inst_ || departing_ || resume_after_lost_ ||
+        m.member == member_id_ || (mode_ != Mode::solo && mode_ != Mode::sealed)) return false;
+    if (hub_) {
+        // A hub figure has its own visit. Only a fresh PRESENCE2 in the same
+        // area can establish that figure. A style can never reveal one.
+        const auto it = remote_.find(m.member);
+        if (it == remote_.end() || now - it->second.received_at > 2.0) return false;
+        const auto& p = it->second.presence;
+        return p.version && p.hp && p.inst == m.inst && p.species == m.style.form && !p.stage.empty() &&
+               presence_sent_ && is_same_stage(p.stage, presence_sent_->stage);
+    }
+    if (m.inst != inst_ || m.visit != visit_) return false;
+    for (int s = 0; s < 4; ++s)
+        if ((present_ & (1u << s)) && slot_member(s) == m.member) return true;
+    return false;
+}
+
+void Session::on_style(std::span<const std::uint8_t> bytes, double now) {
+    const auto m = w::decode_style(bytes, true);
+    if (!m || !style_visible(*m, now)) return;
+    if (remote_styles_.size() >= 128 && !remote_styles_.contains(m->member)) {
+        std::erase_if(remote_styles_, [now](const auto& pair) { return now - pair.second.received_at >= 3.0; });
+        if (remote_styles_.size() >= 128) return;
+    }
+    remote_styles_[m->member] = {*m, now};
+}
+
+std::optional<w::Style> Session::style(std::uint32_t member, double now) const {
+    const auto it = remote_styles_.find(member);
+    if (it == remote_styles_.end() || now - it->second.received_at >= 3.0 ||
+        !style_visible(it->second.message, now)) return {};
+    return it->second.message.style;
+}
+
 std::string Session::heard_name(std::uint32_t member) const {
     const auto it = names_.find(member);
     return it != names_.end() ? it->second : std::string();
@@ -377,6 +419,9 @@ void Session::attach(std::unique_ptr<Transport> transport, double now, std::stri
 }
 
 void Session::lose_connection(double now) {
+    vr_members_.clear();
+    remote_styles_.clear();
+    social_.clear();
     direct_.close();
     direct_ready_ = direct_open_ = direct_tried_ = false;
     if (transport_) transport_->close();
@@ -842,7 +887,8 @@ bool Session::informational(w::Type type) noexcept {
            type == w::Type::netstat || type == w::Type::presence_of || type == w::Type::presence2_of || type == w::Type::instance_info ||
            type == w::Type::world_notice || type == w::Type::member_info || type == w::Type::offer ||
            type == w::Type::room || type == w::Type::chat || type == w::Type::chat_result || type == w::Type::party_state ||
-           type == w::Type::follow || type == w::Type::gesture_of || type == w::Type::look_of ||
+           type == w::Type::style_of || type == w::Type::social_of ||
+           type == w::Type::follow || type == w::Type::vr_pose_of || type == w::Type::gesture_of || type == w::Type::look_of ||
            type == w::Type::entrance_of || type == w::Type::run_totals_of;
 }
 
@@ -1010,6 +1056,11 @@ void Session::handle(const w::Frame& frame, double now) {
         set_member_flags(m.member, m.relation);
         auto& r = remote_[m.member];
         r.name = member_name(m.member);
+        if (m.stage.empty() || !m.hp || r.presence.inst != m.inst || r.presence.stage != m.stage ||
+            r.presence.species != m.species || r.presence.warp != m.warp) {
+            vr_members_.erase(m.member);
+            remote_styles_.erase(m.member);
+        }
         tracks_.add(m, r.name, now);
         r.presence = std::move(m);
         r.received_at = now;
@@ -1171,6 +1222,9 @@ void Session::handle(const w::Frame& frame, double now) {
         if (entrances_.size() < 64 && look::symbol(style(value.member))) entrances_.push_back(value.member);
         break;
     }
+    case w::Type::vr_pose_of: on_vr_pose(p, now); break;
+    case w::Type::style_of: on_style(p, now); break;
+    case w::Type::social_of: on_social(p, now); break;
     case w::Type::gesture_of: on_gesture_of(w::decode_gesture_of(p)); break;
     case w::Type::run_totals_of: on_run_totals_of(w::decode_run_totals_of(p)); break;
     case w::Type::run_state: on_run_state(w::decode_run_state(p)); break;
@@ -1260,6 +1314,7 @@ void Session::on_welcome(const w::Welcome& m, double now) {
     hello_seen_ = true;
     direct_ready_ = true;
     member_id_ = m.member;
+    member_flags_.erase(member_id_); // a new admission must grant live inspection again
     styles_.clear();
     entrances_.clear();
     // (Every WELCOME: a reconnect may reach another hub build.)
@@ -1738,6 +1793,8 @@ void Session::on_world_notice_toasts(const w::WorldNotice& m) {
         // said it already; round I1b's integration review.)
         if (m.member != member_id_ && m.member != ended_by_) notice(name + " left.");
         remote_.erase(m.member);
+        vr_members_.erase(m.member);
+        remote_styles_.erase(m.member);
         tracks_.forget(m.member);
         lagging_members_.erase(m.member);
         away_members_.erase(m.member);
@@ -1809,11 +1866,16 @@ void Session::on_world_notice_toasts(const w::WorldNotice& m) {
     }
 }
 
-bool Session::leave_instance() {
-    if (wid_ == 0) return false;
+bool Session::can_leave_now() const {
+    return wid_ && (mode_ == Mode::solo || mode_ == Mode::sealed) &&
+           mode_of_instance_ != w::Mode::hub && connected() && !resume_after_lost_;
+}
+
+bool Session::leave_instance(bool idle) {
+    if (wid_ == 0 || (idle && (!can_leave_now() || leave_wanted_))) return false;
     direct_.forget();
     leave_wanted_ = true;
-    send_pending_leave();
+    send_pending_leave(idle);
     // (Not sent yet: a barrier, a load, a catch-up, a reconnect, or an engine
     // playing on apart from its instance, whose INTENT the relay files under
     // its home instance and ignores; its next stage is decided inside the
@@ -1822,13 +1884,13 @@ bool Session::leave_instance() {
     return true;
 }
 
-void Session::send_pending_leave() {
+void Session::send_pending_leave(bool idle) {
     if (wid_ == 0) {
         leave_wanted_ = false;
         return;
     }
-    if ((mode_ != Mode::solo && mode_ != Mode::sealed) || mode_of_instance_ == w::Mode::hub || !connected() || resume_after_lost_) return;
-    send(w::Type::intent, w::encode(w::Intent{inst_, visit_, w::IntentKind::leave, 0}));
+    if (!can_leave_now()) return;
+    send(w::Type::intent, w::encode(w::Intent{inst_, visit_, w::IntentKind::leave, idle ? 1 : 0}));
     trace("leave instance wid=%u inst=%u visit=%u", wid_, inst_, visit_);
     log("leave instance %u (INTENT leave)", wid_);
     leave_wanted_ = false;
@@ -2235,6 +2297,9 @@ bool Session::apply_events(bool replaying) {
             break;
         }
         case w::EventKind::go: gos.push_back(e); break;
+        case w::EventKind::bridge:
+            engine_.merge_bridge(e.bridge);
+            break;
         case w::EventKind::bonus:
             trace("bonus inst=%u visit=%u tick=%u exp=%u bits=%u drop=%u xdata=%u colors=%u/%u/%u/%u/%u mods=%u/%u party=%u boss=%u flags=%u%s",
                   inst_, visit_, tick_, unsigned(e.bonus.exp), unsigned(e.bonus.bits), unsigned(e.bonus.drop), unsigned(e.bonus.xdata),
@@ -2786,6 +2851,7 @@ void Session::park(double now) {
     b.present = present_;
     b.context = engine_.session_context_hash();
     b.carry = own_carry_;
+    if (!observer_at_barrier_) b.bridge = engine_.bridge_progress();
     b.own = config_.own_settings;
     if (relay_slot_ >= 0 && relay_slot_ != slot_) {
         // After a reconnect that was not resumed the relay has this member
@@ -3097,6 +3163,9 @@ void Session::on_barrier_ok(const w::BarrierOk& answer, double now) {
 }
 
 void Session::begin_visit(double now) {
+    vr_members_.clear();
+    remote_styles_.clear();
+    social_.clear();
     stop_rollback();
     lead_pads_.clear();
     if (rollback_enabled_) frontier_.cost().new_stage();

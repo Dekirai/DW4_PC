@@ -16,7 +16,13 @@
 #include "mods.hpp"
 #include "netplay.hpp"
 #include "form_gear.hpp"
+#include "gear_page.hpp"
+#include "appearance_page.hpp"
 #include "follow_camera.hpp"
+#include "vr_rig.hpp"
+#ifdef DW4_STEAMVR
+#include "steamvr.hpp"
+#endif
 #include "movie_decoder.hpp"
 #include "rvz.hpp"
 #include "save_store.hpp"
@@ -726,7 +732,7 @@ GameWindow& open_game_window(bool test_run, bool dev_window, dw4::game::Settings
         if (const char* size = std::getenv("DW4_WINDOW")) std::sscanf(size, "%dx%d", &window_width, &window_height);
         settings.widescreen = std::getenv("DW4_WIDESCREEN") != nullptr;
     }
-#ifdef DW4_LOCAL_TEST_ONLY
+#if defined(DW4_LOCAL_TEST_ONLY)
     constexpr auto window_title = "Digimon World 4 PC - LOCAL TEST";
 #else
     constexpr auto window_title = "Digimon World 4 PC";
@@ -938,7 +944,7 @@ std::string prepare_rvz(const std::filesystem::path& rvz, const std::filesystem:
 // asks for next. Another PS2 disc of the game (the US release) is named.
 // False: not a PS2 image of the game (the caller checks it as game data).
 // (`chosen` goes to SDL as UTF-8: path::string() is the ANSI code page on
-// Windows, which SDL_IOFromFile cannot open for a name like "Jürgen".)
+// Windows, which SDL_IOFromFile cannot open for a name like "JÃ¼rgen".)
 bool offer_pal_import(const std::filesystem::path& chosen, dw4::game::Settings& settings) {
     namespace pal = dw4::i18n::pal;
     pal::Identified id;
@@ -1240,6 +1246,7 @@ struct SaveState {
     std::uint64_t fingerprint{};
     int frame{};
     dw4::game::RandomizerLog randomizer;
+    dw4::game::gear_book::History equipment;
 };
 
 // Save state files (saves/states/state<N>.dw4state next to the program):
@@ -1249,6 +1256,9 @@ struct SaveState {
 // v3 only for what 0.3.1 could not replay (travel_host.hpp).
 // v4 appends any in-stage bond changes after the frame number.
 constexpr std::uint32_t kStateFileRunChanges = 4;
+// Only stages with an offline equipment change need v5. It records
+// the equipped slots for replay, never the player's local preset files.
+constexpr std::uint32_t kStateFileEquipment = 5;
 using dw4::game::kStateFileTravel;
 using dw4::game::kStepRepairs;
 using dw4::game::kStepTravel;
@@ -1261,6 +1271,7 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
     std::uint32_t version = dw4::game::state_file_version(
         std::any_of(state.inputs.begin(), state.inputs.end(), [](const LoggedStep& step) { return step.travel; }), state.snapshot.point_no);
     if (!state.randomizer.changes.empty()) version = kStateFileRunChanges;
+    if (!state.equipment.empty()) version = kStateFileEquipment;
     a.io(version);
     auto snapshot = dw4::engine::encode_snapshot(state.snapshot);
     a.io(snapshot);
@@ -1286,9 +1297,15 @@ bool write_state_file(const std::filesystem::path& path, const SaveState& state)
     a.io(fingerprint);
     std::int32_t frame = state.frame;
     a.io(frame);
-    if (version == kStateFileRunChanges) {
+    bool has_run = !state.randomizer.changes.empty();
+    if (version == kStateFileEquipment) a.io(has_run);
+    if (has_run) {
         auto log = state.randomizer;
         log.io(a, state.inputs.size());
+    }
+    if (version == kStateFileEquipment) {
+        auto equipment = state.equipment;
+        dw4::game::gear_book::archive(a, equipment, count);
     }
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -1308,7 +1325,7 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
         a.io(magic);
         std::uint32_t version = 0;
         a.io(version);
-        if (std::string(magic.data(), 8) != "DW4STATE" || version < 1 || version > kStateFileRunChanges) return std::nullopt;
+        if (std::string(magic.data(), 8) != "DW4STATE" || version < 1 || version > kStateFileEquipment) return std::nullopt;
         SaveState state;
         std::vector<std::uint8_t> snapshot;
         a.io(snapshot);
@@ -1340,9 +1357,15 @@ std::optional<SaveState> read_state_file(const std::filesystem::path& path, std:
         std::int32_t frame = 0;
         a.io(frame);
         state.frame = frame;
-        if (version == kStateFileRunChanges) {
+        if (version >= kStateFileRunChanges) {
             if (state.snapshot.online.enabled) return std::nullopt;
-            state.randomizer.io(a, state.inputs.size());
+            bool has_run = true;
+            if (version == kStateFileEquipment) a.io(has_run);
+            if (has_run) state.randomizer.io(a, state.inputs.size());
+            if (version == kStateFileEquipment) {
+                dw4::game::gear_book::archive(a, state.equipment, count);
+                if (state.equipment.empty()) return std::nullopt;
+            }
             if (!a.at_end()) return std::nullopt;
         }
         return state;
@@ -1603,7 +1626,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
     // Dolphin's GC/USA, live), else the single save files [data] save /
     // save_b (saves/savedata.dat next to the program; an old saves/GC/USA
     // save is copied there once).
-    const auto save_choice = dw4::game::choose_save_store(options.card_dir, options.save_file, options.smoke_frames != 0, settings, program_dir());
+    const auto save_choice = dw4::game::choose_save_store(options.card_dir,
+                                                         options.save_file, options.smoke_frames != 0, settings, program_dir());
     if (save_choice.settings_changed && !options.smoke_frames) settings.save();
     engine.set_card_store(save_choice.store);
     for (const auto& note : save_choice.notes) std::cout << "saves: " << note << '\n';
@@ -1743,6 +1767,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
         config.rules = dw4::engine::randomizer::kRulesPlaces;
         config.drops = settings.rand_drops;
         config.start_weapon = settings.rand_start_weapon;
+        config.extras = settings.rand_extras;
         config.enemies = settings.rand_enemies;
         // settings.ini [randomizer] zones = dungeons: the current rule of the
         // table (a bond keeps the rule its game started with).
@@ -2374,6 +2399,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
         view.draw = draw;
         view.window = window;
         view.renderer = renderer;
+#ifdef DW4_STEAMVR
+        dw4::game::SteamVr vr_session;
+        if (renderer && vr_session.start(view.test_run)) {
+            view.steamvr = &vr_session;
+            if (window) SDL_SetWindowTitle(window, "Digimon World 4 PC - SteamVR");
+        }
+#endif
         view.samples = samples;
         view.tag_font = tag_font;
         view.audio = audio;
@@ -2649,6 +2681,28 @@ int run(const Options& options, dw4::game::Settings& settings) {
         std::array<std::string, 4> state_errors;
         std::vector<LoggedStep> input_log;
         dw4::game::RandomizerLog run_log;
+        dw4::game::gear_book::History gear_log;
+        dw4::game::gear_book::Page gear_page;
+        dw4::game::appearance::Page appearance_page;
+        // An online box uses its account's private cache. Presets and looks
+        // never travel in a game card, snapshot or input frame.
+        std::filesystem::path gear_root;
+        double next_style = 0;
+        bool sent_style = false;
+        auto select_gear_folder = [&] {
+            const auto* character = online ? online->character() : nullptr;
+            const std::filesystem::path empty;
+            const auto& root = options.smoke_frames ? empty : !online ? randomizer_folder :
+                character ? character->card().folder() : empty; // online_card_folder already isolates boxes
+            if (gear_root == root) return;
+            gear_root = root;
+            gear_page.folder = root.empty() ? empty : root / "gear";
+            appearance_page.folder = root.empty() ? empty : root / "appearance";
+            next_style = 0;
+            sent_style = false;
+        };
+        select_gear_folder();
+        appearance_page.test_colors = options.smoke_frames && std::getenv("DW4_TEST_APPEARANCE");
         bool load_step_drawn = false, last_step_loaded = false;
         auto& items_current = view.picture.items_current; // `items` is the draw list of the last update
         dw4::game::SerialMark log_serial; // the stage load input_log starts at (stage_mark)
@@ -2753,6 +2807,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // room members' presence samples of this loop pass (the figures and
         // the remote tags use the same ones).
         dw4::game::GhostFigures ghosts(extra_forms.ghost_playback(engine));
+#ifdef DW4_STEAMVR
+        double vr_next = 0;
+        bool vr_shared = false;
+#endif
         dw4::game::online::look::LobbyLooks lobby_looks;
         bool look_hint = false;
         const bool ghosts_enabled = !std::getenv("DW4_GHOSTS") || std::string_view(std::getenv("DW4_GHOSTS")) != "0";
@@ -3001,6 +3059,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         auto open_title_online = [&] {
             if (!lobby) return;
             title_online.active = title_online.focus = true;
+#ifdef DW4_STEAMVR
+            title_online.vr_controls = view.steamvr != nullptr;
+#endif
             show_menu = false;
             if (!lobby->opened()) lobby->open();
         };
@@ -3066,7 +3127,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             stage_cheats |= cheats.god || cheats.infinite_mp || cheats.one_hit;
             // (0.2.6: the GM tools' one-hit / God close the gate as the
             // offline cheats do, 026_GM_design.md 4.)
-            stage_cheats |= (engine.online().staff.one_hit | engine.online().staff.god) != 0;
+            stage_cheats |= (engine.online().staff.one_hit | engine.online().staff.god | engine.online().staff.auto_revive) != 0 ||
+                            engine.timed_run().rules.practice();
             stage_rebalanced |= cheats.exp_rate != 100 || cheats.damage_dealt != 100 || cheats.damage_taken != 100;
             if (stage_cheats) return Gate::cheats;
             if (stage_rebalanced) return Gate::rebalancing;
@@ -3127,7 +3189,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
         // The Digimon Lexicon and the results after a boss, after every step
         // this machine's players play themselves (offline and on LAN every
         // one). Read only: nothing of it reaches the engine.
-        auto observe_counts = [&](const dw4::game::AchievementStep& step, const std::vector<dw4::engine::PortEvent>& events) {
+        bool book_complete = dw4::game::lexicon_totals(achievements.profile()).found == dw4::game::kLexiconKinds;
+        auto observe_counts = [&](dw4::game::AchievementStep& step, const std::vector<dw4::engine::PortEvent>& events) {
             if (engine.replay() || (online && !online->session().own_step())) return;
             const bool state_loaded = state_loaded_stage && *state_loaded_stage == dw4::game::SerialMark{step.stage_serial, step.stage_undone};
             if (!engine.timed_run().active() && !engine.timed_run().summary()) timed_assisted = false;
@@ -3150,6 +3213,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto changes = lexicon_counter.observe(facts, events, seen);
             // Both books take the same; `found`: what the open one had not met.
             auto found = dw4::game::lexicon_apply(achievements.profile(), changes);
+            if (!found.empty()) book_complete = dw4::game::lexicon_totals(achievements.profile()).found == dw4::game::kLexiconKinds;
+            if (!online) step.lexicon_complete = book_complete;
             if (!changes.empty()) achievements.touch();
             if (online && online_achievements) found = online_achievements->count_lexicon(changes, facts.now_unix);
             if (options.smoke_frames)
@@ -3208,7 +3273,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (std::any_of(toasts.begin(), toasts.end(), [now](const Toast& t) { return t.title == "Save Keeper" && t.until > now; }))
                         continue;
                     const char* text = languages.selected() == "de"
-                        ? "Online wird dein Fortschritt automatisch gespeichert. Das Spiel prüft jede Minute auf Änderungen. Schließe dafür das Menü."
+                        ? "Online wird dein Fortschritt automatisch gespeichert. Das Spiel prÃ¼ft jede Minute auf Ã„nderungen. SchlieÃŸe dafÃ¼r das MenÃ¼."
                         : "Online progress saves automatically. The game checks for changes every minute. Close your menu to let it save.";
                     if (options.smoke_frames) std::printf("[%d] toast Save Keeper: %s\n", frame, text);
                     toasts.push_back({"Save Keeper", text, now + std::chrono::seconds(6)});
@@ -3247,6 +3312,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (e.kind == dw4::engine::PortEvent::Kind::new_character && e.slot == 0) new_characters.insert(std::uint32_t(e.value));
             // The online character: the save room's card writes go up (SEAMLESS.md 9).
             if (online) online->port_events(events);
+#ifdef DW4_STEAMVR
+            if (view.steamvr && !engine.replay()) view.steamvr->combat_events(events, own_slot());
+#endif
             // The full-folder notice (folder_notice.hpp): a pickup refused to
             // a player of this machine (offline every player, LAN and online
             // the own slot) as a toast; test runs print it.
@@ -3499,7 +3567,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             } else {
                 const auto& snapshot = *engine.stage_snapshot();
                 run_log.observe(input_log.size(), snapshot.cheats.randomizer, engine.cheats().randomizer);
-                state_slots[slot] = SaveState{snapshot, load_step_drawn, input_log, engine.fingerprint(), frame, run_log};
+                state_slots[slot] = SaveState{snapshot, load_step_drawn, input_log, engine.fingerprint(), frame, run_log, gear_log};
                 state_errors[slot].clear();
                 state_message = "Saved state " + std::to_string(slot + 1) + " (" + engine.stage_name() + ")";
                 if (!options.smoke_frames && !state_dir.empty() && !write_state_file(state_path(slot), *state_slots[slot]))
@@ -3537,6 +3605,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             const auto replay_started = std::chrono::steady_clock::now();
             std::chrono::steady_clock::duration audio_time{};
             auto change = state.randomizer.changes.begin();
+            auto equipped = state.equipment.begin();
+            bool gear_ok = true;
             const auto update_run = [&](std::size_t index) {
                 if (change != state.randomizer.changes.end() && change->step == index) {
                     DW4_ENGINE_WRITE(engine);
@@ -3554,6 +3624,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (options.smoke_frames) audio_time += std::chrono::steady_clock::now() - mixed;
                 }
                 if (step.drawn) engine.traverse_scene();
+                while (equipped != state.equipment.end() && equipped->after == index) {
+                    if (gear_ok) gear_ok = dw4::engine::gear::equip(engine, equipped->slot, equipped->outfit).empty();
+                    ++equipped;
+                }
             }
             update_run(index);
             engine.set_card_store(player_store);
@@ -3565,7 +3639,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 std::printf("state replay: %zu steps in %.3f s (%.3f s music mix), %.0f steps per second, %.0f without the mix\n",
                             state.inputs.size(), replay_seconds, audio_seconds, double(state.inputs.size()) / std::max(replay_seconds, 1e-9),
                             double(state.inputs.size()) / std::max(replay_seconds - audio_seconds, 1e-9));
-            const bool exact = engine.fingerprint() == state.fingerprint;
+            const bool exact = gear_ok && engine.fingerprint() == state.fingerprint;
             // (No achievement counts in the rest of this stage.)
             ++engine_generation;
             fed_press.clear();
@@ -3591,6 +3665,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             input_log = state.inputs;
             run_log = state.randomizer;
+            gear_log = state.equipment;
+            gear_page.previous_seat = -1;
             load_step_drawn = state.load_step_drawn;
             last_step_loaded = false;
             log_serial = dw4::game::stage_mark(engine);
@@ -3637,6 +3713,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
+            gear_log.clear();
             log_serial = {};
             accumulator = 0;
             if (renderer) renderer->clear_cache();
@@ -3697,6 +3774,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
+            gear_log.clear();
             log_serial = {};
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
@@ -3718,6 +3796,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             labels.reset();
             input_log.clear();
             run_log.changes.clear();
+            gear_log.clear();
             log_serial = {};
             load_step_drawn = last_step_loaded = false;
             movie_decoder.reset();
@@ -4103,6 +4182,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 lines.push_back({dw4::game::InfoTone::warn, dw4::game::achievement_gate_text(last_gate)});
             return lines;
         };
+        f1.lexicon_inspect = [&] {
+            return online && online->session().can_inspect_enemy();
+        };
         f1.lexicon_book = [&]() -> const dw4::game::AchievementProfile& {
             return online && online_achievements ? online_achievements->tracker().profile() : std::as_const(achievements).profile();
         };
@@ -4342,6 +4424,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
         dw4::game::ConsoleMenu console{f1};
         const bool console_default = [&] {
             const char* style = menu_env("DW4_MENU_STYLE");
+#ifdef DW4_STEAMVR
+            if (view.steamvr && !style) return true;
+#endif
 #ifdef SDL_PLATFORM_ANDROID
             return !(style && std::string(style) == "classic");
 #else
@@ -4398,6 +4483,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             return dw4::game::IdleTracker::kAwayAfter;
         }()};
         idle.start(steady_seconds()); // (a session of the command line runs already)
+        dw4::game::PyramidIdle pyramid_idle;
         // A reset of the graphics driver (gl_reset.hpp), asked once per pass:
         // a new context and every object again, or the game ends as if the
         // player had closed it (no OpenGL call after that), with its own exit
@@ -4428,6 +4514,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     break;
                 }
                 if (outcome == dw4::game::ResetGuard::Outcome::rebuilt) {
+#ifdef DW4_STEAMVR
+                    if (view.steamvr) view.steamvr->rebuild();
+#endif
                     g_run_mark.note_reset();
                     toasts.push_back({"Graphics", dw4::game::kResetNotice, std::chrono::steady_clock::now() + std::chrono::seconds(10)});
                     // (The time it took is not caught up.)
@@ -4487,8 +4576,28 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (size.x > 0 && size.y > 0) touch.resize(size.x, size.y);
                 }
             } else if (touch_enabled) touch.reset();
-            if (!online) idle.start(steady_seconds());
+            if (!online) {
+                idle.start(steady_seconds());
+                pyramid_idle.update(steady_seconds(), 0, {}, false, false);
+            }
             engine_home.before_events();
+#ifdef DW4_STEAMVR
+            // Wait once per presentation, before polling the pads and mouse.
+            if (view.steamvr && !view.steamvr->begin()) { running = false; break; }
+            if (view.steamvr) {
+                const bool allowed = !view.capture && !view.console_capturing && !field_typing && !chat_overlay.typing() &&
+                                     !title_online.active && !title_driver.covering() && !gesture_wheel.open() &&
+                                     !net.in_lobby() && !view.pad_latch;
+                if (view.steamvr->menu_pressed(steady_seconds(), allowed))
+                    dw4::game::toggle_menu_logged(view, "Touch menu");
+            }
+#endif
+            bool social_focus = !view.unfocused && !(SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED);
+#ifdef DW4_STEAMVR
+            if (view.steamvr) social_focus = view.steamvr->input_focused();
+#endif
+            if (!online || !online->session().social_ready() || !social_focus || engine.loading() || engine.held() || show_menu)
+                view.social.suspend();
             dw4::PadStick mouse_motion{};
             bool pad_event = false, recenter = false;
             const auto mouse_available = [&](const SDL_Event* input = nullptr) {
@@ -4514,6 +4623,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 game_mouse.panel(-1, -1);
             };
             while (SDL_PollEvent(&event)) {
+#ifdef DW4_STEAMVR
+                if (view.steamvr && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+                    if (event.key.key == SDLK_F6) { view.steamvr->toggle_view(); follow.reset(); continue; }
+                    if (event.key.key == SDLK_F8) { view.steamvr->recenter(); continue; }
+                    if (event.key.key == SDLK_F7) { view.steamvr->toggle_panel(); continue; }
+                }
+#endif
                 if (online) idle.event(event, steady_seconds()); // (the AFK mark: before anybody takes the event)
                 if (touch_enabled && (event.type == SDL_EVENT_WINDOW_FOCUS_LOST || event.type == SDL_EVENT_WILL_ENTER_BACKGROUND))
                     touch.reset();
@@ -4696,7 +4812,43 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // a minimized window). Never in a session (its steps are every
             // member's) or a test run.
             const bool focus_paused =
+#ifdef DW4_STEAMVR
+                !(view.steamvr && view.steamvr->input_focused()) &&
+#endif
                 view.unfocused && settings.pause_unfocused && !options.smoke_frames && !net.active() && !net.in_lobby() && !online;
+#ifdef DW4_STEAMVR
+            if (view.steamvr) {
+                using dw4::game::VrPlace;
+                auto place = VrPlace::blocked;
+                if (!free_camera && !title_online.active && !title_driver.covering() && !show_menu && !field_typing &&
+                    !chat_overlay.typing() && !gesture_wheel.open() && !view.pad_latch && !focus_paused && !net.in_lobby()) {
+                    place = VrPlace::menu;
+                    const int slot = own_slot();
+                    const auto* title = engine.get<dw4::engine::Title2Manager>();
+                    if (title && title->state() == 1 && title->sub() == 2 && title->step() == 1 && title->detail() == 0)
+                        place = VrPlace::start_prompt;
+                    if (const auto* panels = engine.get<dw4::engine::LoadIntf2Manager>()) {
+                        const auto panel = panels->panel(std::clamp(slot, 0, 3));
+                        if (panel && panel->state == 8 && panel->sub == 3 && panel->detail == 1)
+                            place = VrPlace::start_prompt;
+                    }
+                    const auto player = dw4::game::gesture_standing(engine, slot);
+                    if (player.present && player.alive && player.control && !view.results.open() && !engine.held() &&
+                        !dw4::game::game_window_open(engine, slot) &&
+                        !(online && (online->leave_prompt || online->session().prompt() || online->session().holding_press() ||
+                                     online->session().boss_choice() || online->session().follow_prompt()))) {
+                        if (player.panel) place = VrPlace::quick;
+                        else if (view.steamvr->immersive() && follow.active())
+                            place = engine.main_lobby() ? VrPlace::lobby : VrPlace::field;
+                    }
+                }
+                dw4::merge(live[0], view.steamvr->read(place, steady_seconds(), settings.vr, engine, own_slot(),
+                                                         lobby.get(), online ? &online->session() : nullptr, settings_changed));
+                const auto yaw = view.steamvr->take_smooth_turn();
+                if (pad_replay.empty() && !(live[0].buttons & dw4::pad_button::start))
+                    follow.turn_continuously(yaw);
+            }
+#endif
             if (focus_paused != focus_paused_before) {
                 std::cout << (focus_paused ? "focus: another window is in front: the game pauses\n" : "focus: back: the game goes on\n");
                 focus_paused_before = focus_paused;
@@ -4767,6 +4919,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 const bool keyboard = view.pads.player_family(0) == dw4::game::PadFamily::keyboard;
                 const bool look = look_pointer.capture(gesture_now, can_look, keyboard, pad_event, live[0], mouse_motion);
                 if (can_look && recenter) follow.center();
+#ifdef DW4_STEAMVR
+                if (view.steamvr) mouse_motion.y = 0;
+#endif
                 if (look && view.wheel_mouse && view.window && SDL_GetWindowRelativeMouseMode(view.window))
                     follow.mouse(mouse_motion.x, mouse_motion.y);
                 dw4::game::hold_gesture_mouse(view, gesture_wheel.mouse() || look);
@@ -4807,7 +4962,11 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (DW4_DEV_MEASURED_CLOCK=1: the measured time as before, for a
             // comparison with DW4_FRAME_STATS.)
             static const bool measured_clock = std::getenv("DW4_DEV_MEASURED_CLOCK") && std::atoi(std::getenv("DW4_DEV_MEASURED_CLOCK")) != 0;
-            const bool refresh_paced = settings.vsync && !measured_clock && !dev.presenting() && !options.smoke_frames && !online && !net.active() && view.window;
+            const bool refresh_paced =
+#ifdef DW4_STEAMVR
+                !view.steamvr &&
+#endif
+                settings.vsync && !measured_clock && !dev.presenting() && !options.smoke_frames && !online && !net.active() && view.window;
             if (refresh_paced) {
                 double refresh_hz = 0;
                 if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(view.window)))
@@ -4991,6 +5150,32 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 }
                 integrity.begin(integrity_sample());
                 {
+                    // Use the ordinary HOME and its stage-change autosave. The
+                    // host's departure would also send the whole group home.
+                    using Action = dw4::game::PyramidIdle::Action;
+                    auto& session = online->session();
+                    const auto& info = session.instance();
+                    auto* character = online->character();
+                    const auto wid = engine.stage_active() && !engine.timed_run().active() ? session.wid() : 0u;
+                    const bool known = wid && dw4::game::PyramidIdle::floor_id(engine.stage_name()) &&
+                                       info && info->wid == wid && info->host == session.host() &&
+                                       session.host() && !info->members.empty();
+                    const bool guests = known && session.is_host() &&
+                        (info->members.size() > 1 || info->taken > 1 || info->held || info->reserved);
+                    const bool ready = known && session.can_leave_now() && !session.leave_pending() &&
+                        !online->story_held() && (!character || (character->idle() && !character->blocked())) &&
+                        engine.membership_safe();
+                    const auto action = pyramid_idle.update(steady_seconds(), wid, engine.stage_name(), ready, guests);
+                    const char* notice = nullptr;
+                    if (action == Action::warn)
+                        notice = "Walk your Digimon within one minute to stay in this dungeon.";
+                    if (action == Action::wait_for_guests)
+                        notice = "No movement for 15 minutes. Walk your Digimon or return when your guests leave.";
+                    if (action == Action::leave && session.leave_instance(true))
+                        notice = "Returning to the lobby after 15 minutes without moving your Digimon.";
+                    if (notice) toasts.push_back({"Online", notice, std::chrono::steady_clock::now() + std::chrono::seconds(12)});
+                }
+                {
                     // Round I1b (19.5.7): the arrival prompt's keys, the own pad's and the keyboard's arrows, Enter
                     // and Backspace (read every pass, so a press held when it opens is no answer). JT4: the loading
                     // screen's boss question (A wait, B alone) too, never from the F1 menu's or the chat's presses.
@@ -5062,6 +5247,27 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 else if (net.active()) dw4::game::gesture_news_out(gestures, net);
                 else (void)gestures.take_outgoing(); // (alone: nobody to tell)
                 if (online) {
+                    // This is the confirmed step, never a speculative VR pose,
+                    // camera motion or a rollback replay. Read the same left
+                    // stick the local character actually used on this tick.
+                    if (pyramid_idle.active()) {
+                        const int slot = online->session().own_slot();
+                        const auto* models = engine.get<dw4::engine::ModelCtrlManager>();
+                        const auto* actor = models && slot >= 0 && slot < 4 ? models->player(slot) : nullptr;
+                        if (!actor || !actor->node || !actor->generated || actor->hp <= 0 ||
+                            actor->frozen || actor->ride || !actor->on_ground || engine.held() ||
+                            engine.loading() || engine.replay() || !pad_replay.empty() || online_script.active()) {
+                            pyramid_idle.stop_walking();
+                        } else {
+                            const auto& m = actor->node->matrix;
+                            const bool controlled = actor->control_enabled && engine.pad_input_enabled() &&
+                                !engine.own_input_held(slot) && !engine.own_window_open(slot) &&
+                                !engine.own_scene_running(slot) && !engine.demo().running_for(slot);
+                            const bool direction = actor->key_input && engine.player_pad(slot).left_directions.held;
+                            pyramid_idle.step(out.now, {engine.frame(), actor->life, m(3, 0), m(3, 2)},
+                                              actor->seq_name, controlled, direction);
+                        }
+                    }
                     online->session().after_step(out.now);
                     online->after_live_step(out.now);
                     // Track every confirmed tick, including a short-lived
@@ -5125,6 +5331,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     }
                     input_log.clear();
                     run_log.changes.clear();
+                    gear_log.clear();
                     load_step_drawn = false;
                     out.loaded = true;
                 } else if (!online) {
@@ -5274,24 +5481,59 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         }
                 if (engine.reboot_due()) reboot_console();
             };
+            auto local_view = settings.camera;
+            bool camera_focus = options.smoke_frames || !view.unfocused;
+#ifdef DW4_STEAMVR
+            // The same local profile can also be started on a flat screen.
+            if (view.steamvr) {
+                local_view.view = dw4::game::CameraView::follow;
+                camera_focus = true; // OpenVR gates input on compositor focus.
+            }
+#endif
             const auto local_camera = [&] {
-                const bool split = settings.camera.split_screen && !net.active() && !online;
-                return (split || settings.camera.view != dw4::game::CameraView::original) && !free_camera && !view.picture.view.debug_camera &&
+                const bool split = local_view.split_screen && !net.active() && !online;
+                return (split || local_view.view != dw4::game::CameraView::original) && !free_camera && !view.picture.view.debug_camera &&
                        !net.in_lobby() && !title_online.active && !title_driver.covering();
             };
             // Online: a step runs once every player's input for it is here.
             const auto prepare_local = [&](auto& local, bool one_pad, bool driven, auto& answers) {
                 const bool advance = !online || !online->session().rollback_active() || online->session().rollback_pad_due();
+                float look_yaw = 0.f, snap = 0.f;
+#ifdef DW4_STEAMVR
+                bool directed = false;
+                if (view.steamvr && !driven && pad_replay.empty()) {
+                    const auto player = dw4::game::gesture_standing(engine, own_slot());
+                    const bool gameplay = player.present && player.alive && player.control && !player.panel &&
+                                          !engine.main_lobby() && !engine.held() && !gesture_wheel.open() &&
+                                          !dw4::game::game_window_open(engine, own_slot());
+                    const auto motion = local[0].left;
+                    snap = view.steamvr->sample(local[0], gameplay, advance);
+                    look_yaw = view.steamvr->heading();
+                    directed = advance && view.steamvr->immersive() && player.present && player.alive &&
+                               !player.panel && !engine.main_lobby() && !engine.held() &&
+                               !view.steamvr->device().open() && !dw4::game::game_window_open(engine, own_slot());
+                    if (directed) local[0].left = motion;
+                }
+#endif
                 // Every machine submits its own normal, stage-relative pad.
                 // A sealed pad, prediction, bot or replay never turns twice.
                 if (local_camera()) {
                     if (driven || !pad_replay.empty() || show_menu || field_typing || chat_overlay.typing() || gesture_wheel.open() ||
-                        view.pad_latch || (!options.smoke_frames && view.unfocused) ||
+                        view.pad_latch || !camera_focus ||
                         (online && (online->leave_prompt || online->session().prompt() || online->session().holding_press() ||
                                     online->session().boss_choice() || online->session().follow_prompt())))
                         follow.suspend();
-                    else
-                        follow.sample(engine, settings.camera, own_slot(), one_pad, local, advance);
+                    else {
+#ifdef DW4_STEAMVR
+                        // Vertical look comes from the headset. Raising the orbit arm
+                        // with a stick would move the avatar out of the field of view.
+                        if (view.steamvr && follow.active()) local[0].right.y = 0;
+#endif
+                        follow.sample(engine, local_view, own_slot(), one_pad, local, advance, look_yaw, snap);
+#ifdef DW4_STEAMVR
+                        if (directed) follow.strike_direction(local[0], view.steamvr->attack_heading(), view.steamvr->attack_pitch());
+#endif
+                    }
                 }
                 // Sample after the follow camera so that the wheel cannot
                 // turn the view. This is the machine's own pad before send,
@@ -6021,6 +6263,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     labels.reset();
                     input_log.clear();
                     run_log.changes.clear();
+                    gear_log.clear();
                     log_serial = dw4::game::stage_mark(engine);
                     load_step_drawn = last_step_loaded = false;
                     movie_decoder.reset();
@@ -6137,7 +6380,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (const auto& tag : present_remote)
                     remote.push_back({tag.member, tag.name, tag.stage, {tag.x, tag.y, tag.z}, tag.species, tag.level, tag.hp, tag.max_hp, tag.mp,
                                       tag.max_mp, tag.busy, session.member_flags(std::uint32_t(tag.member)), tag.away,
-                                      dw4::game::online::look::visible(session.style(std::uint32_t(tag.member)), false, settings.other_looks)});
+                                      dw4::game::online::look::visible(session.style(std::uint32_t(tag.member)), false, settings.other_looks),
+                                      session.vr_pose(tag.member, online_now).has_value()});
                 labels.set_remote_players(std::move(remote));
                 // Release 0.2.6 (owner decision 19.12): the members in this engine's slots by their account
                 // names and relation colours, as chat, the party page and the player card name them.
@@ -6145,7 +6389,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 for (int s = 0; s < 4; ++s)
                     if (const auto member = session.slot_member(s))
                         slot_members[std::size_t(s)] = {session.heard_name(*member), session.member_flags(*member), session.member_away(*member),
-                                                        dw4::game::online::look::visible(session.style(*member), false, settings.other_looks)};
+                                                        dw4::game::online::look::visible(session.style(*member), false, settings.other_looks),
+                                                        session.vr_pose(*member, online_now).has_value()};
                 labels.set_slot_members(slot_members);
                 labels.set_own_name(session.own_name(), session.own_style()); // (the own tag: this account, whatever the slots say)
                 labels.set_own_away(session.away());     // (the own AFK mark: this machine's devices, not the relay's word)
@@ -6248,7 +6493,25 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (!show || !dw4::game::same_stage(sample.stage, engine.stage_name())) continue;
                     targets.push_back({sample.member, sample.segment, {sample.x, sample.y, sample.z}, sample.yaw, sample.species, sample.clip,
                                        sample.loop, sample.speed, sample.weapon, settings.gesture_show_others ? sample.gesture : 0,
-                                       sample.gesture_frame, sample.gesture_up});
+                                       sample.gesture_frame, sample.gesture_up,
+                                       sample.busy ? std::nullopt : online->session().vr_pose(sample.member, steady_seconds())});
+                    if (!settings.other_looks) continue;
+                    auto& target = targets.back();
+                    const auto look = online->session().style(sample.member, steady_seconds());
+                    if (!look || look->form != sample.species) continue;
+                    namespace ap = dw4::game::appearance;
+                    if (look->tint) target.style.tint = ap::tint(ap::Tint(look->tint));
+                    const int row = int(look->weapon) - 1;
+                    const auto* tables = engine.get<dw4::engine::DatabaseManager>();
+                    // Only local database entries can select a mesh. A late
+                    // message for the previous weapon cannot style its replacement.
+                    if (!tables || row < 0 || row >= tables->rows("weapon") || sample.weapon.empty() ||
+                        tables->text("weapon", row, "MODEL") != sample.weapon) continue;
+                    target.style.arms = ap::pose(*look);
+                    if (look->finish) target.style.finish = ap::finish(ap::Finish(look->finish), engine.frame());
+                    const int design = int(look->design) - 1;
+                    if (design >= 0 && appearance_page.compatible(engine, row, design))
+                        target.weapon = tables->text("weapon", design, "MODEL");
                 }
                 ghosts.update(std::move(targets), own_position(), steady_seconds());
             } else if (ghosts.drawn() || !present_remote.empty()) {
@@ -6289,7 +6552,13 @@ int run(const Options& options, dw4::game::Settings& settings) {
             if (lobby) {
                 const auto* sys = engine.get<dw4::engine::GameSystem>();
                 lobby->set_offline_game(!online && ((sys && sys->game_started) || !dw4::game::is_menu_stage(engine.stage_name())));
-                lobby->update(steady_seconds(), title_online_shown || (show_menu && online_tab_shown) || ui_script.active() || screen2_online_shown);
+                bool wrist_mail_open = false;
+#ifdef DW4_STEAMVR
+                wrist_mail_open = view.steamvr && view.steamvr->input_focused() && !show_menu && online &&
+                                  view.steamvr->device().mail_open();
+#endif
+                lobby->update(steady_seconds(), title_online_shown || (show_menu && online_tab_shown) ||
+                              ui_script.active() || screen2_online_shown, wrist_mail_open);
                 if (online && lobby->take_leave_request()) {
                     online->leave_prompt = false;
                     leave_room();
@@ -6371,8 +6640,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 interpolator.advance();
                 if (view.picture.split) view.picture.other.motion.advance();
             }
+#ifdef DW4_STEAMVR
+            labels.set_own_vr(view.steamvr && view.steamvr->immersive());
+#endif
             if (!online) { // (offline couch co-op and LAN: the saves' names)
-                labels.set_slot_members(std::nullopt);
+                if (net.active()) {
+                    std::array<dw4::game::SlotMember, 4> members{};
+                    for (int slot = 0; slot < 4; ++slot) members[slot].vr = net.vr_pose(slot).has_value();
+                    labels.set_slot_members(members);
+                } else labels.set_slot_members(std::nullopt);
                 labels.set_own_name({});
                 labels.set_own_away(false);
             }
@@ -6508,6 +6784,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 if (view.window && !dev.presenting())
                     if (const auto* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(view.window)); mode && mode->refresh_rate > 0)
                         hz = mode->refresh_rate;
+#ifdef DW4_STEAMVR
+                if (view.steamvr) hz = view.steamvr->refresh();
+#endif
                 const bool changed = online->session().rollback_redraw();
                 picture_steps = prediction.begin(online->session(), draw, pass_seconds, 1000.0 / hz, rollback_work) ? 1 : 0;
                 // A sealed pad can correct the *same* displayed tick between
@@ -6520,9 +6799,15 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             const dw4::engine::PictureOverrides* gesture_poses = engine.held() ? nullptr : gestures.overrides(engine);
             dw4::engine::PictureOverrides local_picture, other_picture;
+            bool first_person = false;
+#ifdef DW4_STEAMVR
+            const bool stereo = view.steamvr && view.steamvr->immersive() && !show_menu && !view.results.open() &&
+                                !gesture_wheel.open() && !engine.held();
+            first_person = stereo && view.steamvr->first_person();
+#endif
             if (local_camera() && draw) {
                 if (gesture_poses) local_picture = *gesture_poses;
-                if (follow.picture(engine, settings.camera, own_slot(), net.active() || online, local_picture, other_picture))
+                if (follow.picture(engine, local_view, own_slot(), net.active() || online, local_picture, other_picture, first_person))
                     gesture_poses = &local_picture;
             } else if (!local_camera()) {
                 follow.reset();
@@ -6531,6 +6816,55 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 interpolator.reset();
                 view.picture.other.motion.reset();
             }
+#ifdef DW4_STEAMVR
+            if (stereo && gesture_poses == &local_picture && local_picture.camera && !other_picture.camera)
+                view.steamvr->prepare(engine, own_slot(), local_picture);
+            if (view.steamvr && (online || net.active())) {
+                const auto& pose = view.steamvr->outgoing();
+                const auto now = steady_seconds();
+                const auto owner = pose.mask && !engine.held() && engine.presenting()
+                    ? dw4::game::gesture_standing(engine, own_slot()) : dw4::game::GestureStanding{};
+                const bool live = pose.mask && owner.present && owner.alive && !engine.own_scene_running(own_slot());
+                if (live ? now >= vr_next : vr_shared) {
+                    const auto send = live ? pose : dw4::game::VrPose{};
+                    if (online) online->session().send_vr_pose(send);
+                    else net.send_vr_pose(send);
+                    vr_shared = live;
+                    vr_next = now + dw4::game::kVrInterval;
+                }
+            } else vr_shared = false;
+#endif
+            // Apply after the game selected its normal animations and before
+            // the display traversal. These copies cannot enter a rollback tick.
+            view.tracked_extras = {};
+            std::array<dw4::engine::ActorPose, 4> tracked_bones;
+            if (draw && !engine.held() && engine.presenting()) {
+                const auto now = steady_seconds();
+                for (int s = 0; s < 4; ++s) {
+                    std::optional<dw4::game::VrPose> pose;
+                    if (s == own_slot()) {
+#ifdef DW4_STEAMVR
+                        if (view.steamvr && view.steamvr->outgoing().mask)
+                            pose = view.steamvr->outgoing();
+#endif
+                    } else if (online) {
+                        auto& session = online->session();
+                        if (const auto member = session.slot_member(s)) pose = session.vr_pose(*member, now);
+                    } else if (net.active()) pose = net.vr_pose(s);
+                    if (!pose || gestures.shown(s).id) continue;
+                    const auto body = dw4::game::gesture_standing(engine, s);
+                    if (!body.present || !body.alive || engine.own_scene_running(s) || engine.own_window_open(s)) continue;
+                    if (body.species == dw4::engine::extra_forms::kuzuhamon) {
+                        if (body.sequence != "SQ_DDMG" && body.sequence != "SQ_LDMG" && body.sequence != "SQ_CMBK")
+                            view.tracked_extras[s] = *pose;
+                        continue;
+                    }
+                    if (gesture_poses != &local_picture)
+                        local_picture = gesture_poses ? *gesture_poses : dw4::engine::PictureOverrides{};
+                    if (dw4::game::vr_rig_player(engine, s, *pose, local_picture, tracked_bones[s]))
+                        gesture_poses = &local_picture;
+                }
+            }
             // Smooth motion: the picture is drawn between the previous step
             // and this one (MotionInterpolator::blend below).
             const bool smooth_blending = view.smooth_blending();
@@ -6538,6 +6872,58 @@ int run(const Options& options, dw4::game::Settings& settings) {
             // (a field the running update covers keeps the last one).
             if ((!predict || draw) && dw4::game::make_picture(view, engine, picture_steps, smooth_blending, gesture_poses,
                                                                gestures.extra_poses(), other_picture.camera ? &other_picture : nullptr) == dw4::game::PictureMade::drawn) {
+#ifdef DW4_STEAMVR
+                if (view.steamvr) view.steamvr->restore(camera);
+#endif
+                const bool social_play =
+#ifdef DW4_STEAMVR
+                    (!view.steamvr || !view.steamvr->device().open()) &&
+#endif
+                    !dw4::game::gesture_standing(engine,own_slot()).panel && !options.smoke_frames && social_focus && !show_menu && !field_typing &&
+                    !engine.held() && !chat_overlay.typing() && !engine.loading() && !gesture_wheel.open() &&
+                    !dw4::game::game_window_open(engine, own_slot()) && engine.stage_active();
+                view.social.update(engine, online ? &online->session() : nullptr, camera,
+                    settings.vr.voice_chat && settings.volume>0 && !options.mute, settings.vr.voice_party, social_play, steady_seconds()
+#ifdef DW4_STEAMVR
+                    , view.steamvr && view.steamvr->world() ? &view.steamvr->hands() : nullptr,
+                    view.steamvr && view.steamvr->world() ? &view.steamvr->head() : nullptr,
+                    view.steamvr && view.steamvr->world() ? &view.steamvr->outgoing() : nullptr
+#endif
+                );
+                if (!net.active() && !net.in_lobby()) {
+                    namespace ap = dw4::game::appearance;
+                    ap::Seats seats{};
+                    const auto* sys = engine.get<dw4::engine::GameSystem>();
+                    if (online && sys && engine.stage_active() && !engine.loading() && !engine.replay()) {
+                        select_gear_folder();
+                        auto& session = online->session();
+                        const auto now = steady_seconds();
+                        for (int slot = 0; slot < 4; ++slot) {
+                            if (slot == own_slot()) {
+                                if (!dw4::game::gear_book::own_character(*online, sys->players[slot], slot)) continue;
+                                seats[slot] = appearance_page.local_style(sys->players[slot]);
+                                if (const auto& look = seats[slot]; look && now >= next_style) {
+                                    const bool custom = look->tint || look->finish || look->design ||
+                                                        look->idle || look->run || look->victory;
+                                    if (custom || sent_style) session.send_style(*look);
+                                    sent_style = custom;
+                                    next_style = now + 1.;
+                                }
+                            } else if (settings.other_looks && !session.hub()) {
+                                if (const auto member = session.slot_member(slot)) seats[slot] = session.style(*member, now);
+                            }
+                        }
+                    } else if (!online) {
+                        select_gear_folder();
+                        sent_style = false;
+                        next_style = 0;
+                    }
+                    auto style = [&](auto& scene) {
+                        appearance_page.style(engine, scene.items, scene.shadow, online ? &seats : nullptr, gesture_poses);
+                    };
+                    style(view.picture);
+                    if (view.picture.split) style(view.picture.other);
+                }
                 if (replace_picture) interpolator.capture(items, camera, shadow);
                 // The title menu's third entry "Online" (title_entry.hpp).
                 if (static const bool trace = std::getenv("DW4_TRACE_TITLE_ENTRY") != nullptr; trace && options.smoke_frames)
@@ -6598,7 +6984,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             }
             if (stage_states && engine_home.confirmed() && steps > 0 && last_step_loaded && can_save().empty()) {
                 const auto state_file = std::filesystem::path(stage_states) / (std::to_string(frame) + "_" + engine.stage_name() + ".dw4state");
-                write_state_file(state_file, SaveState{*engine.stage_snapshot(), load_step_drawn, input_log, engine.fingerprint(), frame});
+                write_state_file(state_file, SaveState{*engine.stage_snapshot(), load_step_drawn, input_log, engine.fingerprint(), frame, run_log, gear_log});
                 // (The campaign driver's memory beside it, for resumed runs.)
                 dw4::game::campaign_memory_save(std::filesystem::path(state_file).replace_extension(".mem"));
             }
@@ -6682,6 +7068,9 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // previous step before). Presentation only.
                 const double present_accumulator = online ? online->session().present_accumulator(accumulator) : accumulator;
                 const auto scene = dw4::game::present_scene(view, engine, present_accumulator, smooth_blending, report_blend, remote_view);
+#ifdef DW4_STEAMVR
+                if (view.steamvr) view.steamvr->release_weapons();
+#endif
                 prediction.finish();
 #ifdef DW4_GHOST_PROBE
                 const double probe_draw_ms = probe_report ? ghost_cost_max : 0.0;
@@ -6720,10 +7109,23 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     const ImVec2 at = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
                     view.zones.report(zone, {at.x, at.y, at.x + size.x, at.y + size.y});
                 };
-                if (title_driver.covering()) view.minimap.hide();
+                if (title_driver.covering()
+#ifdef DW4_STEAMVR
+                    || (view.steamvr && view.steamvr->mirrored()) // left eye already contains the map
+#endif
+                ) view.minimap.hide();
                 else view.minimap.draw(engine, own_slot(), present_remote, settings.minimap, wide, height, dw4::game::results_part(view.results),
                                        settings.hud_layout(dw4::game::dual_hud(settings)).map);
                 view.zones.report(dw4::game::HudZone::minimap, view.minimap.box());
+#ifdef DW4_STEAMVR
+                if (!view.steamvr || !view.steamvr->mirrored())
+#endif
+                if (!show_menu && !engine.held() && ImGui::GetCurrentContext()) {
+                    auto dpi = ImGui::GetIO().DisplayFramebufferScale;
+                    if (dpi.x > 0 && dpi.y > 0)
+                        view.social.draw(*ImGui::GetBackgroundDrawList(), camera, wide.x/dpi.x, wide.y/dpi.y,
+                                         wide.width/dpi.x, wide.height/dpi.y, dw4::game::view_x_scale(screen, wide));
+                }
                 // The way into the lobby fast travel, once after the update.
                 if (!settings.travel_hint_shown && !view.test_run && dw4::engine::travel::offered() && !net.active() &&
                     view.comfort(&dw4::game::ComfortOptions::lobby_travel) && dw4::engine::travel::part_of(engine.stage_name()) &&
@@ -7101,6 +7503,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     // Reopen on pending invitations and decisions even if a
                     // secondary online page was last visible.
                     if (lobby && (lobby->screen() == dw4::game::online::Screen::friends ||
+                                  lobby->screen() == dw4::game::online::Screen::appearance ||
                                   lobby->screen() == dw4::game::online::Screen::quests) &&
                         (party_invite || !go_session.go_offers().empty() || instance_line_shown || online->leave_prompt))
                         lobby->go(dw4::game::online::Screen::playing);
@@ -7142,7 +7545,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                 // the arrows to team mates clear of every overlay.
                 dw4::game::draw_tags(view, scene);
                 const auto timed_view = dw4::game::draw_timed_hud(engine, own_slot(), achievements.profile(), timed_previous,
-                    view.comfort(&dw4::game::ComfortOptions::lobby_travel));
+                    view.comfort(&dw4::game::ComfortOptions::lobby_travel),
+                    online ? online->session().weekly_target(engine.timed_run().rules.id) : 0);
                 dw4::game::report_game_zones(view.zones, engine, dw4::game::hud_frame(scene), view.weapon_window.open(), scene.status_layout);
                 if (!title_driver.covering()) dw4::game::draw_attack_warnings(view, scene, engine);
                 view.zones.report(dw4::game::HudZone::results, view.results.box(dw4::game::hud_frame(scene)).value_or(dw4::game::HudBox{}));
@@ -7398,6 +7802,12 @@ int run(const Options& options, dw4::game::Settings& settings) {
                     if (ImGui::BeginTabItem("Gestures", nullptr, tab_flags("Gestures"))) {
                         // The gestures with Play, the wheel's places, the settings (gesture_page.cpp).
                         dw4::game::draw_gesture_page(view, gesture_ui, f1.game_paused());
+                        ImGui::EndTabItem();
+                    }
+                    if (ImGui::BeginTabItem("Gear", nullptr, tab_flags("Gear"))) {
+                        const bool remote = online || net.active() || net.in_lobby();
+                        select_gear_folder();
+                        gear_page.draw(engine, remote, own_slot(), input_log.size(), gear_log, appearance_page, online.get());
                         ImGui::EndTabItem();
                     }
                     if (ImGui::BeginTabItem("Saves", nullptr, tab_flags("Saves"))) {
@@ -7717,6 +8127,20 @@ int run(const Options& options, dw4::game::Settings& settings) {
                                 gameplay_changed = true;
                             }
                         }
+                        ImGui::SameLine();
+                        if (ImGui::Button("Randomizer: Chaos")) {
+                            if (!settings.rand_seed) f1.randomizer_new_seed();
+                            settings.randomizer_preset(true);
+                            settings.rand_enemies = 1;
+                            gameplay_changed = true;
+                        }
+                        static char random_code[16]{};
+                        ImGui::InputText("Shared code", random_code, sizeof random_code);
+                        ImGui::SameLine();
+                        ImGui::BeginDisabled(!dw4::engine::randomizer::parse_code(random_code));
+                        if (ImGui::Button("Apply code")) gameplay_changed |= settings.import_randomizer(random_code);
+                        ImGui::EndDisabled();
+                        if (const auto code = settings.randomizer_code(); !code.empty()) ImGui::Text("Share code: %s", code.c_str());
                         int seed = int(settings.rand_seed & 0x7FFFFFFF);
                         if (ImGui::InputInt("Seed", &seed)) {
                             settings.rand_seed = std::uint32_t(std::max(0, seed));
@@ -7731,6 +8155,8 @@ int run(const Options& options, dw4::game::Settings& settings) {
                         gameplay_changed |= ImGui::Checkbox("Start weapons", &settings.rand_start_weapon);
                         gameplay_changed |= ImGui::Combo("Enemies", &settings.rand_enemies, dw4::game::menu::kEnemyModeNames, 3);
                         gameplay_changed |= ImGui::Combo("Loading zones", &settings.rand_zones, dw4::game::menu::kZoneModeNames, 2);
+                        for (const auto& extra : dw4::game::kRandomizerExtras)
+                            gameplay_changed |= ImGui::CheckboxFlags(extra.name, &settings.rand_extras, extra.mask);
                         ImGui::PushTextWrapPos(0.0f);
                         ImGui::TextDisabled("Light gives each place its own loot of equal strength, changes enemies by wave and rolls "
                                             "three start weapons for a new character. Full adds dungeon entrances. Enemies become other "
@@ -8551,7 +8977,10 @@ int run(const Options& options, dw4::game::Settings& settings) {
 #endif
             // Frame limit (settings.ini fps_limit): presents are spaced out;
             // the simulation keeps its fixed 60 Hz steps.
-            dw4::game::pace_presents(view, offline_blocked());
+#ifdef DW4_STEAMVR
+            if (!view.steamvr)
+#endif
+                dw4::game::pace_presents(view, offline_blocked());
 #ifdef DW4_ONLINE_DEV
             // DW4_ONLINE_TEST_PASS_HZ=HZ (development builds, the latency
             // scenarios of tools/online_test): each pass ends on a grid of HZ
@@ -8779,6 +9208,7 @@ int run(const Options& options, dw4::game::Settings& settings) {
             view.updates.enable(settings.auto_update);
             view.updates.finish();
         }
+        view.social.suspend();
         if (button_prompts) dw4::game::ButtonPrompts::set_active(nullptr);
     }
     if (draw && !g_game_window.gone) {
@@ -8817,6 +9247,9 @@ void print_help() {
               << "Without options the game boots the logos and the title; the first start asks for the game data.\n"
                  "\n"
                  "Playing:\n"
+#ifdef DW4_STEAMVR
+                 "  --vr                         experimental SteamVR (or hold Shift at launch)\n"
+#endif
                  "  --data PATH                  this disc image (.iso, .gcm, .rvz) or extracted folder for this run\n"
                  "                               (instead of settings.ini [data] path)\n"
                  "  --stage NAME                 start straight in a stage (stagml11: the Home lobby)\n"
@@ -8979,6 +9412,11 @@ int main(int argc, char** argv) {
         if (const std::string problem = dw4::game::app_root_problem(); !problem.empty()) throw std::runtime_error(problem);
 #endif
         Options options;
+#ifdef DW4_STEAMVR
+        // Explicit mode overrides (including a normal monitor) take precedence over Shift.
+        if (argc == 1 && interactive && !std::getenv("DW4_VR_MODE") && dw4::game::steamvr_start_key())
+            _putenv_s("DW4_VR_MODE", "steamvr");
+#endif
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             auto next = [&]() -> std::string {
@@ -8986,6 +9424,11 @@ int main(int argc, char** argv) {
                 return argv[++i];
             };
             if (arg == "--data") options.data = next();
+#ifdef DW4_STEAMVR
+            else if (arg == "--vr") {
+                if (_putenv_s("DW4_VR_MODE", "steamvr") != 0) throw std::runtime_error("Cannot enable SteamVR.");
+            }
+#endif
             else if (arg == "--card-dir") options.card_dir = next();
             else if (arg == "--save-file") options.save_file = next();
             else if (arg == "--save-info") options.save_info = next();

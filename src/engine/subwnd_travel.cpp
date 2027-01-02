@@ -1,6 +1,7 @@
 #include "subwnd_travel.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/security_hole.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 
 #include "dw4/i18n/game_text.hpp"
 
@@ -116,7 +117,7 @@ struct TravelWindow : Window {
                 " Lv " + std::to_string(w.cap) + " max. " + std::to_string(l.week_minutes / 60) +
                 "h " + std::to_string(l.week_minutes % 60) + "m left\n";
             if (!row.enabled) return details + "Open this difficulty first.";
-            return details + (w.one_life() ? "One life. No loot." : "EXP only. No loot.");
+            return details + timed::weekly_rules(w).label();
         }
         if (sys && !is_ultimate(sys->difficulty) && !engine.flag_on(406)) return "Finish the story once first.";
         if (!sys || !row.enabled) return "Open this difficulty first.";

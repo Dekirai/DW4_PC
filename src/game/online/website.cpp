@@ -52,6 +52,7 @@ std::string page_url(std::string_view site, WebPage page, std::string_view name,
     if (page == WebPage::profile) return base + "/u/" + percent_encode(name);
     if (page == WebPage::look) return base + "/account/look";
     if (page == WebPage::trade) return base + "/account/trade";
+    if (page == WebPage::mail) return base + "/account/mail";
     if (page == WebPage::character) return base + "/account#box" + std::to_string(box);
     return base + "/leaderboards";
 }

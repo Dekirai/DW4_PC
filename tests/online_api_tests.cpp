@@ -226,6 +226,34 @@ void api_calls() {
           "locations are for online friends only, incoming and outgoing requests are separate");
     overview.body = R"({"friends":[],"requestsIn":[{"username":"../player"}]})";
     check(!api::parse_friends(overview), "invalid account names cannot create a row");
+    const auto mail = api::mail_request();
+    check(mail.path == "/friends/mail" && mail.method == "GET" && mail.authorized, "mail requires account login");
+    overview.body = R"({"notes":[{"sender":"Kim","text":"Hi!","read":false,"attachment":true}]})";
+    auto notes = api::parse_mail(overview);
+    check(notes && notes->size() == 1 && notes->front() == "New - Kim (trade offer): Hi!", "private mail preview");
+    overview.body = R"({"notes":[{"sender":"Kim","text":"[Notice]","read":true,"attachment":false}]})";
+    check(!api::parse_mail(overview), "mail rejects unreadable or reserved text");
+    overview.body = R"({"notes":[{"sender":"Kim","text":"Hi!","read":true}]})";
+    check(!api::parse_mail(overview), "mail needs a definite attachment status");
+    const auto editor = api::look_request();
+    check(editor.path == "/me/look" && editor.method == "GET" && editor.authorized, "look editor requires login");
+    overview.body = R"({"staff":false,"picks":[5,2,5,1,6,6,16]})";
+    auto choices = api::parse_look(overview);
+    check(choices && choices->picks[0] == 5 && choices->picks[4] == 6, "booster picks after staff choices");
+    const auto save_look = api::put_look_request(*choices);
+    check(save_look && save_look->method == "PUT" && save_look->authorized && save_look->path == "/me/look" &&
+          save_look->body == "[5,2,5,1,6,6,16]", "saves just cosmetic ids, never an access claim");
+    for (std::size_t i = 0; i < look::groups.size(); ++i) {
+        auto restricted = *choices;
+        restricted.picks[i] = look::groups[i].staff_pair;
+        check(!api::put_look_request(restricted), "staff-only pick denied");
+        restricted.staff = true;
+        check(api::put_look_request(restricted).has_value(), "staff-only pick accepted for staff");
+    }
+    overview.body = R"({"staff":false,"picks":[3,2,5,1,6,6,16]})";
+    check(!api::parse_look(overview), "reject mismatched privilege");
+    overview.body = R"({"staff":true,"picks":[5,2,5,1,6,6,19]})";
+    check(!api::parse_look(overview), "unknown portrait rejected");
     using Act = api::FriendAction;
     check(!api::friend_action_request(Act::accept, "../player") && !api::friend_action_request(Act::remove, "a/b"),
           "account names must be safe single path components");

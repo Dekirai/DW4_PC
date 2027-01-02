@@ -3,8 +3,8 @@
   "source": "src/game/randomizer_table.cpp (dw4_randomizer_table_tests --export)",
   "rules": 2,
   "seedLast": 2147483647,
-  "worldOptions": 639,
-  "digimonOptions": 384,
+  "worldOptions": 3839,
+  "digimonOptions": 256,
   "options": [
     {"id": "loot", "mask": 3, "value": 1, "world": true, "online": true,
      "name": "Loot",
@@ -36,16 +36,38 @@
      "question": "anything can drop anywhere",
      "website": "Anything can drop anywhere",
      "stays": "The number of finds, key items"},
-    {"id": "enemies_each", "mask": 12, "value": 4, "world": true, "online": false,
+    {"id": "enemies_each", "mask": 12, "value": 4, "world": true, "online": true,
      "name": "Enemies",
      "create": "Every enemy is drawn on its own, as strong as the one it replaces",
      "question": "every enemy is drawn on its own",
      "website": "Every enemy is drawn on its own",
-     "stays": "Their HP, strength and EXP, all bosses"}
+     "stays": "Their HP, strength and EXP, all bosses"},
+    {"id": "weak_points", "mask": 64, "value": 64, "world": true, "online": true,
+     "name": "Elements",
+     "create": "Enemy elemental strengths and weaknesses change.",
+     "question": "shuffled for each enemy type",
+     "website": "Enemy elements shuffled",
+     "stays": "HP, EXP and untyped attacks"},
+    {"id": "shop", "mask": 128, "value": 128, "world": true, "online": true,
+     "name": "Shops",
+     "create": "Weapon merchants offer extra weapons for your level.",
+     "question": "extra weapons from the same level band",
+     "website": "Extra weapon offers",
+     "stays": "Original offers, prices and consumables"},
+    {"id": "field_links", "mask": 1024, "value": 1024, "world": true, "online": true,
+     "name": "Field exits",
+     "create": "Some routes between fields move to other exits in the area.",
+     "question": "some routes move within the area",
+     "website": "Field exits change",
+     "stays": "Story gates, rides and boss routes"},
+    {"id": "keys", "mask": 2048, "value": 2048, "world": true, "online": true,
+     "name": "Key items",
+     "create": "Dungeon keys may trade places within a set.",
+     "question": "mixed within each set",
+     "website": "Dungeon keys move within the same area",
+     "stays": "Every set still opens its original gate"}
   ],
   "reserved": [
-    {"id": "weak_points", "mask": 64},
-    {"id": "shop", "mask": 128},
     {"id": "colors", "mask": 512}
   ],
   "presets": [
@@ -54,16 +76,18 @@
     {"id": "light", "options": 265, "name": "Randomizer: Light", "short": "Light",
      "text": "Every place has its own loot, other enemies come, and you start with another weapon."},
     {"id": "full", "options": 281, "name": "Randomizer: Full", "short": "Full",
-     "text": "Light, and the dungeon entrances lead to other dungeons."}
+     "text": "Light, and the dungeon entrances lead to other dungeons."},
+    {"id": "chaos", "options": 277, "name": "Randomizer: Chaos", "short": "Chaos",
+     "text": "Full, with each enemy drawn separately."}
   ],
   "sentences": {
     "create.title": "How should this Digimon play?",
     "create.warning": "You cannot change this later. The next page asks once more.",
-    "create.seed": "The server draws the seed. Randomizer Digimon have their own leaderboards.",
+    "create.seed": "Choose a seed or leave it blank for a random draw. Randomizer Digimon have their own leaderboards.",
     "create.together": "You can still play with everybody.",
     "confirm.title": "This cannot be changed later",
     "confirm.box": "Box {box} becomes a Randomizer Digimon with these settings:",
-    "confirm.seed": "The server gives you a seed. Seed and settings stay the same until you erase this Digimon.",
+    "confirm.seed": "Seed and settings stay the same until you erase this Digimon.",
     "confirm.nobody": "Nobody can change them, not even the staff.",
     "confirm.mark": "Other players see an R beside your name.",
     "confirm.back": "Back",
@@ -83,7 +107,7 @@
     "page.intro": "A Randomizer Digimon plays the same story in a mixed world. You choose it in the game when you take a new box, and it stays that way.",
     "page.together": "Everybody can play with everybody. The host's rules count. Before you enter a Randomizer game you are asked once.",
     "page.yours": "What you find and earn there is yours. Times and achievements go to the Randomizer lists.",
-    "page.seed": "The server draws it for you. Nobody can choose it or change it later.",
-    "page.fair": "Every seed is about as strong as the next one. There is nothing to roll for."
+    "page.seed": "Enter a seed, use a shared code in Custom or let the server draw one.",
+    "page.fair": "Play the same seed with the same options to share a world layout."
   }
 }

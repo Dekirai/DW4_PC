@@ -31,37 +31,49 @@ void check(bool condition, const std::string& message) {
     if (!condition) throw std::runtime_error(message);
 }
 
-// Every set of the ten named bits and every single bit above them, against the
+// Every set of the twelve named bits and every single bit above them, against the
 // rule written a second time field by field.
 void sets() {
     int online = 0, offline = 0;
-    for (std::uint32_t set = 0; set < 1024; ++set) {
+    for (std::uint32_t set = 0; set < 4096; ++set) {
         const auto at = "options " + std::to_string(set);
         const std::uint32_t loot = set & 3, enemies = set >> 2 & 3, entrances = set >> 4 & 3;
-        const bool reserved = (set >> 6 & 1) || (set >> 7 & 1) || (set >> 9 & 1);
+        const bool reserved = set >> 9 & 1;
         const bool known = loot != 3 && enemies != 3 && entrances <= 1 && !reserved;
         check((rules::check_options(set) == OptionFault::none) == known, at + ": known ways only");
         const auto fault = rules::check_run(rules::kRulesPlaces, 1, set);
-        const auto expected = !known ? OptionFault::unknown : loot == 2 || enemies == 1 ? OptionFault::offline_only : set == 0 ? OptionFault::nothing : OptionFault::none;
+        const auto expected = !known ? OptionFault::unknown : loot == 2 ? OptionFault::offline_only : set == 0 ? OptionFault::nothing : OptionFault::none;
         check(fault == expected, at + ": the run of an online Digimon");
         offline += known;
         online += fault == OptionFault::none;
         // A game's rules: the same without the Digimon's own options.
-        const bool own = (set >> 7 & 1) || (set >> 8 & 1);
+        const bool own = set >> 8 & 1;
         check((rules::check_world(rules::kRulesPlaces, 1, set) == OptionFault::none) == (expected == OptionFault::none && !own), at + ": the rules of a game");
         if (own) check(rules::check_world(rules::kRulesPlaces, 1, set) == OptionFault::not_world, at + ": a Digimon's option in a game's rules is named so");
         check((rules::world_options(set) & rules::kDigimonOptions) == 0, at + ": a game sends no option of a Digimon");
         if (expected == OptionFault::none && rules::world_options(set) != 0)
             check(rules::check_world(rules::kRulesPlaces, 1, rules::world_options(set)) == OptionFault::none, at + ": what a host's game sends is taken");
     }
-    check(offline == 3 * 3 * 2 * 2, "every known way with every other, offline: " + std::to_string(offline));
-    check(online == 2 * 2 * 2 * 2 - 1, "and online: " + std::to_string(online));
-    for (int bit = 10; bit < 32; ++bit) {
+    check(offline == 3 * 3 * 2 * 2 * 16, "every known way with every other, offline: " + std::to_string(offline));
+    check(online == 2 * 3 * 2 * 2 * 16 - 1, "and online: " + std::to_string(online));
+    for (int bit = 12; bit < 32; ++bit) {
         check(rules::check_options(1u << bit) == OptionFault::unknown, "bit " + std::to_string(bit) + " is unknown");
         check(rules::check_run(rules::kRulesPlaces, 1, rules::kPresetFull | 1u << bit) == OptionFault::unknown, "beside known ones too");
         check(rules::check_world(rules::kRulesPlaces, 1, option::loot_places | 1u << bit) == OptionFault::unknown, "and in a game's rules");
     }
-    check((rules::kWorldOptions & rules::kDigimonOptions) == 0 && (rules::kWorldOptions | rules::kDigimonOptions) == 1023, "every bit belongs to the game or to the Digimon");
+    check((rules::kWorldOptions & rules::kDigimonOptions) == 0 && (rules::kWorldOptions | rules::kDigimonOptions) == 4095, "every bit belongs to the game or to the Digimon");
+    for (unsigned flags = 0; flags < 64; ++flags) {
+        const auto options = rules::custom_options(flags);
+        check(rules::custom_flags(options) == flags && rules::custom_flags(rules::world_options(options)) == flags, "share code flags round-trip");
+        check(rules::check_run(2, 1, options) == OptionFault::none, "every custom combination is legal online");
+        const rules::Run run{41, 2, options};
+        check(rules::online_run(run, true) && rules::online_run(run.world(), false), "personal and shared variants accepted");
+        check(!rules::online_run(run, false) && !rules::online_run(run.world(), true), "personal and shared variants stay separate");
+        const auto code = rules::parse_code(std::to_string(flags) + "-2147483647");
+        check(code && code->flags == flags && code->seed == rules::kSeedLast, "read the full code");
+    }
+    for (const auto* code : {"", "-1", "3-", "3-0", "64-1", "3-2147483648", "3-2x", "3--34", "5-12-13"})
+        check(!rules::parse_code(code), "invalid share code");
 }
 
 void runs() {
@@ -93,7 +105,7 @@ void words() {
         check(*o.name && *o.create && *o.website && *o.stays, at + " has its texts");
         if (o.online) online |= o.value;
     }
-    check(online == rules::kPresetFull, "Full has every option that is played online");
+    check(online == (rules::kPresetFull | rules::kPresetChaos | rules::kExtraRules), "all online options are described");
     std::uint32_t reserved = 0;
     for (const auto& r : table::reserved()) check(ids.insert(r.id).second && std::has_single_bit(r.mask) && !(reserved & r.mask), std::string("reserved: ") + r.id), reserved |= r.mask;
     check(reserved == rules::kReservedOptions, "every reserved bit has a name");
@@ -102,9 +114,9 @@ void words() {
         check(ids.insert(p.id).second && table::preset(p.id) == &p && table::preset_of(p.options) == &p, std::string("preset ") + p.id);
         if (p.options) check(rules::check_run(2, 1, p.options) == OptionFault::none, std::string("a run: ") + p.id);
     }
-    check(table::presets().size() == 3 && table::presets()[0].options == 0, "the original game is the first choice");
+    check(table::presets().size() == 4 && table::presets()[0].options == 0, "the original game is the first choice");
     check(table::preset("light")->options == rules::kPresetLight && table::preset("full")->options == rules::kPresetFull, "Light and Full");
-    check(!table::preset("chaos") && !table::preset_of(1), "no other preset");
+    check(table::preset("chaos")->options == 277 && !table::preset_of(1), "Chaos and unknown preset");
     ids.clear();
     for (const auto& s : table::sentences()) check(ids.insert(s.id).second && table::sentence(s.id) == s.text, std::string("sentence ") + s.id);
     check(*table::sentence("question.nothing") == 0, "an unknown sentence is empty");

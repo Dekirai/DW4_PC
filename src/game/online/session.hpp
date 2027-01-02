@@ -45,6 +45,9 @@
 #include "prompt_wire.hpp"
 #include "transport.hpp"
 #include "wire.hpp"
+#include "../vr_pose.hpp"
+#include "social_wire.hpp"
+#include "style_wire.hpp"
 
 #include <algorithm>
 #include <array>
@@ -321,6 +324,7 @@ public:
     CostCap& rollback_cost() { return frontier_.cost(); }
     int prediction_ticks() const;
     std::string delay_details() const;
+    std::uint32_t weekly_target(std::uint32_t run) const { return run == weekly_target_id_ ? weekly_target_ms_ : 0; }
     // Count the picture before the host restores for the next pass.
     void rollback_end_pass(double elapsed, double frame_ms, double work_ms, double diagnostic_ms = 0);
     void rollback_restored() { frontier_.restored(); }
@@ -413,6 +417,9 @@ public:
     // The relation flags of a member's last PRESENCE / MEMBER_INFO (wire::
     // MemberInfo: 1 friend, 2 party, 4 staff tag, 8 in the own instance).
     std::uint8_t member_flags(std::uint32_t member) const;
+    bool can_inspect_enemy() const {
+        return connected() && member_id_ != 0 && (member_flags(member_id_) & wire::MemberInfo::enemy_stats) != 0;
+    }
     std::uint32_t own_style() const { return style(member_id_); }
     GestureAccess gesture_access() const {
         const auto style = own_style();
@@ -543,7 +550,10 @@ public:
     // (a barrier, a load, a catch-up, an engine playing on apart from its
     // instance after a reconnect, whose INTENT the relay would ignore) the
     // wish is kept and sent once it can, with a notice.
-    bool leave_instance();
+    // An idle return never queues across a stage change. The relay checks
+    // the host's seats again in case a guest joined since INSTANCE_INFO.
+    bool can_leave_now() const;
+    bool leave_instance(bool idle = false);
     bool leave_pending() const { return leave_wanted_; }
     bool set_visibility(wire::Visibility visibility);
     // Round I1b (moderation, 19.6.6): the host (or staff playing in the
@@ -596,6 +606,15 @@ public:
     // relay tells whoever joins later what stays. Nothing goes from a lobby or
     // from an engine that plays on alone.
     void send_gesture(GestureOp op, int id, std::uint32_t tick);
+    // Presentation only, keyed by relay member, never by a transient game slot.
+    void send_vr_pose(const VrPose& tracking);
+    bool social_ready() const;
+    void send_social(wire::SocialKind kind, std::span<const std::uint8_t> body = {});
+    std::vector<wire::Social> take_social() { std::vector<wire::Social> events; events.swap(social_); return events; }
+    std::optional<VrPose> vr_pose(std::uint32_t member, double now) const;
+    // Refreshed by the wearer. A missing or expired look uses native art.
+    void send_style(const wire::Style& style);
+    std::optional<wire::Style> style(std::uint32_t member, double now) const;
     // What the other members told since the last call, the newest message of
     // each present slot; after an engine was replaced (take_engine_replaced)
     // all of the visit again. Nothing before the visit's engine is there.
@@ -813,10 +832,15 @@ private:
     void on_follow(const wire::Follow& m, double now);
     // Protocol 62 (session_gestures.cpp).
     void on_gesture_of(const wire::GestureOf& m);
+    void on_vr_pose(std::span<const std::uint8_t> bytes, double now);
+    void on_style(std::span<const std::uint8_t> bytes, double now);
+    bool style_visible(const wire::StyleMessage& m, double now) const;
+    void on_social(std::span<const std::uint8_t> bytes, double now);
     void on_run_totals_of(wire::RunTotalsOf m);
     void on_run_state(const wire::RunState& m);
     void timed_after_step(std::uint32_t executed);
     std::uint32_t timed_id_{};
+    std::uint32_t weekly_target_id_{}, weekly_target_ms_{}; // display only, frozen at GO
     bool timed_leave_sent_{}; // local command latch, outside rollback state
     double timed_week_end_{}, timed_offer_end_{};
     std::uint8_t timed_index_{}, timed_phase_{};
@@ -901,7 +925,7 @@ private:
     // round I1a's review: inside the world it keeps what the engine holds).
     void barrier_fallback(double now);
     // A kept *Leave instance* wish goes out once the INTENT can (leave_instance).
-    void send_pending_leave();
+    void send_pending_leave(bool idle = false);
     void on_world_notice(const wire::WorldNotice& notice);
     void on_world_notice_toasts(const wire::WorldNotice& notice);
     // Release 0.2.6: the chat's frames, the answer timer, a line again after a reconnect.
@@ -1360,6 +1384,17 @@ private:
     // Round G-core: "<host>'s story moved on" once per visit (inst, visit) of a guest.
     std::optional<std::pair<std::uint32_t, std::uint32_t>> moved_on_noticed_;
 
+    struct VrMember {
+        std::uint32_t inst{}, visit{};
+        VrPoseTrack track;
+    };
+    std::map<std::uint32_t, VrMember> vr_members_;
+    struct RemoteStyle {
+        wire::StyleMessage message;
+        double received_at{};
+    };
+    std::map<std::uint32_t, RemoteStyle> remote_styles_;
+    std::vector<wire::Social> social_;
     std::map<std::uint32_t, RemoteMember> remote_;
     PresenceTracks tracks_;
     std::map<std::uint32_t, std::string> names_;

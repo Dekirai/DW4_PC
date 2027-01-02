@@ -84,6 +84,9 @@ bool steer(Engine& engine, ModelRam& ram, MotionStep& step, float frames) {
         step.translation_updated = true;
         return false;
     }
+    // A directed attack is already aligned. Backpedalling must not steer
+    // the weapon backwards while the hit or projectile is still pending.
+    if (attack && engine.strike_vector(ram.index) != PadStick{}) return false;
     ram.desired[1] = heading;
     ram.turn_rate_y = kDegree;
     return true;

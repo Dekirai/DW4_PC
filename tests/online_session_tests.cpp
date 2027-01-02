@@ -8,6 +8,7 @@
 // story (STORY / STORY_ACK, the barrier merge, the dropped set).
 #include "online_fake_hub.hpp"
 #include "online/live_look.hpp"
+#include "online/vr_wire.hpp"
 
 #include <algorithm>
 #include <array>
@@ -96,7 +97,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     World world;
     auto& hub = world.hub;
     auto& a = world.add("kim", 1, [](SessionConfig& config) {
-        config.protocol = 67;
+        config.protocol = 68;
         config.plan_new_instance = true;
     });
     a.input = press_in({{"stagis10", 30}}, fake::kExitButton);
@@ -110,7 +111,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
         w::Writer out;
         out.u8(state); out.u8(kind); out.u32(state ? 42u : 0u); out.u32(rollover ? 20270111u : week);
         out.u8(course); out.u8(difficulty); out.u8(std::uint8_t(t::caps.at(difficulty))); out.u32(123); out.u32(0);
-        out.u8(1); out.u32(state == 0 ? 3660000u : state == 1 ? 20000u : 0u); out.str8("Go");
+        out.u8(1); out.u32(state == 0 ? 3660000u : state == 1 ? 20000u : state == 3 ? 123456u : 0u); out.str8("Go");
         hub.send(1, w::Type::run_state, out.out, world.now);
     };
     if (weekly) {
@@ -136,6 +137,8 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     check(world.run_until(8, [&] { return run.active() && a.engine.stage() == run.rules.first() && a.session->mode() == Mode::solo; }),
           "GO leads directly to a regular barrier");
     check(run.rules.difficulty == difficulty && run.rules.cap == t::caps.at(difficulty), "GO preserves difficulty and cap");
+    check(a.session->weekly_target(42) == (weekly ? 123456u : 0u) && !a.session->weekly_target(43),
+          "only a weekly GO supplies a pace target for the matching run");
     const auto context = weekly && course < 7 ? std::uint64_t(2u * course) : 0ull;
     const auto& door = hub.barriers.back().second;
     check(door.stage == run.rules.first() && door.context == context && !door.plan, "clean challenge route without a join plan");
@@ -145,7 +148,7 @@ void challenge_session(bool weekly, std::uint8_t course, bool withdrawal = false
     notice(3); // delivery repeated after the stage transition
     if (weekly) notice(0, true);
     world.run(0.75);
-    if (weekly) check(menu.weekly.week == 20270111u && run.rules.week == week && run.active(),
+    if (weekly) check(menu.weekly.week == 20270111u && run.rules.week == week && run.active() && a.session->weekly_target(42) == 123456u,
                       "a new week while away refreshes the lobby but keeps this run in its original week");
     check(hub.challenge_ops.size() == 1 && hub.challenge_marks.size() == (weekly ? 0u : 1u), "one control mark for each boss only");
     if (withdrawal) {
@@ -519,6 +522,118 @@ void presence2_session() {
     world.run(4);
     const auto moving = world.hub.presence2_frames - moving_from;
     check(moving >= 36 && moving <= 41, "ten a second while it moves (" + std::to_string(moving) + ")");
+}
+
+// A desktop client receives its teammate's poses over the normal session
+// transport. Only the authenticated member prefix is supplied by the test.
+void vr_pose_session() {
+    World world;
+    world.hub.presence_v2 = true;
+    world.hub.co_arrival_hold = 3.0;
+    const auto current = [](SessionConfig& config) { config.protocol = 68; };
+    auto& a = world.add("kim", 1, current);
+    auto& b = world.add("lee", 2, current);
+    a.input = press_in({{"stagis10", 20}, {"stagml11", 200}}, fake::kExitButton);
+    b.input = press_in({{"stagis10", 20}, {"stagml11", 260}}, fake::kExitButton);
+    b.engine.figure_x = 5.f;
+    dw4::game::VrPose hands;
+    hands.mask = 7;
+    hands.pose[1](3, 0) = -.2f;
+    hands.pose[2](3, 0) = .2f;
+    const auto inject = [&](const w::VrMessage& msg) {
+        world.hub.send(1, w::Type::vr_pose_of, w::encode_vr(msg, true), world.now);
+    };
+    const auto relay = [&](const dw4::game::VrPose& pose) {
+        world.hub.tick(world.now); // collect the regular traffic before the one pose
+        b.session->send_vr_pose(pose);
+        std::vector<std::uint8_t> bytes;
+        const auto* conn = world.hub.members.at(2).conn;
+        check(conn && conn->pipe->receive(bytes), "VR sender is connected");
+        w::FrameReader reader;
+        reader.feed(bytes);
+        auto frame = reader.next();
+        check(frame && frame->type == w::Type::vr_pose && !reader.buffered(), "one VR_POSE from the sender");
+        auto msg = w::decode_vr(frame->payload, false);
+        check(msg && msg->inst == b.session->inst() && msg->visit == b.session->visit(), "sender uses its own visit");
+        msg->member = 2;
+        inject(*msg);
+        world.run(.08);
+    };
+    const auto visible = [&] {
+        const auto pose = a.session->vr_pose(2, world.now);
+        return pose && pose->mask == 7 && std::abs(pose->pose[1](3, 0) + .2f) < .001f && std::abs(pose->pose[2](3, 0) - .2f) < .001f;
+    };
+    check(world.run_until(8, [&] { return a.engine.stage() == "stagml11" && b.engine.stage() == "stagml11"; }), "VR players in the lobby");
+    world.run(.6);
+    check(a.session->hub() && a.session->inst() != b.session->inst() && a.session->remote_tags(world.now).size() == 1,
+          "the lobby figure is in its own instance");
+    inject({2, a.session->inst(), b.session->visit(), hands});
+    inject({99, b.session->inst(), b.session->visit(), hands});
+    world.run(.08);
+    check(!a.session->vr_pose(2, world.now) && !a.session->vr_pose(99, world.now), "only a matching lobby figure accepts tracking");
+    relay(hands);
+    check(visible(), "a visible lobby teammate can move both hands across instances");
+    relay({});
+    check(!a.session->vr_pose(2, world.now), "a stop restores the lobby animation immediately");
+
+    const w::Style look{std::uint8_t(a.session->remote_tags(world.now).front().species), 4, 3, 0, 0, 0, 276, 258};
+    const auto inject_style = [&](const w::StyleMessage& msg) {
+        world.hub.send(1, w::Type::style_of, w::encode_style(msg, true), world.now);
+    };
+    inject_style({2, a.session->inst(), b.session->visit(), look});
+    inject_style({99, b.session->inst(), b.session->visit(), look});
+    world.run(.08);
+    check(!a.session->style(2, world.now) && !a.session->style(99, world.now), "a look cannot reveal a hidden figure");
+    {
+        world.hub.tick(world.now);
+        b.session->send_style(look);
+        std::vector<std::uint8_t> bytes;
+        const auto* conn = world.hub.members.at(2).conn;
+        check(conn && conn->pipe->receive(bytes), "style sender is connected");
+        w::FrameReader reader;
+        reader.feed(bytes);
+        auto frame = reader.next();
+        check(frame && frame->type == w::Type::style && !reader.buffered(), "one STYLE from the sender");
+        auto msg = w::decode_style(frame->payload, false);
+        check(msg && msg->inst == b.session->inst() && msg->visit == b.session->visit(), "style uses sender visit");
+        msg->member = 2;
+        inject_style(*msg);
+        world.run(.08);
+        check(a.session->style(2, world.now) == look, "visible hub teammate wears the relayed style");
+    }
+
+    check(world.run_until(15, [&] { return a.session->mode() == Mode::sealed && b.session->mode() == Mode::sealed; }),
+          "VR players co-arrive in the field");
+    world.run(.5);
+    check(a.session->slot_member(1) == 2, "the receiver knows the teammate in slot 1");
+    const auto inst = b.session->inst(), visit = b.session->visit();
+    inject_style({2, inst + 1, visit, look});
+    inject_style({2, inst, visit + 1, look});
+    inject_style({99, inst, visit, look});
+    inject({2, inst + 1, visit, hands});
+    inject({2, inst, visit + 1, hands});
+    inject({1, inst, visit, hands});
+    inject({99, inst, visit, hands});
+    world.run(.08);
+    check(!a.session->vr_pose(2, world.now) && !a.session->vr_pose(1, world.now) && !a.session->vr_pose(99, world.now),
+          "the field rejects foreign instances, visits, self and strangers");
+    check(!a.session->style(2, world.now) && !a.session->style(99, world.now),
+          "no style persists across visits or comes from an unrelated slot");
+    const auto compared = world.hub.netfp_compared;
+    inject_style({2, inst, visit, look});
+    relay(hands);
+    check(a.session->style(2, world.now) == look && !a.session->style(2, world.now + 3.1),
+          "the field accepts the current style and expires it without a stop");
+    check(visible(), "a desktop teammate receives both hands in the field");
+    inject({2, inst, visit + 1, {}});
+    world.run(.08);
+    check(visible(), "an unrelated stop cannot clear this visit");
+    relay({});
+    check(!a.session->vr_pose(2, world.now), "the field stop restores native animation");
+    relay(hands);
+    world.run(2);
+    check(!a.session->vr_pose(2, world.now), "lost tracking expires without a stop");
+    check(world.hub.netfp_mismatches == 0 && world.hub.netfp_compared > compared, "poses leave both simulations in agreement");
 }
 
 // How evenly a figure walks: the steps of the samples drawn at `rate`
@@ -3439,6 +3554,19 @@ void party_session() {
     const auto last_op = [&] { return world.hub.party_ops.empty() ? w::PartyOp{} : world.hub.party_ops.back().second; };
     check(!s.in_party() && s.party() == w::PartyState{} && !s.party_invite(world.now) && !s.party_leave(),
           "the connect's empty state: no party, no invite, nothing to leave");
+    // A cached HTTP role or a staff tag never grants practice access.
+    const auto grant = [&](std::uint32_t id, std::uint8_t flags) {
+        world.hub.send(2, w::Type::member_info, w::encode(w::MemberInfo{id, "", 0, flags}), world.now);
+        world.run(0.2);
+    };
+    check(!s.can_inspect_enemy(), "inspection closed until the relay grants it");
+    grant(9, w::MemberInfo::enemy_stats);
+    grant(s.member_id(), w::MemberInfo::staff);
+    check(!s.can_inspect_enemy(), "a peer flag and moderator tag cannot open enemy stats");
+    grant(s.member_id(), w::MemberInfo::enemy_stats);
+    check(s.can_inspect_enemy(), "own permission opens enemy stats");
+    grant(s.member_id(), 0);
+    check(!s.can_inspect_enemy(), "a live demotion closes enemy stats");
     // Invite: by a typed name (lower case) and from the card; never oneself; an impossible name stays here.
     check(s.party_invite_name("Kim", world.now) && s.party_invite_member(9) && !s.party_invite_member(2) &&
               !s.party_invite_name("k!m", world.now),
@@ -4664,6 +4792,7 @@ void leave_and_end_in_world() {
         auto& b = guest_of_nine(world);
         b.input = press_in({{"stag0101", b.session->tick() + 30}}, fake::kExitButton);
         check(world.run_until(5, [&] { return b.session->mode() == Mode::parked; }), "B parked at its field exit");
+        check(!b.session->leave_instance(true) && !b.session->leave_pending(), "idle return never queues across a floor change");
         check(b.session->leave_instance() && b.session->leave_pending(), "the leave is kept while parked");
         check(has_notice(b.session->take_notices(), "You leave the instance as soon as this stage allows it."), "B is told");
         world.run(0.1);
@@ -4685,6 +4814,7 @@ void leave_and_end_in_world() {
         world.run(1.0);
         check(b.session->mode() == Mode::solo && b.session->wid() == 7 && b.engine.stage() == "stag0101", "B plays on apart from its instance");
         b.session->take_notices();
+        check(!b.session->leave_instance(true) && !b.session->leave_pending(), "idle return waits for a connected instance");
         check(b.session->leave_instance() && b.session->leave_pending(), "the leave is kept");
         world.run(0.5);
         check(world.hub.leave_intents == 0, "no INTENT the relay would ignore");
@@ -7342,6 +7472,7 @@ int main(int argc, char** argv) {
         presence_tracks();
         presence2_tracks();
         presence2_session();
+        vr_pose_session();
         presence2_smooth();
         presence2_walk();
         presence2_gestures();

@@ -122,6 +122,10 @@ struct Peer {
     bool active{};
     struct Sample { std::uint32_t tick; WirePad pad; };
     std::array<std::optional<Sample>, 128> hints{};
+    // Prediction only. A new endpoint, key or visit gets an empty tail.
+    std::array<WirePad, 2> tail{};
+    std::size_t tail_size{};
+    std::uint64_t tail_end{};
 #if defined(DW4_DIRECT_JNI)
     AndroidMac mac;
 #endif
@@ -236,6 +240,25 @@ struct DirectLink::Impl {
     void send(int dest, std::uint32_t first, std::span<const WirePad> pads) {
         auto& peer = *links[dest];
         if (peer.sent == std::numeric_limits<std::uint64_t>::max()) return;
+        // A later packet supersedes a reordered one. Carry the last two
+        // contiguous inputs in the ordinary one-pad packet so they survive
+        // short gaps too. Never extend catch-up batches or empty probes.
+        std::array<WirePad, 3> buffer;
+        if (pads.size() == 1) {
+            const auto& p = pads.front();
+            if (first != peer.tail_end || !recent(first - std::uint32_t(peer.tail_size), cursor)) peer.tail_size = 0;
+            std::copy_n(peer.tail.begin(), peer.tail_size, buffer.begin());
+            buffer[peer.tail_size] = p;
+            const std::size_t count = peer.tail_size + 1;
+            peer.tail_end = std::uint64_t(first) + 1;
+            first -= std::uint32_t(peer.tail_size);
+            pads = std::span(buffer).first(count);
+            peer.tail_size = std::min(peer.tail.size(), count);
+            std::copy_n(buffer.begin() + (count - peer.tail_size), peer.tail_size, peer.tail.begin());
+            // A malformed pad is rejected by the receiver and must never
+            // invalidate the next samples along with it.
+            for (auto v : {p.lx, p.ly, p.rx, p.ry}) if (v < -kStickSteps || v > kStickSteps) peer.tail_size = 0;
+        } else if (!pads.empty()) peer.tail_size = 0;
         wire::Writer w;
         w.out.reserve(kMaxPacket);
         w.raw(kMagic);
@@ -387,6 +410,7 @@ void DirectLink::pump(double now, std::uint32_t inst, std::uint32_t visit, int o
             peer->active = false;
             peer->acknowledged = peer->sent;
             peer->hints = {};
+            peer->tail_size = 0;
         }
         if (now >= peer->next_probe) {
             link.send(slot, tick, {});

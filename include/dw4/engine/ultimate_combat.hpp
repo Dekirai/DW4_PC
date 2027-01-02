@@ -37,6 +37,24 @@ constexpr int growth_bonus(int level, int grow) {
     return 0;
 }
 
+// The regular curve, equipment, buffs and permanent purchases stay intact.
+// Match the profile preview by retaining the odd point of a defensive bonus.
+constexpr int stat_bonus(int level, int grow, bool defensive) {
+    const int extra = growth_bonus(level, grow);
+    return defensive ? extra - extra / 2 : extra;
+}
+
+constexpr int boss_spell(int damage, int hp) {
+    if (damage <= 0 || hp <= 0) return damage;
+    // One point of maximum health per hundred at most. Fade from 3% to
+    // 5% so a point of extra Spirit never increases incoming damage.
+    return damage + std::clamp((hp / 20 - damage) / 2, 0, hp / 100);
+}
+
+constexpr int specialist(int damage) {
+    return std::min(99999, damage + (damage + 5) / 10);
+}
+
 // Only combat consumes these effective values. The saved boosts, equipment,
 // status page, shop and synchronized guests keep the ordinary stat path.
 constexpr bool active(int difficulty, int level_cap, bool timed) {

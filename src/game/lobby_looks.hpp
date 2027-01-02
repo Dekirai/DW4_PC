@@ -117,6 +117,21 @@ class LobbyLooks {
         }
     }
 
+    // Two rings of crystalline petals. Cosmetic motion uses presentation time only.
+    void bloom(Point p, std::uint32_t colour, double now) {
+        p.y += .21f;
+        const float phase = float(std::fmod(now * .6, tau));
+        for (int i = 0; i < 8; ++i) {
+            const float angle = tau * float(i) / 8;
+            const auto outer = radial(angle + phase);
+            const auto inner = radial(angle - phase);
+            const float pulse = .5f + .5f * std::sin(phase * 4 + angle * 2);
+            shard(p + outer * (4.0f + .5f * pulse), outer * (1.1f + .4f * pulse), tangent(outer) * .63f, colour, .88f);
+            shard(p + outer * (4.6f + .5f * pulse), outer * .45f, tangent(outer) * .23f, ice, .9f);
+            shard(p + inner * 2.5f, inner * .62f, tangent(inner) * .32f, ice, .53f);
+        }
+    }
+
     // A broad tinted stroke and a narrow, pale core in the same mesh.
     void bolt(Point a, Point b, Point width, std::uint32_t colour, float alpha) {
         quad(a - width, a + width, b + width, b - width, colour, .80f * alpha);
@@ -283,6 +298,7 @@ public:
             case 2: trail(id, p, colour, now, false); break;
             case 3: solar(p, colour, now); break;
             case 4: trail(id, p, colour, now, true); break;
+            case 5: bloom(p, colour, now); break;
             }
             arrival(id, p, colour, now, playing);
         };

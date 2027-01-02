@@ -1,10 +1,15 @@
 #include "host_view.hpp"
+#ifdef DW4_STEAMVR
+#include "steamvr.hpp"
+#include "vr_labels.hpp"
+#endif
 #include "hud_challenge_clock.hpp"
 #include "hud_display.hpp"
 #include "hud_combat_meter.hpp"
 #include "rollback_picture.hpp"
 #include "dw4/engine/preview.hpp"
 #include "extra_form_view.hpp"
+#include "vr_rig.hpp"
 
 #include "address_key.hpp"
 #include "button_prompts.hpp"
@@ -89,6 +94,9 @@ void drop_engine_pointers(HostView& view) {
     view.weapon_window.drop_picture();
     view.crowns.drop_picture();
     view.minimap.drop_picture();
+#ifdef DW4_STEAMVR
+    if (view.steamvr) view.steamvr->drop_picture();
+#endif
 }
 
 LabelRule HostView::label_rule(bool online) const {
@@ -157,7 +165,12 @@ namespace {
 // The window's side effects of the ops (menu_ops.hpp).
 struct ViewEffects final : ops::Effects {
     HostView* view = nullptr;
-    void swap_interval(bool vsync) override { SDL_GL_SetSwapInterval(vsync ? 1 : 0); }
+    void swap_interval(bool vsync) override {
+#ifdef DW4_STEAMVR
+        if (view && view->steamvr) vsync = false;
+#endif
+        SDL_GL_SetSwapInterval(vsync ? 1 : 0);
+    }
     void frame_rate(const Settings& settings) override { request_frame_rate(settings); }
     void graphics(const GraphicsOptions& options) override {
         if (view && view->renderer) view->renderer->set_graphics(options);
@@ -176,7 +189,7 @@ void toggle_menu(HostView& view) {
     view.show_menu = !view.show_menu;
     if (!view.show_menu) view.menu_on_screen2 = false;
     view.capture.reset();
-    if (!view.show_menu && view.settings_changed && view.settings.save()) view.settings_changed = false;
+    if (!view.show_menu && !view.test_run && view.settings_changed && view.settings.save()) view.settings_changed = false;
 }
 
 namespace {
@@ -628,6 +641,15 @@ std::array<HostPadInput, 4> read_live_input(HostView& view, SDL_MouseButtonFlags
     }
     if (view.pad_latch) {
         bool held = false;
+#ifdef DW4_STEAMVR
+        // Touch is merged later, outside read_live_input. Do not release
+        // the latch while a menu gesture could still move the character.
+        if (view.steamvr) {
+            held = menu_pad_held(view);
+            for (const auto& hand : view.steamvr->hands())
+                held |= hand.connected && std::hypot(hand.stick_x, hand.stick_y) > .18f;
+        }
+#endif
         for (const auto& in : live) held = held || in.buttons || in.stick_directions || in.c_stick_directions || in.stick.x != 0 || in.stick.y != 0;
         if (held) live = {};
         else view.pad_latch = false;
@@ -903,8 +925,26 @@ PictureMade make_picture(HostView& view, engine::Engine& engine, int steps, bool
     engine.render(picture.items, picture.camera, picture.clear, &picture.shadow, picture.view, overrides);
     hide_quest_clock(engine, picture.items);
     picture.at_eye = overrides && overrides->camera && !overrides->eye_hidden.empty();
+#ifdef DW4_STEAMVR
+    // The local body can stay in the picture for clipping, mirrors and the
+    // spectator view. Its name must still stay out of the headset.
+    if (view.steamvr && view.steamvr->world() && view.steamvr->first_person()) picture.at_eye = true;
+#endif
     view.crowns.add(engine, picture.items, picture.camera);
-    if (view.extra_forms) view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
+    if (view.extra_forms) {
+        view.extra_forms->replace(engine, picture.items, picture.shadow, extra_poses);
+        for (int slot = 0; slot < 4; ++slot) {
+            const auto& tracking = view.tracked_extras[slot];
+            if (!tracking || (std::size_t(slot) < extra_poses.size() && extra_poses[slot].id)) continue;
+            const auto* system = engine.get<engine::GameSystem>();
+            const auto* models = engine.get<engine::ModelCtrlManager>();
+            const auto* player = models ? models->player(slot) : nullptr;
+            if (!system || !player || !player->node) continue;
+            const int skill = system->players[slot].stats.weapon_skill_no;
+            vr_rig_extra(*tracking, player->node, skill, picture.items);
+            vr_rig_extra(*tracking, player->node, skill, picture.shadow.casters);
+        }
+    }
     dev_hide(view.dev, picture.items, picture.shadow);
     if (view.rollback_display) view.rollback_display->place_partners(engine, picture.items, picture.shadow);
     auto& other = picture.other;
@@ -935,6 +975,9 @@ namespace {
 // DW4_TEST_MINIMIZED=FROM-TO (test runs, whose hidden window cannot be
 // minimized): as if it were in those presents.
 bool window_minimized(const HostView& view) {
+#ifdef DW4_STEAMVR
+    if (view.steamvr) return false; // The headset has its own output surface.
+#endif
     if (view.test_run) {
         static const auto range = [] {
             std::pair<std::size_t, std::size_t> r{1, 0};
@@ -960,6 +1003,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     scene.present_alpha = present_alpha;
     // (DW4_DEV_DUMP: what the blend did, for presents.csv.)
     if (smooth_blending) view.interpolator.blend(items, camera, shadow, present_alpha, report_blend ? &scene.blend_report : nullptr);
+#ifdef DW4_STEAMVR
+    if (view.steamvr) view.steamvr->restore(camera);
+#endif
     auto& other = picture.other;
     if (picture.split) {
         if (!other.motion.captured()) other.motion.capture(other.items, other.camera, other.shadow);
@@ -1010,6 +1056,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     auto& inserts = picture.hud_inserts;
     hud_items.clear();
     inserts.clear();
+#ifdef DW4_STEAMVR
+    if (view.steamvr) view.steamvr->collect_weapons(*frame_items, inserts);
+#endif
     (void)view.next_level.missing(engine);
     if (const bool next_lines = next_level_shown(view.next_level_mode(), engine.online().enabled); next_lines || any_player_lowered(engine))
         view.next_level.collect(engine, *frame_items, inserts, next_lines);
@@ -1090,6 +1139,21 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
     if (!minimized) view.lexicon_pictures.pass(*renderer, engine, hud.now);
     if (engine.presenting() || (!minimized && !renderer->draw_kept_picture(width, height))) {
         const auto halves = split_views(wide);
+        const auto collect_tags = [&] {
+            // Share one set of world anchors between the two VR eyes. Remote
+            // tags follow the presence sample of the figures on this picture.
+            auto tags = labels.blended(smooth_blending ? present_alpha : 1.0f);
+            if (remote.samples)
+                for (auto& tag : tags)
+                    if (tag.key >= 0x100)
+                        for (const auto& sample : *remote.samples)
+                            if (sample.member == tag.key - 0x100) {
+                                tag.feet = {sample.x, sample.y, sample.z};
+                                tag.head = remote_head(tag.feet, sample.species);
+                            }
+            return tags;
+        };
+        bool mirrored = false;
         const bool split = picture.split && !minimized && wide.width >= 2;
         if (split) {
             renderer->render(*frame_items, camera, picture.clear, screen, halves[0], width, height, GlRenderer::Pass::left);
@@ -1103,7 +1167,49 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             renderer->set_shadow(frame_shadow);
             renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height, GlRenderer::Pass::shared_hud);
         } else if (!minimized) {
-            renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
+#ifdef DW4_STEAMVR
+            if (view.steamvr) {
+                VrLabels overlay;
+                overlay.device = &view.steamvr->device();
+                overlay.social = &view.social;
+                overlay.font = view.tag_font;
+                if (view.steamvr->world() && !tag_rule.window && overlay.font && ImGui::GetCurrentContext() && ImGui::GetFrameCount()) {
+                    const auto& hands = view.steamvr->wrists();
+                    if (view.settings.vr.wrist_status) overlay.left = hands[0];
+                    if (view.settings.vr.wrist_map) overlay.right = hands[1];
+                    // Prepare once, even when overhead player labels are off.
+                    // A missing controller restores that side's fixed display.
+                    const auto& opts = view.settings.minimap;
+                    if (opts.enabled && (!overlay.right.tracked || overlay.right.visible || overlay.device->map_open())) {
+                        std::span<const online::RemoteSample> samples;
+                        if (remote.samples) samples = *remote.samples;
+                        const auto layout = view.settings.hud_layout(dual_hud(view.settings)).map;
+                        if (view.minimap.prepare_vr(engine, view.slots.own, samples, opts, layout)) {
+                            overlay.map = &view.minimap;
+                            overlay.map_scale = opts.size * .01f;
+                        }
+                    }
+                    if (overlay.left.tracked && placement.opacity > 0) {
+                        if (frame_items != &hud_items) hud_items = *frame_items;
+                        overlay.move_status(hud, hud_items, next_level_shown(view.next_level_mode(), engine.online().enabled));
+                        frame_items = &hud_items;
+                    }
+                }
+                if (view.steamvr->immersive() && tag_rule.mode != LabelMode::off && !tag_rule.window &&
+                    !(view.show_menu && !view.menu_on_screen2) && !OverheadLabels::hidden(engine, false)) {
+                    overlay.tags = collect_tags();
+                    overlay.rule = tag_rule;
+                    if (view.steamvr->first_person())
+                        std::erase_if(overlay.tags, [](const OverheadLabel& tag) { return tag.own; });
+                    overlay.players = labels.players();
+                    overlay.scale_percent = view.settings.label_scale;
+                    overlay.numbers = view.settings.label_numbers;
+                    overlay.seconds = hud.now;
+                }
+                mirrored = view.steamvr->draw(*renderer, *frame_items, picture.clear, width, height, std::move(overlay));
+            }
+#endif
+            if (!mirrored) renderer->render(*frame_items, camera, picture.clear, screen, wide, width, height);
         }
         // (The arrows to team mates read the same labels, also with the tags
         // off. None while a window of this member's own is open, where of the
@@ -1112,7 +1218,8 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
         const bool tags_on = !minimized && tag_rule.mode != LabelMode::off;
         const bool arrows_on = !minimized && view.arrows_on() && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
         const bool health_on = !minimized && view.settings.enemy_health && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2);
-        const bool tags_visible = !minimized && !OverheadLabels::hidden(engine, false);
+        // The mirrored eye has no matching desktop depth buffer or projection.
+        const bool tags_visible = !mirrored && !minimized && !OverheadLabels::hidden(engine, false);
         if (tags_visible && !tag_rule.window && !(view.show_menu && !view.menu_on_screen2))
             scene.battle_marks = battle_marks(engine);
         const auto place_tags = [&](PresentedTags& layer, const engine::FrameCamera& eye, Viewport area, bool at_eye, int slot) {
@@ -1133,20 +1240,9 @@ PresentedScene present_scene(HostView& view, engine::Engine& engine, double accu
             const ImVec2 scale = ImGui::GetIO().DisplayFramebufferScale;
             tag_view.scale_x = scale.x > 0 ? scale.x : 1.0f;
             tag_view.scale_y = scale.y > 0 ? scale.y : 1.0f;
-            // (Between the two steps like the picture: smooth motion's condition.)
-            tags = labels.blended(smooth_blending ? present_alpha : 1.0f);
+            tags = collect_tags();
             if (split)
                 for (auto& tag : tags) tag.own = tag.slot == slot;
-            // Remote tags at the presence sample of this pass, the one their
-            // ghost figures stand at (no tag trails its figure).
-            if (remote.samples)
-                for (auto& tag : tags)
-                    if (tag.key >= 0x100)
-                        for (const auto& sample : *remote.samples)
-                            if (sample.member == tag.key - 0x100) {
-                                tag.feet = {sample.x, sample.y, sample.z};
-                                tag.head = remote_head(tag.feet, sample.species);
-                            }
             // Every shown tag's and mark's probes read in one go (on OpenGL ES
             // one pass and one read-back, GlRenderer::read_depths). None with
             // a window open: its panels may stand in the depth buffer, in
@@ -1313,9 +1409,45 @@ void feed_menu_pad(HostView& view) { menu_pad(view); }
 
 std::optional<MenuKeys> player1_menu_keys(HostView& view) {
     SDL_Gamepad* pad = view.menu_pad_override ? view.menu_pad_override : view.gamepads.empty() ? nullptr : view.gamepads.front();
-    if (!pad) return std::nullopt;
-    const PadFamily family = view.family_of(pad);
-    return menu_keys(view.settings, family, read_pad(pad, family), family != PadFamily::gamecube || trigger_clicks(pad));
+    std::optional<MenuKeys> result;
+    if (pad) {
+        const PadFamily family = view.family_of(pad);
+        result = menu_keys(view.settings, family, read_pad(pad, family), family != PadFamily::gamecube || trigger_clicks(pad));
+    }
+#ifdef DW4_STEAMVR
+    // Title login and host panels read these keys separately from the game.
+    // Return a neutral pad on disconnect so a menu cannot keep scrolling.
+    if (view.steamvr && !view.menu_pad_override) {
+        if (!result) result.emplace();
+        const auto& [left, right] = view.steamvr->hands();
+        if (left.connected) {
+            result->face_left |= left.primary;
+            result->face_up |= left.secondary;
+            result->start |= left.click;
+            result->l1 |= left.grip > .6f;
+            result->face_right |= left.trigger > .55f;
+            // ImGui uses the D-pad for focus and the analog stick for
+            // scrolling. Give both Touch sticks the same navigation.
+            if (std::abs(left.stick_y) >= std::abs(left.stick_x)) {
+                result->up |= left.stick_y > .5f;
+                result->down |= left.stick_y < -.5f;
+            } else {
+                result->right |= left.stick_x > .5f;
+                result->left |= left.stick_x < -.5f;
+            }
+        }
+        if (right.connected) {
+            result->face_down |= right.primary || right.trigger > .55f;
+            result->face_right |= right.secondary;
+            result->r1 |= right.grip > .6f;
+            result->up |= right.stick_y > .65f;
+            result->down |= right.stick_y < -.65f;
+            result->right |= right.stick_x > .65f;
+            result->left |= right.stick_x < -.65f;
+        }
+    }
+#endif
+    return result;
 }
 
 bool menu_pad_held(HostView& view) {
@@ -1666,8 +1798,18 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
     }
     // (The frame's GL errors, the scene's and the menus': DW4_GL_CHECK.)
     if (view.renderer && view.renderer->checking_gl()) view.renderer->check_gl_errors("in the frame");
+#ifdef DW4_STEAMVR
+    if (view.steamvr) {
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(view.window, &w, &h);
+        view.steamvr->finish(w, h);
+    }
+#endif
     const auto before_swap = std::chrono::steady_clock::now();
     if (!SDL_GL_SwapWindow(view.window) && !std::exchange(view.swap_failed, true)) std::cerr << "renderer: no swap: " << SDL_GetError() << '\n';
+#ifdef DW4_STEAMVR
+    if (view.steamvr) view.steamvr->after_swap();
+#endif
     if (swapped) swapped();
     frame_stats(view, before_swap);
     // (About once per second: glGetError may wait for the driver's thread.)
@@ -1679,7 +1821,11 @@ void finish_present(HostView& view, engine::Engine& engine, const std::function<
     // would spin and take the CPU from a second game on this PC (two games
     // for one online room, round 62). Its passes are spaced 4 ms apart (the
     // steps keep their own clock).
-    if (SDL_GetWindowFlags(view.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED)) SDL_DelayPrecise(4'000'000);
+    if (
+#ifdef DW4_STEAMVR
+        !view.steamvr && // WaitGetPoses already paces the headset.
+#endif
+        (SDL_GetWindowFlags(view.window) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED))) SDL_DelayPrecise(4'000'000);
     {
         const auto now = std::chrono::steady_clock::now();
         const double seconds = std::chrono::duration<double>(now - view.last_present).count();
@@ -2106,6 +2252,37 @@ void settings_display_section(HostView& view, bool network) {
     if (bool on = settings.widescreen; ImGui::Checkbox("Widescreen", &on))
         ops::set_widescreen(host_ops(view), on);
     settings_help("Fill wide windows with the 3D view. The 2D picture stays 4:3.");
+#ifdef DW4_STEAMVR
+    if (view.steamvr) {
+        ImGui::SeparatorText("VR comfort");
+        auto cfg = settings.vr;
+        int turn = int(cfg.turn);
+        if (settings_choice("Right stick turning", turn, kVrTurnLabels, int(std::size(kVrTurnLabels)))) cfg.turn = VrTurn(turn);
+        settings_help("Snap turns once per flick. Smooth turns faster as you push the stick farther.");
+        for (const auto& slider : kVrSliders) {
+            if (!slider.visible(cfg.turn)) continue;
+            auto& current = cfg.*slider.value;
+            const auto name = [slider](int value) { return std::to_string(value) + slider.unit(); };
+            settings_label(slider.label);
+            ImGui::PushID(slider.key);
+            if (ImGui::BeginCombo("##vr", name(current).c_str())) {
+                for (int i = slider.low; i <= slider.high; i += slider.step) {
+                    if (ImGui::Selectable(name(i).c_str(), i == current)) current = i;
+                    if (i == current) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::PopID();
+        }
+        settings_help("Positive values move the HUD up.");
+        for (const auto& toggle : kVrToggles) {
+            settings_toggle(toggle.label, cfg.*toggle.value);
+            settings_help(toggle.help);
+        }
+        if (ImGui::Button("Reset VR comfort")) cfg = {};
+        if (cfg != settings.vr) ops::set_vr(host_ops(view), cfg);
+    }
+#endif
     ImGui::SeparatorText("Camera");
     {
         auto cfg = settings.camera;

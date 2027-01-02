@@ -168,6 +168,7 @@ struct AchievementStep {
     int finals_difficulty = -1;
     bool finals_no_fall{};
     bool finals_under_ten{};
+    bool lexicon_complete{}; // local profile only; the server counts its own book
 };
 
 // An offline result only. The server checks its own clock and falls online.

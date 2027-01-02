@@ -55,7 +55,8 @@ struct RandomizerConfig {
     int rules = engine::randomizer::kRulesFree; // old bonds and numeric smoke-test syntax
     bool start_weapon{};
     bool whole_tables{}; // explicit rules 2 option, kept offline only
-    bool active() const { return seed != 0 && (drops || enemies != 0 || zones != 0 || start_weapon); }
+    std::uint32_t extras{};
+    bool active() const { return seed != 0 && (drops || enemies != 0 || zones != 0 || start_weapon || extras); }
     engine::randomizer::Run run() const;
     bool operator==(const RandomizerConfig&) const = default;
 };

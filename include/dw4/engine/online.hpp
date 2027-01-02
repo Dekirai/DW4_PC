@@ -113,6 +113,7 @@ enum class StaffOpKind : std::uint8_t {
     give_device = 1, give_disk = 2, give_key_item = 3, set_bits = 4, set_level = 5, heal = 6, card = 7, form = 8,
     drop = 9, teleport = 10, one_hit = 11, god = 12, skill = 13, boost = 14, remove_device = 15, hp_mp = 16, disk_set = 17,
     spawn = 18, best_equip = 19,
+    auto_revive = 20, // solo practice. a=1 enables lethal-hit HP refill, a=0 clears it
 };
 // What became of an op (STAFF_DONE's result; the same on every engine).
 // moved: its slot is not (or no longer) present on this engine: a LEAVE, the
@@ -154,12 +155,13 @@ inline constexpr std::size_t kStaffRing = 16;
 constexpr bool staff_presence_op(std::uint8_t op) {
     return op == std::uint8_t(StaffOpKind::heal) || op == std::uint8_t(StaffOpKind::drop) || op == std::uint8_t(StaffOpKind::teleport) ||
            op == std::uint8_t(StaffOpKind::one_hit) || op == std::uint8_t(StaffOpKind::god) || op == std::uint8_t(StaffOpKind::spawn) ||
-           op == std::uint8_t(StaffOpKind::best_equip);
+           op == std::uint8_t(StaffOpKind::best_equip) || op == std::uint8_t(StaffOpKind::auto_revive);
 }
 // One-hit / God "off" (a 0): only clears the slot's bit, so it never expires
 // and needs no staff-safe moment (GM design 3.1: "one-hit / god on" expire).
 constexpr bool staff_switch_off(const StaffOp& op) {
-    return (op.op == std::uint8_t(StaffOpKind::one_hit) || op.op == std::uint8_t(StaffOpKind::god)) && op.a == 0;
+    return op.a == 0 && (op.op == std::uint8_t(StaffOpKind::one_hit) || op.op == std::uint8_t(StaffOpKind::god) ||
+                         op.op == std::uint8_t(StaffOpKind::auto_revive));
 }
 // Op 18, the staff command /spawn. The ordinary families of the shuffle,
 // eight guest bosses and Imperialdramon. The index is the wire value:
@@ -205,11 +207,13 @@ constexpr bool spawn_op_valid(const StaffOp& op) {
 // slot; other events never wait behind it). one_hit / god: a bit per slot,
 // only ever set for a player alone in the instance (026_GM_design.md 4).
 struct StaffState {
-    std::uint8_t one_hit = 0, god = 0;
+    std::uint8_t one_hit = 0, god = 0, auto_revive = 0;
+    // Four slots per mask. Keep the existing snapshot layout and hashes of ordinary sessions.
+    std::uint8_t hp_switches() const { return std::uint8_t(god | (auto_revive << 4)); }
     std::vector<StaffOp> pending;
     std::array<std::vector<StaffDone>, 4> done;
     bool empty() const {
-        if (one_hit || god || !pending.empty()) return false;
+        if (one_hit || god || auto_revive || !pending.empty()) return false;
         for (const auto& ring : done)
             if (!ring.empty()) return false;
         return true;

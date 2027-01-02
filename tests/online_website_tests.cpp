@@ -39,6 +39,7 @@ void site_and_pages() {
     check(web_page_url(domain, WebPage::leaderboards) == "https://dw4.example/dw4online/leaderboards", "the leaderboards");
     check(web_page_url(domain, WebPage::look) == "https://dw4.example/dw4online/account/look", "look editor preserves the path base");
     check(web_page_url(domain, WebPage::trade) == "https://dw4.example/dw4online/account/trade", "trading preserves the path base");
+    check(web_page_url(domain, WebPage::mail, "Kim") == "https://dw4.example/dw4online/account/mail", "mail keeps the path base and sends no identity");
     check(web_page_url(domain, WebPage::profile, "a-b") == "https://dw4.example/dw4online/u/a-b", "a name of the server's shape stays as it is");
     const auto release = release_endpoint();
     const auto site = public_website();

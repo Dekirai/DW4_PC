@@ -35,6 +35,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 namespace dw4::game {
 
@@ -90,6 +91,35 @@ private:
     bool focus_came_ = false;    // the focus came back: the pointer's next move is a jump
     bool touch_buttons_ = false; // the mouse button held is a finger's or a pen's
     std::optional<std::uint32_t> chat_lines_;
+};
+
+// Sand Labyrinth and Ancient Ruins: the two Dry Land pyramid dungeons.
+// The ordinary away mark accepts a held attack. For a trip home only the
+// own character's confirmed, player-controlled walking resets the clock.
+class PyramidIdle {
+public:
+    enum class Action { none, warn, wait_for_guests, leave };
+    static constexpr double kLimit = 15 * 60;
+    static int floor_id(std::string_view stage);
+    struct Feet {
+        std::uint64_t frame;
+        std::uint32_t life;
+        float x, z;
+    };
+    bool active() const { return world_ != 0; }
+    void stop_walking() { previous_.reset(); }
+    void step(double now, Feet feet, std::string_view sequence, bool controlled, bool direction);
+    // world 0 also resets the clock on leaving online play. A host must
+    // wait for every other seat, including players on another floor.
+    Action update(double now, std::uint32_t world, std::string_view stage, bool ready, bool host_with_guests);
+
+private:
+    double moved_at_ = 0;
+    std::optional<Feet> previous_;
+    float anchor_x_ = 0, anchor_z_ = 0;
+    std::uint32_t world_ = 0;
+    int floor_ = 0;
+    bool warned_ = false, waiting_ = false, requested_ = false;
 };
 
 } // namespace dw4::game

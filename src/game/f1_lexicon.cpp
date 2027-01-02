@@ -6,6 +6,7 @@
 #include "lexicon_view.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -57,6 +58,21 @@ int g_open = 0;
 int g_reveal = 0;
 int g_place = -1, g_difficulty = 0;
 bool g_opened = false; // just now: a controller's cursor goes to Back
+bool g_inspecting = false;
+LexiconEnemyChoice g_enemy;
+
+bool can_inspect(const F1Actions& actions) {
+    return actions.lexicon_inspect && actions.lexicon_inspect() && actions.engine && actions.lexicon_texts;
+}
+
+void inspect_button(const F1Actions& actions, int kind) {
+    if (can_inspect(actions) && ImGui::Button("Enemy stats##lexicon")) {
+        g_enemy = {};
+        g_enemy.choose_kind(kind);
+        g_inspecting = g_opened = true;
+        ImGui::SetScrollY(0);
+    }
+}
 
 void draw_list(F1Actions& actions, const AchievementProfile& book) {
     auto& order = lexicon_page_order();
@@ -81,6 +97,7 @@ void draw_list(F1Actions& actions, const AchievementProfile& book) {
             ImGui::TextWrapped("%s", note.text.c_str());
             ImGui::PopStyleColor();
         }
+    inspect_button(actions, 0);
     ImGui::Spacing();
     ImFont* font = ImGui::GetFont();
     const float size = ImGui::GetFontSize(), small = size * 0.87f;
@@ -140,6 +157,38 @@ void fact_line(const std::string& label, const std::string& value, const ImVec4&
     ImGui::TextColored(col, "%s", value.c_str());
 }
 
+void draw_enemy_stats(F1Actions& actions) {
+    if (g_opened && ImGui::GetIO().NavVisible) ImGui::SetKeyboardFocusHere();
+    g_opened = false;
+    const bool keys = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && !ImGui::IsAnyItemActive();
+    if (ImGui::Button("Back##lexicon") ||
+        (keys && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))) {
+        g_inspecting = false;
+        g_opened = true;
+        return;
+    }
+    const auto page = actions.lexicon_texts().inspect(actions.engine(), g_enemy);
+    const auto pick = [](const char* label, const auto& options, int index, auto choose) {
+        if (std::size_t(index) >= options.size()) return;
+        if (ImGui::BeginCombo(label, std::string(options[std::size_t(index)]).c_str())) {
+            for (std::size_t i = 0; i < options.size(); ++i) {
+                if (ImGui::Selectable(std::string(options[i]).c_str(), index == int(i))) choose(int(i));
+                if (index == int(i)) ImGui::SetItemDefaultFocus();
+            }
+            ImGui::EndCombo();
+        }
+    };
+    pick("Enemy", page.kinds, g_enemy.kind, [](int i) { g_enemy.choose_kind(i); });
+    if (!page.places.empty()) {
+        pick("Place", page.places, g_enemy.place, [](int i) { g_enemy.choose_place(i); });
+        pick("Difficulty", kLexiconDifficulties, g_enemy.difficulty, [](int i) { g_enemy.choose_difficulty(i); });
+        pick("Record", page.rows, g_enemy.row, [](int i) { g_enemy.row = i; });
+    }
+    if (!page.title.empty()) ImGui::SeparatorText(page.title.c_str());
+    for (const auto& [label, value] : page.values) fact_line(label, value, kValue);
+    ImGui::TextWrapped("%s", page.note.c_str());
+}
+
 void draw_loot(F1Actions& actions, const LexiconPage& page, const LexiconMetPlace& place, bool keys) {
     if (g_opened && ImGui::GetIO().NavVisible) ImGui::SetKeyboardFocusHere();
     g_opened = false;
@@ -172,19 +221,48 @@ void draw_loot(F1Actions& actions, const LexiconPage& page, const LexiconMetPlac
         ImGui::TextDisabled("%s", loot ? "Could not read the loot lists." : "Reading the loot lists...");
         return;
     }
-    const auto& rows = loot->for_kind(g_open, g_difficulty);
-    if (rows.empty()) {
+    const auto& run = actions.engine().cheats().randomizer;
+    if (const auto it = loot->elements.find(g_open); it != loot->elements.end()) {
+        const auto& values = it->second;
+        ImGui::SeparatorText("Elements");
+        ImGui::TextWrapped("%s", (run.options & engine::randomizer::option::weak_points) ? kLexiconShuffled : kLexiconResists);
+        for (std::size_t i = 0; i < values.names.size(); ++i) fact_line(values.names[i], values.resistance(i), kValue);
+        fact_line("Least resistance", values.weakest(), kCrown);
+    }
+    const auto& summary = loot->for_kind(g_open, g_difficulty);
+    if (summary.empty()) {
         ImGui::TextWrapped("%s", place.chests ? kLexiconChests : kLexiconNoDrops);
         return;
     }
-    ImGui::TextWrapped("%s", actions.engine().cheats().randomizer.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    ImGui::SeparatorText("Loot");
+    ImGui::TextWrapped("%s", run.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    static int party = 0, table = 0;
+    constexpr const char* choices[] = {"Overview", "1 player", "2 players", "3 players", "4 players"};
+    if (ImGui::Combo("Drop rates", &party, choices, 5)) table = 0;
+    const auto& variants = loot->variants(g_open, g_difficulty, party);
+    if (party && variants.empty()) {
+        ImGui::TextWrapped("%s", kLexiconNoDrops);
+        return;
+    }
+    if (party) {
+        table = std::clamp(table, 0, int(variants.size()) - 1);
+        if (ImGui::BeginCombo("Wave", variants[std::size_t(table)].label(std::size_t(table)).c_str())) {
+            for (std::size_t i = 0; i < variants.size(); ++i)
+                if (ImGui::Selectable(variants[i].label(i).c_str(), int(i) == table)) table = int(i);
+            ImGui::EndCombo();
+        }
+        ImGui::TextWrapped("%s", kLexiconRolls);
+    }
+    const auto& rows = party ? variants[std::size_t(table)].items : summary;
+    if (rows.empty()) ImGui::TextWrapped("%s", kLexiconNoDrops);
     std::string group;
     for (const auto& item : rows) {
         if (item.group != group) {
             group = item.group;
             ImGui::SeparatorText(group.c_str());
         }
-        fact_line(item.menu_name() + (item.last ? " (last in wave)" : ""), item.band, item.band == "always" ? kCrown : kValue, true);
+        fact_line(item.menu_name() + (!party && item.last ? " (last in wave)" : ""), party ? item.odds() : item.band,
+                  item.band == "always" ? kCrown : kValue, true);
     }
 }
 
@@ -244,6 +322,7 @@ void draw_entry(F1Actions& actions, const LexiconPage& page) {
                   : fact.look == LexiconFact::Look::crown ? kCrown
                                                           : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     ImGui::EndGroup();
+    inspect_button(actions, kind);
     ImGui::SeparatorText("Places and loot");
     for (const auto& place : page.places) {
         ImGui::PushID(place.id);
@@ -302,7 +381,10 @@ void draw_lexicon_tab(HostView& view, F1Actions& actions, int flags) {
     }
     const auto& book = actions.lexicon_book();
     const auto page = g_open ? lexicon_entry_page(book, g_open, lexicon_page_order()) : LexiconPage{};
-    if (page.found) {
+    if (!can_inspect(actions)) g_inspecting = false;
+    if (g_inspecting) {
+        draw_enemy_stats(actions);
+    } else if (page.found) {
         draw_entry(actions, page);
     } else {
         // (Another book: the online account's, with the entry not in it.)

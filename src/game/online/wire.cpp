@@ -1,4 +1,5 @@
 #include "wire.hpp"
+#include "dw4/engine/bridge_flags.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/timed_run.hpp"
 
@@ -37,6 +38,12 @@ const char* type_name(Type type) noexcept {
     case Type::checkpoint_ask: return "CHECKPOINT_ASK";
     case Type::snapshot_ask: return "SNAPSHOT_ASK";
     case Type::chat_send: return "CHAT_SEND";
+    case Type::vr_pose: return "VR_POSE";
+    case Type::vr_pose_of: return "VR_POSE_OF";
+    case Type::social: return "SOCIAL";
+    case Type::social_of: return "SOCIAL_OF";
+    case Type::style: return "STYLE";
+    case Type::style_of: return "STYLE_OF";
     case Type::direct_opt: return "DIRECT_OPT";
     case Type::direct_cookie: return "DIRECT_COOKIE";
     case Type::direct_peers: return "DIRECT_PEERS";
@@ -311,12 +318,7 @@ std::vector<WirePad> read_pads(Reader& r, std::size_t count, std::size_t max) {
 
 // ---- the settings block (protocol 49)
 bool valid_run(const engine::randomizer::Run& run, bool personal) {
-    using namespace engine::randomizer;
-    if (run == Run{}) return true;
-    const auto full = personal ? kPresetFull : world_options(kPresetFull);
-    const auto light = personal ? kPresetLight : world_options(kPresetLight);
-    return (run.options == light || run.options == full) &&
-           (personal ? check_run(run.rules, run.seed, run.options) : check_world(run.rules, run.seed, run.options)) == OptionFault::none;
+    return engine::randomizer::online_run(run, personal);
 }
 
 static void write_run(Writer& w, const engine::randomizer::Run& run, bool personal) {
@@ -350,6 +352,18 @@ Settings read_settings(Reader& r) {
     if (s.difficulty > engine::kMaxDifficulty || s.camera > 1 || s.light > 1 || s.fast > 1) throw WireError("settings out of range");
     s.fast = 1;
     return s;
+}
+
+static void write_bridge(Writer& w, std::uint32_t bits) {
+    if (!bits || (bits & ~engine::kBridgeMask)) throw WireError("invalid bridge flags");
+    w.u32(engine::kBridgeTag | bits);
+}
+
+static std::uint32_t read_bridge(Reader& r) {
+    const auto value = r.u32();
+    if ((value & ~engine::kBridgeMask) != engine::kBridgeTag || !(value & engine::kBridgeMask))
+        throw WireError("invalid bridge flags");
+    return value & engine::kBridgeMask;
 }
 
 static void write_bonus(Writer& w, const engine::BonusRates& b) {
@@ -447,6 +461,7 @@ void write_tick(Writer& w, const TickBody& tick) {
             break;
         case EventKind::bonus: write_bonus(p, e.bonus); break;
         case EventKind::level_cap: write_guest_level(p, e.guest_level); break;
+        case EventKind::bridge: write_bridge(p, e.bridge); break;
         case EventKind::staff:
             p.u32(e.staff_id);
             p.u8(e.slot);
@@ -516,6 +531,7 @@ TickBody read_tick(Reader& r) {
             break;
         case EventKind::bonus: e.bonus = read_bonus(p); break;
         case EventKind::level_cap: e.guest_level = read_guest_level(p); break;
+        case EventKind::bridge: e.bridge = read_bridge(p); break;
         case EventKind::staff:
             if (length != kStaffEventBytes) throw WireError("STAFF event of another length");
             e.staff_id = p.u32();
@@ -626,6 +642,7 @@ std::vector<std::uint8_t> encode(const Barrier& m) {
     w.u32(m.token);
     w.u16(m.plan);
     write_settings(w, m.own);
+    if (m.bridge) write_bridge(w, m.bridge);
     return std::move(w.out);
 }
 Barrier decode_barrier(std::span<const std::uint8_t> b) {
@@ -645,6 +662,7 @@ Barrier decode_barrier(std::span<const std::uint8_t> b) {
     m.token = r.u32();
     m.plan = r.u16();
     m.own = read_settings(r);
+    if (r.at != r.in.size()) m.bridge = read_bridge(r);
     r.end();
     return m;
 }
@@ -1350,6 +1368,11 @@ std::vector<std::uint8_t> encode(const BarrierOk& m) {
         if (!starts) throw WireError("event rates require a new instance");
         write_bonus(w, m.bonus);
     }
+    if (m.bridge) {
+        if (m.decision != Decision::new_instance || !m.wid || !engine::bridge_floor_mask(m.stage))
+            throw WireError("unexpected bridge flags");
+        write_bridge(w, m.bridge);
+    }
     return std::move(w.out);
 }
 BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
@@ -1412,9 +1435,14 @@ BarrierOk decode_barrier_ok(std::span<const std::uint8_t> b) {
     const bool starts = m.decision == Decision::new_instance || m.decision == Decision::co_arrive;
     m.guest_level = read_guest_level(r);
     if (!m.guest_level.none() && !starts) throw WireError("unexpected level cap");
-    if (r.at != r.in.size()) {
+    if (r.in.size() - r.at >= 24) {
         if (!starts) throw WireError("unexpected event rates");
         m.bonus = read_bonus(r);
+    }
+    if (r.at != r.in.size()) {
+        if (m.decision != Decision::new_instance || !m.wid || !engine::bridge_floor_mask(m.stage))
+            throw WireError("unexpected bridge flags");
+        m.bridge = read_bridge(r);
     }
     r.end();
     return m;
@@ -2202,9 +2230,11 @@ RunState decode_run_state(std::span<const std::uint8_t> b) {
     r.end();
     const bool course = m.kind == 1 ? m.course == 1 || m.course == 2 :
         m.course == 1 || m.course == 3 || m.course == 4 || m.course == 7 || m.course == 8;
+    const bool practice = m.kind == 1 && engine::timed::practice_course(m.course);
     if (m.state > 6 || m.kind < 1 || m.kind > 2 || m.players > 4 ||
         (m.state >= 1 && m.state <= 3 && !m.id) ||
-        (m.state == 3 && (!m.players || !m.cap || m.difficulty >= engine::timed::caps.size() || !course ||
+        (practice && (m.state < 3 || m.players != 1 || m.cap || m.week || m.enemies || m.difficulty >= engine::timed::caps.size())) ||
+        (m.state == 3 && !practice && (!m.players || !m.cap || m.difficulty >= engine::timed::caps.size() || !course ||
                           (m.kind == 1 ? m.cap != engine::timed::caps[m.difficulty] : m.cap > engine::timed::weekly_max(m.difficulty)))))
         throw WireError("RUN_STATE");
     return m;

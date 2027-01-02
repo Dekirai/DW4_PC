@@ -1,5 +1,6 @@
 #include "lobby.hpp"
 #include "dw4/engine/difficulty.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 
 #include "character.hpp"
 #include "character_texts.hpp"
@@ -133,6 +134,7 @@ constexpr ScreenName kScreens[] = {
     {Screen::friends, "friends"}, {Screen::quests, "quests"}, {Screen::characters, "characters"},
     {Screen::new_mode, "new-mode"}, {Screen::create_character, "create-character"},
     {Screen::erase_character, "erase"}, {Screen::bring_back, "bring-back"},
+    {Screen::appearance, "appearance"},
 };
 
 } // namespace
@@ -201,6 +203,11 @@ void OnlineLobby::send(Call call, HttpRequest request, std::string busy_text) {
 }
 
 void OnlineLobby::set_screen(Screen screen) {
+    if (screen != Screen::friends) hide_mail();
+    if (screen != Screen::appearance) {
+        std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::get_look || p.call == Call::put_look; });
+        appearance_.reset();
+    }
     if (is_root(screen)) history_.clear();
     screen_ = screen;
 }
@@ -208,6 +215,10 @@ void OnlineLobby::set_screen(Screen screen) {
 void OnlineLobby::go(Screen screen) {
     if (screen == screen_) return;
     if (test_account() && (screen == Screen::quests || screen == Screen::friends)) return;
+    if (screen == Screen::appearance) {
+        if (test_account() || !logged_in() || busy()) return;
+        send(Call::get_look, api::look_request(), "Loading your look...");
+    }
     if (screen == Screen::quests) {
         if (!logged_in()) return;
         refresh_quests();
@@ -359,8 +370,12 @@ std::string OnlineLobby::no_character_text() const {
     return "No online character yet: your first online game starts a new one at level 1 (your local save stays as it is).";
 }
 
-void OnlineLobby::update(double now, bool shown) {
+void OnlineLobby::update(double now, bool shown, bool wrist_mail_open) {
     now_ = now;
+    // A reply belongs to exactly one surface. Closing that view also
+    // drops the request id, even if another account screen is visible.
+    const bool can_show_mail = wrist_mail_ ? wrist_mail_open : shown && screen_ == Screen::friends;
+    if (!mail_preview_.empty() && (!can_show_mail || now >= mail_until_ || gate_ != Gate::open)) hide_mail();
     while (auto done = http_->poll()) {
         const auto found = std::find_if(inflight_.begin(), inflight_.end(), [&](const Pending& p) { return p.id == done->first; });
         if (found == inflight_.end()) continue;
@@ -490,7 +505,9 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
             return;
         }
         const auto box = characters_api::parse_box(response);
-        if (!box || !characters_ || box->character == 0 || box->box != start_box_ || box->preset != preset_ || box->locked) {
+        const auto expected = preset_ == characters_api::Preset::custom ? characters_api::preset_for(creation_flags()) : preset_;
+        if (!box || !characters_ || box->character == 0 || box->box != start_box_ || box->preset != expected || box->locked ||
+            (expected == characters_api::Preset::custom && box->custom_flags != creation_flags())) {
             start_failed({});
             refused_character(response);
             return;
@@ -636,6 +653,18 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         quests_ = api::parse_quests(response);
         quest_error_ = quests_ ? "" : "Could not load quests. Try again shortly.";
         return;
+    case Call::mail: {
+        if ((!wrist_mail_ && screen_ != Screen::friends) || !logged_in() || test_account() ||
+            (!wrist_mail_ && handle_common(response, true))) {
+            hide_mail();
+            return;
+        }
+        auto notes = api::parse_mail(response);
+        if (!notes) mail_preview_ = {"Could not load private mail. Try again later."};
+        else if (notes->empty()) mail_preview_ = {"No recent mail."};
+        else mail_preview_ = std::move(*notes);
+        return;
+    }
     case Call::friends:
         // The welcome and the friends page share one rate-limited request.
         friends_at_ = now_;
@@ -661,6 +690,19 @@ void OnlineLobby::handle(const Pending& pending, const HttpResponse& response) {
         friends_.reset();
         friends_online_.reset();
         friends_error_.clear();
+        return;
+    case Call::get_look:
+    case Call::put_look:
+        if (screen_ != Screen::appearance || handle_common(response, true)) return;
+        if (response.status == 403) {
+            appearance_.reset();
+            error_ = "Check your booster or staff access, then reopen this page.";
+        } else if (pending.call == Call::get_look) {
+            appearance_ = api::parse_look(response);
+            if (!appearance_) error_ = "Could not load your look. Try again later.";
+        } else if (response.status == 204) {
+            info_text_ = "Look saved. Allow up to ten seconds for the change.";
+        } else error_ = "Could not save your look. Check your choices and try again later.";
         return;
     case Call::prefs:
         if (handle_common(response, true)) return;
@@ -747,6 +789,7 @@ void OnlineLobby::become_logged_out(const std::string& why) {
     quest_error_.clear();
     quests_at_ = -1e9;
     // A reply from the previous account must never populate the new list.
+    hide_mail();
     std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::friends || p.call == Call::friend_action; });
     friends_.reset();
     friends_online_.reset();
@@ -1017,6 +1060,21 @@ void OnlineLobby::refresh_quests() {
     send(Call::quests, api::quests_request());
 }
 
+void OnlineLobby::hide_mail() {
+    std::erase_if(inflight_, [](const Pending& p) { return p.call == Call::mail; });
+    mail_preview_.clear();
+    wrist_mail_ = false;
+}
+
+void OnlineLobby::toggle_mail(bool wrist) {
+    if (!mail_preview_.empty()) return hide_mail();
+    if ((!wrist && screen_ != Screen::friends) || !logged_in() || test_account() || gate_ != Gate::open || busy()) return;
+    wrist_mail_ = wrist;
+    mail_preview_ = {"Loading private mail..."};
+    mail_until_ = now_ + 60.0;
+    send(Call::mail, api::mail_request());
+}
+
 void OnlineLobby::refresh_friends() {
     if (!can_refresh_friends()) return;
     friends_error_.clear();
@@ -1036,6 +1094,7 @@ bool OnlineLobby::friend_action(api::FriendAction action, const std::string& nam
         error_ = "That is your own name.";
         return false;
     }
+    hide_mail();
     friend_action_ = action;
     send(Call::friend_action, std::move(*request));
     return true;
@@ -1045,6 +1104,22 @@ void OnlineLobby::refresh_world() {
     if (gate_ != Gate::open || in_flight(Call::world)) return;
     counts_at_ = now_;
     send(Call::world, api::world_counts_request());
+}
+
+void OnlineLobby::choose_look(std::size_t group, int id) {
+    if (busy() || !appearance_ || group >= look::groups.size() || !look::groups[group].allows(id, appearance_->staff)) return;
+    appearance_->picks[group] = id;
+    info_text_.clear();
+    error_.clear();
+}
+
+void OnlineLobby::save_look() {
+    if (screen_ != Screen::appearance || busy() || !logged_in() || !appearance_) return;
+    auto request = api::put_look_request(*appearance_);
+    if (!request) return;
+    info_text_.clear();
+    error_.clear();
+    send(Call::put_look, std::move(*request), "Saving your look...");
 }
 
 void OnlineLobby::refresh_prefs() {
@@ -1117,14 +1192,38 @@ void OnlineLobby::start_request() {
 }
 
 void OnlineLobby::choose_mode(characters_api::Preset preset) {
-    if (!start_ || screen_ != Screen::new_mode || busy() || preset > characters_api::Preset::full) return;
+    if (!start_ || screen_ != Screen::new_mode || busy() || preset > characters_api::Preset::custom) return;
     preset_ = preset;
+    custom_flags = 3;
     creation_seed.clear();
     go(Screen::create_character);
 }
 
+unsigned OnlineLobby::creation_flags() const {
+    using characters_api::Preset;
+    if (preset_ == Preset::custom) {
+        if (const auto code = engine::randomizer::parse_code(creation_seed)) return code->flags;
+        return custom_flags;
+    }
+    return preset_ == Preset::chaos ? 3u : preset_ == Preset::full ? 2u : 0u;
+}
+
+void OnlineLobby::set_creation_flag(unsigned mask, bool enabled) {
+    if (preset_ != characters_api::Preset::custom || busy() || (mask & ~63u)) return;
+    custom_flags = creation_flags();
+    if (const auto code = engine::randomizer::parse_code(creation_seed)) creation_seed = std::to_string(code->seed);
+    custom_flags = enabled ? custom_flags | mask : custom_flags & ~mask;
+}
+
+std::string OnlineLobby::creation_code() const {
+    const int seed = selected_seed();
+    return seed > 0 ? std::to_string(creation_flags()) + "-" + std::to_string(seed) : std::string{};
+}
+
 int OnlineLobby::selected_seed() const {
     if (preset_ == characters_api::Preset::normal || creation_seed.empty()) return 0;
+    if (preset_ == characters_api::Preset::custom)
+        if (const auto code = engine::randomizer::parse_code(creation_seed)) return int(code->seed);
     int value = 0;
     const auto end = creation_seed.data() + creation_seed.size();
     const auto [pos, error] = std::from_chars(creation_seed.data(), end, value);
@@ -1140,7 +1239,7 @@ void OnlineLobby::create_character() {
     const int seed = selected_seed();
     if (seed < 0) return;
     set_screen(Screen::starting);
-    send(Call::take, characters_api::take_request(start_box_, preset_, seed), "Making room for a new character...");
+    send(Call::take, characters_api::take_request(start_box_, preset_, seed, creation_flags()), "Making room for a new character...");
 }
 
 void OnlineLobby::start_failed(const std::string& error) {

@@ -47,7 +47,7 @@ inline std::string timed_delta(std::int64_t ms, std::int64_t best) {
 inline TimedDisplay timed_display(const engine::timed::State& r, const TimedBest& before) {
     using namespace engine::timed;
     TimedDisplay out;
-    if ((!r.active() && !r.summary()) || (r.summary() && r.wait >= 600)) return out;
+    if (r.rules.practice() || (!r.active() && !r.summary()) || (r.summary() && r.wait >= 600)) return out;
     out.title = title(r.rules.kind, r.rules.course);
     out.elapsed = std::int64_t(milliseconds(r.total()));
     out.best = before.total;
@@ -68,5 +68,6 @@ inline TimedDisplay timed_display(const engine::timed::State& r, const TimedBest
 // Only committed steps update the on-device best times. The board and the
 // weekly reward belong to the relay.
 bool record_timed_result(const engine::Engine& game, AchievementProfile& profile, bool assisted, TimedBest& previous);
-TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const AchievementProfile& profile, const TimedBest& previous, bool travel_enabled);
+TimedDisplay draw_timed_hud(const engine::Engine& game, int slot, const AchievementProfile& profile, const TimedBest& previous,
+                            bool travel_enabled, std::uint32_t weekly_target = 0);
 } // namespace dw4::game

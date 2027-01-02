@@ -76,8 +76,9 @@ void states() {
     }
     snapshot.online.enabled = true;
     const auto legacy_run = snapshot.cheats.randomizer;
-    snapshot.cheats.randomizer = {77, randomizer::kRulesPlaces, randomizer::option::entrances_areas};
+    snapshot.cheats.randomizer = {77, randomizer::kRulesPlaces, randomizer::world_options(randomizer::custom_options(63))};
     const auto online = decode_snapshot(encode_snapshot(snapshot));
+    check(online.cheats.randomizer == snapshot.cheats.randomizer, "online snapshots keep every Custom world rule");
     const auto& remote = static_cast<const GameSystem*>(online.system.get())->players[2];
     check(no_sets(remote) && remote.stowed_bits == 901 && slot.form_sets_on && slot.form_sets[16][14].word == 321u,
           "online snapshots omit saved sets without changing the source");

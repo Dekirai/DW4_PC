@@ -373,6 +373,10 @@ void general_play(Builder& b) {
         if (const char* why = a.play_lock(row)) r.locked = why;
         else if (row.rule && !online) r.badge = "Next stage";
     }
+    b.action("general.gear", "Gear and appearance", [&view = b.view, &state = b.st] {
+        view.menu_tab = "Gear";
+        state.classic = true;
+    }).desc = "Open the Gear tab of the classic menu.";
 }
 
 void general_audio(Builder& b) {
@@ -387,6 +391,18 @@ void general_audio(Builder& b) {
              [&view](double v) { ops::set_effects_volume(host_ops(view), int(std::lround(v))); });
     b.values(RowKind::stepper, "general.movie_volume", "Movies", menu::grid(0, 100, 5), settings.movie_volume, percent,
              [&view](double v) { ops::set_movie_volume(host_ops(view), int(std::lround(v))); });
+#if !defined(__ANDROID__)
+    b.toggle("general.voice_chat", "Group voice chat", settings.vr.voice_chat, [&view](bool on) {
+        auto next = view.settings.vr;
+        next.voice_chat = on;
+        ops::set_vr(host_ops(view), next);
+    }).desc = "Hear nearby teammates. Hold F10 to send live mic audio via the server. F4 marks a target or exit.";
+    b.toggle("general.voice_party", "Party voice only", settings.vr.voice_party, [&view](bool on) {
+        auto next = view.settings.vr;
+        next.voice_party = on;
+        ops::set_vr(host_ops(view), next);
+    }).desc = "Only send and hear voice from party members in your current area.";
+#endif
 }
 
 void general_labels(Builder& b) {
@@ -605,6 +621,9 @@ void display_root(Builder& b) {
     b.link("display.hud", "HUD", "hud", "Level, weapons, item details and timers");
     b.link("display.minimap", "Minimap", "minimap", "Size, zoom and markers");
     b.link("display.camera", "Camera", "camera", kCameraViews[int(settings.camera.view)]);
+#ifdef DW4_STEAMVR
+    if (view.steamvr) b.link("display.vr", "VR comfort", "vr", "Turning, HUD and swing attacks");
+#endif
     b.section("Motion and quality");
     {
         std::vector<double> list(std::begin(menu::kFrameLimitsAndroid), std::end(menu::kFrameLimitsAndroid));
@@ -779,6 +798,39 @@ void display_camera(Builder& b) {
         ops::set_camera(host_ops(view), next);
     });
 }
+
+#ifdef DW4_STEAMVR
+void display_vr(Builder& b) {
+    auto& view = b.view;
+    const auto& cfg = view.settings.vr;
+    b.choice("vr.turn", "Right stick turning", {std::begin(kVrTurnLabels), std::end(kVrTurnLabels)},
+             int(cfg.turn), [&view](int i) {
+                 auto next = view.settings.vr;
+                 next.turn = VrTurn(i);
+                 ops::set_vr(host_ops(view), next);
+             }).desc = "Snap turns once per flick. Smooth turns faster as you push the stick farther.";
+    for (const auto& slider : kVrSliders) {
+        if (!slider.visible(cfg.turn)) continue;
+        auto& row = b.values(RowKind::stepper, std::string("vr.") + slider.key, slider.label,
+                             menu::grid(slider.low, slider.high, slider.step), cfg.*slider.value,
+                             [slider](double v) { return std::to_string(int(std::lround(v))) + slider.unit(); },
+                             [&view, slider](double v) {
+                                 auto next = view.settings.vr;
+                                 next.*slider.value = int(std::lround(v));
+                                 ops::set_vr(host_ops(view), next);
+                             });
+        if (slider.value == &VrComfort::hud_offset) row.desc = "Positive values move the HUD up.";
+    }
+    for (const auto& toggle : kVrToggles) {
+        b.toggle(std::string("vr.") + toggle.key, toggle.label, cfg.*toggle.value, [&view, toggle](bool on) {
+            auto next = view.settings.vr;
+            next.*toggle.value = on;
+            ops::set_vr(host_ops(view), next);
+        }).desc = toggle.help;
+    }
+    b.action("vr.reset", "Reset VR comfort", [&view] { ops::set_vr(host_ops(view), VrComfort{}); });
+}
+#endif
 
 void display_advanced(Builder& b) {
     HostView& view = b.view;
@@ -1259,6 +1311,22 @@ void cheats_randomizer(Builder& b) {
         preset.desc = full ? "Light, plus shuffled dungeon entrances within each area."
                            : "Loot per place, one enemy family per wave and three new start weapons.";
     }
+    auto& chaos = b.action("cheats.chaos", "Randomizer: Chaos", [&settings, &a] {
+        if (!settings.rand_seed && a.randomizer_new_seed) a.randomizer_new_seed();
+        settings.randomizer_preset(true);
+        settings.rand_enemies = 1;
+        if (a.gameplay_changed) a.gameplay_changed();
+    });
+    chaos.locked = lock;
+    chaos.desc = "Full with a separate roll for every eligible enemy.";
+    Row& code = b.add(RowKind::text, "cheats.code", "Share code");
+    code.text = settings.randomizer_code();
+    code.desc = "Enter a code like 3-12345. Only a valid code changes the settings.";
+    code.max_length = 13;
+    code.locked = lock;
+    code.commit = [&settings, &a](const std::string& value) {
+        if (settings.import_randomizer(value) && a.gameplay_changed) a.gameplay_changed();
+    };
     Row& seed = b.add(RowKind::number, "cheats.seed", "Seed");
     seed.text = std::to_string(settings.rand_seed);
     seed.desc = "0 is off.";
@@ -1294,6 +1362,13 @@ void cheats_randomizer(Builder& b) {
                  if (a.gameplay_changed) a.gameplay_changed();
              })
         .locked = lock;
+    for (const auto& extra : kRandomizerExtras)
+        b.toggle("cheats.extra." + std::to_string(extra.mask), extra.name, (settings.rand_extras & extra.mask) != 0,
+                 [&settings, &a, mask = extra.mask](bool on) {
+                     if (on) settings.rand_extras |= mask;
+                     else settings.rand_extras &= ~mask;
+                     if (a.gameplay_changed) a.gameplay_changed();
+                 }).locked = lock;
     b.info("These apply to new games.");
 }
 
@@ -1635,7 +1710,7 @@ void lobby_characters(Builder& b, online::OnlineLobby& lobby) {
             r.right_tone = InfoTone::ok;
         }
         if (box.preset != chars::Preset::normal) {
-            r.right = std::string(box.preset == chars::Preset::light ? "R Light" : "R Full") + (r.right.empty() ? "" : "   " + r.right);
+            r.right = std::string(chars::badge(box.preset)) + (r.right.empty() ? "" : "   " + r.right);
             r.right_tone = InfoTone::violet;
         }
     }
@@ -1717,8 +1792,8 @@ void lobby_home(Builder& b, online::OnlineLobby& lobby) {
     }
     b.action("online.home.friends", lobby.friends_label(), [&lobby] { lobby.go(Screen::friends); }).locked = wait;
     b.action("online.home.quests", "Daily and weekly quests", [&lobby] { lobby.go(Screen::quests); }).locked = wait;
-    b.action("online.home.look", "Choose a look", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc =
-        "Choose your look on the website. Available to boosters, moderators and administrators.";
+    b.action("online.home.look", "Choose a look", [&lobby] { lobby.go(Screen::appearance); }).desc =
+        "Customize your character and profile. Available to boosters, moderators and administrators.";
     b.action("online.home.trade", "Player trade", [&lobby] { online::open_website(online::WebPage::trade, lobby.account()); }).desc =
         "Open the trading page. Leave the world before exchanging items or Bits.";
     // (0.2.6 W9: the website's pages in the system browser.)
@@ -1761,6 +1836,11 @@ void lobby_friends(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s) {
     using online::api::FriendAction;
     const auto wait = lobby.friends_busy() ? "Updating friends..." : busy_lock(lobby);
     b.section(lobby.friends_label());
+    b.action("friends.mail", lobby.mail_preview().empty() ? "Preview private mail" : "Hide private mail",
+             [&lobby] { lobby.toggle_mail(); }).desc = "Show up to eight incoming messages without marking them read.";
+    b.action("friends.mail.web", "Mail on website", [&lobby] { online::open_website(online::WebPage::mail, lobby.account()); })
+        .desc = "Write to a friend, review a trade or check deliveries.";
+    for (const auto& line : lobby.mail_preview()) b.info(line);
     b.action("friends.refresh", "Refresh", [&lobby] { lobby.refresh_friends(); }).locked =
         lobby.can_refresh_friends() ? "" : "Wait a moment before refreshing.";
     if (!lobby.friends_error().empty()) b.info(lobby.friends_error(), InfoTone::warn);
@@ -2023,7 +2103,7 @@ void lobby_playing(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s, con
     }
     if (live && live->active && (live->own_style & online::look::extras)) {
         b.action("online.look", "Look: " + online::look::label(live->own_style),
-                 [&lobby] { online::open_website(online::WebPage::look, lobby.account()); }).desc = "Change on the website.";
+                 [&lobby] { lobby.go(Screen::appearance); }).desc = "Change your character and profile look.";
     }
     world_counts(b, lobby);
     if (live && live->leave_prompt) {
@@ -2121,17 +2201,30 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
             b.info(mode.label);
             b.info(mode.description);
             if (mode.preset != online::characters_api::Preset::normal) {
-                Row& seed = b.add(RowKind::number, "online.create.seed", "Seed");
-                seed.text = lobby.creation_seed.empty() ? "0" : lobby.creation_seed;
+                const bool custom = mode.preset == online::characters_api::Preset::custom;
+                Row& seed = b.add(custom ? RowKind::text : RowKind::number, "online.create.seed", custom ? "Seed or code" : "Seed");
+                seed.text = !custom && lobby.creation_seed.empty() ? "0" : lobby.creation_seed;
                 seed.desc = "0 draws a random seed. Enter 1 to 2147483647 for a fixed seed.";
                 seed.min = 0;
                 seed.max = 2147483647.0;
-                seed.max_length = 10;
+                seed.max_length = custom ? 13 : 10;
                 seed.commit = [&lobby](const std::string& value) { lobby.creation_seed = value; };
+                if (custom) {
+                    seed.desc = "0 draws a random seed. Enter a seed or shared code like 3-12345.";
+                    unsigned mask = 1;
+                    for (const auto* label : online::characters_api::kCustomLabels) {
+                        b.toggle("online.create.custom." + std::to_string(mask), label, (lobby.creation_flags() & mask) != 0,
+                                 [&lobby, mask](bool on) { lobby.set_creation_flag(mask, on); });
+                        mask <<= 1;
+                    }
+                }
+                if (lobby.selected_seed() < 0) b.info("Invalid seed or code.", InfoTone::warn);
+                else if (lobby.selected_seed() > 0) b.info("Share code: " + lobby.creation_code());
             }
             b.info("This cannot be changed later.", InfoTone::warn);
             b.action("online.create.back", "Back", [&lobby] { lobby.back(); });
-            b.action("online.create.submit", "Create", [&lobby] { lobby.create_character(); });
+            auto& submit = b.action("online.create.submit", "Create", [&lobby] { lobby.create_character(); });
+            if (lobby.selected_seed() < 0) submit.locked = "Enter a valid seed or code.";
         } else {
             for (const auto& mode : online::characters_api::kModes) {
                 Row& r = b.action(std::string("online.mode.") + mode.kind, mode.label, [&lobby, p = mode.preset] { lobby.choose_mode(p); });
@@ -2150,6 +2243,30 @@ void online_lobby_page(Builder& b, online::OnlineLobby& lobby, OnlineUiState& s,
     case Screen::bring_back: lobby_bring_back(b, lobby, s); break;
     case Screen::home: lobby_home(b, lobby); break;
     case Screen::settings: lobby_settings(b, lobby, s); break;
+    case Screen::appearance: {
+        b.section("Choose a look");
+        b.action("look.back", "Back", [&lobby] { lobby.back(); }).locked = busy_lock(lobby);
+        if (const auto& editor = lobby.appearance()) {
+            for (std::size_t i = 0; i < online::look::groups.size(); ++i) {
+                const auto& group = online::look::groups[i];
+                std::vector<std::string> labels;
+                std::vector<int> ids;
+                int selected = 0;
+                for (int id = 0; id < int(group.names.size()); ++id) {
+                    if (!group.allows(id, editor->staff)) continue;
+                    if (id == editor->picks[i]) selected = int(labels.size());
+                    labels.emplace_back(group.names[std::size_t(id)]);
+                    ids.push_back(id);
+                }
+                b.choice("look.pick." + std::to_string(i), group.title, labels, selected,
+                         [&lobby, i, ids](int k) { lobby.choose_look(i, ids.at(std::size_t(k))); }).locked = busy_lock(lobby);
+            }
+            if (editor->picks[0] == 0) b.info("Choose a symbol to show name and ground effects.");
+            b.action("look.save", "Save look", [&lobby] { lobby.save_look(); }).locked = busy_lock(lobby);
+        }
+        b.action("look.web", "Look on website", [&lobby] { online::open_website(online::WebPage::look, lobby.account()); });
+        break;
+    }
     case Screen::quests: lobby_quests(b, lobby); break;
     case Screen::friends:
         lobby_footer(b, lobby);
@@ -2972,6 +3089,9 @@ const char* sub_title(const std::string& id) {
     if (id == "hud") return "HUD";
     if (id == "minimap") return "Minimap";
     if (id == "camera") return "Camera";
+#ifdef DW4_STEAMVR
+    if (id == "vr") return "VR comfort";
+#endif
     if (id == "layout") return "HUD layout and effects";
     if (id == "card") return "Where the save lives";
     if (id == "cloud") return "Cloud backup";
@@ -3103,6 +3223,9 @@ void build_page(State& st, HostView& view, Page& page) {
         else if (sub == "hud") display_hud(b);
         else if (sub == "minimap") display_minimap(b);
         else if (sub == "camera") display_camera(b);
+#ifdef DW4_STEAMVR
+        else if (sub == "vr" && view.steamvr) display_vr(b);
+#endif
         else if (sub == "layout") display_layout(b);
         else if (sub == "advanced" && sub2.empty()) display_advanced(b);
         else if (sub == "advanced" && sub2 == "performance") display_performance(b);

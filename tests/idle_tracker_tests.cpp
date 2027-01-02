@@ -337,6 +337,64 @@ void focus_and_devices() {
         idle.pad(axis(SDL_GAMEPAD_AXIS_LEFTX, 32767), now);
     });
 }
+void pyramid() {
+    using Action = PyramidIdle::Action;
+    for (const auto* stage : {"dng204b1", "dng204b2", "dng205b1", "dng205b2", "dng205b3"}) {
+        PyramidIdle idle;
+        const auto step = [&](double elapsed, bool ready = true, bool guests = false) {
+            return idle.update(kStart + elapsed, 42, stage, ready, guests);
+        };
+        check(step(0) == Action::none, "start when entering a pyramid");
+        idle.step(kStart + 838, {1, 1, 0, 0}, "SQ_ATCK1", true, true);
+        idle.step(kStart + 839, {2, 1, 2, 0}, "SQ_ATCK1", true, true);
+        check(step(839) == Action::none && step(840) == Action::warn, "one minute warning despite held attack");
+        check(step(899) == Action::none, "do not repeat warning");
+        check(step(900, false) == Action::none, "wait for save or transition");
+        check(step(901, true, true) == Action::wait_for_guests, "do not send guests home");
+        check(step(902, true, true) == Action::none, "do not repeat guest warning");
+        check(step(903) == Action::leave && step(904) == Action::none, "one request when alone");
+    }
+
+    PyramidIdle idle;
+    const auto step = [&](double now, const char* stage = "dng204b1", unsigned world = 1) {
+        return idle.update(now, world, stage, true, false);
+    };
+    check(step(0) == Action::none && step(900) == Action::leave, "exact threshold for solo or guest");
+    check(step(910, "dng204b2") == Action::none, "change floor");
+    check(step(1810, "dng204b2", 2) == Action::none, "new instance");
+    check(step(2710, "dng205b2", 2) == Action::none, "same floor number in the other dungeon");
+    check(step(3610, "dng205b2", 0) == Action::none, "offline");
+    for (const auto* stage : {"stag0201", "stag0202", "dng204b3", "dng205b4", "dng206f1", "dngq3b1e", "stagml11"})
+        check(step(3700, stage) == Action::none && step(4700, stage) == Action::none, "unrelated stage");
+    check(step(5000) == Action::none, "reenter");
+    check(step(5840) == Action::warn, "warn before moving");
+    for (unsigned i = 0; i <= 8; ++i)
+        idle.step(5899, {i, 1, 0, float(i) / 8}, "SQ_WALK", true, true);
+    check(step(5900) == Action::none, "small controlled steps accumulate to real walking");
+    check(step(6739) == Action::warn, "restart warning only after walking");
+    for (unsigned i = 9; i < 200; ++i)
+        idle.step(6798, {i, 1, 0, i % 2 ? 1.1f : 0.9f}, "SQ_WALK", true, true);
+    check(step(6799) == Action::leave, "pressing against a wall with jitter does not count");
+    const auto still_idle = [&](std::string_view sequence, bool control, bool direction, const char* why) {
+        PyramidIdle check_idle;
+        check_idle.update(0, 1, "dng205b3", true, false);
+        check_idle.step(898, {1, 1, 0, 0}, "SQ_WALK", true, true);
+        check_idle.step(899, {2, 1, 2, 0}, sequence, control, direction);
+        check_idle.step(899, {3, 1, 4, 0}, "SQ_WALK", true, true);
+        check(check_idle.update(900, 1, "dng205b3", true, false) == Action::leave, why);
+    };
+    still_idle("SQ_ATCK1", true, true, "attack lunge");
+    still_idle("SQ_DAMAGE", true, true, "knockback");
+    still_idle("SQ_WAIT", true, false, "camera or chat, pushed while standing");
+    still_idle("SQ_WALK", false, true, "scene or menu");
+    still_idle("SQ_WALK", true, false, "no movement command");
+    check(step(6800, "dng205b1") == Action::none, "enter another dungeon");
+    idle.step(7698, {1, 1, 0, 0}, "SQ_WALK", true, true);
+    idle.step(7699, {3, 1, 2, 0}, "SQ_WALK", true, true);
+    idle.step(7699, {4, 2, 4, 0}, "SQ_WALK", true, true);
+    idle.step(7699, {5, 2, 50, 0}, "SQ_WALK", true, true);
+    check(step(7700, "dng205b1") == Action::leave, "replay jump, new actor or teleport");
+}
 } // namespace
 
 int main() {
@@ -348,6 +406,7 @@ int main() {
         touch();
         chat();
         focus_and_devices();
+        pyramid();
     } catch (const std::exception& error) {
         std::cerr << "idle tracker tests failed: " << error.what() << '\n';
         return 1;

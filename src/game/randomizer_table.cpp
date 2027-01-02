@@ -30,17 +30,29 @@ constexpr Option kOptions[] = {
      "lead to other dungeons of the area",
      "Lead to other dungeons of the area",
      "Every run can be finished"},
-    // Offline games only.
+    // The full-table swap stays offline.
     {"loot_tables", option::loot, option::loot_tables, true, false, "Loot",
      "Anything can drop anywhere, with lucky and unlucky seeds.",
      "anything can drop anywhere",
      "Anything can drop anywhere",
      "The number of finds, key items"},
-    {"enemies_each", option::enemies, option::enemies_each, true, false, "Enemies",
+    {"enemies_each", option::enemies, option::enemies_each, true, true, "Enemies",
      "Every enemy is drawn on its own, as strong as the one it replaces",
      "every enemy is drawn on its own",
      "Every enemy is drawn on its own",
      "Their HP, strength and EXP, all bosses"},
+    {"weak_points", option::weak_points, option::weak_points, true, true, "Elements",
+     "Enemy elemental strengths and weaknesses change.", "shuffled for each enemy type",
+     "Enemy elements shuffled", "HP, EXP and untyped attacks"},
+    {"shop", option::shop, option::shop, true, true, "Shops",
+     "Weapon merchants offer extra weapons for your level.", "extra weapons from the same level band",
+     "Extra weapon offers", "Original offers, prices and consumables"},
+    {"field_links", option::field_links, option::field_links, true, true, "Field exits",
+     "Some routes between fields move to other exits in the area.", "some routes move within the area",
+     "Field exits change", "Story gates, rides and boss routes"},
+    {"keys", option::keys, option::keys, true, true, "Key items",
+     "Dungeon keys may trade places within a set.", "mixed within each set",
+     "Dungeon keys move within the same area", "Every set still opens its original gate"},
 };
 
 constexpr Preset kPresets[] = {
@@ -48,11 +60,10 @@ constexpr Preset kPresets[] = {
     {"light", rules::kPresetLight, "Randomizer: Light", "Light",
      "Every place has its own loot, other enemies come, and you start with another weapon."},
     {"full", rules::kPresetFull, "Randomizer: Full", "Full", "Light, and the dungeon entrances lead to other dungeons."},
+    {"chaos", rules::kPresetChaos, "Randomizer: Chaos", "Chaos", "Full, with each enemy drawn separately."},
 };
 
 constexpr Reserved kReserved[] = {
-    {"weak_points", option::weak_points},
-    {"shop", option::shop},
     {"colors", option::colors},
 };
 
@@ -60,12 +71,12 @@ constexpr Sentence kSentences[] = {
     // Creating a Digimon.
     {"create.title", "How should this Digimon play?"},
     {"create.warning", "You cannot change this later. The next page asks once more."},
-    {"create.seed", "The server draws the seed. Randomizer Digimon have their own leaderboards."},
+    {"create.seed", "Choose a seed or leave it blank for a random draw. Randomizer Digimon have their own leaderboards."},
     {"create.together", "You can still play with everybody."},
     // The page that asks once more.
     {"confirm.title", "This cannot be changed later"},
     {"confirm.box", "Box {box} becomes a Randomizer Digimon with these settings:"},
-    {"confirm.seed", "The server gives you a seed. Seed and settings stay the same until you erase this Digimon."},
+    {"confirm.seed", "Seed and settings stay the same until you erase this Digimon."},
     {"confirm.nobody", "Nobody can change them, not even the staff."},
     {"confirm.mark", "Other players see an R beside your name."},
     {"confirm.back", "Back"},
@@ -90,8 +101,8 @@ constexpr Sentence kSentences[] = {
                    "box, and it stays that way."},
     {"page.together", "Everybody can play with everybody. The host's rules count. Before you enter a Randomizer game you are asked once."},
     {"page.yours", "What you find and earn there is yours. Times and achievements go to the Randomizer lists."},
-    {"page.seed", "The server draws it for you. Nobody can choose it or change it later."},
-    {"page.fair", "Every seed is about as strong as the next one. There is nothing to roll for."},
+    {"page.seed", "Enter a seed, use a shared code in Custom or let the server draw one."},
+    {"page.fair", "Play the same seed with the same options to share a world layout."},
 };
 
 std::string quoted(std::string_view text) {

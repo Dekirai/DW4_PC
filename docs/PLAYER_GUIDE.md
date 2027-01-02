@@ -7,6 +7,13 @@ The release's program is `DW4_PC.exe`. A build made from the source code
 calls the same program `dw4_game.exe`; the command lines below use
 `DW4_PC.exe`.
 
+**SteamVR on Windows is experimental.** It has only been tested on Meta
+Quest 2 via Virtual Desktop. Set up your game once, start SteamVR and hold
+Shift while opening `DW4_PC.exe`. A shortcut with `--vr` works too. VR uses
+your normal account and saves. Press A at the title, hold the right stick
+button to open F1 and select **Display > VR comfort**. Press F8 to centre
+your view. Start the game normally to return to the monitor.
+
 **Android.** Since release 0.2.3 the same game runs on the AYN Thor as an APK
 ([installing and updating it](#android-ayn-thor)). Its files
 (`settings.ini`, `saves/`, `lang/`, `mods/` and the imported disc copy
@@ -272,12 +279,28 @@ online session).
 | **Saves** | Where the save lives, the boxes of slots A and B, importing GameCube saves, the cloud backup |
 | **Online** | The online session: instance, host, members, *Leave instance*; below it the *LAN game* page (host or join a game on your network, see [LAN and direct play](#lan-and-direct-play)) |
 | **Cheats** | Session cheats (god mode, infinite MP, one-hit defeats, refills, levels and Bits per player; off by default and never saved), plus the saved rebalancing and randomizer options |
-| **Achievements** | The 126 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
+| **Gear** | Save equipment sets, compare items and customise your appearance offline and online |
+| **Achievements** | The 127 [achievements](#achievements), and *Results* with the tables of the [results after a boss](#results-after-a-boss) and your [best times](#best-times) |
 | **Lexicon** | The [Digimon Lexicon](#digimon-lexicon): every kind of enemy you have met |
 | **Debug** | Stage loader, player state, notes, script log |
 
 Other keys: **F11** fullscreen on / off, **F2** a free camera (turned with the
 right mouse button), **F5** / **F9** save / load save state 1.
+
+**Gear.** Open the Gear tab or choose *Gear and appearance* on the
+controller menu's Play page. Offline and online, each character has six named
+sets per Digimon. Save or equip a set in the Main Lobby or Digi-Lab. A set remembers
+all three weapons, the Core, the Board and their Mods. Keep the matching
+items in your folder. If an item is missing the current equipment stays
+in place. *Compare* previews stat changes and is also available on LAN
+and online for your own character.
+
+In *Appearance*, register identified weapons from your folder and bank.
+You can keep their designs after selling them and use a matching design
+with the same weapon class and grip. Pick a colour for the Digimon and a
+finish for the weapon. The original 16 Digimon can also change the way
+they carry a weapon. Kuzuhamon MM has her own animations. Other players
+can see your look online if they have enabled *Looks of other players*.
 
 **Presets.** *Original* is the GameCube: 4:3, 60 fps motion, no anti-aliasing,
 the game's own textures and shadows, the intro, GameCube load times, the
@@ -1039,6 +1062,39 @@ ones to your bag. Leave up to 17 spaces free. Previous gear stays in your
 bag and your bank is untouched. If there is no room for the complete set,
 your skills and equipment stay as they were. Timed runs exclude this command.
 
+In the game chat, test accounts can use `/setxdata 500` to set their own
+character's X-Data total to 500. Enter a total from 0 to 9,999. This
+replaces the previous balance. Admins use `/setxdata me 500` for themselves.
+
+**Online practice for admins and testers.**
+
+Choose a non-Randomizer character and enter the main lobby on the difficulty
+you want to test. Type the commands in game chat. Only admins and test
+accounts can use these tools.
+
+| Command | What it does |
+| --- | --- |
+| `/setboost str 100` | Sets the saved form's Strength bonus to 100 and reports the full shop price from zero (1,050 X-Data). |
+| `/setboost str 0` | Removes the Strength bonus. The balance stays the same in both directions. |
+| `/boss list` | Lists all 15 practice destinations. Each of Daemon's three phases has its own entry. |
+| `/boss 15` or `/boss Daemon 3` | Starts a solo visit to Daemon's final phase at your current difficulty. |
+| `/autorevive on` | In a solo stage or boss practice, refill HP on each lethal hit. Non-lethal hits still take HP. MP stays unchanged. |
+| `/autorevive off` | Restore normal knockouts. Returning to the lobby or another player joining also clears auto-revive. |
+
+Use HP, MP, STR, DEF, WIS, SPI or SPD (DEX also works) and a boost total
+from 0 to 99,999. This is the bonus alone. The stat shown in combat still
+uses the game's caps. Wait for a form change to save before setting boosts.
+**Boosts and X-Data balance changes are saved.** No X-Data is spent or
+refunded when you set a boost.
+
+**F1 > Digimon Lexicon > Enemy stats** shows the nearest active enemy's
+current HP and effective stats. Select a species, area and difficulty for
+reference values. The listed EXP is the base reward for a normal fight.
+
+Practice awards no items, EXP, skill growth, story clears or leaderboard
+times. Disks you use are spent. Hold Down for two seconds to leave. Scored
+runs do not allow auto-revive.
+
 **Quick equip with Y.** In START > Folder > Device Folder the hint line
 reads *Select an Item. Y Equip* (*Wähle ein Item. Y Ausrüsten*), with the
 picture of your controller's Y button (keyboard I, see
@@ -1195,7 +1251,7 @@ before the next upload is the same box when you come back. The number is
 stored in three bytes of the save box that the original game never uses
 ([SAVES.md](SAVES.md)).
 
-**Playing together.** Everyone needs release 0.7.1 to play together online or on LAN.
+**Playing together.** Everyone needs release 0.8.0 to play together online or on LAN.
 Older releases can still play offline.
 
 ## Quest groups
@@ -1360,7 +1416,7 @@ in 0.3.0 and 0.3.1, but those lack its repairs (the last boss's mechas, status
 effects, drops behind barriers), so the replay can differ there. States of 0.3.0
 and 0.3.1 load here and replay as they were played.
 
-Use 0.7.1 for new save states. A state remembers the Randomizer settings
+Use 0.8.0 for new save states. A state remembers the Randomizer settings
 used in that stage, including any changes you made in F1 along the way.
 Loading it with F9 replays those settings even if you have since changed
 the character's settings on disk.
@@ -1449,10 +1505,21 @@ The breaks between fights do not count. Solo and team runs qualify. Online,
 the server must approve the time first.
 
 **Weekly challenge.** Each Monday at 00:00 UTC, the server picks a dungeon
-and rules for the week. See the online standings on the website. Your
+and rules for the week. The website also groups weeks by their starting
+Monday into calendar quarters. Solo and party scores are separate. Each
+week your best listed time earns 100 points minus one for each distinct
+faster time, down to one point. The server checks recorded inputs and
+split times before listing a new weekly result. Your
 first approved finish each week earns your account 30,000 Bits and 100
 X-Data on the character you used. Repeat the run to improve your time.
-In Forbidden Shrine and Captive Dungeon one fall ends the run.
+In Forbidden Shrine and Captive Dungeon one fall always ends the run.
+From January 4, 2027 the extra rules rotate every Monday. The first
+week blocks HP disks, healing MP Techs, HP drain and the HP refill
+on level-up. Your maximum HP can still grow and MP still refills. The second ends
+the run on the first fall. The third uses the dungeon's usual rules.
+The fourth combines both restrictions. MP disks and cures still work.
+When the board has a public time, the HUD compares your timer with
+the solo or party leader at the start. The server confirms your final time.
 
 To play either challenge on Ultimate, clear Very Hard first. Offline and
 on LAN the host needs this clear. Online every participant needs it.
@@ -1501,11 +1568,13 @@ rebalancing pause achievements.
 | **Normal** | Original loot, enemies, starting weapons and dungeon entrances. Offline, set the seed to 0. |
 | **Randomizer: Light** | Each place has its own loot. Enemies change by wave. You start with your specialty weapon, a Shot Pistol and a random third weapon. |
 | **Randomizer: Full** | Everything in Light, plus shuffled dungeon entrances within each area. |
+| **Randomizer: Chaos** | Full with a separate draw for every ordinary enemy. A wave can contain several families. |
+| **Randomizer: Custom** | Start with Chaos online and choose six switches. Offline, edit the settings directly. |
 
-Offline, choose **Light** or **Full** to fill in the settings below. Both
+Offline, choose **Light**, **Full** or **Chaos** to fill in the settings below. These
 keep your seed if you have one and pick one if you don't. Use *New seed*
 to try another layout or enter the same seed and options as a friend to
-play the same layout. You can also change the four options separately.
+play the same layout. You can also change the options separately.
 
 - **Loot per place** gives fields and dungeons their own selections of
   equipment. If you find a particular weapon type in a dungeon, look for
@@ -1515,7 +1584,7 @@ play the same layout. You can also change the four options separately.
   a Shot Pistol and a random third weapon. All three are usable at the start.
   Changing this option later leaves your existing equipment alone.
 - **Enemies** lets you change ordinary waves. Choose one family per
-  wave (`wave`) or, offline, let the game draw each enemy separately (`each`).
+  wave (`wave`) or let the game draw each enemy separately (`each`).
   The new opponents bring their own attacks and sounds. Each keeps the
   original opponent's HP, strength, defence, EXP and drop chances. The game
   favours families from the same area and can bring in enemies from farther
@@ -1531,6 +1600,15 @@ play the same layout. You can also change the four options separately.
   boss stages, the lobby gate, Gate Disks and defeats keep their usual
   destinations. If your old save uses the earlier rule that moved every
   entrance, it keeps that layout.
+- **Shuffle elemental weaknesses** rotates elemental resistances by enemy
+  species. Try a different element with your weapon or MP Tech.
+- **Extra weapon shop offers** adds a seed-based selection to the weapons
+  on sale. The regular stock stays available.
+- **Shuffle field links** mixes selected two-way routes in the first
+  three areas with nearby dungeon routes. Follow the destination on
+  the exit prompt. Locked routes keep their normal requirements.
+- **Shuffle dungeon keys** moves the keys within each set that opens a
+  shared gate. You can collect the entire set before that gate.
 
 ### Your offline save
 
@@ -1625,7 +1703,7 @@ with the achievements or the panel switched off, too.
 
 ## Achievements
 
-There are 126 achievements in twelve groups (story, bosses, challenges,
+There are 127 achievements in twelve groups (story, bosses, challenges,
 levels, forms, techniques, collection, equipment, quests, combat, time,
 together). The F1 menu's Achievements tab and the controller menu's
 Achievements page list them with the date of each unlock and the progress of
@@ -1679,7 +1757,33 @@ Rules:
 - In local co-op every player of this PC counts; online only this machine's
   player (story achievements count for everyone in the session).
 
+## Equipment sets and appearance
+
+Open **F1 > Gear** offline or in DW4 Online. In the Main Lobby or Digi-Lab,
+save your three weapons, Core, Board and Mods to one of six slots per form.
+You can compare a set before equipping it. Put every required item in your
+folder first. You must still own the items. In online play, wait until you
+are back in your own lobby and the previous save has finished. Equipping
+a set queues an online autosave. LAN supports comparisons only.
+
+In **Auto Equip**, drag effects up or down or use the arrow buttons. The
+first effect has the highest priority. Auto Equip fills the Core before
+the weapon slots and favours starred Mods within each effect. Select
+**Keep installed Mods** to fill only free slots. Choose **Preview gear**,
+review the changes and press **Auto Equip** to confirm. The Z shortcut in
+the Device Folder keeps its usual rules.
+
+The game remembers your priorities, sets and appearance on this device.
+Each online box uses its own folder. A character without a local save path
+keeps sets for this session only. Online teammates can see your chosen
+designs, finishes, tints and poses. These choices do not affect damage.
+
 ## Digimon Lexicon
+
+Find all 34 kinds for **Walking Encyclopaedia**. Open an entry to check
+elemental weaknesses and resistances. For discovered drops, expand the
+rates to see the underlying rolls. A final blow can use a separate table.
+On the website compare your total with a friend who has a public profile.
 
 The Lexicon fills itself while you play: every kind of enemy you meet gets an
 entry, 34 in all, bosses among them. The F1 menu has it as the tab *Lexicon*,
@@ -1708,6 +1812,14 @@ the controller menu as a category of its own.
   the last enemy in a group can drop it. The lists cover all floors and
   party sizes. Events and the Randomizer can change what you get. Ultimate
   uses the Very Hard base lists before bonuses.
+- **Drop rates** lets you select a party size, then a wave list. The left
+  percentage applies to a regular roll, the right to the last enemy in the
+  wave. A dash means there is no such list. Each weapon grade has its own row.
+- **Elements** shows your enemy's original Fire, Ice, Thunder and Dark
+  resistances. Lower resistance means more damage from that element's
+  techniques. A range covers multiple variants in the same place.
+- Meet all 34 kinds to earn **Walking Encyclopaedia**. The online account
+  and your local book count their discoveries separately.
 - On a controller L1 and R1 in an entry go to the previous and the next one
   you have found. On a loot page they switch between difficulties where
   you have met that enemy. You can also tap the difficulty buttons.
@@ -1983,20 +2095,21 @@ confirmed. A clear without a measured time does not create a best time.
 
 1. On the Online home screen choose **Your characters** and **New character**
    in an empty box. If the server offers one box only, start with **Play**.
-2. Choose [Normal, Randomizer: Light or Randomizer: Full](#choosing-a-randomizer-mode).
-   This choice is separate from the difficulty. You can play Light or Full
-   on Normal difficulty.
-3. For Light or Full, leave the seed empty or enter 0 for automatic selection.
+2. Choose [Normal, Light, Full, Chaos or Custom](#choosing-a-randomizer-mode).
+   This choice is separate from the difficulty. With Custom you can switch
+   on individual enemy draws, dungeon shuffle and the four extra options above.
+3. Leave the seed empty or enter 0 for automatic selection.
    To share a layout, enter a number from 1 to 2147483647 and pick the same
-   mode as your friend.
+   mode as your friend. Or choose **Custom** and paste a shared code in
+   **Seed or code**. For example, `3-12345` plays Chaos with seed 12345.
 4. Check the box number, mode and seed. Choose **Create** to confirm and make
    your Digimon. The mode and seed stay with that character. You can use
    another empty box to try a different combination.
 
-The box shows **R Light** or **R Full**. A purple **R** by your name
+The box shows your mode. A purple **R** by your name
 tells other players that you have a Randomizer character. The mark stays
 with you even while you visit a Normal host. Your existing Normal
-characters can still join friends using either Randomizer mode.
+characters can still join friends using any Randomizer mode.
 
 **Joining a game.** The host sets the loot, enemies and dungeon entrances.
 Check the *Randomizer* label in the instance list. Before joining a
@@ -2329,6 +2442,14 @@ Finds are what enemies, chests, crates and barrels leave. An event can be
 limited to some of the four areas. "Normal rates apply here now." then also
 appears when your group leaves them. Quest rewards count everywhere.
 
+### Private mail
+
+Open **Online > Friends > Preview private mail** for your eight most recent
+notes. The preview closes after one minute. Use the website to write to a
+friend or open a trade. An offer still needs the normal trade confirmation.
+Mail expires after seven days. Removing or blocking a friend clears the
+conversation. Setting whispers to nobody also blocks incoming mail.
+
 ### Discord booster looks
 
 Link Discord under **Account > Discord & boost rewards** on the website.
@@ -2338,8 +2459,10 @@ once. Your game account also receives **10,000 Bits per UTC day** while
 boosting. Multiple boosts or characters still count once.
 
 Open **Account > Look** on the website or **Choose a look** on the Online
-home screen. While playing with booster access, open **F1 > Online** to
-see your current look and change it on the website.
+home screen. During a session open **F1 > Online > Change look**. Choose
+your name symbol and colour, ground and arrival effects, profile frame,
+background and favourite Digimon. The new choices include Comet, Data
+Bloom, Prism and Circuit Sky.
 
 - Choose a **Star** or **Egg** beside your name in Sand, Jade, Mint, Peach,
   Steel or Rose. Friends, party members and staff keep their usual name
@@ -2674,7 +2797,7 @@ profile lists them all. They count for the achievement points like any other.
   results, so a session with other players would part (math self-test:
   ...)" after you log in, and refuses LAN sessions the same way. Offline
   play is not affected.
-- Release 0.7.1 uses client version 0.61.0 and online protocol 67.
+- Release 0.8.0 uses client version 0.62.0 and online protocol 68.
   Everyone in the group needs the same build.
   If you see "Update required", update the game before connecting again.
   The Android version
@@ -2808,9 +2931,9 @@ DW4_PC.exe --join 192.168.1.20           rem or --join host:port
   as the PC does since LAN version 44, so a PC and an Android
   device share a LAN game in either direction: its F1 menu's Online > LAN
   game page hosts and joins as the PC's does.
-- Release 0.7.1 uses LAN version 57.
+- Release 0.8.0 uses LAN version 58.
   If the host still has 0.5.1, your game says "The host's game is older than
-  yours: the host needs an update to play together (LAN version 57, the
+  yours: the host needs an update to play together (LAN version 58, the
   host's 54)."
 
 ## Content mods

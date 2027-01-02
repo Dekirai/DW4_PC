@@ -8,6 +8,7 @@
 #include "dw4/engine/extra_forms.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <utility>
 
 namespace dw4::game::online::characters_api {
@@ -43,7 +44,14 @@ std::optional<Box> box_of(const json::Value& v) {
     if (const auto kind = v["kind"].str(); kind && *kind != "normal") {
         if (*kind == "light") b.preset = Preset::light;
         else if (*kind == "full") b.preset = Preset::full;
-        else b.locked = true;
+        else if (*kind == "chaos") b.preset = Preset::chaos;
+        else if (kind->starts_with("custom-") && kind->size() >= 8 && kind->size() <= 9 && (*kind)[7] != '0') {
+            const auto* end = kind->data() + kind->size();
+            const auto [pos, error] = std::from_chars(kind->data() + 7, end, b.custom_flags);
+            b.preset = Preset::custom;
+            if (error != std::errc{} || pos != end || b.custom_flags > 63 || preset_for(b.custom_flags) != Preset::custom)
+                b.locked = true;
+        } else b.locked = true;
     }
     b.playing = v["playing"].flag().value_or(false);
     b.created_at = v["createdAt"].str().value_or("");
@@ -83,8 +91,10 @@ HttpRequest list_request() {
     r.path = "/online-characters";
     return r;
 }
-HttpRequest take_request(int box, Preset preset, int fixed_seed) {
-    std::string body = std::string("{\"kind\":\"") + mode(preset).kind + "\"";
+HttpRequest take_request(int box, Preset preset, int fixed_seed, unsigned flags) {
+    if (preset == Preset::custom) preset = preset_for(flags);
+    const std::string kind = preset == Preset::custom ? "custom-" + std::to_string(flags) : mode(preset).kind;
+    std::string body = "{\"kind\":\"" + kind + "\"";
     if (fixed_seed > 0 && preset != Preset::normal) body += ",\"fixedSeed\":" + std::to_string(fixed_seed);
     return post(address(box), body + "}");
 }

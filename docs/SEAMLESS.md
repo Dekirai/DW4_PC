@@ -285,7 +285,7 @@ compares the file with the engine's tables (`session_value_tables()`,
 | --- | --- | --- |
 | context (12) | flags 376-381 (the board quest in play) and 384-389 (that quest's own step: its boss, gate or trade) | one number (`Engine::session_context_hash`): 0 without a quest, else twice the quest's number (1-6) plus 1 once its step is done; sent with HEADING, BARRIER, STATE and PLAN; members play together only with equal numbers |
 | personal (67) | GATESTAGE and its point (read only by `stagML11_m1__start.lua` and `mate02.lua`, set by the gate disc and the quest boards); the 63 flags only hub stages write and no joinable stage reads (lobby talks, shops, the quest boards' 572-575, the lobby's derived 900-937 and others); 63, 64 and 508, which a joinable stage reads too | kept aside in the member's carry at a join, written back into its engine at DISSOLVE and when it goes on alone: a gate disc return never leads to a stranger's stage, a lobby talk never comes back from another member's lobby |
-| instance (296) | every other temporary flag (the dungeon flags 100-299, lever and gate flags, 409, 424 and 571, which follow the quest), COUNTER 0 and 2-6 and flag folder 11 (the quest's item) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them; nothing merges them. COUNTER 2 and the dungeon flags also belong to a world: see *The dungeon of a world* |
+| instance (296) | every other temporary flag (the dungeon flags 100-299, lever and gate flags, 409, 424 and 571, which follow the quest), COUNTER 0 and 2-6 and flag folder 11 (the quest's item) | belong to the engine line: a fork keeps them on both sides, a joiner adopts them. The 27 Dread Bridge latches are the exception below. COUNTER 2 and the dungeon flags also belong to a world: see *The dungeon of a world* |
 
 **The census.** It takes the temporary values (the flags `gameStart.lua`
 clears minus the story set it restores, the never-merged 0, 508, 611 and
@@ -1558,6 +1558,25 @@ decides for them.
   (19.6.5).
 
 ### 6.12 Versions and determinism across machines
+
+**Development build 0.8.0** uses online protocol 68 and LAN 58. Chaos and
+custom runs can change enemies and transitions. Weekly modifiers change
+simulation rules for a whole team. The weekly start message carries a public
+pace target for the selected category. This time is display-only.
+For a stream of single input ticks the optional direct link repeats the
+previous two contiguous pads. Endpoint and visit changes clear the history.
+The relay remains authoritative even if every direct packet is lost.
+
+Dread Bridge shares only the 27 monotonic switch and encounter flags in
+`engine/bridge_flags.hpp`. A BARRIER can append a little-endian u32 with
+tag `0xb8000000` and a nonzero 27-bit mask. The relay intersects reports
+for the departing floor and accumulates the result in that world and quest
+context. A NEW for this dungeon receives the union after any bonus rates.
+For JOIN, event 11 carries the same word immediately after the player joins.
+Replay applies it at the same tick. Only newly opened paths on the loaded
+floor need model updates. Starting again from outside an empty bridge clears
+the relay copy. No inventory, chest, platform or other dungeon state travels
+in this message.
 
 **Release 0.7.1** uses online protocol 67 and LAN 57 for ride shortcuts.
 After the same input an older game could load the ride while the rest of the
@@ -4522,6 +4541,14 @@ What the client does; who may do what is kept with the server project.
   of the simulation's state, so an id counts once, also after a join.
 - **The next upload names the applied data operation ids** (`staffOps`, 9.1.6).
   Live commands such as `/spawn` and `/bestequip` have no merge id.
+- Enemy stats in the Lexicon require the member's own MEMBER_INFO bit 16.
+  The relay sends it privately after WELCOME for admins and testers and updates
+  it on a live role change. The public staff tag grants no access.
+- Auto-revive (staff op 20) is a live switch for an admin or tester playing alone.
+  A selects off (0) or on (1). B, C and D are zero. Bits 4 to 7 of the God mask
+  in snapshots hold auto-revive by slot. Both masks clear at home and on a second seat.
+  Only unranked boss practice can use it in the timed engine. The reserved server
+  courses 101 through 115 each select one story arena, without a cap or score.
 - One-hit and God, as staff tools, work only while the staff member is alone
   in the stage group; anybody who joins turns them off, in the same step on
   every machine. An upload says so in its context.

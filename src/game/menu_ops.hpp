@@ -51,6 +51,7 @@ void set_vsync(Target t, bool on);
 void set_frame_limit(Target t, int fps);  // 0 off
 void set_smooth_motion(Target t, bool on);
 void set_camera(Target t, CameraSettings camera);
+void set_vr(Target t, VrComfort vr);
 void set_hud_layout(Target t, std::size_t index, HudLayout layout);
 void set_visibility(Target t, Visibility options);
 void set_msaa(Target t, int samples);     // at the next start

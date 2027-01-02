@@ -1,4 +1,5 @@
 #include "dw4/engine/timed_run.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/engine.hpp"
@@ -21,6 +22,7 @@ constexpr std::array<std::string_view, 3> cursed3{"dngq8b3e", "dngq8b3h", "dngq8
 } // namespace
 
 const char* title(Kind kind, int course) {
+    if (kind == Kind::finals && practice_course(course)) return "Boss practice";
     if (kind == Kind::finals) return course == 2 ? "All Story Bosses" : "The Finals";
     if (kind == Kind::weekly) {
         if (course == 1) return "Barbarian Cave";
@@ -49,6 +51,7 @@ bool weekly_unlocked(const Engine& engine, int difficulty) {
 }
 
 bool Rules::valid() const {
+    if (practice()) return difficulty < caps.size() && players == 1 && id && !cap && !enemies && !week;
     if (difficulty >= caps.size() || !players || players > 4 || !cap) return false;
     if (kind == Kind::finals) return (course == 1 || course == 2) && cap == caps[difficulty] && !enemies;
     return kind == Kind::weekly && week && id && cap <= weekly_max(difficulty) &&
@@ -72,6 +75,7 @@ std::string_view Rules::first() const {
 
 bool Rules::goal(std::string_view stage) const {
     if (!valid()) return false;
+    if (practice()) return stage == first();
     if (kind == Kind::finals) return stage == story.back().stage;
     if (course == 7) return stage == "dngq7b2e";
     if (course == 8) return stage == cursed3[content_difficulty(difficulty)];
@@ -93,7 +97,7 @@ std::uint32_t State::total() const { return std::accumulate(ticks.begin(), ticks
 
 int solo_retry(const Engine& e) {
     const auto& r = e.timed_run();
-    if (!r.summary() || !r.wait || r.invalid || r.rules.players != 1 || !r.rules.valid() ||
+    if (!r.summary() || !r.wait || r.invalid || r.rules.practice() || r.rules.players != 1 || !r.rules.valid() ||
         e.lan_session() || e.online_shared() || e.pending_stage() || e.cheats().randomizer.active() ||
         !travel::part_of(e.stage_name()) || e.online().enabled != bool(r.rules.id)) return -1;
     const auto* sys = e.get<GameSystem>();
@@ -193,7 +197,7 @@ bool Engine::begin_timed_run(const timed::Rules& rules, timed::Home* private_hom
     auto* sys = get<GameSystem>();
     if (!sys || timed_run_.active() || !rules.valid() || !main_lobby() || !pending_stage_.empty() ||
         cheats_.randomizer.active() || online_.enabled != (private_home != nullptr) || online_.enabled != (rules.id != 0)) return false;
-    if (is_ultimate(rules.difficulty) && !timed::ultimate_unlocked(*this)) return false;
+    if (!rules.practice() && is_ultimate(rules.difficulty) && !timed::ultimate_unlocked(*this)) return false;
     if (!online_.enabled && (sys->difficulty != rules.difficulty || !timed::rush_unlocked(*this, rules.difficulty))) return false;
     timed_run_ = {};
     const auto capture = [&](timed::Home& home) {
@@ -370,7 +374,7 @@ void Engine::timed_step(const std::array<PadSample, 4>& samples) {
         r.fallen = fallen;
         if (r.ticks[r.index] < 60u * 60u * 24u * 60u) ++r.ticks[r.index];
         else r.invalid = true;
-        if (!alive || (r.rules.one_life() && fallen)) {
+        if (!alive || (fallen && timed::weekly_rules(r.rules).one_life)) {
             if (pending_stage_.empty()) depart(true);
             else r.phase = timed::Phase::returning;
             return;

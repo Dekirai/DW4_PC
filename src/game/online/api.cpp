@@ -179,6 +179,28 @@ HttpRequest friends_request() {
     r.path = "/friends";
     return r;
 }
+HttpRequest mail_request() {
+    HttpRequest r;
+    r.path = "/friends/mail";
+    return r;
+}
+
+std::optional<std::vector<std::string>> parse_mail(const HttpResponse& response) {
+    const auto body = body_of(response);
+    if (!body) return std::nullopt;
+    const auto& notes = (*body)["notes"];
+    if (notes.kind != json::Value::Kind::array || notes.items.size() > 8) return std::nullopt;
+    std::vector<std::string> lines;
+    for (const auto& note : notes.items) {
+        const auto sender = note["sender"].str(), text = note["text"].str();
+        const auto read = note["read"].flag(), offer = note["attachment"].flag();
+        if (!sender || !chat::user_name(*sender) || !read || !offer || !text ||
+            text->find_first_not_of(' ') == std::string::npos || !chat::drawable(*text) || chat::length(*text) > 160)
+            return std::nullopt;
+        lines.push_back((*read ? "" : "New - ") + *sender + (*offer ? " (trade offer)" : "") + ": " + *text);
+    }
+    return lines;
+}
 std::optional<HttpRequest> friend_action_request(FriendAction action, const std::string& name) {
     // All valid user names are safe as a single URL path component.
     if (!chat::user_name(name)) return std::nullopt;
@@ -196,6 +218,40 @@ std::optional<HttpRequest> friend_action_request(FriendAction action, const std:
     }
     }
     return std::nullopt;
+}
+
+HttpRequest look_request() {
+    HttpRequest r;
+    r.path = "/me/look";
+    return r;
+}
+
+std::optional<look::Editor> parse_look(const HttpResponse& response) {
+    const auto body = body_of(response);
+    if (!body) return std::nullopt;
+    const auto staff = (*body)["staff"].flag();
+    const auto& picks = (*body)["picks"];
+    look::Editor edit;
+    if (!staff || picks.kind != json::Value::Kind::array || picks.items.size() != edit.picks.size()) return std::nullopt;
+    edit.staff = *staff;
+    for (std::size_t i = 0; i < edit.picks.size(); ++i) {
+        const auto n = picks.items[i].i64();
+        if (!n || *n < 0 || *n > 255 || !look::groups[i].allows(int(*n), edit.staff)) return std::nullopt;
+        edit.picks[i] = int(*n);
+    }
+    return edit;
+}
+
+std::optional<HttpRequest> put_look_request(const look::Editor& edit) {
+    if (!edit.valid()) return std::nullopt;
+    std::string body = "[";
+    for (int id : edit.picks) {
+        if (body.size() > 1) body += ',';
+        body += std::to_string(id);
+    }
+    auto r = post("/me/look", body + "]");
+    r.method = "PUT";
+    return r;
 }
 
 HttpRequest online_prefs_request() {

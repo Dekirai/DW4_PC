@@ -13,6 +13,9 @@
 #include "online/pacing.hpp"
 #include "online/pad_wire.hpp"
 #include "online/wire.hpp"
+#include "online/vr_wire.hpp"
+#include "online/social_wire.hpp"
+#include "online/style_wire.hpp"
 #include "online/prompt_wire.hpp"
 #include "dw4/engine/timed_run.hpp"
 
@@ -841,6 +844,46 @@ void go_messages() {
         const auto bytes = w::encode(op);
         golden("STAFF_OP", bytes);
         golden("DIRECT_OPT", std::vector<std::uint8_t>{1});
+        w::Writer pin;
+        pin.u32(0x102);
+        pin.u32(3);
+        pin.u8(std::uint8_t(w::SocialKind::Target));
+        pin.i16(24);
+        pin.i16(-8);
+        pin.i16(0);
+        golden("SOCIAL", pin.out);
+        w::Writer relayed;
+        relayed.u32(7);
+        relayed.raw(pin.out);
+        golden("SOCIAL_OF", relayed.out);
+        const w::StyleMessage look{7, 0x102, 3, {15, 4, 3, 2, 1, 2, 276, 258}};
+        for (const bool server : {false, true}) {
+            const auto body = golden(server ? "STYLE_OF" : "STYLE", w::encode_style(look, server));
+            const auto back = w::decode_style(body, server);
+            check(back && back->member == (server ? 7u : 0u) && back->inst == 0x102 && back->visit == 3 &&
+                      back->style == look.style, "style round trip");
+            check(!w::decode_style(body, !server), "only relay can add a style member");
+            for (std::size_t n = 0; n < body.size(); ++n)
+                check(!w::decode_style(std::span(body).first(n), server), "style packet truncated");
+        }
+        check(w::valid_style({16, 4}) && !w::valid_style({16, 0, 0, 1}) &&
+                  !w::valid_style({17}) && !w::valid_style({0, 5}) && !w::valid_style({0, 0, 1}) &&
+                  !w::valid_style({0, 0, 0, 0, 0, 0, 0, 1}) && !w::valid_style({0, 0, 0, 0, 0, 0, 277}) &&
+                  !w::valid_style({0, 0, 0, 0, 0, 0, 1, 277}), "only bounded, applicable styles are accepted");
+        w::VrMessage hand{7, 0x102, 3, {}};
+        hand.tracking.mask = 7;
+        namespace e = dw4::engine;
+        hand.tracking.pose[1] = e::quaternion_matrix(.5f, 0, 0, std::sqrt(.75f))*e::translation(-.2f, -.3f, -.4f);
+        hand.tracking.pose[2] = e::quaternion_matrix(0, -.5f, 0, std::sqrt(.75f))*e::translation(.2f, -.3f, -.4f);
+        for (const bool server : {false, true}) {
+            const auto pose = golden(server ? "VR_POSE_OF" : "VR_POSE", w::encode_vr(hand, server));
+            const auto back = w::decode_vr(pose, server);
+            check(back && back->member == (server ? 7u : 0u) && back->inst == 0x102 && back->visit == 3 &&
+                      w::encode_vr(*back, server) == pose, "VR pose round trip");
+            check(!w::decode_vr(pose, !server), "only relay can add a member");
+            for (std::size_t n = 0; n < pose.size(); ++n)
+                check(!w::decode_vr(std::span(pose).first(n), server), "VR packet truncated");
+        }
         std::vector<std::uint8_t> example(32);
         for (std::size_t n = 0; n < example.size(); ++n) example[n] = std::uint8_t(n + 1);
         golden("DIRECT_COOKIE", example);
@@ -1064,6 +1107,38 @@ void messages() {
     ok.names = {"kim", "lee"};
     auto ok2 = w::decode_barrier_ok(w::encode(ok));
     {
+        constexpr std::uint32_t flags = (1u << 25) | (1u << 13);
+        auto report = barrier;
+        report.stage = "dng310f2";
+        report.bridge = 1u << 25;
+        auto raw = w::encode(report);
+        check(w::decode_barrier(raw).bridge == report.bridge && raw.back() == 0xba, "outgoing bridge report");
+        raw.back() = 0xff;
+        check(throws([&] { (void)w::decode_barrier(raw); }), "bad bridge tag");
+        auto fresh = ok;
+        fresh.wid = 17;
+        fresh.bridge = flags;
+        check(throws([&] { (void)w::encode(fresh); }), "bridge flags outside Dread Bridge");
+        fresh.stage = "dng310f3";
+        for (auto rates : {dw4::engine::BonusRates{}, kFestival}) {
+            fresh.bonus = rates;
+            const auto back = w::decode_barrier_ok(w::encode(fresh));
+            check(back.bridge == flags && back.bonus == rates, "NEW bridge flags independent of bonus rates");
+        }
+        w::TickBody tick;
+        auto& event = tick.events.emplace_back();
+        event.kind = w::EventKind::bridge;
+        event.bridge = flags;
+        w::Writer out;
+        w::write_tick(out, tick);
+        w::Reader r{out.out};
+        golden("TICK BRIDGE", out.out);
+        check(w::read_tick(r) == tick, "JOIN bridge flags replay the relay's exact bytes");
+        out.out.back() = 0;
+        w::Reader bad{out.out};
+        check(throws([&] { (void)w::read_tick(bad); }), "invalid bridge replay");
+    }
+    {
         auto active = ok;
         const auto festival = [] { // (the rates' 24 bytes, as in a BONUS event)
             w::TickBody tick;
@@ -1230,10 +1305,10 @@ void messages() {
             if (std::string(w::type_name(w::Type(b))) != "?") known += (known.empty() ? "" : " ") + std::string(w::type_name(w::Type(b)));
         check(known == "INPUT LOG HEADING BARRIER BARRIER_CHOICE SPLIT SNAPSHOT SNAPHASH READY JOIN_AT NETFP STATE INTENT STORY PRESENCE RESUME "
                        "RATE PONG BYE PRESENCE2 STATEHASH CHECKPOINT CHECKPOINT_BAD PLAN CHOICE INSTANCE_OP PARTY_OP REPORT CHAT_SEND STAFF_DONE GESTURE "
-                       "RUN_TOTALS RUN_OP RUN_MARK STAFF_LOADED DIRECT_OPT WELCOME "
+                       "RUN_TOTALS RUN_OP RUN_MARK STAFF_LOADED DIRECT_OPT VR_POSE SOCIAL STYLE WELCOME "
                        "SEALED LIVE JOIN_REQ BARRIER_OK BARRIER_WAIT STATE_DATA PRESENCE RESYNC STORY_ACK ROOM PING CLOSE ROSTER REASSIGN "
                        "NETSTAT PRESENCE2 OPTIONS CHECKPOINT_ASK INSTANCE_INFO WORLD_NOTICE MEMBER_INFO PARTY_STATE OFFER SNAPSHOT_ASK CHAT CHAT_RESULT "
-                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF RUN_STATE STAFF_LOAD DIRECT_COOKIE DIRECT_PEERS",
+                       "STAFF_OP FOLLOW GESTURE_OF LOOK_OF ENTRANCE_OF RUN_TOTALS_OF RUN_STATE STAFF_LOAD DIRECT_COOKIE DIRECT_PEERS VR_POSE_OF SOCIAL_OF STYLE_OF",
               "type registry: " + known);
         check(std::uint8_t(w::Type::bye) == 0x13 && std::uint8_t(w::Type::reassign) == 0x8E, "the registry's last numbers before NETSTAT");
         // Round 60's PRESENCE2: 0x14 to the relay, 0x90 back (first 0x8F, NETSTAT's since DW4Online 0.1.2).
@@ -1870,6 +1945,16 @@ int main(int argc, char** argv) {
         check(decode_ultimate().kind == 1, "Ultimate All Story Bosses start");
         ultimate[cap_byte] = 90;
         check(throws(decode_ultimate), "Very Hard cap on Ultimate Boss Rush");
+        ultimate[course_byte] = 115;
+        ultimate[cap_byte] = 0;
+        std::fill(ultimate.begin() + 11, ultimate.begin() + 15, std::uint8_t{}); // no week
+        check(throws(decode_ultimate), "no multiplayer practice approval");
+        ultimate[26] = 1; // players
+        check(decode_ultimate().course == 115, "one unranked practice arena");
+        ultimate[course_byte] = 116;
+        check(throws(decode_ultimate), "unknown practice arena");
+        ultimate[course_byte] = 1;
+        check(throws(decode_ultimate), "ranked run still requires a cap");
         for (std::size_t n = 0; n < payload.size(); ++n)
             check(throws([&] { (void)w::decode_run_state(payload.first(n)); }), "RUN_STATE truncated");
         check(!w::encode(w::RunMark{42, 7, 9, 1, 14, 2, 0, 0}).empty(), "last All Story Bosses arena");
@@ -1890,14 +1975,24 @@ int main(int argc, char** argv) {
             check(symbols[n].str().value_or("") == look::symbols[n], "the website's symbol names");
         const auto& floor = (*looks)["floor"].items;
         const auto& arrivals = (*looks)["entrances"].items;
-        check(floor.size() == 5 && floor[3].str() == "Solar Orbit" && floor[4].str() == "Storm Wake", "extended floor ids");
+        const auto options = [&](const char* key, const auto& names) {
+            const auto& values = (*looks)[key].items;
+            check(values.size() == names.size(), "number of cosmetic options");
+            for (std::size_t n = 0; n < values.size(); ++n)
+                check(values[n].str().value_or("") == names[n], "shared cosmetic option name");
+        };
+        check(floor.size() == 6 && floor[5].str() == "Data Bloom", "extended floor ids");
+        options("floor", look::floors);
+        options("frames", look::frames);
+        options("patterns", look::patterns);
+        options("entrances", look::arrivals);
         check(arrivals.size() == 4 && arrivals[0].str() == "Off" && arrivals[1].str() == "Standard" &&
               arrivals[2].str() == "Sunburst" && arrivals[3].str() == "Thunder Gate", "entrance ids");
         // A public look must never set a relation bit in a list or grant
         // gestures. Exercise every combination independently of the server.
-        for (unsigned mark = 1; mark <= 4; ++mark) {
+        for (unsigned mark = 1; mark <= 5; ++mark) {
             for (unsigned tint = 1; tint <= 8; ++tint) {
-                for (unsigned ground = 0; ground <= 4; ++ground) {
+                for (unsigned ground = 0; ground <= 5; ++ground) {
                     for (unsigned entry = 0; entry <= 3; ++entry) {
                         const auto style = 1u | ((mark & 3) << 1) | ((tint & 7) << 3) | ((ground & 3) << 6) |
                                            ((mark >> 2) << 10) | ((tint >> 3) << 11) | ((ground >> 2) << 12) | (entry << 13);

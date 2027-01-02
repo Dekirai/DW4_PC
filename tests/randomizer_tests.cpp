@@ -106,7 +106,7 @@ void cheats() {
     const auto offset = std::size_t(place - bytes.begin());
     for (const int index : {4, 5, 8}) {
         auto bad = bytes;
-        bad[offset + std::size_t(index)] |= 64;
+        bad[offset + std::size_t(index)] |= 32;
         check(refused(bad, "unsupported randomizer in save state"), "unknown rules or options rejected");
     }
     auto later = bytes;
@@ -181,7 +181,7 @@ void run_log() {
     bytes.at(17) = 1;
     check(refused(3, bytes), "changes must be in strict step order");
     bytes.at(17) = 3;
-    bytes.at(13) |= 64;
+    bytes.at(13) |= 32;
     check(refused(3, bytes), "unknown options in the input log are refused");
 }
 
@@ -268,6 +268,16 @@ void zones() {
 // Rule 2 draws every arrangement of an area, the own dungeon included, but
 // never the table that changes nothing (47 layouts).
 void zone_rules() {
+    for (std::uint32_t seed = 1; seed <= 64; ++seed) {
+        std::set<int> elements;
+        for (int i = 0; i < 4; ++i) {
+            const int new_element = rnd::resistance_element(seed, 17, i);
+            check(new_element != i && new_element >= 0 && new_element < 4, "a different typed resistance");
+            elements.insert(new_element);
+        }
+        check(elements.size() == 4 && rnd::resistance_element(seed, 17, 4) == 4 && rnd::resistance_element(seed, 17, -1) == -1,
+              "the resistance spread, poison and untyped damage remain intact");
+    }
     auto layout = [](std::uint32_t seed, int rule) { return rnd::zone_permutation(rnd::sub_seed(seed, "zones"), rule); };
     const std::vector<int> round48_a = {1, 0, 3, 2, 5, 6, 4, 8, 7}; // printed by the round 48 build (f915905)
     const std::vector<int> round48_b = {1, 0, 3, 2, 6, 4, 5, 8, 7};
@@ -314,7 +324,8 @@ void zone_rules() {
     }
     check(layout(20261029, rnd::kZoneRuleAny) != layout(5, rnd::kZoneRuleAny) || layout(20261029, rnd::kZoneRuleAny) != layout(99, rnd::kZoneRuleAny),
           "rule 2 tells the story seeds apart");
-    check(layout(77, 3) == layout(77, rnd::kZoneRuleAny), "a rule above the last known plays the last known");
+    check(layout(77, rnd::kZoneRuleFields) == unchanged, "field links alone keep the dungeon layout");
+    check(layout(77, rnd::kZoneRuleBoth + 1) == layout(77, rnd::kZoneRuleAny), "an unknown rule defaults to the standard dungeon layout");
     check(std::string(rnd::zone_rule_text(1)).find("rule 1") != std::string::npos &&
               std::string(rnd::zone_rule_text(2)).find("rule 2") != std::string::npos,
           "the rules have names");
@@ -359,7 +370,7 @@ void binding() {
                   rnd::spoiler(live).find("[loot per place]") != std::string::npos, "current rules and spoiler");
         for (const auto* key : {"rules", "options"}) {
             auto future = old;
-            future.set_int(section, key, 1024);
+            future.set_int(section, key, 4096);
             check(future.save(folder / "randomizer.ini"), "write an unsupported bond");
             bool unsupported = false;
             check(!load_randomizer_binding(folder, 2, &unsupported) && unsupported, "no fallback to a legacy shuffle on unknown rules");
@@ -389,6 +400,14 @@ void binding() {
     check(plain && plain->seed == 18 && plain->enemies == 1 && plain->zones == rnd::kZoneRuleCurrent && plain->drops,
           "a bare seed turns everything on (the current zone rule)");
     const auto old_rule = parse_randomizer("18,1,1,1");
+    for (const auto* code : {"63-12345", "16-123", "3-12345", "1-42", "0-1"}) {
+        const auto selected = parse_randomizer(code);
+        check(selected && selected->run().valid(), "shared settings load");
+        check(store_randomizer_binding(folder, 3, "CODE", *selected), "save custom settings");
+        check(load_randomizer_binding(folder, 3) == selected, "custom settings survive loading");
+        check(describe_randomizer(*selected).find(code) != std::string::npos, "custom settings display the code");
+    }
+    check(parse_randomizer("18,chaos") == parse_randomizer("3-18"), "Chaos code matches the preset");
     check(old_rule && old_rule->zones == rnd::kZoneRuleDerangement, "zones 1: the round 48 rule (old test runs replay)");
     // The zone rule in the bond: a new bond names it, a bond written before
     // the rules were numbered plays rule 1.
@@ -490,6 +509,39 @@ struct Stage {
         return seen;
     }
 };
+
+void weapon_shop(const std::filesystem::path& data) {
+    const auto offers = [&](rnd::Run run) {
+        Stage stage(data, "stagml13", run);
+        auto& e = stage.engine;
+        stage.step(240); // Wait for the shop's fade-in before opening WPU.
+        auto& first = e.get<GameSystem>()->players[0];
+        check(first.stats.ready, "shop has a player");
+        first.stats.level = 50;
+        Packet open;
+        open.strings = {"WPU"};
+        open.ints.push_back(0);
+        e.messenger().send(e, "SUBWND", std::nullopt, -1, "GENERATE", open);
+        stage.step(60);
+        const auto& stock = *e.get<SubWindowManager>()->shop_stock(6);
+        std::multiset<int> out;
+        for (const auto& item : stock) if (item) out.insert(item->record);
+        check(!out.empty(), "weapon shop has stock");
+        return out;
+    };
+    const auto normal = offers({12345, rnd::kRulesPlaces, rnd::kPresetLight});
+    const rnd::Run shops{12345, rnd::kRulesPlaces, rnd::custom_options(8)};
+    auto extra = offers(shops);
+    check(extra == offers(shops), "a new visit to the shop repeats the seed's offers");
+    for (const int item : normal) {
+        const auto found = extra.find(item);
+        check(found != extra.end(), "the shop keeps every original weapon");
+        extra.erase(found);
+    }
+    check(extra.size() == 3 && std::set<int>(extra.begin(), extra.end()).size() == 3 &&
+          std::none_of(extra.begin(), extra.end(), [&](int item) { return normal.contains(item); }),
+          "three distinct additional weapons at level 50");
+}
 
 void active_runs(const std::filesystem::path& data) {
     constexpr rnd::Run full{4242, rnd::kRulesPlaces, rnd::kPresetFull};
@@ -778,6 +830,7 @@ int main(int argc, char** argv) {
             if (const char* env = std::getenv("DW4_TEST_DATA")) data = env;
         if (!data.empty() && std::filesystem::exists(data)) {
             active_runs(data);
+            weapon_shop(data);
             missing_donor(data);
             borrowed_bodies(data);
             borrowed_entry(data);

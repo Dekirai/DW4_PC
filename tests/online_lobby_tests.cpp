@@ -286,8 +286,17 @@ void friends(const std::filesystem::path& root) {
     int reads = 0;
     bool accepted = false;
     bool refuse = false;
+    bool look_saved = false;
     h.queue->handler = [&](const HttpRequest& r, const std::string& token) {
+        if (r.path == "/me/look") {
+            check(token == h.good_token, "changes only this login's look");
+            if (r.method == "GET") return answer(200, R"({"staff":false,"picks":[1,1,0,1,0,1,2]})");
+            look_saved = r.method == "PUT" && r.body == "[5,1,0,1,0,1,2]";
+            return answer(204, "");
+        }
         if (r.path.starts_with("/friends")) check(token == h.good_token, "friend actions use the account token");
+        if (r.path == "/friends/mail")
+            return answer(200, R"({"notes":[{"sender":"Lee","text":"Hello","read":true,"attachment":false}]})");
         if (r.path == "/friends") {
             ++reads;
             if (refuse) return problem(429, "rate_limit", "Wait a moment.");
@@ -313,10 +322,38 @@ void friends(const std::filesystem::path& root) {
     check(!lobby.friends() && reads == 1 && lobby.info() == "You are now friends.", "wait for the rate limit after accepting");
     h.pass(24);
     check(lobby.friends() && lobby.friends_online() == 1 && reads == 2, "fresh server state after accepting");
+    check(!h.queue->sent_path("GET", "/friends/mail"), "friends load no private messages by default");
+    lobby.toggle_mail();
+    h.pass();
+    check(lobby.mail_preview() == std::vector<std::string>{"Lee: Hello"}, "private mail preview by request");
+    lobby.toggle_mail();
+    lobby.toggle_mail();
     lobby.back();
+    h.pass();
+    check(lobby.mail_preview().empty(), "a late response cannot reopen hidden mail");
     check(lobby.screen() == Screen::home, "friends return to home");
+    lobby.toggle_mail(true);
+    for (int i=0; i<3; ++i) lobby.update(h.now+=.1, false, true);
+    check(lobby.mail_preview(true) == std::vector<std::string>{"Lee: Hello"} && lobby.mail_preview().empty(),
+          "explicit wrist preview does not also surface on the desktop");
+    lobby.update(h.now+=.1, true, false);
+    check(lobby.mail_preview(true).empty(), "switching screens closes the private preview");
+    lobby.toggle_mail(true);
+    h.pass();
+    check(lobby.mail_preview(true).empty() && lobby.mail_preview().empty(), "closing wrist drops a late response");
     h.pass(105);
     check(reads == 2, "friends do not poll in the background");
+    lobby.go(Screen::appearance);
+    h.pass();
+    check(lobby.appearance() && lobby.appearance()->picks[0] == 1, "loads website choice");
+    lobby.choose_look(0, 3);
+    check(lobby.appearance()->picks[0] == 1, "booster cannot select a staff mark");
+    lobby.choose_look(0, 5);
+    lobby.save_look();
+    h.pass();
+    check(look_saved && lobby.info().find("Look saved") != std::string::npos, "confirmed look update");
+    lobby.back();
+    check(!lobby.appearance(), "leaving clears the editor");
     lobby.session_started();
     lobby.go(Screen::friends);
     h.pass();

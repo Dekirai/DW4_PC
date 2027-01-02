@@ -190,7 +190,9 @@ bool atom(engine::Engine& engine, std::string_view text, int entry) {
         value = it != engine.flags().end() && it->second;
     } else if (text.front() == 'K') {
         if (auto* sys = engine.get<engine::GameSystem>()) {
-            const auto it = sys->flag_folder.find(n);
+            const auto& run = engine.cheats().randomizer;
+            const int key = (run.options & engine::randomizer::option::keys) ? engine::randomizer::dungeon_key(run.seed, n) : n;
+            const auto it = sys->flag_folder.find(key);
             value = it != sys->flag_folder.end() && it->second;
         }
     } else if (text.front() == 'P') {
@@ -540,6 +542,9 @@ std::span<const Exit> story_exits(const engine::Engine& engine) {
         const auto seed = engine::randomizer::sub_seed(engine.cheats().randomizer.seed, "zones");
         for (auto& exit : table) {
             auto remap = engine::randomizer::zone_remap(seed, rule, exit.stage, exit.target, 0);
+            if (rule == engine::randomizer::kZoneRuleBoth || rule == engine::randomizer::kZoneRuleFields)
+                for (const int point : {1, 3, 4})
+                    if (!remap) remap = engine::randomizer::zone_remap(seed, rule, exit.stage, exit.target, point);
             for (const auto& e : engine::randomizer::zone_entrances())
                 if (!remap && std::string_view(exit.stage) == e.dungeon) remap = engine::randomizer::zone_remap(seed, rule, exit.stage, exit.target, e.back_point);
             if (!remap) continue;

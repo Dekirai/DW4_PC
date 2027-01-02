@@ -1,0 +1,4 @@
+// SteamVR expects a real DLL and two files with relative binding URLs.
+DW4_OPENVR_RUNTIME RCDATA "@vr_dll@"
+DW4_OPENVR_ACTIONS RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/scripts/steamvr/input/actions.json"
+DW4_OPENVR_TOUCH RCDATA "@CMAKE_CURRENT_SOURCE_DIR@/scripts/steamvr/input/bindings_oculus_touch.json"

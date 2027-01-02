@@ -5,13 +5,48 @@
 // of the player's setting for decoration.
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 
 namespace dw4::game::online::look {
 
-inline constexpr std::array<std::string_view, 5> symbols{"No look", "Star", "Egg", "Crown", "Wings"};
+inline constexpr std::array<std::string_view, 6> symbols{"No look", "Star", "Egg", "Crown", "Wings", "Comet"};
+inline constexpr std::array<std::string_view, 6> floors{"Nothing", "Ring", "Trail", "Solar Orbit", "Storm Wake", "Data Bloom"};
+inline constexpr std::array<std::string_view, 4> arrivals{"Off", "Standard", "Sunburst", "Thunder Gate"};
+inline constexpr std::array<std::string_view, 7> frames{"Plain", "Double", "Dotted", "Corners", "Sun Crest", "Volt Circuit", "Prism"};
+inline constexpr std::array<std::string_view, 7> patterns{"Plain", "Stripes", "Stars", "Grid", "Aurora", "Starfall", "Circuit Sky"};
 inline constexpr std::array<std::string_view, 9> colours{"", "Sand", "Jade", "Mint", "Peach", "Steel", "Rose", "Solar", "Arc"};
+inline constexpr std::array<std::string_view, 19> favourites{
+    "None", "Agumon", "Veemon", "Guilmon", "Dorumon", "WereGarurumon", "HerculesKabuterimon", "WarGreymon",
+    "Cl-Angemon", "Beelzemon", "Alphamon", "BlackWarGreymon", "Imperialdramon FM", "Imperialdramon PM",
+    "MetalGarurumon", "Gallantmon CM", "Susanoomon", "WereGarurumon - Solar Crest", "Kuzuhamon MM - Moon Wings"};
+
+// Each pair of staff choices retains its original indices. Later booster
+// choices can follow the pair, so the visible row index is not the saved ID.
+struct Group {
+    const char* title;
+    std::span<const std::string_view> names;
+    int staff_pair;
+    bool allows(int id, bool staff) const {
+        return id >= 0 && id < int(names.size()) && !names[std::size_t(id)].empty() &&
+               (staff || id < staff_pair || id > staff_pair + 1);
+    }
+};
+inline constexpr std::array<Group, 7> groups{{
+    {"Symbol", symbols, 3}, {"Name colour", colours, 7}, {"Ground effect", floors, 3},
+    {"Lobby entrance", arrivals, 2}, {"Profile frame", frames, 4}, {"Profile background", patterns, 4},
+    {"Favourite Digimon", favourites, 17}
+}};
+struct Editor {
+    bool staff = false;
+    std::array<int, groups.size()> picks{0, 2, 1, 1, 0, 0, 0};
+    bool valid() const {
+        for (std::size_t i = 0; i < picks.size(); ++i)
+            if (!groups[i].allows(picks[i], staff)) return false;
+        return true;
+    }
+};
 inline constexpr std::array<std::uint32_t, 9> inks{
     0u, 0xC0A880FFu, 0x60C0A8FFu, 0xC0F0D8FFu, 0xF4C0B0FFu, 0x8CB8C0FFu, 0xCC99A8FFu, 0xD7A424FFu, 0xA670FFFFu};
 
@@ -31,7 +66,7 @@ inline constexpr int symbol(std::uint32_t style) {
 }
 inline constexpr int floor(std::uint32_t style) {
     const int id = int((style >> 6) & 3u) + ((style & floor_high) ? 4 : 0);
-    return id <= 4 && symbol(style) ? id : 0;
+    return id < int(floors.size()) && symbol(style) ? id : 0;
 }
 // Only ENTRANCE_OF starts an arrival. A legacy event has no variant bits.
 inline constexpr int entrance(std::uint32_t style) {

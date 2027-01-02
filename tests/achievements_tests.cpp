@@ -64,7 +64,7 @@ std::vector<AchievementUnlock> see(AchievementTracker& tracker, const Achievemen
 
 void rule_list() {
     const auto list = achievement_list();
-    check(list.size() == 126, "126 achievements: " + std::to_string(list.size()));
+    check(list.size() == 127, "127 achievements: " + std::to_string(list.size()));
     std::set<std::string> ids, titles, hidden;
     for (const auto& def : list) {
         check(ids.insert(def.id).second, std::string("unique id ") + def.id);
@@ -251,6 +251,14 @@ void level_sync() {
 }
 
 void story_runs() {
+    {
+        AchievementTracker tracker;
+        auto step = live_step();
+        check(!has(see(tracker, step), "lexicon_complete"), "an incomplete book");
+        step.lexicon_complete = true;
+        check(has(see(tracker, step), "lexicon_complete"), "a complete local book");
+        check(!has(see(tracker, step), "lexicon_complete"), "the book unlocks just once");
+    }
     for (int attempt = 0; attempt < 9; ++attempt) {
         AchievementTracker tracker;
         auto step = live_step();
@@ -717,7 +725,7 @@ void online_only_entries() {
         ++only;
         check(!tracker.unlocked(o.id), std::string("only the server unlocks ") + o.id);
     }
-    check(only == 18, "18 entries with server-owned counters");
+    check(only == 19, "19 entries with server-owned counters");
     check(tracker.unlocked("boss_1000") && tracker.unlocked("sig_all") && tracker.unlocked("form_four_100"), "the others are there");
 }
 
@@ -942,7 +950,7 @@ void counters_and_state() {
 void online_catalogue(const std::string& json_file) {
     const auto list = achievement_list();
     const auto online = achievement_online_list();
-    check(online.size() == list.size() && list.size() == 126, "126 achievements, each with its online form");
+    check(online.size() == list.size() && list.size() == 127, "127 achievements, each with its online form");
     std::set<std::string> server_stats, written_by_server;
     for (const auto& c : achievement_online_counters()) server_stats.insert(c.server_stat);
     check(server_stats.count("weapons_fused") == 1, "the fusions go to the server");
@@ -970,7 +978,7 @@ void online_catalogue(const std::string& json_file) {
         if (o.owner_only) check(o.kind == AchievementOnlineKind::event && def.category == AchievementCategory::challenge, "owner only: story challenges " + id);
         check(*achievement_category_key(def.category), "a server category: " + id);
     }
-    check(written_by_server == std::set<std::string>{"challenge_weeks", "event_seconds", "follows_done", "friends_made", "full_bosses", "guest_bosses", "quest_streak",
+    check(written_by_server == std::set<std::string>{"challenge_weeks", "event_seconds", "follows_done", "friends_made", "full_bosses", "guest_bosses", "lexicon_found", "quest_streak",
                                                      "quests_daily", "quests_weekly", "rush_finals", "rush_no_fall", "rush_under_ten", "rush_veryhard", "trades_done"},
           "the server's own counters");
     check(find_achievement_online("weapon_yellow")->goal == 101 && find_achievement_online("set_green")->goal == 31, "the colours' first values");

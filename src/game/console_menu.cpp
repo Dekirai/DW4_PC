@@ -1854,7 +1854,13 @@ void ConsoleMenu::draw(HostView& view, ConsolePlace place) {
             for (const auto& f : faces(ConsoleGlyph::next)) both.push_back(f);
             right.push_back({both, st.page.step && st.nav.area == Area::list ? "Previous / next" : "Category"});
         }
-        if (modal != ModalKind::capture) right.push_back({faces(ConsoleGlyph::close), "Close"});
+        if (modal != ModalKind::capture) {
+#ifdef DW4_STEAMVR
+            if (view.steamvr) right.push_back({{}, "Hold right stick to close"});
+            else
+#endif
+                right.push_back({faces(ConsoleGlyph::close), "Close"});
+        }
         const float hy = a1.y - hint_h, hcy = hy + hint_h * 0.5f, glyph = U(26), gap = U(16);
         const auto entry_width = [&](const HintEntry& e) {
             return float(e.faces.size()) * (glyph + U(2)) + (e.faces.empty() ? 0.0f : U(4)) + ink.size(16, e.text).x;

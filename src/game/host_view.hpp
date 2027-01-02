@@ -9,6 +9,8 @@
 // out of run() in their order, nothing else changed).
 
 #include "crown_icons.hpp"
+#include "vr_social.hpp"
+#include "vr_pose.hpp"
 #include "dev_present.hpp"
 #include "gl_renderer.hpp"
 #include "hud_charge_bar.hpp"
@@ -154,8 +156,13 @@ struct GestureSpot;
 
 enum class SettingsPage { general, play, states, display, graphics, hud, minimap, audio, players, chat, updates, mods };
 
+#ifdef DW4_STEAMVR
+class SteamVr;
+#endif
 struct HostView {
+    VrSocial social;
     ExtraFormView* extra_forms{};
+    std::array<std::optional<VrPose>, 4> tracked_extras{};
     HostView(Settings& host_settings, const DevPresent& host_dev) : settings(host_settings), dev(host_dev) {}
     HostView(const HostView&) = delete;
     HostView& operator=(const HostView&) = delete;
@@ -330,6 +337,9 @@ struct HostView {
     CrownIcons crowns; // the crowns beside crowned enemies
     GlobalMap minimap;
     GameUpdates updates;
+#ifdef DW4_STEAMVR
+    SteamVr* steamvr = nullptr;
+#endif
     // Smooth motion draws between the previous step and this one.
     bool smooth_blending() const;
     // The family a player's prompts show now (0..3): settings.ini [gamepad]

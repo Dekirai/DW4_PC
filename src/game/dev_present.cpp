@@ -156,6 +156,7 @@ void DevPresent::apply(Settings& settings) const {
             if (!file.ini().get("gameplay", row.key)) settings.play.*row.on = false;
         settings.skip_intro = file.skip_intro;
         settings.minimap = file.minimap;
+        settings.vr = file.vr;
     }
     if (smooth) settings.smooth_motion = *smooth;
     if (widescreen) settings.widescreen = *widescreen;

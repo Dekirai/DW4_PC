@@ -1,5 +1,6 @@
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/fight_rules.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 
 #include <algorithm>
 #include <array>
@@ -171,7 +172,7 @@ bool PanelManager::command(Engine& engine, Ram& base, std::string_view command, 
 
 // 8034ABA0: the highest HP disk (records 0..2 and 9) the player holds.
 bool PanelManager::emergency_item(Engine& engine, PanelRam& ram) {
-    if (ram.no_healing) return false;
+    if (ram.no_healing || timed::active_weekly_rules(engine.timed_run()).no_healing) return false;
     auto* sys = engine.get<GameSystem>();
     if (!sys) return false;
     const auto& disks = sys->players[std::size_t(ram.index)].disks;
@@ -196,7 +197,7 @@ bool PanelManager::emergency_item(Engine& engine, PanelRam& ram) {
 
 // 8034ACE4: the last healing technique (pcTech 40..49) the MP covers.
 bool PanelManager::emergency_waza(Engine& engine, PanelRam& ram) {
-    if (ram.no_healing) return false;
+    if (ram.no_healing || timed::active_weekly_rules(engine.timed_run()).no_healing) return false;
     auto* sys = engine.get<GameSystem>();
     auto* db = engine.get<DatabaseManager>();
     if (!sys || !db) return false;
@@ -314,12 +315,13 @@ void PanelManager::display(Engine& engine, PanelRam& ram, List& list) {
     std::vector<int> rows;
     std::vector<std::string> names, counts;
     std::vector<int> colors;
+    const auto weekly = timed::active_weekly_rules(engine.timed_run());
     if (list.kind == 0) {
         for (const int row : player.wazalist) {
             rows.push_back(row);
             names.push_back(db->text("pcTech", row, "NAME"));
             int color = player.mp < db->number("pcTech", row, "MP").value_or(0) ? 1 : 0;
-            if (ram.no_healing && row >= 40 && row <= 49) color = 2;
+            if ((ram.no_healing && row >= 40 && row <= 49) || weekly.blocks_tech(row)) color = 2;
             if (ram.no_para_up && fight::buff_status(row) >= 0) color = 2;
             if (ram.no_cureling && row >= 50 && row <= 64) color = 2;
             colors.push_back(color);
@@ -336,7 +338,7 @@ void PanelManager::display(Engine& engine, PanelRam& ram, List& list) {
             counts.emplace_back(count);
             int color = 0;
             if ((ram.no_gate_disk || engine.timed_run().active()) && record == 8) color = 2;
-            if (ram.no_healing && (record <= 5 || record == 9)) color = 2;
+            if ((ram.no_healing && (record <= 5 || record == 9)) || weekly.blocks_disk(record)) color = 2;
             if (ram.no_cureling && record >= 6 && record <= 7) color = 2;
             colors.push_back(color);
         }
@@ -408,6 +410,11 @@ std::int64_t PanelManager::select(Engine& engine, PanelRam& ram, List& list) {
     }
     auto& player = sys->players[std::size_t(ram.index)];
     const int row = list.rows[std::size_t(at)];
+    const auto weekly = timed::active_weekly_rules(engine.timed_run());
+    if (list.kind == 0 ? weekly.blocks_tech(row) : weekly.blocks_disk(row)) {
+        play_sound(engine, "CURSOR_NG");
+        return 0;
+    }
     if (list.kind == 0) {
         const int cost = db->number("pcTech", row, "MP").value_or(0);
         if (player.mp < cost) {

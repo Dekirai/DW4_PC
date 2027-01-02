@@ -9,6 +9,7 @@
 #include "lexicon_view.hpp"
 
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -23,6 +24,45 @@ std::string entry_page(int kind) {
     return id;
 }
 std::string entry_row(int kind) { return "lexicon." + entry_page(kind); }
+
+bool can_inspect(const F1Actions& actions) {
+    return actions.lexicon_inspect && actions.lexicon_inspect() && actions.engine && actions.lexicon_texts;
+}
+
+void stats_link(Builder& b, int kind) {
+    if (can_inspect(b.a))
+        b.link("lexicon.inspect", "Enemy stats", "inspect." + std::to_string(kind)).from_top = true;
+}
+
+void stats_page(Builder& b, int kind) {
+    // Bookmarks can outlive an authenticated world, including a change
+    // of account. Recheck even if the player opened the page previously.
+    if (!can_inspect(b.a)) {
+        b.page.valid = false;
+        return;
+    }
+    static LexiconEnemyChoice choice;
+    if (b.st.nav.focus_id.empty()) {
+        choice = {};
+        choice.choose_kind(kind);
+    }
+    const auto page = b.a.lexicon_texts().inspect(b.a.engine(), choice);
+    b.choice("lexicon.enemy", "Enemy", page.kinds, choice.kind, [](int i) { choice.choose_kind(i); });
+    if (!page.places.empty()) {
+        b.choice("lexicon.area", "Place", page.places, choice.place, [](int i) { choice.choose_place(i); });
+        b.choice("lexicon.grade", "Difficulty", {kLexiconDifficulties.begin(), kLexiconDifficulties.end()}, choice.difficulty,
+                 [](int i) { choice.choose_difficulty(i); });
+        if (!page.rows.empty())
+            b.choice("lexicon.record", "Record", page.rows, choice.row, [](int i) { choice.row = i; });
+    }
+    if (!page.title.empty()) b.section(page.title);
+    for (const auto& [label, value] : page.values) {
+        auto& row = b.add(RowKind::entry, "lexicon.stat." + label, label);
+        row.no_ok = row.right_value = true;
+        row.right = value;
+    }
+    if (!page.note.empty()) b.info(page.note);
+}
 
 std::string loot_id(int kind, int place, int d) {
     return "loot." + std::to_string(kind) + "." + std::to_string(place) + "." + std::to_string(d);
@@ -62,20 +102,50 @@ void loot_page(Builder& b, const AchievementProfile& book, int kind, int id, int
         b.info(loot ? "Could not read the loot lists." : "Reading the loot lists...");
         return;
     }
-    const auto& rows = loot->for_kind(kind, d);
-    if (rows.empty()) {
+    const auto& run = b.a.engine().cheats().randomizer;
+    if (const auto it = loot->elements.find(kind); it != loot->elements.end()) {
+        const auto& values = it->second;
+        b.section("Elements");
+        b.info((run.options & engine::randomizer::option::weak_points) ? kLexiconShuffled : kLexiconResists);
+        for (std::size_t i = 0; i < values.names.size(); ++i) {
+            auto& row = b.add(RowKind::entry, "lexicon.element." + std::to_string(i), values.names[i]);
+            row.no_ok = row.right_value = true;
+            row.right = values.resistance(i);
+        }
+        b.info("Least resistance: " + values.weakest());
+    }
+    const auto& summary = loot->for_kind(kind, d);
+    if (summary.empty()) {
         b.info(place->chests ? kLexiconChests : kLexiconNoDrops);
         return;
     }
-    b.info(b.a.engine().cheats().randomizer.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    b.section("Loot");
+    b.info(run.drops() ? kLexiconMixedDrops : kLexiconBaseDrops);
+    static int party = 0, table = 0;
+    b.choice("lexicon.party", "Drop rates", {"Overview", "1 player", "2 players", "3 players", "4 players"}, party,
+             [](int next) { party = next; table = 0; });
+    const auto& variants = loot->variants(kind, d, party);
+    if (party && variants.empty()) {
+        b.info(kLexiconNoDrops);
+        return;
+    }
+    if (party) {
+        table = std::clamp(table, 0, int(variants.size()) - 1);
+        std::vector<std::string> lists;
+        for (std::size_t i = 0; i < variants.size(); ++i) lists.push_back(variants[i].label(i));
+        b.choice("lexicon.wave", "Wave", std::move(lists), table, [](int next) { table = next; });
+        b.info(kLexiconRolls);
+    }
+    const auto& rows = party ? variants[std::size_t(table)].items : summary;
+    if (rows.empty()) b.info(kLexiconNoDrops);
     std::string group;
     int number = 0;
     for (const auto& item : rows) {
         if (item.group != group) b.section(group = item.group);
         Row& r = b.add(RowKind::entry, "lexicon.item." + std::to_string(++number), item.menu_name());
         r.no_ok = r.right_value = true;
-        r.right = item.band;
-        if (item.last) r.note = "Last in wave";
+        r.right = party ? item.odds() : item.band;
+        if (!party && item.last) r.note = "Last in wave";
     }
 }
 
@@ -99,6 +169,7 @@ void list_page(Builder& b, const AchievementProfile& book) {
     head.button = lexicon_order_text(order);
     head.button_run = next_order;
     if (b.a.lexicon_notes) b.infos_of(b.a.lexicon_notes());
+    stats_link(b, 0);
     for (const auto& line : list.rows) {
         Row& r = b.add(line.found ? RowKind::link : RowKind::entry, entry_row(line.kind), line.name);
         r.desc = line.place;
@@ -153,6 +224,7 @@ void kind_page(Builder& b, const AchievementProfile& book, int kind) {
     const Layout& layout = b.st.layout[b.st.last_place];
     card.focus_portrait = entry.places.empty() || (layout.valid && (layout.width < 300 || layout.view < 330));
     card.no_ok = true;
+    stats_link(b, kind);
     b.section("Places and loot");
     for (const auto& place : entry.places) {
         Row& r = b.add(RowKind::link, "lexicon.place." + std::to_string(place.id), place.name);
@@ -184,6 +256,7 @@ void lexicon_page(Builder& b, const std::string& sub) {
     const auto& book = b.a.lexicon_book();
     int kind{}, place{}, difficulty{};
     if (sub.empty()) list_page(b, book);
+    else if (sub.rfind("inspect.", 0) == 0) stats_page(b, std::atoi(sub.c_str() + 8));
     else if (sub.rfind("kind.", 0) == 0) kind_page(b, book, std::atoi(sub.c_str() + 5));
     else if (std::sscanf(sub.c_str(), "loot.%2d.%2d.%1d", &kind, &place, &difficulty) == 3)
         loot_page(b, book, kind, place, difficulty);
@@ -191,6 +264,7 @@ void lexicon_page(Builder& b, const std::string& sub) {
 }
 
 std::string lexicon_title(const std::string& sub) {
+    if (sub.rfind("inspect.", 0) == 0) return "Enemy stats";
     if (sub.rfind("loot.", 0) == 0) return "Loot";
     const auto* kind = sub.rfind("kind.", 0) == 0 ? lexicon_kind(std::atoi(sub.c_str() + 5)) : nullptr;
     return kind ? kind->name : "Lexicon";

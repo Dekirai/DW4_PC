@@ -4,6 +4,7 @@
 #include "../src/game/timed_hud.hpp"
 #include "dw4/engine/online_membership.hpp"
 #include "dw4/engine/state_archive.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 #include "dw4/save_data.hpp"
 
 #include <array>
@@ -35,6 +36,25 @@ auto write(t::State r) {
 }
 
 void rules() {
+    t::Rules weekly{t::Kind::weekly, 1, 0, 20, 1, 42, 20261228};
+    check(!t::weekly_rules(weekly).no_healing && !t::weekly_rules(weekly).one_life, "legacy weeks retain their original rules");
+    weekly.week = 20270104;
+    const auto healing = t::weekly_rules(weekly);
+    check(healing.no_healing && !healing.one_life && healing.blocks_disk(0) && healing.blocks_disk(2) &&
+          healing.blocks_disk(9) && !healing.blocks_disk(3) && !healing.blocks_disk(6) &&
+          healing.blocks_tech(40) && healing.blocks_tech(49) && !healing.blocks_tech(50), "no HP healing leaves MP and cures available");
+    weekly.week = 20270111;
+    check(!t::weekly_rules(weekly).no_healing && t::weekly_rules(weekly).one_life, "one life rotates to ordinary routes");
+    weekly.week = 20270118;
+    check(!t::weekly_rules(weekly).no_healing && !t::weekly_rules(weekly).one_life, "classic rules return");
+    weekly.week = 20270125;
+    check(t::weekly_rules(weekly).no_healing && t::weekly_rules(weekly).one_life, "both conditions");
+    weekly.week = 20270201;
+    check(t::weekly_rules(weekly).no_healing && !t::weekly_rules(weekly).one_life, "monthly boundary keeps the cycle");
+    t::State inactive;
+    inactive.rules = weekly;
+    inactive.phase = t::Phase::summary;
+    check(!t::active_weekly_rules(inactive).no_healing, "weekly effects end before the summary");
     check(write({}) == std::vector<std::uint8_t>(4), "ordinary snapshot keeps the zero extension");
     check(t::milliseconds(60000) == 1001000, "NTSC clock");
     for (std::uint8_t d = 0; d < t::caps.size(); ++d) {
@@ -66,6 +86,21 @@ void rules() {
             check(restored.rules == w && restored.total() == 123 && !restored.home, "online clock without private values");
         }
     }
+    for (std::size_t n = 0; n < t::story.size(); ++n) {
+        t::State s;
+        s.rules = {t::Kind::finals, std::uint8_t(t::kFirstPractice + n), 3, 0, 1, 42};
+        s.phase = t::Phase::fight;
+        check(s.rules.valid() && s.practice() && !s.competitive() && s.rules.visits() == 1 && s.rules.bosses() == 0,
+              "private single visit has neither a cap nor a ranked boss result");
+        const auto first = t::story[n].stage;
+        check(s.rules.first() == first && s.rules.goal(first) && s.rules.accepts(first) &&
+              !s.rules.accepts(t::story[(n + 1) % t::story.size()].stage), "practice never links two arenas");
+        check(read(write(s)).rules == s.rules, "practice remains a private visit across snapshots");
+    }
+    check(!t::Rules{t::Kind::finals, 101, 0, 0, 1}.valid(), "practice needs relay approval");
+    check(!t::Rules{t::Kind::finals, 115, 3, 0, 2, 42}.valid(), "practice rejects groups");
+    check(!t::Rules{t::Kind::finals, 101, 0, 26, 1, 42}.valid(), "practice rejects a ranked cap");
+    check(!t::Rules{t::Kind::finals, 116, 0, 0, 1, 42}.valid(), "no sixteenth practice arena");
     check(t::Rules{t::Kind::finals, 1, 3, 125, 1}.valid(), "Ultimate Boss Rush cap");
     check(!t::Rules{t::Kind::finals, 1, 3, 90, 1}.valid(), "no Very Hard cap on Ultimate");
     check(!t::Rules{t::Kind::finals, 1, 4, 125, 1}.valid(), "no fifth difficulty");
@@ -181,7 +216,8 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
     online.present = 1;
     e.set_online(online);
     t::Home home;
-    const t::Rules rules{t::Kind::weekly, course, difficulty, std::uint8_t(difficulty == 3 ? 125 : 20), 1, 42, 20270104, 123456, 0};
+    const t::Rules rules{t::Kind::weekly, course, difficulty, std::uint8_t(difficulty == 3 ? 125 : 20), 1, 42,
+                         course == 7 ? 20270118u : 20270104u, 123456, 0};
     if (difficulty == 3) {
         e.flags().erase(408);
         e.flags().erase(81);
@@ -205,7 +241,25 @@ void weekly(const std::filesystem::path& data, std::uint8_t course, std::uint8_t
     };
     if (!check(load(rules.first()), "first floor hands back control")) return;
     if (course == 1) challenge_clock(rig);
+    if ((course == 1 || course == 7) && difficulty == 0) {
+        auto& p = rig.player(0);
+        const auto level = p.stats.level;
+        rig.sys().change_hp(e, 0, -1);
+        rig.sys().change_mp(e, 0, -1);
+        const auto wounded = p.hp;
+        p.stats.exp = p.stats.next_exp;
+        check(rig.sys().apply_level_ups(e, 0) && p.stats.level > level && p.mp == p.max_mp,
+              "both weekly rules retain level gains and full MP");
+        check(p.hp == (course == 1 ? wounded : p.max_hp) && rig.model() && rig.model()->hp == p.hp,
+              "only the no-healing week prevents a free level-up HP refill");
+    }
     if (course == 1 && difficulty == 0) {
+        const auto hp = rig.player(0).hp;
+        if (check(hp > 1, "the challenge starts alive")) {
+            rig.sys().change_hp(e, 0, -1);
+            rig.sys().change_hp(e, 0, 1);
+            check(rig.player(0).hp == hp - 1, "incoming damage works and direct HP recovery stays blocked");
+        }
         // Even a well-formed relay event may not grant gear in a ranked run.
         const auto initial = rig.sys().make_record(e, 0);
         e.online_staff({19, 0, std::uint8_t(eng::StaffOpKind::best_equip), -1, 0, 0, 0, 0});
@@ -524,6 +578,54 @@ void menu_checkpoint(const std::filesystem::path& data) {
           "co-arrival matches the whole checkpoint after the leader used Challenges");
 }
 
+void practice(const std::filesystem::path& data) {
+    Rig rig(data, "boss_practice");
+    auto& e = *rig.engine;
+    for (int f : {4, 67, 501, 502, 610}) e.flags()[f] = 1;
+    if (!check(rig.enter("stagml11", 1), "boss practice lobby")) return;
+    e.flags()[377] = 1;
+    rig.sys().difficulty = 3;
+    const t::Rules rules{t::Kind::finals, 115, 3, 0, 1, 42};
+    check(!e.begin_timed_run(rules), "offline UI cannot start a server practice visit");
+    eng::BarrierResult door;
+    door.rules.enabled = true;
+    door.rules.present = 1;
+    e.set_online(door.rules);
+    t::Home home;
+    if (!check(e.begin_timed_run(rules, &home), "server-approved Ultimate practice without story clears")) return;
+    if (!check(wait(rig, [&] { return e.pending_stage().has_value(); }), "reach practice barrier")) return;
+    check(e.pending_stage() == "stagbs06" && e.session_context_hash() == 0, "go directly to Daemon's third arena");
+    e.set_barrier(door);
+    if (!check(wait(rig, [&] { return e.timed_run().phase == t::Phase::fight; }), "practice hands back control")) return;
+    e.cheats().god = false;
+    e.online_staff({20, 0, std::uint8_t(eng::StaffOpKind::auto_revive), 1, 0, 0, 0, 0});
+    if (!check(wait(rig, [&] { return e.online().staff.auto_revive == 1; }, 600), "enable auto revive inside practice")) return;
+    rig.sys().change_hp(e, 0, -rig.player().max_hp);
+    check(rig.player().hp == rig.player().max_hp && rig.model() && rig.model()->hp == rig.player().max_hp,
+          "practice refills the player and model after lethal damage");
+    const auto exp = rig.player().stats.exp;
+    const auto before = rig.sys().make_record(e, 0);
+    check(!e.joinable() && !rig.player().stats.level_cap && e.timed_run().practice(), "solo, uncapped practice");
+    check(rig.sys().experience_up(e, 0, 368, 100) == 0 && exp == rig.player().stats.exp, "no practice EXP");
+    check(!rig.sys().control_item("BIT", "ADD", 0, "", 100, 0, 0, &e), "no practice Bits");
+    e.flags()[408] = 1;
+    if (!check(fight(rig), "the real Ultimate Daemon death script ends practice")) return;
+    const auto after = rig.sys().make_record(e, 0);
+    check(e.timed_run().cleared && rig.player().stats.exp == exp && after.base_skill == before.base_skill &&
+          after.devices == before.devices, "no practice XP, technique growth or drops after a real boss fight");
+    e.request_stage("stagis20");
+    check(e.pending_stage() == "stagml11", "practice never follows a story ending");
+    door.decision = eng::Decision::dissolve;
+    door.story_mode = eng::StoryMode::replace; // the relay's timed DISSOLVE always restores the home story
+    door.story = eng::RoomStory{};
+    e.set_barrier(door);
+    e.timed_dissolve(home);
+    if (!check(wait(rig, [&] { return e.timed_run().summary(); }), "practice returns to lobby")) return;
+    check(e.online().staff.auto_revive == 0, "return to lobby clears practice auto revive");
+    check(e.flag_on(377) && !e.flag_on(408) && t::solo_retry(e) < 0 && !dw4::game::timed_display(e.timed_run(), {}).finished,
+          "practice leaves the original story and cannot create a scored result or retry");
+}
+
 void rescue(const std::filesystem::path& data) {
     Rig rig(data, "timed_rescue", 2);
     auto& e = *rig.engine;
@@ -605,6 +707,7 @@ int main(int argc, char** argv) {
         display();
         const auto data = comfort::test_data(argc, argv);
         if (!data.empty()) {
+            practice(data);
             stages(data, 1);
             stages(data, 4);
             stages(data, 1, true);

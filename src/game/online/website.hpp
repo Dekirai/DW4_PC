@@ -26,7 +26,7 @@ std::string site_base(const ServerEndpoint& endpoint);
 // other byte of the UTF-8 text becomes %XX (upper-case hex).
 std::string percent_encode(std::string_view text);
 
-enum class WebPage : std::uint8_t { profile, leaderboards, trade, character, look };
+enum class WebPage : std::uint8_t { profile, leaderboards, trade, character, look, mail };
 // {site}/u/{name}, {site}/leaderboards, {site}/account/trade or {site}/account#box{n} for a site without a trailing slash.
 std::string page_url(std::string_view site, WebPage page, std::string_view name = {}, int box = 1);
 // page_url on site_base(endpoint).

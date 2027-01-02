@@ -6,16 +6,22 @@
 #include "lexicon_loot.hpp"
 #include "lexicon_texts.hpp"
 
+#include "dw4/engine/engine.hpp"
+#include "dw4/engine/managers.hpp"
 #include "dw4/i18n/game_text.hpp"
+#include "dw4/pad.hpp"
 #include "dw4/resources.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <thread>
 
 namespace {
 using namespace dw4::game;
@@ -30,6 +36,15 @@ void equal(const std::string& got, const std::string& want, const std::string& w
 }
 
 void characters() {
+    equal(LexiconDrop{"", "", "", false, 1, 10000, 0, 10000}.odds(), "0.01% / 0%", "minimum possible roll");
+    equal(LexiconDrop{"", "", "", true, 0, 0, 10000, 10000}.odds(), "- / 100%", "last list without regular rolls");
+    equal(LexiconDrop{"", "", "", false, 7, 30000, 200, 10000}.odds(), "0.0233% / 2%", "weighted rates");
+    const LexiconElements values{{-125, 950, -125, 1000}, {-125, 950, -125, 1000}};
+    equal(values.resistance(0), "-12.5%", "a negative resistance increases damage");
+    equal(values.weakest(), "Fire / Thunder", "equal weaknesses");
+    const LexiconElements other{{0, 250, 0, 0}, {0, 750, 0, 0}};
+    equal(other.resistance(1), "25% to 75%", "the resistance range of variants");
+    equal(other.weakest(), "Varies by enemy", "no single weakness for mixed records");
     equal(LexiconDrop{"Weapons", "Example α", "common"}.menu_name(), "Example Alpha", "grades in the menu font");
     equal(LexiconDrop{"Key items", "MRδ04 ID", "always"}.menu_name(), "MR Delta 04 ID", "a grade inside a key's name");
     equal(lexicon_plain(u"Mutant Digimon "), "Mutant Digimon", "a space at the end");
@@ -76,6 +91,26 @@ void loot(const dw4::MountedResources& resources) {
     check(has(normal, "Bits", "common") && has(normal, "HP Disk", "common"), "Goburimon's common finds");
     check(has(normal, "Battle Hawk α", "common"), "one weapon grade keeps its whole name");
     check(has(normal, "Raise Disk", "rare"), "Goburimon's rare find");
+    check(goblin_pass.elements.contains(1), "Goburimon's four resistance columns");
+    check(goblin_pass.variants(1, -1, 1).empty() && goblin_pass.for_kind(1, 4).empty(), "invalid difficulties stay blank");
+    for (int party = 1; party <= 4; ++party) {
+        check(goblin_pass.variants(1, 2, party) == goblin_pass.variants(1, 3, party), "Ultimate rates use the authored Very Hard lists");
+        for (int d = 0; d < 4; ++d) {
+            const auto& variants = goblin_pass.variants(1, d, party);
+            check(!variants.empty(), "Goburimon has lists for all party sizes");
+            for (const auto& wave : variants) {
+                std::int64_t base = 0, last = 0;
+                for (const auto& item : wave.items) {
+                    base += item.regular_hits;
+                    last += item.last_hits;
+                    check(item.regular_hits <= item.regular_rolls && item.last_hits <= item.last_rolls &&
+                          (item.regular_rolls == 0 || item.regular_rolls == 10000) &&
+                          (item.last_rolls == 0 || item.last_rolls == 10000), "per-roll rates, never averages");
+                }
+                check(base <= 10000 && last <= 10000, "no double-counted outcome");
+            }
+        }
+    }
     check(normal != goblin_pass.for_kind(1, 1), "difficulty changes the list");
     check(goblin_pass.for_kind(1, 3) == goblin_pass.for_kind(1, 2), "Ultimate's base list is Very Hard");
     check(has(source.read(resources, 5).for_kind(5, 0), "Blosso ID", "always"), "Blossomon's key");
@@ -83,9 +118,95 @@ void loot(const dw4::MountedResources& resources) {
     check(source.read(resources, 35).for_kind(34, 0).empty(), "no invented drops for Daemon");
 }
 
+void enemy_stats(const dw4::MountedResources& resources) {
+    using namespace std::chrono_literals;
+    check(read_lexicon_enemies(resources, -1, 0).empty() && read_lexicon_enemies(resources, 1, 4).empty(),
+          "invalid enemy queries are blank");
+    auto game = std::make_unique<dw4::engine::Engine>(resources);
+    game->set_card_root(std::filesystem::temp_directory_path() / "dw4_lexicon_tests_cards");
+    auto& sys = *game->get<dw4::engine::GameSystem>();
+    std::array<dw4::PadSample, 4> pads{};
+    pads[0].connected = sys.players[0].joined = sys.direct_start = true;
+    sys.difficulty = 3;
+    game->cheats().fast_loading = true;
+    game->request_stage("stag0101");
+    for (int i = 0; i < 6000 && !game->load_end_frame(); ++i) {
+        pads[0].buttons = i > 1500 && i % 40 < 3 ? dw4::pad_button::a : 0;
+        game->step(pads);
+        if (!game->held()) game->traverse_scene();
+    }
+    check(game->load_end_frame() && game->stage_name() == "stag0101", "loaded Goblin Pass for the inspector");
+    LexiconTexts texts;
+    LexiconEnemyChoice choice;
+    const auto read = [&] {
+        const auto limit = std::chrono::steady_clock::now() + 5s;
+        auto page = texts.inspect(*game, choice);
+        while (page.note == "Reading enemy stats..." && std::chrono::steady_clock::now() < limit) {
+            std::this_thread::sleep_for(2ms);
+            page = texts.inspect(*game, choice);
+        }
+        return page;
+    };
+    const auto stat = [](const LexiconEnemyPage& page, const char* name) {
+        for (const auto& pair : page.values)
+            if (pair.first == name) return pair.second;
+        return std::string();
+    };
+    choice.choose_kind(1);
+    choice.choose_place(1);
+    auto page = read();
+    check(choice.difficulty == 3 && page.title == "Goburimon - Ultimate", "start on the active difficulty");
+    equal(stat(page, "Max HP"), "7200", "Ultimate Goburimon HP");
+    equal(stat(page, "Base EXP"), "1500", "Ultimate Goburimon EXP");
+    equal(stat(page, "Strength"), "42168", "Ultimate Strength");
+    equal(stat(page, "Wisdom"), "18448", "Ultimate Wisdom");
+    equal(stat(page, "Defense"), "180", "Ultimate Defense");
+    equal(stat(page, "Spirit"), "220", "Ultimate Spirit");
+    equal(stat(page, "Dexterity"), "610", "Ultimate Dexterity");
+    constexpr std::array hp = {"50", "600", "2400", "7200"};
+    for (int d = 0; d < 4; ++d) {
+        choice.choose_difficulty(d);
+        equal(stat(read(), "Max HP"), hp[std::size_t(d)], "Goblin Pass generator for difficulty " + std::to_string(d));
+    }
+    choice.choose_kind(34);
+    page = read();
+    const auto final = std::find(page.rows.begin(), page.rows.end(), "stagbs06 #368");
+    check(final != page.rows.end(), "Zone X final body selectable separately from the other phases");
+    choice.row = int(final - page.rows.begin());
+    equal(stat(read(), "Max HP"), "54752", "Daemon uses the boss factor");
+    check(sys.difficulty == 3 && game->stage_name() == "stag0101", "inspection never changes the loaded area or difficulty");
+
+    auto* models = game->get<dw4::engine::ModelCtrlManager>();
+    auto* enemy = models->find("e_goburi", 0);
+    check(enemy && models->player(0), "model slots loaded");
+    dw4::engine::Packet spawn;
+    spawn.matrices.push_back(models->player(0)->node->matrix);
+    spawn.strings.emplace_back("SQ_ENTR");
+    spawn.ints = {8, 7200};
+    game->messenger().send(*game, "MODELCTRL", "e_goburi", 0, "GENERATE", spawn);
+    check(enemy->generated, "active Goburimon");
+    enemy->staff_spawned = 1;
+    enemy->hp = 321;
+    auto& effect = enemy->status.emplace();
+    effect.down[4] = 100;
+    effect.down[5] = 50;
+    const auto before = game->net_fingerprint();
+    choice.choose_difficulty(0);
+    choice.choose_kind(0);
+    page = read();
+    equal(page.title, "Goburimon - Ultimate", "live stats ignore the selected reference difficulty");
+    equal(stat(page, "HP"), "321 / 7200", "read live HP once without reapplying difficulty");
+    equal(stat(page, "Strength"), "41968", "debuff before Ultimate scaling");
+    equal(stat(page, "Defense"), "130", "live defense down");
+    check(before == game->net_fingerprint(), "inspection leaves simulation untouched");
+    enemy->hp = 0;
+    check(read().values.empty(), "never keep the last target's numbers");
+}
+
 void disc(const std::string& data, const std::string& german_file) {
     const auto resources = dw4::MountedResources::open(data);
     loot(resources);
+    enemy_stats(resources);
     const auto german = dw4::i18n::GameTextCatalog::parse(file_text(german_file));
     check(german.accepted > 1000, "the German catalog loads: " + german_file);
     int cards = 0, none = 0, translated = 0;

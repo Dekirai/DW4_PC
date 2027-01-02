@@ -113,6 +113,16 @@ class ReleaseRunTest(unittest.TestCase):
         text, count = re.subn(r'(project\(\s*DW4_PC\s+VERSION\s+)\d+\.\d+\.\d+', r'\g<1>0.99.1', text)
         assert count == 1
         write(os.path.join(cls.template, 'CMakeLists.txt'), text)
+        # The fake checkout pins its own tiny SDK stand-ins. Exercise the real
+        # validation even on machines without a Valve SDK or headset.
+        release_script = os.path.join(cls.template, 'scripts', 'release.ps1')
+        source = read(release_script)
+        for part in ('bin/win64/openvr_api.dll', 'lib/win64/openvr_api.lib', 'headers/openvr.h', 'LICENSE'):
+            write(os.path.join(cls.template, 'build', 'openvr', part), part)
+            digest = hashlib.sha256(part.encode()).hexdigest()
+            source, count = re.subn(r"('%s' = ')[a-f0-9]{64}'" % re.escape(part), r"\g<1>%s'" % digest, source)
+            assert count == 1
+        write(release_script, source)
         cls.protocol = int(re.search(r'kOnlineProtocol = (\d+);', read(ROOT, 'src', 'game', 'online_run.hpp')).group(1))
         cls.lan = int(re.search(r'constexpr std::uint32_t kProtocol = (\d+);', read(ROOT, 'src', 'game', 'netplay.cpp')).group(1))
         write(os.path.join(cls.template, 'android', 'release_certificate.txt'), 'release: %s\n' % ('bb' * 32))
@@ -172,8 +182,14 @@ class ReleaseRunTest(unittest.TestCase):
             self.assertIn('preflight: ', self.output)
         self.assertEqual(result.returncode, 1 if failed or not dry else 0, self.output)
         self.assertEqual(os.path.exists(self.plan), dry and not failed)
-        self.assertEqual(os.listdir(os.path.join(self.repo, 'build')), ['Release'])
+        self.assertCountEqual(os.listdir(os.path.join(self.repo, 'build')), ['Release', 'openvr'])
         return failed, {name.strip(): text for _, name, text in lines}
+
+    def test_openvr_runtime_must_match_the_pin(self):
+        write(os.path.join(self.repo, 'build', 'openvr', 'bin', 'win64', 'openvr_api.dll'), 'other')
+        failed, checks = self.run_release()
+        self.assertEqual(failed, ['OpenVR SDK'], self.output)
+        self.assertIn('openvr_api.dll', checks['OpenVR SDK'])
 
     def test_the_plan_of_a_dry_run(self):
         failed, checks = self.run_release()

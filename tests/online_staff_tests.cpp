@@ -151,6 +151,7 @@ void staff_bytes() {
     s.cheats.play_rules = play_rule::kOnline;
     s.online.staff.one_hit = 0b0001;
     s.online.staff.god = 0b0010;
+    s.online.staff.auto_revive = 0b1000;
     s.online.staff.pending.push_back(op_of(70, 1, StaffOpKind::give_device, 0, 10, 50, 2));
     s.online.staff.pending.back().waited = 42;
     s.online.staff.pending.push_back(op_of(71, 0, StaffOpKind::heal));
@@ -398,7 +399,7 @@ void flags_without_data() {
     OnlineRules rules;
     rules.enabled = true;
     rules.present = 0b0100;
-    rules.staff.one_hit = rules.staff.god = 0b0100;
+    rules.staff.one_hit = rules.staff.god = rules.staff.auto_revive = 0b0100;
     engine.set_online(rules);
     std::array<PadSample, 4> pads{};
     for (int i = 0; i < 5; ++i) engine.step(pads);
@@ -420,7 +421,8 @@ void flags_without_data() {
         engine.step(pads);
         resting_results += engine.take_staff_results().size();
     }
-    check(!engine.barrier_set() && engine.online().present == 0b0001 && engine.online().staff.one_hit == 0b0001 && engine.online().staff.god == 0b0001,
+    check(!engine.barrier_set() && engine.online().present == 0b0001 && engine.online().staff.one_hit == 0b0001 &&
+              engine.online().staff.god == 0b0001 && engine.online().staff.auto_revive == 0b0001,
           "a stage change alone keeps them, with the player's new slot");
     check(resting_results == 0 && engine.online().staff.pending.size() == 1 && engine.online().staff.pending[0].slot == 0,
           "an off queued at the stage request rests until the load step, then waits in the new slot");
@@ -439,7 +441,8 @@ void flags_without_data() {
     engine.request_stage("stagml11");
     engine.set_barrier(home);
     for (int i = 0; i < 40 && engine.barrier_set(); ++i) engine.step(pads);
-    check(!engine.barrier_set() && engine.online().staff.one_hit == 0 && engine.online().staff.god == 0, "the return home clears them");
+    check(!engine.barrier_set() && engine.online().staff.one_hit == 0 && engine.online().staff.god == 0 &&
+              engine.online().staff.auto_revive == 0, "the return home clears them");
     // A barrier with a co-arrival: two members, cleared.
     auto again = engine.online();
     again.staff.one_hit = again.staff.god = 0b0001;
@@ -1247,14 +1250,33 @@ void script_c(Engine& engine, std::uint64_t frame, std::array<PadSample, 4>& pad
             r.seen["alone_flags"] = engine.one_hit_for(0) && engine.god_for(0) && !engine.one_hit_for(1);
         }
     }
-    // Slot 1 joins again: both masks are cleared in that step; one-hit is refused.
+    if (frame == kGod3 + 1) {
+        engine.online_staff(op_of(262, 0, StaffOpKind::god, 0));
+        engine.online_staff(op_of(263, 0, StaffOpKind::auto_revive, 1));
+    }
+    if (frame == kGod3 + 10) {
+        sys->change_hp(engine, 0, p0.max_hp);
+        const int mp = p0.mp;
+        sys->change_hp(engine, 0, -3);
+        if (host) r.seen["revive_hit"] = p0.hp == p0.max_hp - 3;
+        sys->change_hp(engine, 0, -p0.max_hp);
+        if (host) r.seen["revive_full"] = p0.hp == p0.max_hp && p0.mp == mp;
+        sys->change_hp(engine, 0, -p0.max_hp);
+        if (host) r.seen["revive_repeat"] = p0.hp == p0.max_hp;
+        engine.online_staff(op_of(264, 0, StaffOpKind::auto_revive, 0));
+    }
+    if (frame == kGod3 + 20) {
+        if (host) r.seen["revive_off"] = engine.online().staff.auto_revive == 0;
+        engine.online_staff(op_of(265, 0, StaffOpKind::auto_revive, 1));
+    }
+    // A joining member clears every solo effect before the next hit.
     if (frame == kJoin3 && r.carry) {
         engine.online_join_player(1, *r.carry, 0);
         engine.online_staff(op_of(270, 0, StaffOpKind::one_hit, 1));
     }
     if (host && frame == kJoin3 + 1) {
         r.seen["join_present"] = engine.online().present;
-        r.seen["join_flags"] = engine.online().staff.one_hit | engine.online().staff.god;
+        r.seen["join_flags"] = engine.online().staff.one_hit | engine.online().staff.god | engine.online().staff.auto_revive;
     }
     // The fork sides: ops for slot 1 wait in the fork's step; the slot leaves
     // one side (moved there) and stays on the other (applied there).
@@ -1328,7 +1350,10 @@ void staff_ops_c(const std::filesystem::path& data) {
     // Alone: on; God keeps change_hp off; a JOIN clears both in its step.
     check(is(a, 260, StaffResult::applied) && is(a, 261, StaffResult::applied) && result_of(a, 260)->frame < kGod3, "alone: one-hit and God on");
     check(seen("alone_flags") == 1 && seen("god_hp_kept") == 1, "the slot's flags read; God keeps the HP");
-    check(seen("join_present") == 0b0011 && seen("join_flags") == 0, "the JOIN's step clears both masks");
+    check(is(a, 263, StaffResult::applied) && is(a, 264, StaffResult::applied) && is(a, 265, StaffResult::applied) &&
+              seen("revive_hit") == 1 && seen("revive_full") == 1 && seen("revive_repeat") == 1 && seen("revive_off") == 1,
+          "auto-revive keeps non-lethal damage, refills HP only and can be disabled");
+    check(seen("join_present") == 0b0011 && seen("join_flags") == 0, "JOIN clears solo effects");
     check(is(a, 270, StaffResult::not_alone), "one-hit with the joiner here: not_alone");
     // The fork sides (this engine keeps slot 0): moved here.
     check(seen("fork_alive1") == 1, "slot 1 is alive at the fork");

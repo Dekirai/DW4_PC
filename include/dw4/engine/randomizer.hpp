@@ -102,7 +102,12 @@ std::vector<std::string> stage_pool(std::uint64_t enemy_seed, std::string_view s
 constexpr int kZoneRuleDerangement = 1;        // round 48: every entrance leads somewhere new
 constexpr int kZoneRuleAny = 2;                // any arrangement within an area
 constexpr int kZoneRuleCurrent = kZoneRuleAny; // what a new game binds
-constexpr int kZoneRuleLast = kZoneRuleAny;    // the highest rule known
+constexpr int kZoneRuleLast = kZoneRuleAny;    // highest legacy bond rule
+constexpr int kZoneRuleFields = 3;             // move the paired field links only
+constexpr int kZoneRuleBoth = 4;               // and shuffle the dungeons behind their entrances
+// Story keys can change places only within the set needed by a single gate.
+int dungeon_key(std::uint32_t seed, int record);
+int resistance_element(std::uint32_t seed, int enemy_record, int element);
 // "rule 1: no entrance keeps its own dungeon" ... for the spoiler log and the F1 menu.
 const char* zone_rule_text(int rule);
 struct ZoneEntrance {

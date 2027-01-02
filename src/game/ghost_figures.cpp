@@ -1,6 +1,7 @@
 #include "ghost_figures.hpp"
 
 #include "gesture_pose.hpp"
+#include "vr_rig.hpp"
 #include "overhead_labels.hpp"
 #include "presence_data.hpp"
 
@@ -172,6 +173,8 @@ struct GhostFigures::Figure {
     std::vector<Mat4> last, from;
     double fade_at{};
     int fade_frames{};
+    std::optional<VrPose> tracking;
+    GhostStyle style;
     ExtraFormView::GhostPlayback extra;
     GestureSpot extra_spot;
 };
@@ -608,6 +611,8 @@ void GhostFigures::update(std::vector<GhostTarget> targets, std::optional<Vec3f>
         f.speed = t.speed;
         f.weapon = t.weapon;
         if (auto idle = idle_of(t.clip); !idle.empty()) f.idle = std::move(idle);
+        f.tracking = t.tracking;
+        f.style = t.style;
         f.gesture = t.gesture;
         f.gesture_frame = t.gesture_frame;
         f.gesture_up = t.gesture_up;
@@ -871,12 +876,27 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         context.camera = camera;
         context.cull_camera = camera;
         context.output = &out;
-        context.actor_pose = [&f](const Node&, bool) -> const ActorPose* { return &f.pose; };
+        // The animated pose can be cached across passes. Bind the modified
+        // copy only for this one figure and its shadow and weapon nodes.
+        const bool tracked = f.tracking && !f.leaving && !f.gesture && !f.shown && !f.extra_spot.id;
+        const int vr_skill = (f.weapon.starts_with("w_arm") || f.weapon == "w_common04") ? 5 :
+                             (f.weapon.starts_with("w_gun") || f.weapon == "w_common03" || f.idle == "waitG") ? 4 : -1;
+        const ActorPose* pose = &f.pose;
+        ActorPose adjusted;
+        if (tracked && !f.extra && !m->actors.empty() && m->actors.front()) {
+            adjusted = f.pose;
+            if (vr_rig_pose(adjusted, m->actors.front()->actor_matrix, *f.tracking, vr_skill)) pose = &adjusted;
+        } else if (!f.extra && !f.gesture && !f.shown && !f.leaving &&
+                   carry::visitor(f.pose, f.motion.clip, f.style.arms, adjusted)) {
+            pose = &adjusted;
+        }
+        context.actor_pose = [pose](const Node&, bool) { return pose; };
         m->root->runtime_matrix = world;
         engine::traverse(m->root, context, Mat4{}, base, time);
         if (f.extra) {
             const auto frame = std::uint64_t(std::max(0.0, now - f.born) * 60.0);
             f.extra(m->root, f.motion.clip, f.weapon, frame, f.extra_spot, out);
+            if (tracked) vr_rig_extra(*f.tracking, m->root, vr_skill, out);
         }
         // The shadow proxy, as the stage's beCopyModelCtrl2 "Kage" copies cast
         // the players' (into the light's map; a fading figure casts while it
@@ -902,7 +922,14 @@ void GhostFigures::draw(std::vector<DrawItem>& items, engine::ShadowFrame* shado
         ++drawn_;
         if (!f.leaving && !out.empty()) presented_.emplace_back(std::uint32_t(f.key), f.position);
         const std::uint64_t instance = 0x9e3779b97f4a7c15ull ^ (f.key * 0x100000001b3ull) ^ (std::uint64_t(f.segment) << 40);
-        for (auto& item : out) item.instance ^= instance;
+        for (auto& item : out) {
+            item.instance ^= instance;
+            if (item.state.modulate || item.state.blend_enabled || !item.geometry) continue;
+            if (f.style.tint && item.palette && !item.attachment) item.state.modulate = f.style.tint;
+            if (f.style.finish && !item.palette && item.attachment &&
+                (item.attachment->name == "RArm04" || item.attachment->name == "LArm04"))
+                item.state.modulate = f.style.finish;
+        }
         if (alpha >= 0.999f) {
             opaque.insert(opaque.end(), std::make_move_iterator(out.begin()), std::make_move_iterator(out.end()));
             continue;

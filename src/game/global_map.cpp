@@ -166,6 +166,9 @@ void GlobalMap::upload(engine::Engine& engine) {
         states_.clear();
         for (auto group : groups_) states_.push_back(world.group_enabled(group));
         floor_ = build_map_floor(world.triangles(), world);
+#ifdef DW4_STEAMVR
+        relief_.clear();
+#endif
         built_ = true;
     }
     if (floor_.pixels.empty()) return;
@@ -186,30 +189,170 @@ void GlobalMap::upload(engine::Engine& engine) {
     glBindTexture(GL_TEXTURE_2D, unsigned(bound));
 }
 
+std::optional<MapView> GlobalMap::prepare(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
+                                         const MapOptions& options, float width, float height, const std::optional<HudPart>& results,
+                                         HudPlacement placement) {
+    if (!options.enabled || !engine.presenting() || engine.loading()) return {};
+    return map_placement(engine, own_slot, remote, options, width, height, reader_, markers_, [&]() -> const MapFloor* {
+        upload(engine);
+        return built_ && texture_ && !floor_.pixels.empty() ? &floor_ : nullptr;
+    }, results, placement);
+}
+
+#ifdef DW4_STEAMVR
+bool GlobalMap::prepare_vr(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
+                           const MapOptions& options, HudPlacement placement) {
+    // Both eyes share the same world extent even with asymmetric projections.
+    vr_view_ = prepare(engine, own_slot, remote, options, 960.f, 720.f, {}, placement);
+    if (!vr_view_ || vr_view_->side <= 0) return false;
+    if (relief_.empty())
+        if (auto* land=engine.get<engine::HitLandManager>()) sample_relief(land->world());
+    vr_options_ = options;
+    vr_opacity_ = placement.opacity;
+    return true;
+}
+
+void GlobalMap::draw_vr(ImDrawList& draw, float x, float y, float side) const {
+    if (!vr_view_ || vr_view_->side <= 0 || !built_ || !texture_ || !std::isfinite(side) || side < 16) return;
+    auto v = *vr_view_;
+    v.left = x;
+    v.top = y;
+    v.scale *= side / v.side;
+    v.side = side;
+    paint(draw, v, std::clamp(side / 200.f, 0.65f, 3.0f), vr_options_, vr_opacity_);
+}
+
+// The texture supplies the outline, exits and walls. Elevation comes from
+// the same enabled collision groups, at a bounded number of grid samples.
+// A bridge and the path directly below it share the uppermost surface.
+void GlobalMap::sample_relief(const engine::CollisionWorld& world) {
+    if (floor_.width<=0 || floor_.height<=0 || floor_.density<=0) return;
+    constexpr int stride=kCells+1;
+    constexpr float empty=-1.e7f;
+    relief_.assign(stride*stride,empty);
+    auto grid=[&](engine::Vec3f p) {
+        return engine::Vec3f{(p.x-floor_.x)*floor_.density*kCells/floor_.width,p.y,
+                             (p.z-floor_.z)*floor_.density*kCells/floor_.height};
+    };
+    auto bounded=[](engine::Vec3f p) {
+        return std::abs(p.x)<1.e6f && std::abs(p.y)<1.e6f && std::abs(p.z)<1.e6f;
+    };
+    for (const auto& t:world.triangles()) {
+        if (!(t.kind&1u) || !world.group_enabled(t.group) || !bounded(t.a) || !bounded(t.b) || !bounded(t.c)) continue;
+        const auto a=grid(t.a), b=grid(t.b), c=grid(t.c);
+        const float det=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);
+        if (std::abs(det)<1.e-7f) continue;
+        const int x0=std::max(0,int(std::ceil(std::min({a.x,b.x,c.x}))));
+        const int x1=std::min(kCells,int(std::floor(std::max({a.x,b.x,c.x}))));
+        const int z0=std::max(0,int(std::ceil(std::min({a.z,b.z,c.z}))));
+        const int z1=std::min(kCells,int(std::floor(std::max({a.z,b.z,c.z}))));
+        for(int z=z0;z<=z1;++z) for(int x=x0;x<=x1;++x) {
+            const float u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/det;
+            const float v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/det;
+            if (u<-.0001f || v<-.0001f || u+v>1.0001f) continue;
+            auto& dst=relief_[z*stride+x];
+            dst=std::max(dst,c.y+u*(a.y-c.y)+v*(b.y-c.y));
+        }
+    }
+    float low=1.e7f,high=empty;
+    for (float h:relief_) if (h>empty) { low=std::min(low,h); high=std::max(high,h); }
+    if (high<=low) { std::fill(relief_.begin(),relief_.end(),0.f); return; }
+    // Extend the lip of a path by one grid step, preventing the final
+    // triangles at the edge of a raised platform from curling down.
+    const auto sample=relief_;
+    for(int z=0;z<stride;++z) for(int x=0;x<stride;++x) {
+        auto& dst=relief_[z*stride+x];
+        if (dst==empty) {
+            for(int dz=-1;dz<=1;++dz) for(int dx=-1;dx<=1;++dx) {
+                if (x+dx<0 || z+dz<0 || x+dx>=stride || z+dz>=stride) continue;
+                dst=std::max(dst,sample[(z+dz)*stride+x+dx]);
+            }
+        }
+        dst=(std::max(low,dst)-low)*std::min(.15f/(high-low),1.6f/floor_.extent());
+    }
+}
+
+void GlobalMap::draw_vr_table(ImDrawList& draw, const engine::FrameCamera& eye, const engine::Mat4& eye_to_head,
+                              float width,float height,float scale) const {
+    constexpr int stride=kCells+1;
+    if (!vr_view_ || !built_ || !texture_ || relief_.size()!=stride*stride ||
+        !(width>0 && height>0) || !std::isfinite(scale)) return;
+    engine::Mat4 to_eye;
+    if (!engine::invert(eye_to_head,to_eye)) return;
+    const float span=.78f*std::clamp(scale,.6f,1.4f);
+    const float extent=float(std::max(floor_.width,floor_.height));
+    const float w=span*floor_.width/extent, h=span*floor_.height/extent;
+    auto project=[&](float u,float v,float altitude) {
+        const float x=(u-.5f)*w, z=(v-.5f)*h, y=altitude*span;
+        const auto p=engine::transform_point({x,.67f*y-.742f*z+.053f,.742f*y+.67f*z-1.16f},to_eye);
+        const float d=std::max(.15f,-p.z);
+        return ImVec2{.5f*width*(1.f-eye.projection(2,0)+p.x*eye.projection(0,0)/d),
+                      .5f*height*(1.f+eye.projection(2,1)-p.y*eye.projection(1,1)/d)};
+    };
+    const auto a=project(-.02f,-.02f,-.022f), b=project(1.02f,-.02f,-.022f);
+    const auto c=project(1.02f,1.02f,-.022f), d=project(-.02f,1.02f,-.022f);
+    draw.AddQuadFilled(a,b,c,d,IM_COL32(4,17,38,227));
+    draw.AddQuad(a,b,c,d,IM_COL32(88,209,243,216),1.8f);
+    // Keep ImGui's 16-bit index space valid even on builds without
+    // renderer vertex offsets. Both eyes use the same heightfield.
+    if (sizeof(ImDrawIdx)==2 && draw._VtxCurrentIdx+stride*stride>=65535) return;
+    draw.PushTexture(ImTextureID(std::uintptr_t(texture_)));
+    draw.PrimReserve(kCells*kCells*6,stride*stride);
+    const auto base=draw._VtxCurrentIdx;
+    for(int z=0;z<stride;++z) for(int x=0;x<stride;++x) {
+        const float u=float(x)/kCells, v=float(z)/kCells;
+        const float alt=relief_[z*stride+x];
+        const int light=std::clamp(195+int(alt*400.f),195,255);
+        draw.PrimWriteVtx(project(u,v,alt),{u,v},IM_COL32(light,light,255,255));
+        if (x==kCells || z==kCells) continue;
+        const int i=z*stride+x;
+        for(int p : {i,i+1,i+stride,i+stride,i+1,i+stride+1}) draw.PrimWriteIdx(ImDrawIdx(base+p));
+    }
+    draw.PopTexture();
+    const float marker_scale=std::clamp(span*height*.00094f,.65f,2.4f);
+    for(const auto& marker:markers_) {
+        if (!shown(vr_options_,marker.kind)) continue;
+        const float u=(marker.x-floor_.x)*floor_.density/floor_.width;
+        const float v=(marker.z-floor_.z)*floor_.density/floor_.height;
+        if (!(u>=0 && u<=1 && v>=0 && v<=1)) continue;
+        const float alt=relief_[int(std::lround(v*kCells))*stride+int(std::lround(u*kCells))];
+        const auto foot=project(u,v,alt), p=project(u,v,alt+.022f);
+        draw.AddLine(foot,p,IM_COL32(108,210,252,235),marker_scale);
+        auto pin=marker;
+        if (pin.kind==MapKind::Own) {
+            const auto tip=project(u+std::sin(pin.yaw)*.02f*span/w,v+std::cos(pin.yaw)*.02f*span/h,alt+.022f);
+            pin.yaw=std::atan2(tip.x-p.x,tip.y-p.y);
+        }
+        symbol(draw,pin,p.x,p.y,marker_scale);
+    }
+}
+#endif
+
 void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const online::RemoteSample> remote,
                      const MapOptions& options, const Viewport& viewport, int window_height, const std::optional<HudPart>& results,
                      HudPlacement placement) {
     hide();
-    if (!options.enabled || viewport.width <= 0 || viewport.height <= 0 || !engine.presenting() || engine.loading()) return;
+    if (viewport.width <= 0 || viewport.height <= 0 || !ImGui::GetCurrentContext()) return;
     // Viewport is bottom-up in framebuffer pixels. ImGui is top-down in
     // logical points. Use the actual 3D viewport, including letterboxing.
     const auto dpi = ImGui::GetIO().DisplayFramebufferScale;
     if (dpi.x <= 0 || dpi.y <= 0) return;
-    const auto placed = map_placement(engine, own_slot, remote, options, float(viewport.width) / dpi.x, float(viewport.height) / dpi.y,
-                                      reader_, markers_, [&]() -> const MapFloor* {
-                                          upload(engine);
-                                          return built_ && texture_ && !floor_.pixels.empty() ? &floor_ : nullptr;
-                                      }, results, placement);
+    const auto placed = prepare(engine, own_slot, remote, options, float(viewport.width) / dpi.x, float(viewport.height) / dpi.y,
+                                results, placement);
     if (!placed) return;
     auto v = *placed;
     v.left += float(viewport.x) / dpi.x;
     v.top += float(window_height - viewport.y - viewport.height) / dpi.y;
     if (v.side < 16) return;
-    auto& draw = *ImGui::GetBackgroundDrawList();
     const float s = std::clamp(std::min(v.side / 200.f, float(viewport.height) / (720.f * dpi.y)), 0.65f, 3.0f);
-    const ImVec2 tl{v.left, v.top}, br{v.left + v.side, v.top + v.side};
+    const ImVec2 br{v.left + v.side, v.top + v.side};
     below_ = br.y / ImGui::GetIO().DisplaySize.y;
-    box_ = {tl.x - 2, tl.y - 2, br.x + 2, br.y + 2};
+    box_ = {v.left - 2, v.top - 2, br.x + 2, br.y + 2};
+    paint(*ImGui::GetBackgroundDrawList(), v, s, options, placement.opacity);
+}
+
+void GlobalMap::paint(ImDrawList& draw, const MapView& v, float s, const MapOptions& options, int opacity) const {
+    const ImVec2 tl{v.left, v.top}, br{v.left + v.side, v.top + v.side};
     const int first = draw.VtxBuffer.Size;
     const int alpha = 255 * options.opacity / 100;
     draw.AddRectFilled({tl.x - 2, tl.y - 2}, {br.x + 2, br.y + 2}, IM_COL32(1, 8, 19, alpha / 2), 3 * s);
@@ -235,10 +378,10 @@ void GlobalMap::draw(engine::Engine& engine, int own_slot, std::span<const onlin
         }
     // The normal map opacity affects only its floor. Layout opacity includes
     // the frame and markers, without changing their individual fades.
-    if (placement.opacity < 100) {
+    if (opacity < 100) {
         for (int i = first; i < draw.VtxBuffer.Size; ++i) {
             auto& colour = draw.VtxBuffer[i].col;
-            const auto a = ((colour >> IM_COL32_A_SHIFT) & 255u) * unsigned(placement.opacity) / 100;
+            const auto a = ((colour >> IM_COL32_A_SHIFT) & 255u) * unsigned(opacity) / 100;
             colour = (colour & ~IM_COL32_A_MASK) | (a << IM_COL32_A_SHIFT);
         }
     }

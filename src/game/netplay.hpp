@@ -12,6 +12,7 @@
 #include "dw4/engine/randomizer_options.hpp"
 #include "dw4/engine/gear_set.hpp"
 #include "gesture_table.hpp"
+#include "vr_pose.hpp"
 
 #include <array>
 #include <cstdint>
@@ -115,6 +116,10 @@ public:
     // is in a fingerprint.
     void send_gesture(GestureOp op, int id, std::uint64_t frame);
     std::vector<GestureMessage> take_gestures();
+    // Optional headset and grip movement for the other players' pictures.
+    // Absent, withdrawn or stale tracking returns the native animation.
+    void send_vr_pose(const VrPose& pose);
+    std::optional<VrPose> vr_pose(int slot) const;
     // State checks every few steps; a mismatch is reported once.
     void report_fingerprint(std::uint64_t frame, std::uint64_t value);
     std::optional<std::uint64_t> desync() const { return desync_; }
@@ -143,6 +148,13 @@ private:
     std::array<std::uint64_t, 4> left_from_{}; // frame from which a slot is gone (0 none)
     std::map<std::uint64_t, std::array<std::optional<PadSample>, 4>> inputs_;
     std::vector<GestureMessage> gestures_; // the others', not taken yet
+    struct PoseStream {
+        VrPoseTrack track;
+        double next{};
+        bool visible{};
+        bool allow(bool present, double now);
+    };
+    std::array<PoseStream, 4> poses_{}; // local slot is rate-limited too, never echoed
     std::map<std::uint64_t, std::uint64_t> fingerprints_; // host: own values
     std::map<std::uint64_t, std::uint64_t> pending_fingerprints_;
     std::optional<std::uint64_t> desync_;

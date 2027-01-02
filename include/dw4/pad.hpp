@@ -9,6 +9,9 @@ namespace dw4 {
 // Original logical button bits produced by GDJEB2's GameCube device adapter.
 // These differ from the raw PADStatus bits and from SDL button indices.
 namespace pad_button {
+// On a directed combat sample the right axes are the world-space X,Z
+// facing vector. The left stick remains available for moving independently.
+inline constexpr std::uint32_t directed = 0x0001;
 inline constexpr std::uint32_t start = 0x0008;
 // Explicit panel commands in the same 16-bit stream as an ordinary press.
 inline constexpr std::uint32_t buffs = 0x0002;

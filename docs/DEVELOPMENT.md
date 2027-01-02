@@ -500,6 +500,10 @@ player's quick panel flag).
   function pointer: the crash report's check (below).
   `DW4_NO_CRASH_HANDLER=1` installs no crash handler at all (any run: for a
   debugger, a sanitizer build or Windows' own error reporting).
+- `DW4_TEST_APPEARANCE=1` uses a temporary jade tint and brass finish in a
+  local test run. Compare a picture from `--stage stag0101 --loading fast
+  --smoke-test 680` with and without this variable. No character file is
+  required. Network sessions ignore the preview.
 - `DW4_TEST_GL_RESET=[status]FRAME[:stuck|:nocontext|:noshader|:memory][,...]`
   (test runs only) makes the game believe in a reset of the graphics driver at those
   frames ("A graphics reset" below). Nothing touches the driver: the answer
@@ -590,8 +594,14 @@ Randomized games are not the original game (`Cheats::original()`), so they
 count as their own category wherever that matters. The save bond is described
 in [SAVES.md](SAVES.md#randomizer-bond-pc-option).
 
-For rules 2, test with `DW4_RANDOMIZER=4242,light` or
-`DW4_RANDOMIZER=4242,full`. A seed must be in 1 to 2147483647.
+For rules 2, test with `DW4_RANDOMIZER=4242,light`,
+`DW4_RANDOMIZER=4242,full`, `DW4_RANDOMIZER=4242,chaos` or a shared
+code such as `DW4_RANDOMIZER=63-4242`. A seed must be in 1 to 2147483647.
+The decimal prefix adds individual enemy draws (1), dungeon entrances (2),
+elements (4), weapon shop offers (8), field links (16) and dungeon keys
+(32) to per-place loot, start weapons and wave draws. Prefixes 0, 2 and
+3 represent Light, Full and Chaos. The host sets world options. Starting
+weapons apply only to character creation.
 `DW4_RANDOMIZER=seed[,enemies[,zones[,drops]]]` keeps the legacy rules 1
 for reproducible tests. A bare seed enables each-enemy draws, the current
 entrance rule and the old whole-table shuffle. The numeric `zones` field

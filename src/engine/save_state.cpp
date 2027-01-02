@@ -1,5 +1,6 @@
 // Save state files: the stage snapshot (StageSnapshot) as bytes.
 #include "dw4/engine/engine.hpp"
+#include "dw4/engine/bridge_flags.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/managers.hpp"
 #include "dw4/engine/online_membership.hpp"
@@ -298,7 +299,12 @@ void serialize(StateArchive& a, StaffDone& v) {
 }
 void serialize(StateArchive& a, StaffState& v) {
     a.io(v.one_hit);
-    a.io(v.god);
+    auto hp = v.hp_switches();
+    a.io(hp);
+    if (a.reading()) {
+        v.god = hp & 15;
+        v.auto_revive = hp >> 4;
+    }
     a.io(v.pending);
     a.io(v.done);
     if (a.reading()) {
@@ -514,7 +520,7 @@ void serialize_snapshot(StateArchive& a, StageSnapshot& s, SnapshotForm form = S
         !s.timed_run.rules.accepts(s.stage))) throw std::runtime_error("invalid challenge snapshot");
     if (s.online.enabled) {
         const auto& run = s.cheats.randomizer;
-        if (a.reading() && version >= 50 && randomizer::check_world(run.rules, run.seed, run.options) != randomizer::OptionFault::none)
+        if (a.reading() && version >= 50 && !randomizer::online_run(run, false))
             throw std::runtime_error("invalid randomizer world in online snapshot");
         if (s.extra_forms_enabled != (s.online.kuzuhamon != 0) || (s.online.kuzuhamon & ~s.online.present) ||
             (s.system && !playable_forms::admissible(*static_cast<const GameSystem*>(s.system.get()), s.online.kuzuhamon)))
@@ -653,6 +659,11 @@ std::vector<std::uint8_t> encode_barrier(const BarrierResult& barrier) {
     serialize_permissions(a, b.rules);
     a.io(b.rules.bonus);
     a.io(b.rules.guest_level);
+    if (b.bridge) {
+        if (b.decision != Decision::new_instance || (b.bridge & ~kBridgeMask)) throw std::runtime_error("invalid bridge flags");
+        auto tagged = kBridgeTag | b.bridge;
+        a.io(tagged);
+    }
     return out;
 }
 
@@ -693,6 +704,13 @@ BarrierResult decode_barrier(std::span<const std::uint8_t> bytes) {
     serialize_permissions(a, b.rules);
     a.io(b.rules.bonus);
     a.io(b.rules.guest_level);
+    if (!a.at_end()) {
+        std::uint32_t tagged{};
+        a.io(tagged);
+        b.bridge = tagged & kBridgeMask;
+        if (b.decision != Decision::new_instance || (tagged & ~kBridgeMask) != kBridgeTag || !b.bridge)
+            throw std::runtime_error("invalid bridge flags");
+    }
     if (!a.at_end()) throw std::runtime_error("barrier has trailing bytes");
     return b;
 }

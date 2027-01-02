@@ -12,7 +12,8 @@ LICENSE, THIRD_PARTY_NOTICES.md, licenses/*, docs/PLAYER_GUIDE.md, tools/verify_
 textures.tsv and game.tsv of every pack committed in data/lang); a game.tsv only as the committed DW4_PC fan translation in
 the shipped form (scripts/lang_rules.ps1: no English column, no notes, the committed bytes; never a full catalog or the
 official text), no PDB; no file names the build machine's profile folder ("Users/" or "Users\", ASCII or UTF-16) or a
-PDB path; DW4_PC.exe is a Windows (GUI) program and needs no C++ runtime DLL.
+PDB path except Valve's own debug record in the verified embedded OpenVR DLL. DW4_PC.exe is a Windows (GUI) program
+and needs no C++ runtime DLL.
 
 -Version names the release (DW4_PC_RELEASE in CMakeLists.txt, for example 0.3.0); the game's own version, CMake's
 project version, is not changed. Player packages need the server's certificate pins (DW4_ONLINE_REQUIRE_PINS=ON):
@@ -170,15 +171,35 @@ foreach ($file in $staged) {
     elseif (-not $expected.Contains($file)) { $problems.Add("$file`: not part of the release layout") }
 }
 foreach ($file in $expected) { if ($staged -notcontains $file) { $problems.Add("$file`: missing") } }
+
+function Test-OpenVrPdb([byte[]]$Bytes, [System.Text.RegularExpressions.Match]$Found) {
+    # Valve's win64 DLL carries one ASCII CodeView path. Its offset and length below
+    # refer to the pinned DLL, independent of where the linker places the resource.
+    if ($Found.Value -cne 'c:\buildslave\steamvr_rel_hotfix_win64\build\src\openvr_api\Retailopenvr_api\win64\2017\openvr_api.pdb') { return $false }
+    $start = $Found.Index - 686116
+    $length = 837784
+    if ($start -lt 0 -or $start -gt $Bytes.Length - $length) { return $false }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = [BitConverter]::ToString($sha.ComputeHash($Bytes, $start, $length)).Replace('-', '')
+        return $digest -ceq '5D2AB20DB40A68D5042AE52B1CAAEABE55E9DF09FFE9445AE07E1A3969EF7135'
+    } finally { $sha.Dispose() }
+}
+
 $latin1 = [System.Text.Encoding]::GetEncoding(28591)
 foreach ($file in $staged) {
     $bytes = [System.IO.File]::ReadAllBytes((Join-Path $stage $file))
     $texts = @($latin1.GetString($bytes), [System.Text.Encoding]::Unicode.GetString($bytes))
     if ($bytes.Length -gt 1) { $texts += [System.Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1) }
-    foreach ($text in $texts) {
+    for ($encodingIndex = 0; $encodingIndex -lt $texts.Count; ++$encodingIndex) {
+        $text = $texts[$encodingIndex]
         $found = [regex]::Match($text, '(?i)users[/\\][ -~]{0,60}')
         if ($found.Success) { $problems.Add("$file`: names a profile folder: $($found.Value)"); break }
         $found = [regex]::Match($text, '(?i)[a-z]:[/\\][ -~]{0,200}\.pdb')
+        # Only Latin-1 indices correspond to raw byte offsets. Check every other path.
+        if ($found.Success -and $file -ceq 'DW4_PC.exe' -and $encodingIndex -eq 0 -and (Test-OpenVrPdb $bytes $found)) {
+            $found = $found.NextMatch()
+        }
         if ($found.Success) { $problems.Add("$file`: names a PDB: $($found.Value)"); break }
     }
 }

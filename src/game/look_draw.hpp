@@ -72,6 +72,16 @@ inline void draw_cell(ImDrawList* list, char32_t c, ImVec2 centre, float side, f
         }
         list->AddQuadFilled(point(0, -.17f), point(.16f, .13f), point(0, .47f), point(-.16f, .13f), edge);
         list->AddQuadFilled(point(0, -.03f), point(.08f, .13f), point(0, .33f), point(-.08f, .13f), IM_COL32(237, 250, 255, a));
+    } else if (id == 5) {
+        const auto core = point(-.14f, .14f);
+        for (const float spread : {-.13f, .13f}) {
+            const auto tip = point(.42f + spread * .5f, -.42f + spread * .5f);
+            list->AddLine(core, tip, edge, side * .20f);
+            list->AddLine(core, tip, col, side * .09f);
+        }
+        list->AddCircleFilled(core, .34f * side, edge);
+        list->AddCircleFilled(core, .26f * side, col);
+        list->AddCircleFilled(core, .12f * side, IM_COL32(244, 252, 255, a));
     }
 }
 

@@ -10,6 +10,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace dw4 {
 class MountedResources;
@@ -24,6 +26,28 @@ class GameTextCatalog;
 namespace dw4::game {
 
 struct LexiconLoot;
+
+// A separate read-only view for balance testing. Never use these records
+// for sightings or to populate the account's unlocked loot lists.
+struct LexiconEnemyRow {
+    std::string stage;
+    int record{};
+    bool operator==(const LexiconEnemyRow&) const = default;
+};
+std::vector<LexiconEnemyRow> read_lexicon_enemies(const MountedResources& resources, int place, int difficulty);
+
+struct LexiconEnemyChoice {
+    int kind{}, place{}, difficulty = -1, row{}; // kind 0 follows the nearest living enemy
+    void choose_kind(int next) { kind = next; place = row = 0; }
+    void choose_place(int next) { place = next; row = 0; }
+    void choose_difficulty(int next) { difficulty = next; row = 0; }
+};
+
+struct LexiconEnemyPage {
+    std::vector<std::string> kinds, places, rows;
+    std::string title, note;
+    std::vector<std::pair<std::string, std::string>> values;
+};
 
 struct LexiconText { // UTF-8, line breaks as "\n"
     std::string type, attack, description;
@@ -54,6 +78,7 @@ public:
     const LexiconText* of(const engine::Engine& engine, int kind);
     // On the same worker, one place at a time. Null while loading.
     const LexiconLoot* loot(const engine::Engine& engine, int place);
+    LexiconEnemyPage inspect(const engine::Engine& engine, LexiconEnemyChoice& choice);
 
 private:
     struct Impl;

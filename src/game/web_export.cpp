@@ -137,12 +137,26 @@ std::string export_lexicon_loot(const MountedResources& resources) {
                     json_string(out, item.band);
                     out << R"(,"name":)";
                     json_string(out, item.name);
-                    out << '}';
+                    out << R"(,"regularHits":)" << item.regular_hits << R"(,"regularRolls":)" << item.regular_rolls
+                        << R"(,"lastHits":)" << item.last_hits << R"(,"lastRolls":)" << item.last_rolls << '}';
                 }
             }
         }
     }
     if (first) throw std::runtime_error("no loot lists found");
+    out << R"(],"elements":[)";
+    first = true;
+    for (const auto& [place, page] : by_place)
+        for (const auto& [kind, elements] : page.elements)
+            for (int d = 0; d < 4; ++d) {
+                if (!first) out << ',';
+                first = false;
+                out << R"({"kind":)" << kind << R"(,"place":)" << place << R"(,"difficulty":)" << d << R"(,"low":[)";
+                for (std::size_t i = 0; i < elements.low.size(); ++i) out << (i ? "," : "") << elements.low[i];
+                out << R"(],"high":[)";
+                for (std::size_t i = 0; i < elements.high.size(); ++i) out << (i ? "," : "") << elements.high[i];
+                out << "]}";
+            }
     out << "]}\n";
     return out.str();
 }

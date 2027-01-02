@@ -132,9 +132,9 @@ bool Engine::god_for(int slot) const { return cheats_.god || (slot >= 0 && slot 
 
 void Engine::staff_alone_rule() {
     auto& staff = online_.staff;
-    if ((staff.one_hit || staff.god) && std::popcount(unsigned(online_.present | online_.leaving)) > 1) {
-        staff.one_hit = staff.god = 0;
-        log("staff one-hit / God off: a second member is here");
+    if ((staff.one_hit || staff.god || staff.auto_revive) && std::popcount(unsigned(online_.present | online_.leaving)) > 1) {
+        staff.one_hit = staff.god = staff.auto_revive = 0;
+        log("solo staff effects off: a second member is here");
     }
 }
 
@@ -204,6 +204,7 @@ void Engine::drop_staff(int slot) {
     // (One-hit / God end with the player: nobody else inherits the slot's.)
     online_.staff.one_hit &= std::uint8_t(~bit(slot));
     online_.staff.god &= std::uint8_t(~bit(slot));
+    online_.staff.auto_revive &= std::uint8_t(~bit(slot));
     (void)end_slot_ops_moved(slot);
     end_exact_teleports(slot);
 }
@@ -261,9 +262,10 @@ void Engine::staff_join_purge(int slot) {
     std::erase_if(staff.pending, [&](const StaffOp& op) { return op.slot == slot; });
     const auto dropped = before - staff.pending.size();
     end_exact_teleports(slot);
-    const bool bits = ((staff.one_hit | staff.god) & bit(slot)) != 0;
+    const bool bits = ((staff.one_hit | staff.god | staff.auto_revive) & bit(slot)) != 0;
     staff.one_hit &= std::uint8_t(~bit(slot));
     staff.god &= std::uint8_t(~bit(slot));
+    staff.auto_revive &= std::uint8_t(~bit(slot));
     staff.done[std::size_t(slot)].clear();
     if (dropped > 0 || bits)
         log("staff: slot " + std::to_string(slot) + " joins: " + std::to_string(dropped) +
@@ -294,6 +296,7 @@ void Engine::apply_staff_ops() {
         // (One-hit / God are flags: they need no player model. Nor do
         // /spawn's list and clear: a fallen admin can still clear.)
         const bool model = presence && op.op != std::uint8_t(StaffOpKind::one_hit) && op.op != std::uint8_t(StaffOpKind::god) &&
+                           op.op != std::uint8_t(StaffOpKind::auto_revive) &&
                            !(op.op == std::uint8_t(StaffOpKind::spawn) &&
                              (op.c == std::int32_t(StaffSpawnMode::clear) || op.c == std::int32_t(StaffSpawnMode::list)));
         if (!(blocked & bit(op.slot)) && (off || staff_safe(op.slot, model)) && !staff_op_waits(op)) {
@@ -514,13 +517,17 @@ StaffDone Engine::run_staff_op(const StaffOp& op) {
         messenger().send(*this, "PLAYER", std::string_view(player.digimon), op.slot, "SETMATRIX", packet);
         return done_of(op, StaffResult::applied, StaffWhere::none, target);
     }
+    case StaffOpKind::auto_revive:
+        if (op.b || op.c || op.d || (op.a && timed_run().competitive())) return done_of(op, StaffResult::invalid);
+        [[fallthrough]];
     case StaffOpKind::one_hit:
     case StaffOpKind::god: {
         // A bit per slot (026_GM_design.md 4): on only while the slot's
         // player is alone in the instance; staff_alone_rule clears both
         // masks in the step a second member is here.
         if (op.a < 0 || op.a > 1) return done_of(op, StaffResult::invalid);
-        auto& mask = StaffOpKind(op.op) == StaffOpKind::one_hit ? online_.staff.one_hit : online_.staff.god;
+        auto& mask = StaffOpKind(op.op) == StaffOpKind::auto_revive ? online_.staff.auto_revive :
+                     StaffOpKind(op.op) == StaffOpKind::one_hit ? online_.staff.one_hit : online_.staff.god;
         if (op.a == 1 && std::popcount(unsigned(online_.present | online_.leaving)) > 1) return done_of(op, StaffResult::not_alone);
         if (op.a == 1) mask |= bit(op.slot);
         else mask &= std::uint8_t(~bit(op.slot));
@@ -643,8 +650,9 @@ StaffState Engine::barrier_staff(const std::array<int, 4>& origin, std::uint8_t 
             next.done[std::size_t(t)] = old.done[std::size_t(s)];
             if (old.one_hit & bit(s)) next.one_hit |= bit(t);
             if (old.god & bit(s)) next.god |= bit(t);
+            if (old.auto_revive & bit(s)) next.auto_revive |= bit(t);
         }
-    if (home || std::popcount(unsigned(present)) > 1) next.one_hit = next.god = 0;
+    if (home || std::popcount(unsigned(present)) > 1) next.one_hit = next.god = next.auto_revive = 0;
     for (const auto& op : old.pending)
         if (to[op.slot] >= 0) {
             auto moved = op;

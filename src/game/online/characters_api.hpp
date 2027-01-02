@@ -34,19 +34,30 @@ enum class BoxState : std::uint8_t {
     living,
 };
 
-enum class Preset : std::uint8_t { normal, light, full };
+enum class Preset : std::uint8_t { normal, light, full, chaos, custom };
 struct Mode {
     Preset preset;
     const char* kind;
     const char* label;
     const char* description;
 };
-inline constexpr std::array<Mode, 3> kModes{{
+inline constexpr std::array<Mode, 5> kModes{{
     {Preset::normal, "normal", "Normal", "The usual loot, enemies, weapons and dungeon entrances."},
     {Preset::light, "light", "Randomizer: Light", "Each place has its own loot. Enemies and your starting weapon change."},
     {Preset::full, "full", "Randomizer: Full", "As in Light, but dungeon entrances also lead to other dungeons in the same area."},
+    {Preset::chaos, "chaos", "Randomizer: Chaos", "Full with a separate roll for every eligible enemy."},
+    {Preset::custom, "custom", "Randomizer: Custom", "Choose rules or enter a shared code. Loot per place and starting weapons stay on."},
 }};
 inline const Mode& mode(Preset preset) { return kModes.at(static_cast<std::size_t>(preset)); }
+inline constexpr std::array<const char*, 6> kCustomLabels{
+    "Roll each enemy separately", "Shuffle dungeon entrances", "Shuffle elemental weaknesses",
+    "Extra weapon shop offers", "Shuffle field links", "Shuffle dungeon keys"};
+inline constexpr Preset preset_for(unsigned flags) {
+    return flags == 0 ? Preset::light : flags == 2 ? Preset::full : flags == 3 ? Preset::chaos : Preset::custom;
+}
+inline const char* badge(Preset preset) {
+    return preset == Preset::light ? "R Light" : preset == Preset::full ? "R Full" : preset == Preset::chaos ? "R Chaos" : "R Custom";
+}
 
 struct Box {
     int box = 1;
@@ -63,6 +74,7 @@ struct Box {
     int revision = 0;
     std::string created_at, last_played_at, last_saved_at; // ISO 8601, UTC; "" none
     Preset preset = Preset::normal;
+    unsigned custom_flags{};
     bool playing = false;         // in the world now
 };
 
@@ -85,7 +97,7 @@ struct List {
 };
 
 HttpRequest list_request();
-HttpRequest take_request(int box, Preset preset = Preset::normal, int fixed_seed = 0);
+HttpRequest take_request(int box, Preset preset = Preset::normal, int fixed_seed = 0, unsigned flags = 0);
 HttpRequest cancel_request(int box, std::int64_t character);
 HttpRequest erase_request(int box, std::int64_t character, const std::string& name, const std::string& password);
 HttpRequest bring_back_request(int box, std::int64_t character, const std::string& password);

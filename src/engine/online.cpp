@@ -7,6 +7,7 @@
 #include "dw4/engine/trip_bank.hpp"
 #include "dw4/engine/weapon_medals.hpp"
 #include "online_detail.hpp"
+#include "dread_bridge.hpp"
 #include "menu_text.hpp"
 #include "playable_forms.hpp"
 
@@ -241,9 +242,14 @@ const std::vector<std::string_view>& online_presentation_env() {
         // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
         // only)
         "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
+        // Seated stereo display. Synthetic poses and eye dumps are smoke-test only.
+        "DW4_VR_MODE", "DW4_VR_VIEW", "DW4_VR_DUMP", "DW4_VR_DUMP_FRAME", "DW4_VR_RESOLUTION", "DW4_VR_UNITS_PER_METRE",
+        "DW4_VR_TEST_X", "DW4_VR_TEST_Y", "DW4_VR_TEST_Z", "DW4_VR_TEST_ROLL", "DW4_VR_TEST_YAW", "DW4_VR_TEST_PITCH",
         // a made-up reset of the graphics driver at given frames of a test run, and a context that does not tell
         // about resets (gl_reset.hpp, game_main.cpp: the OpenGL context and its objects, presentation only)
         "DW4_TEST_GL_RESET", "DW4_NO_RESET_NOTIFICATION",
+        // A test run's local tint and weapon finish, applied to draw items only.
+        "DW4_TEST_APPEARANCE",
         // a test run's controller log and the Switch 2 Pro reader in a test run (pad_usb.hpp: a file about the
         // controllers, and a look at Windows' device list; a test run's pads are its script's)
         "DW4_CONTROLLER_LOG", "DW4_TEST_SWITCH2",
@@ -676,6 +682,31 @@ void Engine::take_dungeon(std::int32_t number, const std::map<std::int32_t, std:
     flags_.erase(flags_.lower_bound(kDungeonFlags), flags_.lower_bound(kDungeonFlagsEnd));
     flags_.insert(flags.begin(), flags.end());
     if (number || counters_.count(kDungeonCounter)) counters_[kDungeonCounter] = number;
+}
+
+std::uint32_t bridge_progress(const Engine& game) {
+    const auto floor = bridge_floor_mask(game.stage_name());
+    if (!floor || game.counter(kDungeonCounter) != 310) return 0;
+    std::uint32_t result = 0;
+    for (std::size_t n = 0; n < kBridgeFlags.size(); ++n)
+        if ((floor & (1u << n)) && game.flag_on(kBridgeFlags[n])) result |= 1u << n;
+    return result;
+}
+
+static std::uint32_t merge_bridge_flags(Engine& game, std::uint32_t mask) {
+    std::uint32_t added = 0;
+    for (std::size_t n = 0; n < kBridgeFlags.size(); ++n) {
+        if (!(mask & (1u << n)) || game.flag_on(kBridgeFlags[n])) continue;
+        game.flags()[kBridgeFlags[n]] = 1;
+        added |= 1u << n;
+    }
+    return added;
+}
+
+void apply_bridge_progress(Engine& game, std::uint32_t mask) {
+    const auto floor = bridge_floor_mask(game.stage_name());
+    if (!floor || game.counter(kDungeonCounter) != 310 || (mask & ~kBridgeMask)) return;
+    restore_dread_bridge(game, merge_bridge_flags(game, mask) & floor);
 }
 
 void Engine::take_own_dungeon(const DungeonState& own) {
@@ -1192,6 +1223,12 @@ void Engine::apply_barrier() {
         // A guest enters the host's world: the dungeon of its own does not come
         // along, no more than its story does (3.7).
         if (b.story_mode == StoryMode::replace && !on_quest_dungeon()) take_dungeon(dungeon_number(pending_stage_), {});
+        // The destination's start script builds its geometry from the merged
+        // flags. Do not send model messages to the floor being unloaded.
+        if (b.bridge && bridge_floor_mask(pending_stage_) && !(b.bridge & ~kBridgeMask)) {
+            if (counter(kDungeonCounter) != 310) take_dungeon(310, {});
+            merge_bridge_flags(*this, b.bridge);
+        }
         break;
     }
     case Decision::join:
@@ -1329,7 +1366,7 @@ std::uint64_t Engine::net_fingerprint() {
     // session without staff ops hashes as before.)
     if (const auto& staff = online_.staff; !staff.empty()) {
         h.value(staff.one_hit);
-        h.value(staff.god);
+        h.value(staff.hp_switches());
         h.value(std::uint32_t(staff.pending.size()));
         for (const auto& op : staff.pending) {
             h.value(op.id);

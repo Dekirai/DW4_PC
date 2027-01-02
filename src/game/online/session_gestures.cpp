@@ -4,11 +4,85 @@
 // again. It looks at no figure and touches no engine: nothing here is
 // simulation, nothing of it is in a pad, a snapshot or a fingerprint.
 #include "session.hpp"
+#include "vr_wire.hpp"
 
 namespace dw4::game::online {
 namespace w = wire;
 
+bool Session::social_ready() const {
+    return config_.protocol >= 68 && connected() && !resume_after_lost_ && !departing_ && gestures_shared();
+}
+
+void Session::send_social(w::SocialKind kind, std::span<const std::uint8_t> body) {
+    if (!social_ready() || !w::social_valid(kind, body)) return;
+    w::Writer msg;
+    msg.u32(inst_);
+    msg.u32(visit_);
+    msg.u8(std::uint8_t(kind));
+    msg.raw(body);
+    send(w::Type::social, msg.out);
+}
+
+void Session::on_social(std::span<const std::uint8_t> bytes, double now) {
+    if (!social_ready() || bytes.size() < 13) return;
+    w::Reader r{bytes};
+    const auto member = r.u32();
+    if (member == member_id_ || r.u32() != inst_ || r.u32() != visit_) return;
+    const auto kind = w::SocialKind(r.u8());
+    if (!w::social_valid(kind, bytes.subspan(r.at)) || (kind >= w::SocialKind::Listen && kind <= w::SocialKind::Off)) return;
+    for (int s = 0; s < 4; ++s) {
+        if (slot_member(s) != member || !(present_ & (1u << s))) continue;
+        if (social_.size() == 24) social_.erase(social_.begin());
+        social_.push_back({member, inst_, visit_, kind, r.rest(), now});
+        break;
+    }
+}
+
 bool Session::gestures_shared() const { return mode_ == Mode::sealed && !hub_ && inst_ != 0 && (present_ & ~(1u << slot_)) != 0; }
+
+void Session::send_vr_pose(const VrPose& tracking) {
+    if (config_.protocol < 68 || !connected() || !inst_ || resume_after_lost_ ||
+        (mode_ != Mode::solo && mode_ != Mode::sealed)) return;
+    if (tracking.mask && (departing_ || (hub_ && (!presence_sent_ || presence_sent_->stage.empty())))) return;
+    send(w::Type::vr_pose, w::encode_vr({0, inst_, visit_, tracking}, false));
+}
+
+void Session::on_vr_pose(std::span<const std::uint8_t> bytes, double now) {
+    const auto m = w::decode_vr(bytes, true);
+    if (!m || m->member == member_id_ || !inst_) return;
+    if (hub_) {
+        // Hub figures have their own instance. A pose alone may never
+        // create a figure, make an invisible member visible or move one.
+        const auto it = remote_.find(m->member);
+        if (it == remote_.end()) return;
+        const auto& p = it->second.presence;
+        if (!p.version || p.inst != m->inst || p.stage.empty() || !p.hp) return;
+    } else {
+        if (m->inst != inst_ || m->visit != visit_) return;
+        bool here = false;
+        for (int s = 0; s < 4; ++s) if (slot_member(s) == m->member) here = true;
+        if (!here) return;
+    }
+    if (!m->tracking.mask) {
+        vr_members_.erase(m->member);
+        return;
+    }
+    if (vr_members_.size() >= 128 && !vr_members_.contains(m->member)) {
+        std::erase_if(vr_members_, [now](const auto& pair) { return !pair.second.track.sample(now); });
+        if (vr_members_.size() >= 128) return;
+    }
+    auto& remote = vr_members_[m->member];
+    if (remote.inst != m->inst || remote.visit != m->visit) remote = {m->inst, m->visit, {}};
+    remote.track.push(m->tracking, now);
+}
+
+std::optional<VrPose> Session::vr_pose(std::uint32_t member, double now) const {
+    const auto it = vr_members_.find(member);
+    if (it == vr_members_.end() || !connected() || departing_) return {};
+    const auto& sample = it->second;
+    if (!hub_ && (sample.inst != inst_ || sample.visit != visit_)) return {};
+    return sample.track.sample(now, hub_ ? PresenceTracks::kDelay2 : .065);
+}
 
 void Session::send_gesture(GestureOp op, int id, std::uint32_t tick) {
     // (A lobby's figures come with PRESENCE2, and an engine that plays on alone
@@ -101,6 +175,7 @@ void Session::drop_gestures(int slot, std::uint32_t before) {
 }
 
 void Session::clear_gestures() {
+    remote_styles_.clear();
     gesture_news_ = {};
     own_gesture_.reset();
     run_totals_.clear();

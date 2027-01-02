@@ -9,8 +9,10 @@
 #include "graphics_options.hpp"
 #include "map_options.hpp"
 #include "play_options.hpp"
+#include "vr_comfort.hpp"
 
 #include "dw4/ini.hpp"
+#include "dw4/engine/randomizer_options.hpp"
 #include "dw4/pad.hpp"
 
 #include <SDL3/SDL_gamepad.h>
@@ -25,6 +27,17 @@
 #include <string_view>
 
 namespace dw4::game {
+
+struct RandomizerExtra {
+    const char* name;
+    std::uint32_t mask;
+};
+inline constexpr RandomizerExtra kRandomizerExtras[] = {
+    {"Shuffle elemental weaknesses", engine::randomizer::option::weak_points},
+    {"Extra weapon shop offers", engine::randomizer::option::shop},
+    {"Shuffle field links", engine::randomizer::option::field_links},
+    {"Shuffle dungeon keys", engine::randomizer::option::keys},
+};
 
 // The probe alone does not provide an online session. Only offer the
 // switch on platforms with an arena backend in the game.
@@ -170,6 +183,7 @@ struct Settings {
     int fps_limit = 0;       // presented frames per second, 0 = no limit
     bool smooth_motion = true; // blend between the 60 Hz steps when presenting faster
     CameraSettings camera;
+    VrComfort vr;
     std::array<HudLayout, 4> layouts;
     Visibility visibility;
     const HudLayout& hud_layout(bool lower) const { return layouts[layout_index(camera.view, lower)]; }
@@ -216,12 +230,28 @@ struct Settings {
     bool rand_start_weapon = false;
     int rand_enemies = 0;
     int rand_zones = 0;
+    std::uint32_t rand_extras = 0;
+    bool import_randomizer(std::string_view text) {
+        const auto code = engine::randomizer::parse_code(text);
+        if (!code) return false;
+        rand_seed = code->seed;
+        randomizer_preset((code->flags & 2) != 0);
+        rand_enemies = (code->flags & 1) ? 1 : 2;
+        rand_extras = engine::randomizer::custom_options(code->flags) & engine::randomizer::kExtraRules;
+        return true;
+    }
+    std::string randomizer_code() const {
+        if (!rand_seed || !rand_drops || !rand_start_weapon || !rand_enemies) return {};
+        const auto flags = engine::randomizer::custom_flags(rand_extras) | (rand_enemies == 1 ? 1u : 0u) | (rand_zones ? 2u : 0u);
+        return std::to_string(flags) + "-" + std::to_string(rand_seed);
+    }
     // Both F1 menus use the same presets. Keep a chosen seed, or roll one
     // in the host when activating a preset for the first time.
     void randomizer_preset(bool full) {
         rand_drops = rand_start_weapon = true;
         rand_enemies = 2;
         rand_zones = full ? 1 : 0;
+        rand_extras = 0;
     }
     // [gameplay] loading = original / fast: stage loads with the GameCube's
     // disc and loading-thread time, or without it (engine::Cheats::fast_loading).

@@ -591,7 +591,7 @@ online::character_api::Context OnlineRun::character_context() const {
         // (0.2.6: the staff one-hit / God of the own slot, 026_GM_design.md 4: "staffCheats", never "cheats".)
         const auto& staff = engine_().online().staff;
         const int own = session_->own_slot();
-        c.staff_cheats = own >= 0 && own < 4 && ((staff.one_hit | staff.god) & (1u << own)) != 0;
+        c.staff_cheats = own >= 0 && own < 4 && ((staff.one_hit | staff.god | staff.auto_revive) & (1u << own)) != 0;
     }
     c.difficulty = link_.settings().difficulty;
     c.protocol = int(kOnlineProtocol);

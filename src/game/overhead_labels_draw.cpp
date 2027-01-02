@@ -33,6 +33,23 @@ void bar(ImDrawList* list, ImVec2 at, float width, float height, float ratio, Im
 
 ImU32 colour(std::array<float, 3> c, float a) { return colour(c[0], c[1], c[2], a); }
 
+// A head strap, cyan shell and dark visor with two lens highlights. Keep
+// the outline inside the cell even when the name is against a split edge.
+void headset(ImDrawList* list, ImVec2 centre, float side, float alpha) {
+    const auto at = [&](float x, float y) { return ImVec2(centre.x + side * x, centre.y + side * y); };
+    const auto dark = colour(.03f, .07f, .16f, alpha);
+    const auto light = colour(.58f, .97f, 1.f, alpha);
+    list->AddRectFilled(at(-.60f, -.15f), at(.60f, .19f), dark, side * .06f);
+    list->AddRectFilled(at(-.34f, -.44f), at(.34f, .02f), dark, side * .16f);
+    list->AddRectFilled(at(-.25f, -.35f), at(.25f, .02f), light, side * .10f);
+    list->AddRectFilled(at(-.54f, -.30f), at(.54f, .39f), dark, side * .18f);
+    list->AddRectFilled(at(-.47f, -.23f), at(.47f, .32f), light, side * .13f);
+    list->AddRectFilled(at(-.39f, -.15f), at(.39f, .23f), dark, side * .12f);
+    list->AddTriangleFilled(at(-.14f, .34f), at(0, .14f), at(.14f, .34f), dark);
+    for (const float x : {-.21f, .21f})
+        list->AddCircleFilled(at(x, .03f), side * .10f, colour(.15f, .79f, 1.f, alpha), 10);
+}
+
 // The AFK mark (away_letters), `at` its box's bottom centre. A letter's outline
 // fades ahead of it (its square), so the letter does not go out dark.
 void away_mark(ImDrawList* list, ImFont* font, ImVec2 at, float scale, float alpha, double seconds) {
@@ -145,7 +162,9 @@ void draw_battle_marks(ImDrawList* list, const LabelView& view, const std::vecto
 
 void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& labels, const LabelView& view, const LabelRule& rule,
                           int players, float scale, bool numbers, ImFont* font, double seconds, LabelStacking* stacking) {
-    if (!list) return;
+    if (!list || view.wide_height <= 0 || view.wide_width <= 0 || view.scale_x <= 0 || view.scale_y <= 0) return;
+    const ImVec2 corner(view.wide_x / view.scale_x, (view.window_height - view.wide_y - view.wide_height) / view.scale_y);
+    list->PushClipRect(corner, {corner.x + view.wide_width / view.scale_x, corner.y + view.wide_height / view.scale_y}, true);
     if (!font) font = ImGui::GetFont();
     const float text_size = 17.0f * scale;
     const float small_size = 13.0f * scale;
@@ -173,7 +192,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         }
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
-        const float name_width = name_size.x + level_size.x + float(online::look::marks(label.style)) * text_size + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
+        const float name_width = name_size.x + level_size.x + label_badge_width(label, text_size) + (label.slot >= 0 ? stripe + 3.0f * scale : 0.0f);
         const ImVec2 note = note_size(label);
         const float note_height = label.note.empty() ? 0.0f : note.y + 1.0f * scale;
         return std::make_pair(std::max({bar_width, name_width, note.x}), note_height + name_size.y + 2.0f * scale + hp_height + 1.0f + mp_height);
@@ -233,7 +252,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         char level[24];
         const auto [name_size, level_size] = texts(label, level);
         const float mark = label.slot >= 0 ? stripe + 3.0f * scale : 0.0f;
-        const float total = mark + name_size.x + level_size.x + float(online::look::marks(label.style)) * text_size;
+        const float total = mark + name_size.x + level_size.x + label_badge_width(label, text_size);
         y = box.y + box.mark_height;
         if (!label.note.empty()) {
             const ImVec2 note = note_size(label);
@@ -250,6 +269,11 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         const auto [red, green, blue] = label_name_colour(label);
         outlined_text(list, font, text_size, ImVec2(tx, y), colour(red, green, blue, alpha), alpha, label.name.c_str());
         tx += name_size.x;
+        if (label.vr) {
+            const float width = kVrTagWidth * text_size;
+            headset(list, {tx + width * .5f, y + name_size.y * .5f}, text_size, alpha);
+            tx += width;
+        }
         const auto mark_cell = [&](char32_t c) {
             online::look::draw_cell(list, c, {tx + text_size * .5f, y + name_size.y * .5f}, text_size, alpha);
             tx += text_size;
@@ -259,6 +283,7 @@ void draw_overhead_labels(ImDrawList* list, const std::vector<OverheadLabel>& la
         outlined_text(list, font, small_size, ImVec2(tx, y + name_size.y - level_size.y), colour(0.8f, 0.9f, 1.0f, alpha), alpha,
                       level);
     }
+    list->PopClipRect();
 }
 
 } // namespace dw4::game

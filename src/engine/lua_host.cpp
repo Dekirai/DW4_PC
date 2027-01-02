@@ -6,6 +6,7 @@
 #include "dw4/engine/fight_rules.hpp"
 #include "dw4/engine/difficulty.hpp"
 #include "dw4/engine/online_story.hpp"
+#include "dw4/engine/weekly_rules.hpp"
 #include "playable_forms.hpp"
 
 #include <algorithm>
@@ -450,8 +451,17 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         // (0x802EA7F8..0x802EA860: 0 results).
         const auto category = opt_string(arg(0)).value_or("");
         const auto target = opt_string(arg(1));
-        const auto index = to_int(arg(2), -1);
+        auto index = to_int(arg(2), -1);
         const auto command = opt_string(arg(3)).value_or("");
+        // Dread Bridge 2F, switch 146. The level start powers the posts of
+        // switch 145 a second time instead of the pair its hit script removes.
+        // Constrain both start fixes to the exact Lua call sites (zero-based).
+        // Old logs before rules_071 keep their scripts. The 0.7.1 log format
+        // has no finer version marker for replays of these two floors.
+        if (repairs_ && rules_071_ && stage_name_ == "dng310f2" && call.site.source == "start.lua" &&
+            call.site.prototype == "main" && category == "MODELCTRL" && target == "g_dbarrierp" && command == "SQ_POWERON" &&
+            ((call.site.pc == 710 && index == 2) || (call.site.pc == 717 && index == 3)))
+            index += 8;
         Packet packet;
         std::optional<std::int64_t> delay;
         if (args.size() > 4) {
@@ -530,7 +540,15 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
         const auto* sys = get<GameSystem>();
         return sys && is_ultimate(sys->difficulty) ? story::ultimate_script_flag(flag) : flag;
     };
-    if (method == "FLGisOn") return number(flags()[script_flag()] ? 1 : 0);
+    if (method == "FLGisOn") {
+        auto flag = script_flag();
+        // 3F checks 183 twice. Only doorwall04 belongs to 183. Button 4 and
+        // barrierwall03 use 184, as set by hit_g_dbutton1.lua.
+        if (flag == 183 && repairs_ && rules_071_ && stage_name_ == "dng310f3" && call.site.source == "start.lua" &&
+            call.site.prototype == "main" && call.site.pc == 884)
+            flag = 184;
+        return number(flags()[flag] ? 1 : 0);
+    }
     if (method == "FLGset") {
         const std::int32_t flag = script_flag();
         auto& value = flags()[flag];
@@ -668,6 +686,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             // God mode cheat (DW4_GOD in test runs; online the staff God of
             // the slot, 0.2.6) keeps the players alive.
             if (model->is_player && god_for(model->index) && to_int(arg(0)) < 0) return {};
+            if (model->is_player && model->hp > 0 && to_int(arg(0)) > 0 &&
+                timed::active_weekly_rules(timed_run()).no_healing) return {};
             const int hp_before = model->hp;
             model->hp = std::clamp(model->hp + to_int(arg(0)), 0, std::max(model->max_hp, model->hp + to_int(arg(0))));
             if (context && model->hp < hp_before) {
@@ -695,7 +715,13 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             if (model->is_player)
                 if (auto* sys = get<GameSystem>()) {
                     auto& player = sys->players[std::size_t(std::clamp(model->index, 0, 3))];
-                    player.hp = model->hp;
+                    // Enemy hit scripts change the model directly, then test
+                    // MDLgetHp to choose the KO sequence. For lethal hits use
+                    // the same guarded refill as ADDHP before that test.
+                    if (hp_before > 0 && !model->hp && player.hp > 0 && online().staff.auto_revive) {
+                        sys->change_hp(*this, model->index, -player.hp);
+                        model->hp = player.hp;
+                    } else player.hp = model->hp;
                     if (player.hp == 0) player.hp_rest = player.mp_rest = 0;
                     if (player.hp >= player.max_hp) player.hp_rest = 0;
                 }
@@ -792,7 +818,7 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
             result.damage = std::max(1, int(std::int64_t(result.damage) * cheats().damage_dealt / 100));
         // A guest in a low area can finish what the host's ordinary hit
         // could finish. No extra roll or bonus. Crates keep their own rules.
-        if ((slot->stats.lowered() || timed_run().active()) && model->category == "ENEMY")
+        if ((slot->stats.lowered() || timed_run().competitive()) && model->category == "ENEMY")
             result.damage = std::min(result.damage, guest_hit_limit(*this, *model, defense_down));
         if (one_hit_for(context->shooter) && result.damage > 0) result.damage = std::max(result.damage, model->hp);
         context->damage = result.damage;
@@ -806,7 +832,8 @@ std::vector<Lua4Value> Engine::lua_call(const Lua4HostCall& call) {
                 if ((play_rules() & play_rule::kFightRules) && player.hp > 0) return fight::drain_share(result.damage, percent, rest);
                 return result.damage * percent / 100;
             };
-            if (slot->stats.hp_drain) sys->change_hp(*this, context->shooter, share(slot->stats.hp_drain, player.hp_rest));
+            if (slot->stats.hp_drain && !timed::active_weekly_rules(timed_run()).no_healing)
+                sys->change_hp(*this, context->shooter, share(slot->stats.hp_drain, player.hp_rest));
             if (slot->stats.mp_drain) sys->change_mp(*this, context->shooter, share(slot->stats.mp_drain, player.mp_rest));
         }
         return number(result.damage);

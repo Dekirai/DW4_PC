@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstdint>
 #include <stdexcept>
 #include <string_view>
@@ -20,7 +21,7 @@ namespace {
 
 using engine::ObjectView;
 
-// Only two columns are needed. Do not retain a document, its objects,
+// Do not retain a document, its objects,
 // or pointers into the running engine's database on the worker.
 std::vector<std::string> column(ObjectView table, std::string_view key) {
     const auto columns = table.list(12);
@@ -36,6 +37,52 @@ std::vector<std::string> column(ObjectView table, std::string_view key) {
         return out;
     }
     return {};
+}
+
+// As in DatabaseManager::number, the signed columns are row-major and
+// little-endian. An incomplete custom disc can still display its item list.
+std::vector<std::array<int, 4>> resistances(ObjectView table, std::size_t rows) {
+    constexpr std::array columns = {"RES_FIRE", "RES_ICE", "RES_THUNDER", "RES_DARK"};
+    std::vector<std::array<int, 4>> result(rows);
+    std::array<bool, 4> found{};
+    for (std::uint16_t field : {2, 4, 6}) {
+        const auto names = table.list(field);
+        const auto data = table.ref(field + 1);
+        if (!data || names.empty()) continue;
+        const auto bytes = data.memory(4);
+        const std::size_t width = std::size_t(1) << (field / 2 - 1);
+        if (bytes.size() / width / names.size() < rows) continue;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            if (!names[i]) continue;
+            const auto key = names[i].str(2);
+            const auto it = std::find(columns.begin(), columns.end(), key);
+            if (it == columns.end()) continue;
+            const auto index = std::size_t(it - columns.begin());
+            found[index] = true;
+            for (std::size_t row = 0; row < rows; ++row) {
+                const auto offset = (row * names.size() + i) * width;
+                std::uint32_t bits = 0;
+                for (std::size_t j = 0; j < width; ++j) bits |= std::uint32_t(bytes[offset + j]) << (8 * j);
+                result[row][index] = width == 1 ? std::int8_t(bits) : width == 2 ? std::int16_t(bits) : std::int32_t(bits);
+            }
+        }
+    }
+    if (std::find(found.begin(), found.end(), false) != found.end()) result.clear();
+    return result;
+}
+
+std::string percentage(std::int64_t hits, std::int64_t rolls) {
+    if (!rolls) return "-";
+    if (!hits) return "0%";
+    if (hits == rolls) return "100%";
+    const double value = 100.0 * double(hits) / double(rolls);
+    if (value > 0 && value < 0.0001) return "<0.0001%";
+    if (value < 100 && value > 99.9999) return ">99.9999%";
+    char text[48];
+    auto* end = std::to_chars(text, text + sizeof text, value, std::chars_format::fixed, 4).ptr;
+    while (end > text && end[-1] == '0') --end;
+    if (end > text && end[-1] == '.') --end;
+    return std::string(text, end) + "%";
 }
 
 constexpr std::array groups = {"Key items", "Weapons", "Cores and Boards", "Chips and Plugs", "Bits and Disks"};
@@ -93,16 +140,21 @@ struct Wave {
 
     std::vector<LexiconDrop> rows() const {
         constexpr std::array bands = {"always", "common", "uncommon", "rare"};
-        std::map<std::tuple<int, int, std::string>, bool> ordered;
-        for (const auto& [item, award] : regular.items)
-            ordered[{item.first, regular.rank(award.hits), award.label}] = false;
-        for (const auto& [item, award] : last.items)
-            if (!regular.items.contains(item)) ordered[{item.first, last.rank(award.hits), award.label}] = true;
-        std::vector<LexiconDrop> out;
-        for (const auto& [key, final] : ordered) {
-            const auto& [group, rank, name] = key;
-            out.push_back({groups[std::size_t(group)], name, bands[std::size_t(rank)], final});
+        std::map<std::tuple<int, int, std::string>, LexiconDrop> ordered;
+        const auto add = [&](const Item& item, const std::string& name, int rank, std::int64_t hits, std::int64_t final_hits) {
+            ordered[{item.first, rank, name}] = {groups[std::size_t(item.first)], name, bands[std::size_t(rank)], !hits,
+                                                hits, regular.total * 10000, final_hits, last.total * 10000};
+        };
+        for (const auto& [item, award] : regular.items) {
+            const auto end = last.items.find(item);
+            const bool more = end != last.items.end();
+            const auto& label = more && end->second.label != award.label ? item.second : award.label;
+            add(item, label, regular.rank(award.hits), award.hits, more ? end->second.hits : 0);
         }
+        for (const auto& [item, award] : last.items)
+            if (!regular.items.contains(item)) add(item, award.label, last.rank(award.hits), 0, award.hits);
+        std::vector<LexiconDrop> out;
+        for (auto& [key, item] : ordered) out.push_back(std::move(item));
         return out;
     }
 };
@@ -129,24 +181,71 @@ void tally(Weights& weights, const ObjectView& list, int size, const auto& names
     }
 }
 
+void include_counts(std::array<Wave, 3>& waves, const ObjectView& counts, int size, const auto& names, bool separate_grades) {
+    for (bool final : {false, true}) {
+        const auto lists = counts.list(final ? 5 : 4);
+        if (lists.empty()) continue;
+        for (std::size_t d = 0; d < waves.size(); ++d) {
+            const auto& list = lists[std::min(d, lists.size() - 1)];
+            tally(final ? waves[d].last : waves[d].regular, list, size, names, separate_grades);
+        }
+    }
+}
+
 // As in GeneraterManager::drop. Average the party-size variants by
 // wave size. A last-only reward has its own denominator and is never
 // diluted by the ordinary list.
-void include_wave(std::array<Wave, 3>& waves, const ObjectView& data, const auto& names, bool separate_grades) {
-    for (const auto& counts : data.list(14)) {
+void include_wave(std::array<Wave, 3>& waves, const ObjectView& data, const auto& names, bool separate_grades,
+                  int kind, LexiconLoot& page) {
+    const auto players = data.list(14);
+    for (const auto& counts : players) {
         if (!counts || counts.i32(2) <= 0) continue;
-        for (bool final : {false, true}) {
-            const auto lists = counts.list(final ? 5 : 4);
-            if (lists.empty()) continue;
-            for (std::size_t d = 0; d < waves.size(); ++d) {
-                const auto& list = lists[std::min(d, lists.size() - 1)];
-                tally(final ? waves[d].last : waves[d].regular, list, counts.i32(2), names, separate_grades);
-            }
+        include_counts(waves, counts, counts.i32(2), names, separate_grades);
+    }
+    // The detail view is never averaged. Keep distinct tables for the
+    // selected party, including differing grades of the very same weapon.
+    for (int party = 1; party <= 4 && !players.empty(); ++party) {
+        const auto& counts = players[std::min(std::size_t(party), players.size()) - 1];
+        if (!counts || counts.i32(2) <= 0) continue;
+        std::array<Wave, 3> exact;
+        include_counts(exact, counts, 1, names, true);
+        for (std::size_t d = 0; d < waves.size(); ++d) {
+            auto& out = page.waves[{kind, int(d), party}];
+            LexiconWave variant{counts.i32(2), exact[d].rows()};
+            if (std::find(out.begin(), out.end(), variant) == out.end()) out.push_back(std::move(variant));
         }
     }
 }
 
 } // namespace
+
+std::string LexiconDrop::odds() const {
+    return percentage(regular_hits, regular_rolls) + " / " + percentage(last_hits, last_rolls);
+}
+
+std::string LexiconWave::label(std::size_t index) const {
+    return "List " + std::to_string(index + 1) + " (" + std::to_string(enemies) + (enemies == 1 ? " foe)" : " foes)");
+}
+
+std::string LexiconElements::resistance(std::size_t element) const {
+    if (element >= names.size()) return "-";
+    auto out = percentage(low[element], 1000);
+    if (low[element] != high[element]) out += " to " + percentage(high[element], 1000);
+    return out;
+}
+
+std::string LexiconElements::weakest() const {
+    if (low != high) return "Varies by enemy";
+    const auto [minimum, maximum] = std::minmax_element(low.begin(), low.end());
+    if (*minimum == *maximum) return "All equal";
+    std::string out;
+    for (std::size_t i = 0; i < names.size(); ++i)
+        if (low[i] == *minimum) {
+            if (!out.empty()) out += " / ";
+            out += names[i];
+        }
+    return out;
+}
 
 std::string LexiconDrop::menu_name() const {
     constexpr std::pair<std::string_view, std::string_view> grades[] = {
@@ -173,6 +272,7 @@ LexiconLootSource::LexiconLootSource(const MountedResources& resources) {
         if (const auto table = info.ref(7)) {
             const std::string name(info.str(2));
             names_.try_emplace(name, column(table, name == "enemy" ? "MODEL" : "NAME"));
+            if (name == "enemy" && resist_.empty()) resist_ = resistances(table, names_.at(name).size());
         }
     }
     if (!names_.contains("enemy") || names_.at("enemy").empty()) throw std::runtime_error("missing enemy models");
@@ -202,7 +302,18 @@ LexiconLoot LexiconLootSource::read(const MountedResources& resources, int place
                 bool main = false;
                 const auto* kind = lexicon_kind_of_model(models[std::size_t(data.i32(7))], &main);
                 if (!kind || !main || !(kind->places >> place & 1)) continue;
-                include_wave(by_kind[kind->id], data, names_, separate_grades);
+                const auto row = std::size_t(data.i32(7));
+                if (row < resist_.size()) {
+                    const auto& values = resist_[row];
+                    auto [it, fresh] = result.elements.try_emplace(kind->id, LexiconElements{values, values});
+                    if (!fresh) {
+                        for (std::size_t i = 0; i < values.size(); ++i) {
+                            it->second.low[i] = std::min(it->second.low[i], values[i]);
+                            it->second.high[i] = std::max(it->second.high[i], values[i]);
+                        }
+                    }
+                }
+                include_wave(by_kind[kind->id], data, names_, separate_grades, kind->id, result);
             }
         }
     }
@@ -214,8 +325,16 @@ LexiconLoot LexiconLootSource::read(const MountedResources& resources, int place
 
 const std::vector<LexiconDrop>& LexiconLoot::for_kind(int kind, int difficulty) const {
     static const std::vector<LexiconDrop> none;
+    if (difficulty < 0 || difficulty > 3) return none;
     const auto it = entries.find({kind, engine::content_difficulty(difficulty)});
     return it != entries.end() ? it->second : none;
+}
+
+const std::vector<LexiconWave>& LexiconLoot::variants(int kind, int difficulty, int players) const {
+    static const std::vector<LexiconWave> none;
+    if (difficulty < 0 || difficulty > 3) return none;
+    const auto it = waves.find({kind, engine::content_difficulty(difficulty), players});
+    return it != waves.end() ? it->second : none;
 }
 
 } // namespace dw4::game

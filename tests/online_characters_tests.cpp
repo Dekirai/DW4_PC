@@ -94,8 +94,8 @@ Value contract() {
 
 void requests(const Value& all) {
     character_api::Context alone, two;
-    alone.protocol = two.protocol = 67;
-    alone.client_version = two.client_version = "0.61.0";
+    alone.protocol = two.protocol = 68;
+    alone.client_version = two.client_version = "0.62.0";
     two.players = 2;
     two.difficulty = 1;
     const character_api::Which which{2, kNumber};
@@ -116,8 +116,8 @@ void requests(const Value& all) {
         {"history", chars::history_request(2)},
         {"create", character_api::put_request(without_extra(), 0, 120, alone, {}, which)},
         {"update", character_api::put_request(with_extra(), 7, 130, two, ops, which, digest("ab"), digest("cd"))},
-        {"enter", api::world_enter_request(2, 67, 18446744073709551615ull, "0.61.0", kNumber)},
-        {"ticket", api::world_ticket_request(67, 18446744073709551615ull, "0.61.0", 2, kNumber)},
+        {"enter", api::world_enter_request(2, 68, 18446744073709551615ull, "0.62.0", kNumber)},
+        {"ticket", api::world_ticket_request(68, 18446744073709551615ull, "0.62.0", 2, kNumber)},
     };
     for (const auto& [name, wanted] : all["requests"].members) check(built.contains(name), "a request nobody builds: " + name);
     for (const auto& [name, r] : built) {
@@ -139,7 +139,7 @@ void requests(const Value& all) {
     check(character_api::get_request(false).path == "/online-character", "the old address");
     const auto old = json::parse(character_api::put_request(without_extra(), 7, 130, two).body);
     check(old && old->find("character") == nullptr, "the old upload names no character");
-    const auto enter = json::parse(api::world_enter_request(1, 67, 7, "0.61.0").body);
+    const auto enter = json::parse(api::world_enter_request(1, 68, 7, "0.62.0").body);
     check(enter && enter->find("character") == nullptr, "no number, no field");
 }
 
@@ -185,6 +185,16 @@ void answers(const Value& all) {
           "a load");
 
     const auto fresh = chars::parse_box(answer(200, all["answers"]["taken"]));
+    for (unsigned flags = 0; flags <= 63; ++flags) {
+        const auto body = json::parse(chars::take_request(2, chars::Preset::custom, 17, flags).body);
+        const auto preset = chars::preset_for(flags);
+        const auto kind = preset == chars::Preset::custom ? "custom-" + std::to_string(flags) : chars::mode(preset).kind;
+        check(body && (*body)["kind"].str() == kind && (*body)["fixedSeed"].i64() == 17, "shared code request");
+        const auto response = json::parse("{\"box\":2,\"state\":\"taken\",\"character\":40,\"kind\":\"" + kind + "\"}");
+        const auto box = chars::parse_box(answer(200, *response));
+        check(box && !box->locked && box->preset == preset && (preset != chars::Preset::custom || box->custom_flags == flags),
+              "shared code box");
+    }
     check(fresh && fresh->box == 2 && fresh->state == chars::BoxState::taken && fresh->character == kNumber, "take");
     const auto erased = chars::parse_ended(answer(200, all["answers"]["erased"]));
     check(erased && erased->character == kNumber && erased->name == "LEE" && erased->until == "2027-03-06T12:00:00Z", "erase");

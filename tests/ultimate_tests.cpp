@@ -117,6 +117,13 @@ void rules() {
     check(ultimate::encounter(3, "stag0101", "g_box", 0) == valley &&
           ultimate::encounter(3, "stag0203", "e_mecha1", 54) == dry &&
           ultimate::encounter(3, "dngq8b3v", "e_nume", 637) == jungle, "special records");
+    check(ultimate::boss_spell(0, 99999) == 0 && ultimate::boss_spell(100, 20000) == 300 &&
+          ultimate::boss_spell(800, 20000) == 900 && ultimate::boss_spell(1000, 20000) == 1000 &&
+          ultimate::boss_spell(32000, 20000) == 32000, "final spell only lifts small hits");
+    for (int hp : {1, 20000, 99999}) for (int n = 1; n <= 99999; ++n)
+        check(ultimate::boss_spell(n, hp) >= ultimate::boss_spell(n - 1, hp) &&
+              ultimate::boss_spell(n, hp) <= n + hp / 100, "final spell taper");
+    check(ultimate::specialist(100) == 110 && ultimate::specialist(99999) == 99999, "specialist equipment");
     check(ultimate::spell_damage(0, 20000) == 0 && ultimate::spell_damage(2700, 20000) == 4050 &&
           ultimate::spell_damage(5000, 18000) == 5500 && ultimate::spell_damage(7000, 20000) == 7000, "spell taper");
     for (int hp : {1, 100, 15392, 20000, 30000, 99999}) {
@@ -232,7 +239,8 @@ void growth(Engine& engine) {
                 const auto preview = sys.form_stats(engine, 0, form);
                 for (std::size_t i = 0; i < base.size(); ++i) {
                     const int rate = db.number("shinka", row, rates[i]).value();
-                    const int expected = base[i] + (d == 3 ? (extra * rate + 50) / 100 : 0);
+                    const int bonus = d == 3 ? (extra * rate + 50) / 100 : 0;
+                    const int expected = base[i] + (i == 1 || i == 3 ? (bonus + 1) / 2 : bonus);
                     check(actual[i] == expected && preview[i + 2] == expected, rates[i] + context);
                 }
                 check(preview[0] == hp && preview[1] == mp && p.max_hp == hp && p.max_mp == mp && p.stats.resist == resist,
@@ -650,6 +658,51 @@ void simulate(const std::filesystem::path& data, Arena arena) {
     check(chance >= 500 && chance <= 1000, "reference attack remains relevant at maximum DEX");
     status_and_rewards(engine, row, physical);
     if (engine.stage_name() == "dng204b1") tyrannomon(engine);
+    if (engine.stage_name() == "stagbs06") {
+        auto& p = sys.players[0];
+        choose_form(p, 999, 2);
+        p.stats.skill.fill(GameSystem::skill_limit(999));
+        sys.recalc_player(engine, 0);
+        constexpr int final_form = 368;
+        check(db.text("enemy", final_form, "MODEL") == "f_devl3", "final form data");
+        const auto down = [&] { return fight::player_power_down(engine, p, final_form, 40085, "MAMORI"); };
+        check(down() == 57, "boss Power Down leaves 173 DEF");
+        const int strength = fight::player_power_down(engine, p, final_form, 40085, "TSUYOSA");
+        check(strength == 9600 + GameSystem::skill_limit(999) / 20, "Power Down still reduces attack");
+        sys.difficulty = 2;
+        check(down() == 184, "Very Hard still reduces defense by 80 percent");
+        sys.difficulty = 3;
+        p.stats.level_cap = 113;
+        check(down() == 92, "synced character uses the established 40 percent cap");
+        p.stats.level_cap = 0;
+        p.stats.subayasa = 99999;
+        p.stats.bougyoritsu = 0;
+        p.stats.kaihiritsu = 0;
+        fight::generator().seed(0x70090001u);
+        int landed = 0;
+        for (int i=0; i<10000; ++i) landed += fight::enemy_hits(engine,p.stats,final_form,70003);
+        check(landed > 1800 && landed < 2200, "boss accuracy floor applies after a missed block");
+        choose_form(p,999,6);
+        p.stats.skill.fill(GameSystem::skill_limit(999));
+        sys.recalc_player(engine,0);
+        p.devices = {{1,17,true},{2,26,true}};
+        // Hold the sheet and the damage roll constant. Change just the
+        // equipped item, so stat modifiers cannot mask a misapplied bonus.
+        const auto damage = [&](int kind) {
+            fight::generator().seed(42);
+            return fight::player_damage(engine,p,final_form,kind,false,0).damage;
+        };
+        const int spell = damage(40025), weapon = damage(0);
+        p.main_slot[0] = 0;
+        check(damage(40025) > spell && damage(0) == weapon, "Wizard Core affects attacking techniques only");
+        p.main_slot[0] = -1;
+        p.sub_slot[0] = 1;
+        check(damage(40025) == spell && damage(0) > weapon, "Beast Board affects melee only");
+        p.stats.weapon_skill_no = 4;
+        const int shot = damage(0);
+        p.sub_slot[0] = -1;
+        check(damage(0) == shot, "Beast Board leaves shots unchanged");
+    }
     if (engine.stage_name() == "stag0101") {
         check(row == 8 && db.number("enemy", row, "HPMAX") == 2400 && db.number("enemy", row, "EXP") == 600, "Goburimon VH row");
     }

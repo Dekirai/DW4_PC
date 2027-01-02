@@ -134,4 +134,68 @@ double IdleTracker::idle_seconds(double now) const { return std::max(now - input
 
 bool IdleTracker::away(double now) const { return away_after_ > 0 && idle_seconds(now) >= away_after_; }
 
+void PyramidIdle::step(double now, Feet feet, std::string_view sequence, bool controlled, bool direction) {
+    if (!active() || !controlled || !direction || sequence != "SQ_WALK" ||
+        !std::isfinite(feet.x) || !std::isfinite(feet.z)) {
+        stop_walking();
+        return;
+    }
+    // Measure displacement from the last accepted point. At about 0.6 units
+    // per normal walking step this also accepts slow movement while rejecting
+    // jitter against a wall. Never bridge a lunge, respawn or correction.
+    if (!previous_ || previous_->life != feet.life || previous_->frame + 1 != feet.frame ||
+        std::hypot(feet.x - previous_->x, feet.z - previous_->z) > 4.f) {
+        anchor_x_ = feet.x;
+        anchor_z_ = feet.z;
+    } else if (std::hypot(feet.x - anchor_x_, feet.z - anchor_z_) >= 1.f) {
+        moved_at_ = now;
+        anchor_x_ = feet.x;
+        anchor_z_ = feet.z;
+        warned_ = waiting_ = false;
+    }
+    previous_ = feet;
+}
+
+int PyramidIdle::floor_id(std::string_view stage) {
+    if (stage == "dng204b1") return 1;
+    if (stage == "dng204b2") return 2;
+    if (stage == "dng205b1") return 3;
+    if (stage == "dng205b2") return 4;
+    if (stage == "dng205b3") return 5;
+    return 0;
+}
+
+PyramidIdle::Action PyramidIdle::update(double now, std::uint32_t world, std::string_view stage,
+                                       bool ready, bool host_with_guests) {
+    const int floor = world ? floor_id(stage) : 0;
+    if (!floor) world = 0;
+    if (world != world_ || floor != floor_) {
+        world_ = world;
+        floor_ = floor;
+        stop_walking();
+        moved_at_ = now;
+        warned_ = waiting_ = requested_ = false;
+    }
+    if (!world_) return Action::none;
+    const double idle = now - moved_at_;
+    if (idle < kLimit - 60) {
+        warned_ = waiting_ = requested_ = false;
+        return Action::none;
+    }
+    if (idle < kLimit) {
+        if (warned_) return Action::none;
+        warned_ = true;
+        return Action::warn;
+    }
+    if (host_with_guests) {
+        requested_ = false;
+        if (waiting_) return Action::none;
+        waiting_ = true;
+        return Action::wait_for_guests;
+    }
+    if (!ready || requested_) return Action::none;
+    requested_ = true;
+    return Action::leave;
+}
+
 } // namespace dw4::game

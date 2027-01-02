@@ -1,0 +1,98 @@
+Changelog (02.01.2027) - DW4_PC 0.8.0
+
+This update is required for online play. Everyone on LAN needs the same version too.
+The game's own version is 0.62.0, with online protocol 68 and LAN version 58.
+
+## Randomizer
+* Start a Chaos run to roll enemies individually, or choose your own rules
+  in Custom. Share the rules and seed together to repeat the run.
+* Existing online characters keep their seed and rules. Choose Chaos or
+  Custom when creating a character in an empty box.
+* See your own progress and the weekly Chaos seed race on the Randomizer page.
+
+## Equipment and appearance
+* Save six gear sets per Digimon offline and online. Compare sets and
+  check missing items. Equip a set in the Main Lobby or Digi-Lab.
+* In F1 > Gear > Auto Equip, drag Mod effects into priority order or use
+  the arrows. Preview the result before you equip. The Core fills first.
+* Show your weapon designs, finishes, tints and poses to other players.
+  Sets and preferences stay on your device, separate for each online box.
+
+## Online
+* Dread Bridge keeps your group's switches and doors when you split up
+  and meet again. The second and third floors now restore the right barriers.
+* Read private notes from friends and follow a link to a trade offer.
+* Compare discovery counts with a friend in the Digimon Lexicon.
+* Complete the book to earn Walking Encyclopaedia.
+* Choose all seven groups of booster looks from the game. Try Comet,
+  Data Bloom, Prism and Circuit Sky.
+* Direct input repeats recent frames to cover short bursts of packet loss.
+* Test accounts can set their own X-Data total with /setxdata 500. Choose
+  a value from 0 to 9,999.
+* Mark an enemy or exit for the group with F4 or a pointing gesture in VR.
+  Voice chat is optional and off by default. Hold F10 or use a Touch grip
+  to talk. You can limit voice to your party in the same area.
+
+## Admin and test accounts
+* Set individual bonuses with /setboost str 100. See the total shop
+  cost of those points without spending X-Data.
+* Use /boss list in the main lobby and practise any of 15 fights alone.
+  Try /boss 15 for Daemon's final phase. No rewards or times are recorded.
+* Use /autorevive on or off to test lethal hits while playing alone.
+  This is disabled in scored runs.
+* Open Enemy stats in the Lexicon to see nearby opponents or compare
+  the same enemy across areas and difficulty levels.
+
+## Ultimate
+* Above level 113, half of the extra Defense and Spirit growth now applies.
+  Base stats, purchased boosts, HP and MP stay the same.
+* Physical boss attacks now have at least a 20% chance to hit after the
+  block check. Daemon's final shadow attack hits harder against very high
+  Spirit. The extra damage fades out as incoming damage approaches 5% of HP.
+* Power Down can reduce boss Defense by up to 25%. Its effect on attack
+  power stays the same.
+* Wizard Core gamma adds 10% to damaging techniques. Beast Board gamma
+  adds 10% to melee damage. The changes above apply to regular Ultimate
+  play, outside timed runs and level caps.
+
+## Weekly challenges
+* Watch the fastest public time in your category as you play. Some weeks
+  add a one-life rule, disable HP healing or use both rules.
+* Earn season points for your best weekly finish. Solo and party results
+  have separate standings and ties earn the same points.
+* Weekly finishes get an automatic check of the recorded inputs and
+  split times before they appear on the board.
+
+## Digimon Lexicon
+* Look up elemental strengths and weaknesses and expand the loot rates
+  for entries you have discovered.
+
+## SteamVR
+* SteamVR on Windows is experimental. It has only been tested on
+  Meta Quest 2 via Virtual Desktop. Start SteamVR, then hold Shift when
+  starting DW4_PC.exe or run DW4_PC.exe --vr. Your saves stay the same.
+* Play in first person with tracked Touch controllers.
+  Swing either hand to attack, use the sticks to walk
+  and turn, or press F6 to switch back to third person.
+* Press A at the title, select Online and type with the on-screen keyboard
+  using Touch controllers. Hold the right stick button to open or close F1.
+* Turn your left wrist to see HP, MP and level or your right wrist to see
+  the minimap. Choose a fixed display for either one in VR comfort.
+* Choose smooth turning, adjust the snap angle or turn with the headset alone.
+  VR comfort settings also let you move or resize the HUD and switch off
+  swing attacks while keeping the attack button and trigger.
+* See VR players look around, wave and move their weapons in online and LAN
+  play. All 17 Digimon support this, even when you play on a monitor. A
+  headset icon appears beside the name while tracking is active.
+* Backpedal or strafe while attacking in the direction you are looking.
+  Charge attacks take your heading on release. Aim pistols up or down
+  by up to 30 degrees and alternate triggers at the usual firing rate.
+* Flick the right stick up or down to switch weapons. Tap the left grip
+  for Disks or the right grip for Techs. Browse the list and press A to
+  confirm. Tap the same grip to close it.
+* Press X while looking at a wrist to open the Digivice. Examine gear,
+  expand the map or calibrate swings in the Home Server.
+* With Reach to interact enabled, lift a hand over nearby labelled loot
+  to pick it up. Show body keeps your head out of the headset view.
+* Try the lobby mirror, body view, movement vignette, adaptive resolution
+  and a separate spectator camera on the monitor.

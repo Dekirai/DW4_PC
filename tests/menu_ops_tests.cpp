@@ -108,6 +108,59 @@ void camera_setting() {
     }
 }
 
+void vr_setting() {
+    for (const auto& toggle : kVrToggles)
+        check(std::string(toggle.key) != "radial", "retired menu is absent from both VR option lists");
+    const auto legacy = Settings::parse(dw4::IniFile::parse("[vr]\nradial=1\ndigivice=0\nturn=smooth\n"));
+    check(!legacy.vr.digivice && legacy.vr.turn == VrTurn::smooth &&
+          Settings::parse(dw4::IniFile::parse(stored(legacy))).vr == legacy.vr,
+          "an old profile keeps the independent Digivice and turning preferences");
+    const auto fresh = Settings::parse(dw4::IniFile::parse("[camera]\nheight=95\n"));
+    check(fresh.vr == VrComfort{VrTurn::snap, 30, 90, true, 100, 0, true, true} && stored(fresh).find("[vr]") == std::string::npos,
+          "old profiles get snap turns and both wrist displays without adding a VR section");
+    const auto bad = Settings::parse(dw4::IniFile::parse(
+        "[vr]\nturn=bad\nsnap_angle=-40\nturn_speed=2147483647\nswing_attacks=invalid\nhud_size=112\nhud_offset=-15\n"
+        "wrist_map=invalid\nwrist_status=invalid\n"));
+    check(bad.vr == VrComfort{VrTurn::snap, 15, 180, true, 110, -14, true, true}, "invalid VR preferences fall back or clamp to menu steps");
+    for (bool map : {false, true}) {
+        auto profile = Settings::parse(dw4::IniFile::parse("[minimap]\nenabled=0\n[vr]\nswing_attacks=0\n"));
+        bool changed = false;
+        Recorder fx;
+        auto next = profile.vr;
+        next.wrist_map = map;
+        next.wrist_status = !map;
+        ops::set_vr({profile, changed, fx}, next);
+        const auto ini = dw4::IniFile::parse(stored(profile));
+        const auto reopened = Settings::parse(ini);
+        check(changed && fx.calls.empty() && ini.get_bool("vr", "wrist_map", true) == map &&
+              ini.get_bool("vr", "wrist_status", true) == !map && reopened.vr == next && !reopened.minimap.enabled,
+              "wrist preferences change independently and preserve a disabled global minimap");
+    }
+    for (auto mode : {VrTurn::snap, VrTurn::smooth, VrTurn::off}) {
+        const VrComfort wanted{mode, 60, 105, false, 85, 16, false, false};
+        same("VR comfort", [wanted](ops::Target t) { ops::set_vr(t, wanted); }, [wanted](Settings& s) { s.vr = wanted; });
+        auto profile = fresh;
+        profile.vr = wanted;
+        auto reopened = Settings::parse(dw4::IniFile::parse(stored(profile)));
+        check(reopened.vr == wanted && reopened.camera == fresh.camera, "VR settings survive a restart separately from camera height");
+        bool changed = false;
+        Recorder fx;
+        ops::set_vr({reopened, changed, fx}, {});
+        check(changed && Settings::parse(dw4::IniFile::parse(stored(reopened))).vr == VrComfort{}, "restore VR defaults over existing keys");
+        for (const auto& slider : kVrSliders) {
+            const bool shown = slider.value == &VrComfort::snap_angle ? mode == VrTurn::snap :
+                               slider.value == &VrComfort::turn_speed ? mode == VrTurn::smooth : true;
+            check(slider.visible(mode) == shown, "show only controls applicable to the chosen turn mode");
+        }
+    }
+    Settings profile;
+    bool changed = false;
+    Recorder fx;
+    ops::set_vr({profile, changed, fx}, {VrTurn(33), 91, 29, false, 50, 50});
+    check(changed && profile.vr == VrComfort{VrTurn::snap, 90, 30, false, 75, 20} && fx.calls.empty(),
+          "an invalid VR edit is bounded before live application");
+}
+
 void ops_match_direct_assignment() {
     same("HUD profile", [](ops::Target t) { ops::set_hud_layout(t, 3, {{15, 70, 120, 80}, {}, {}}); },
          [](Settings& s) { s.layouts[3].status = {15, 70, 120, 80}; });
@@ -840,6 +893,7 @@ int main() {
         ops_match_direct_assignment();
         rollback_setting();
         camera_setting();
+        vr_setting();
         party_rule_answers();
         notes();
         comfort_switches();

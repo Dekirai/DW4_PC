@@ -51,6 +51,12 @@ inline constexpr std::array<Arena, 15> story{{
     {"stagbs06", "Daemon", "f_devl3", {}, 0, 366},
 }};
 inline constexpr std::array<int, 6> finals{2, 5, 9, 12, 13, 14};
+// The relay alone can launch one private, unranked arena. Course 101
+// corresponds to story[0]. The public Boss Rush course IDs stay 1 and 2.
+inline constexpr int kFirstPractice = 101;
+constexpr bool practice_course(int course) {
+    return course >= kFirstPractice && course < kFirstPractice + int(story.size());
+}
 inline constexpr std::array<int, 4> caps{26, 55, 90, 125};
 constexpr int weekly_max(int difficulty) { return difficulty == 3 ? caps.back() : 99; }
 bool ultimate_unlocked(const Engine& engine);
@@ -68,9 +74,13 @@ struct Rules {
     std::uint32_t id{}, week{}, seed{}, enemies{};
     bool valid() const;
     bool operator==(const Rules&) const = default;
-    std::size_t visits() const { return kind == Kind::weekly ? 1 : course == 2 ? story.size() : finals.size(); }
-    int bosses() const { return kind == Kind::weekly ? 0 : int(visits()) - 2; }
-    const Arena& arena(std::size_t i) const { return story.at(course == 2 ? i : std::size_t(finals.at(i))); }
+    bool practice() const { return kind == Kind::finals && practice_course(course); }
+    std::size_t visits() const { return kind == Kind::weekly || practice() ? 1 : course == 2 ? story.size() : finals.size(); }
+    int bosses() const { return kind == Kind::weekly || practice() ? 0 : int(visits()) - 2; }
+    const Arena& arena(std::size_t i) const {
+        if (practice()) return story.at(i ? story.size() : std::size_t(course - kFirstPractice));
+        return story.at(course == 2 ? i : std::size_t(finals.at(i)));
+    }
     bool one_life() const { return kind == Kind::weekly && (course == 3 || course == 4); }
     int goal_flag() const;
     std::string_view first() const;
@@ -100,6 +110,8 @@ struct State {
     bool invalid{}, cleared{}, placed{};
     std::uint8_t defeats{};
     bool active() const { return phase != Phase::idle && phase != Phase::summary; }
+    bool practice() const { return active() && rules.practice(); }
+    bool competitive() const { return active() && !rules.practice(); }
     bool finals() const { return active() && rules.kind == Kind::finals; }
     bool summary() const { return phase == Phase::summary; }
     std::uint32_t total() const;

@@ -88,6 +88,8 @@ public:
     std::optional<HeadingInfo> take_heading() override;
     PresenceFacts presence(int slot) const override;
     engine::GuestLevel guest_level() const override;
+    std::uint32_t bridge_progress() const override;
+    void merge_bridge(std::uint32_t mask) override;
     engine::BonusRates bonus_rates() const override;
     LevelFacts level_facts(int slot) const override;
     int items_capped_at(int slot) const override;

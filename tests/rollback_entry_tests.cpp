@@ -957,7 +957,7 @@ void lobby_links() {
     need(home.in_arena(), "lobby: engine in arena");
     const auto& heap = *home.arena()->heap();
     engine.set_online(online(1));
-    const randomizer::Run run{4242, randomizer::kRulesPlaces, randomizer::option::loot_places};
+    const randomizer::Run run{4242, randomizer::kRulesPlaces, randomizer::kPresetChaos};
     need(engine.set_creation_run(run), "lobby: valid character run");
     engine.set_travel_players(&old_list);
     (void)home.commit();

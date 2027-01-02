@@ -1,4 +1,8 @@
 #include "gl_renderer.hpp"
+#ifdef DW4_STEAMVR
+#include "vr_camera.hpp"
+#include "vr_avatar.hpp"
+#endif
 #include "button_art.hpp"
 #include "gl_reset.hpp"
 #include "stat_art.hpp"
@@ -96,7 +100,7 @@ struct GlRenderer::Impl {
     int u_lighting{}, u_light_dir{}, u_light_col{}, u_light_count{}, u_diffuse{}, u_tex{};
     int u_light_ambient{};
     int u_fog{}, u_fog_color{}, u_fog_range{}, u_skinned{}, u_palette{}, u_tex_matrix{};
-    int u_shadow_matrix{}, u_shadow_tex{}, u_shadow_pass{};
+    int u_shadow_matrix{}, u_shadow_tex{}, u_shadow_pass{}, u_vr_clip{};
     int u_texgen{}, u_pixel_center{}, u_normal{};
     int u_id_mode{}, u_id{}, u_lod_bias{};
     int u_depth_clamp{}, u_palette_tex{};
@@ -116,6 +120,9 @@ struct GlRenderer::Impl {
     // some implementations (SwiftShader) count a uniform block's members
     // against them too. Texture unit 2.
     unsigned palette_texture{};
+#ifdef DW4_STEAMVR
+    std::array<engine::Mat4, kPaletteRows> vr_palette;
+#endif
     // The kept picture's framebuffer (keep_picture's blit on OpenGL ES) and
     // the full-screen strips' vertex buffer (attribute 0 enabled: some GL ES
     // drivers draw nothing without one).
@@ -225,7 +232,7 @@ struct GlRenderer::Impl {
             Uniform1i(u_depth_clamp, on ? 1 : 0);
         }
     }
-    void upload_palette(const std::vector<engine::Mat4>& palette) {
+    void upload_palette(const std::vector<engine::Mat4>& palette, [[maybe_unused]] const VrHeadSkin::Mask* head = nullptr) {
         const auto count = std::min<std::size_t>(palette.size(), kPaletteRows);
         if (count < palette.size()) {
             static bool noted = false;
@@ -235,7 +242,22 @@ struct GlRenderer::Impl {
         ActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, palette_texture);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, GLsizei(count), GL_RGBA, GL_FLOAT, palette.front().m.data());
+        const auto* rows = palette.data();
+#ifdef DW4_STEAMVR
+        if (head) {
+            // Skinning only consumes XYZ. Use the spare homogeneous
+            // component of the upload copy to blend the head weight in
+            // the same texture fetches. Other passes keep the original.
+            for (std::size_t i = 0; i < count; ++i) {
+                auto& row = vr_palette[i];
+                row = palette[i];
+                row(0,3) = row(1,3) = row(2,3) = 0.f;
+                row(3,3) = (*head)[i] ? 1.f : 0.f;
+            }
+            rows = vr_palette.data();
+        }
+#endif
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, GLsizei(count), GL_RGBA, GL_FLOAT, rows->m.data());
         ActiveTexture(GL_TEXTURE0);
     }
     // GX samples a pixel at 7/12 of its width and height instead of GL's 1/2
@@ -284,6 +306,7 @@ uniform int u_light_count;
 uniform vec3 u_light_ambient;
 uniform vec4 u_diffuse;
 uniform mat4 u_shadow_matrix;
+uniform vec4 u_vr_clip;
 uniform vec2 u_pixel_center;
 uniform int u_depth_clamp;
 out vec4 v_color;
@@ -301,6 +324,7 @@ mat4 u_palette(int i) {
 void main() {
     vec4 local = vec4(a_pos, 1.0);
     vec3 normal = a_normal;
+    float head_weight = 0.0;
     if (u_skinned != 0) {
         // A blended igVertexArray (visual context flag 0x10, 0x800FAD00) is
         // skinned on the CPU in the immediate draw 0x800EDD24. Positions sum
@@ -322,10 +346,18 @@ void main() {
             if (a_weights.y != 0.0) p += u_palette(i1) * local * a_weights.y;
         }
         local = vec4(p.xyz, 1.0);
+        head_weight = p.w;
         normal = mat3(u_palette(i0)) * a_normal;
     }
     vec4 world = u_model * local;
     v_shadow = u_shadow_matrix * world;
+)"
+#ifdef DW4_STEAMVR
+R"(
+    if (u_vr_clip.w != 0.0) v_shadow = vec4((world.xyz - u_vr_clip.xyz) / abs(u_vr_clip.w), head_weight);
+)"
+#endif
+R"(
     vec4 eye = u_view * world;
     v_depth = -eye.z;
     gl_Position = u_proj * eye;
@@ -373,6 +405,7 @@ in float v_depth;
 in vec4 v_shadow;
 uniform sampler2D u_shadow_tex;
 uniform int u_shadow_pass;
+uniform vec4 u_vr_clip;
 uniform int u_fog;
 uniform vec4 u_fog_color;
 uniform vec2 u_fog_range;
@@ -416,6 +449,28 @@ float soft_shadow(vec2 uv) {
 }
 
 void main() {
+)"
+#ifdef DW4_STEAMVR
+R"(
+    // Both eyes share the same world-space clearance around the local
+    // head. Discard only the avatar surface, including its weighted skin.
+    // Leave the shadow, mirror, spectator and other avatars intact.
+    if (u_vr_clip.w < 0.0) {
+        // The local rig removes its head even when the snout extends
+        // well beyond the eyes. Keep only a small lens clearance so
+        // reaching in front of the face does not cut holes in the arms.
+        if (v_shadow.w >= .25 || dot(v_shadow.xyz, v_shadow.xyz) < .16) discard;
+    } else if (u_vr_clip.w > 0.0) {
+        vec3 h = v_shadow.xyz;
+        // The mouths of the short forms extend below the nominal eye
+        // sphere while looking down. Taper around the neck so the arms
+        // and the grips outside it keep their natural reach.
+        float width = mix(.58, 1.8, smoothstep(-1.05,-.75,h.y));
+        if (h.y > -1.35 && dot(h.xz,h.xz) < width*width) discard;
+    }
+)"
+#endif
+R"(
     // Receiver pass (801FE190): the light's map is the multiplier (white
     // where lit, _shadowFactor inside a shadow), MODULATE with white.
     // v_shadow is already the map coordinate; outside the light box the
@@ -872,7 +927,7 @@ void GlRenderer::create_objects() {
     U(model) U(view) U(proj) U(color) U(modulate) U(use_vcol) U(use_tex) U(alpha_func) U(alpha_ref)
     U(lighting) U(light_dir) U(light_col) U(light_count) U(diffuse) U(tex) U(light_ambient)
     U(fog) U(fog_color) U(fog_range) U(skinned) U(palette) U(tex_matrix)
-    U(shadow_matrix) U(shadow_tex) U(shadow_pass) U(texgen) U(pixel_center) U(normal) U(id_mode) U(id) U(lod_bias) U(depth_clamp) U(palette_tex)
+    U(shadow_matrix) U(shadow_tex) U(shadow_pass) U(vr_clip) U(texgen) U(pixel_center) U(normal) U(id_mode) U(id) U(lod_bias) U(depth_clamp) U(palette_tex)
 #undef U
     const auto driver_text = [](GLenum name) {
         const auto* text = reinterpret_cast<const char*>(glGetString(name));
@@ -2662,11 +2717,37 @@ void GlRenderer::render_shadow_receivers(const engine::FrameCamera& camera) {
 void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& screen_camera,
                         const engine::Vec4f& clear, const Viewport& screen, const Viewport& wide, int window_width,
                         int window_height, Pass pass) {
+    if (!figure_) stream_geometry(items);
+    if (!id_pass_ && !figure_ && pass != Pass::shared_hud) render_shadow_map();
+    draw_view<false>(items, screen_camera, clear, screen, wide, window_width, window_height, pass);
+    if (!figure_ && pass != Pass::left && pass != Pass::right) end_picture();
+}
+
+#ifdef DW4_STEAMVR
+void GlRenderer::prepare_vr_scene(const std::vector<engine::DrawItem>& items) {
+    stream_geometry(items);
+    render_shadow_map();
+}
+
+void GlRenderer::render_vr_eye(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& camera,
+                               const engine::Vec4f& clear, int width, int height, float eye_x_metres, const VrComfort& comfort,
+                               const VrCut* cut) {
+    if (width <= 0 || height <= 0 || id_pass_ || figure_) return;
+    const auto hud = vr_hud(camera.projection, width, height, eye_x_metres, comfort);
+    vr_cut_ = cut;
+    draw_view<true>(items, camera, clear, {hud.x, hud.y, hud.width, hud.height},
+                    {0, 0, width, height}, width, height, Pass::full);
+    vr_cut_ = nullptr;
+}
+#endif
+
+template<bool Eye>
+void GlRenderer::draw_view(const std::vector<engine::DrawItem>& items, const engine::FrameCamera& screen_camera,
+                           const engine::Vec4f& clear, const Viewport& screen, const Viewport& wide, int window_width,
+                           int window_height, Pass pass) {
     auto& gl = *gl_;
     const bool hud = pass == Pass::shared_hud;
     const bool half = pass == Pass::left || pass == Pass::right;
-    if (!figure_) stream_geometry(items);
-    if (!id_pass_ && !figure_ && !hud) render_shadow_map();
     // Dev item-id pass: no blending and no multisampling (every sample of a
     // pixel gets the item's exact number), no shadow receivers.
     const bool multisample = !gl.gles && glIsEnabled(GL_MULTISAMPLE);
@@ -2676,7 +2757,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     }
     // Widescreen: perspective projections keep their vertical field of view
     // and widen horizontally to the wide area.
-    const float widen = half || wide.width > screen.width ? view_x_scale(screen, wide) : 1.0f;
+    const float widen = !Eye && (half || wide.width > screen.width) ? view_x_scale(screen, wide) : 1.0f;
     auto widened = [&](engine::Mat4 projection) {
         for (int r = 0; r < 4; ++r) projection(r, 0) *= widen;
         return projection;
@@ -2704,7 +2785,10 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     glClearColor(0, 0, 0, 1);
     glDepthMask(GL_TRUE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    if (pass == Pass::full || pass == Pass::left) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    // Eye targets have no bars outside the scene. The clear below covers them completely.
+    if constexpr (!Eye) {
+        if (pass == Pass::full || pass == Pass::left) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
     glEnable(GL_SCISSOR_TEST);
     glScissor(wide.x, wide.y, wide.width, wide.height);
     // The GX copy clear colour each picture starts from is igClearAttr's
@@ -2732,7 +2816,13 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (bias != bound_bias) gl.Uniform1f(gl.u_lod_bias, bound_bias = bias);
     };
     std::uint32_t item_number = 0;
+    // The eye pass draws many meshes from the same immutable skeleton.
+    // Unit 2 is reserved for its palette. No reuse across views or frames.
+    const std::vector<engine::Mat4>* eye_palette = nullptr;
+    const VrHeadSkin::Mask* eye_head = nullptr;
+    [[maybe_unused]] float clipping_body = 0.f;
     for (const auto& item : items) {
+        const VrHeadSkin::Mask* head = nullptr;
         ++item_number;
         // All orthographic layers and explicit subwindows belong to
         // the one shared HUD. World geometry is drawn once per camera.
@@ -2740,6 +2830,23 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
             const auto& state = item.state;
             const bool shared = state.viewport || (state.projection && (*state.projection)(2, 3) == 0.0f);
             if (shared != hud) continue;
+        }
+        if constexpr (Eye) {
+#ifdef DW4_STEAMVR
+            if (!vr_cut_ && item.owner == VrAvatar::glove_owner()) continue;
+#endif
+            const bool own = vr_cut_ && vr_cut_->owner && item.owner == vr_cut_->owner;
+            if (own && vr_cut_->hide) continue;
+            const bool body = own && !item.attachment;
+            if (body) head = vr_cut_->skin.find(item);
+            const float clip = body ? (head ? -vr_cut_->radius : vr_cut_->radius) : 0.f;
+            if (clip != clipping_body) {
+                if (clip) {
+                    const auto p = vr_cut_->eye;
+                    gl.Uniform4f(gl.u_vr_clip, p.x, p.y, p.z, clip);
+                } else gl.Uniform4f(gl.u_vr_clip, 0, 0, 0, 0);
+                clipping_body = clip;
+            }
         }
         const auto* m = mesh(item.geometry);
         if (!m || !m->index_count) continue;
@@ -2752,16 +2859,21 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         // flush appends after the opaque packages and before the transparent
         // ones (Engine::render puts the blended items last).
         if (!receivers_drawn && s.blend_enabled) {
+            if constexpr (Eye) if (clipping_body) gl.Uniform4f(gl.u_vr_clip, 0, 0, 0, 0);
             glViewport(wide.x, wide.y, wide.width, wide.height);
             gl.pixel_center(wide.width, wide.height);
             glScissor(wide.x, wide.y, wide.width, wide.height);
             render_shadow_receivers(camera);
+            if constexpr (Eye) if (clipping_body) {
+                const auto p = vr_cut_->eye;
+                gl.Uniform4f(gl.u_vr_clip, p.x, p.y, p.z, clipping_body);
+            }
             receivers_drawn = true;
         }
         const auto view = s.view.value_or(screen_camera.view);
         const auto authored = s.projection.value_or(screen_camera.projection);
         const bool flat = authored(2, 3) == 0.0f;
-        const bool on_wide = half || (widen != 1.0f && !s.viewport && (!flat || full_screen(item, view, authored)));
+        const bool on_wide = half || ((Eye || widen != 1.0f) && !s.viewport && (!flat || full_screen(item, view, authored)));
         const auto proj = !flat && !s.viewport ? widened(authored) : authored;
         if (on_wide) {
             glViewport(wide.x, wide.y, wide.width, wide.height);
@@ -2802,14 +2914,19 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
             for (int r = 0; r < 3; ++r)
                 for (int c = 0; c < 3; ++c) normal(r, c) = inverse(c, r);
             gl.UniformMatrix4fv(gl.u_normal, 1, GL_FALSE, normal.m.data());
-            if (!figure_) normal_matrix_ = normal;
+            if (!Eye && !figure_) normal_matrix_ = normal;
         }
         const auto tex_matrix = s.texture_matrix.value_or(dw4::engine::Mat4{});
         gl.UniformMatrix4fv(gl.u_tex_matrix, 1, GL_FALSE, tex_matrix.m.data());
         const int texgen = s.texcoord_source == 2 && m->has_normals ? 2 : 0;
         gl.Uniform1i(gl.u_texgen, texgen);
         if (item.palette && !item.palette->empty()) {
-            gl.upload_palette(*item.palette);
+            if (!Eye || eye_palette != item.palette.get() ||
+                (eye_head != head && (!eye_head || !head || *eye_head != *head))) {
+                gl.upload_palette(*item.palette, head);
+                eye_palette = item.palette.get();
+                eye_head = head;
+            }
             gl.Uniform1i(gl.u_skinned, 1);
         } else {
             gl.Uniform1i(gl.u_skinned, 0);
@@ -2928,7 +3045,11 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (s.depth_test) { glEnable(GL_DEPTH_TEST); glDepthFunc(depth_func(s.depth_func)); }
         else glDisable(GL_DEPTH_TEST);
         glDepthMask(s.depth_write ? GL_TRUE : GL_FALSE);
-        if (s.cull_enabled) {
+        // Looking through the hidden jaw can expose the inside of a
+        // single-sided torso. Let its own depth-tested skin close that
+        // opening in the two local eyes without drawing it a second time.
+        const bool inside_body = Eye && head && s.depth_test && s.depth_write && !s.blend_enabled && s.cull_mode == 0;
+        if (s.cull_enabled && !inside_body) {
             // IG_GFX_CULL_FACE_MODE (enum pairs at 0x8048F570): BACK = 0,
             // FRONT = 1; front faces wind counter-clockwise as in OpenGL.
             glEnable(GL_CULL_FACE);
@@ -2954,6 +3075,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     }
     gl.BindVertexArray(0);
     set_bias(0.0f);
+    if constexpr (Eye) if (clipping_body) gl.Uniform4f(gl.u_vr_clip, 0, 0, 0, 0);
     if (!receivers_drawn) {
         glViewport(wide.x, wide.y, wide.width, wide.height);
         gl.pixel_center(wide.width, wide.height);
@@ -2965,7 +3087,8 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
     // their textures' own parameters.)
     gl.BindSampler(0, 0);
     // Sharpening (an option) over the game picture, before the menus.
-    if (!half && !id_pass_ && !figure_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
+    if constexpr (Eye) gl.UniformMatrix4fv(gl.u_normal, 1, GL_FALSE, normal_matrix_.m.data());
+    else if (!half && !id_pass_ && !figure_ && graphics_.sharpening != Sharpening::off) sharpen(wide);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
@@ -2977,7 +3100,7 @@ void GlRenderer::render(const std::vector<engine::DrawItem>& items, const engine
         if (multisample) glEnable(GL_MULTISAMPLE);
         glEnable(GL_DITHER);
     }
-    if (!figure_ && !half) end_picture();
+
 }
 
 void GlRenderer::end_picture() {

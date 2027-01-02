@@ -2,13 +2,15 @@
   "format": "dw4-looks/1",
   "bits": { "randomizer": 1, "symbol": 6, "colour": 56, "floor": 192, "extrasSelf": 256, "firstChoiceSelf": 512,
             "symbolHigh": 1024, "colourHigh": 2048, "floorHigh": 4096, "entrance": 24576, "staffSelf": 32768 },
-  "symbols": ["No look", "Star", "Egg", "Crown", "Wings"],
+  "symbols": ["No look", "Star", "Egg", "Crown", "Wings", "Comet"],
   "colours": [
     ["Sand", "C0A880"], ["Jade", "60C0A8"], ["Mint", "C0F0D8"],
     ["Peach", "F4C0B0"], ["Steel", "8CB8C0"], ["Rose", "CC99A8"],
     ["Solar", "D7A424"], ["Arc", "A670FF"]
   ],
-  "floor": ["Nothing", "Ring", "Trail", "Solar Orbit", "Storm Wake"],
+  "floor": ["Nothing", "Ring", "Trail", "Solar Orbit", "Storm Wake", "Data Bloom"],
+  "frames": ["Plain", "Double", "Dotted", "Corners", "Sun Crest", "Volt Circuit", "Prism"],
+  "patterns": ["Plain", "Stripes", "Stars", "Grid", "Aurora", "Starfall", "Circuit Sky"],
   "entrances": ["Off", "Standard", "Sunburst", "Thunder Gate"],
   "gestures": { "128": "Show-off", "129": "Power Up", "130": "Big Finish", "131": "Royal Salute", "132": "Thunder Strike" }
 }

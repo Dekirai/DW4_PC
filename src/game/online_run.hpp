@@ -143,7 +143,8 @@ namespace dw4::game {
 // 65 (0.6.0): Ultimate and timed runs.
 // 66: Randomizer quest counters and Ultimate boss and rare enemy state (snapshot 52).
 // 67: repeat boat and train trips can lead straight to the destination.
-inline constexpr std::uint32_t kOnlineProtocol = 67;
+// 68: shared Chaos and Custom rules, weekly modifiers and the public pace target.
+inline constexpr std::uint32_t kOnlineProtocol = 68;
 
 // The command line's world session (round I1a, docs/SEAMLESS.md 19.21):
 // --online-login NAME --online-play [BOX] logs in from the test profile and

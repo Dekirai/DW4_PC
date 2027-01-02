@@ -68,9 +68,9 @@ int port() {
 }
 
 constexpr std::uint64_t kHash = 0x1234abcdull;
-// This build's LAN protocol (netplay.cpp kProtocol, 57 since the boat and train shortcuts).
-constexpr std::uint32_t kLanProtocol = 57;
-constexpr std::uint8_t kHello = 1, kReject = 8, kGesture = 9;
+// This build's LAN protocol (netplay.cpp kProtocol, 58 since new Randomizer rules).
+constexpr std::uint32_t kLanProtocol = 58;
+constexpr std::uint8_t kHello = 1, kReject = 8, kGesture = 9, kVrPose = 10;
 
 // A message as netplay.cpp frames it: type u8, payload size u32 LE, payload.
 struct Bytes {
@@ -199,9 +199,9 @@ void old_guest(std::uint32_t protocol, const std::string& tag, const std::string
     const std::string expected = *online::lan_hello_problem(protocol, kLanProtocol, tag, kHash, kHash);
     check(text_of(payload) == expected, who + ": the guest reads \"" + text_of(payload) + "\"");
     const std::string versions = " (LAN version " + std::to_string(protocol) + ", ";
-    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 57).",
+    check(expected == "Your game is older than the host's: update it to play together" + versions + "the host's 58).",
           who + ": an update text for the older guest");
-    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 57).",
+    check(status == "Waiting for players: 1 of 2. A player with an older game could not join: it needs an update" + versions + "yours 58).",
           who + ": the host's status names it (\"" + status + "\")");
     check(!host.active() && error.empty(), who + ": nothing started, the host waits on");
     close_raw(guest);
@@ -233,7 +233,7 @@ void old_host() {
     std::vector<std::uint8_t> payload;
     check(receive_message(peer, type, payload) && type == kHello, "the guest says hello");
     check(payload.size() >= 4 && std::uint32_t(payload[0] | payload[1] << 8 | payload[2] << 16 | payload[3] << 24) == kLanProtocol,
-          "LAN protocol 57");
+          "LAN protocol 58");
     const std::string tag = text_of(std::vector<std::uint8_t>(payload.begin() + 4, payload.end()));
     check(tag == online::kLanGame && tag == "GDJEB2", "one tag on every platform: \"" + tag + "\"");
     Bytes reject;
@@ -289,7 +289,7 @@ void earlier_host(std::uint32_t host_protocol) {
         refused = !error.empty();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
-    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 57, the host's " + who + ").",
+    check(error == "Rejected: The host's game is older than yours: the host needs an update to play together (LAN version 58, the host's " + who + ").",
           "the guest's text for the " + who + " host: \"" + error + "\"");
     check(!guest.active(), "nothing started with the " + who + " host");
     close_raw(peer);
@@ -454,6 +454,33 @@ void guest_rejoins() {
     first.close();
 }
 
+// Optional LAN tracking uses presentation time only. It never advances
+// lockstep, submits a gesture or comes back to the sender.
+void vr_movement(NetSession& host, NetSession& second, NetSession& third, auto&& passes) {
+    VrPose head, hands;
+    head.mask = 1;
+    hands.mask = 7;
+    hands.pose[1] = dw4::engine::translation(-.2f, -.3f, -.45f);
+    hands.pose[2] = dw4::engine::translation(.25f, -.2f, -.5f);
+    host.send_vr_pose(head);
+    second.send_vr_pose(hands);
+    check(passes([&] { return host.vr_pose(1) && second.vr_pose(0) && third.vr_pose(0) && third.vr_pose(1); }),
+          "host and guest poses arrive at both other machines");
+    const auto a = third.vr_pose(0), b = third.vr_pose(1);
+    check(a && a->mask == 1 && b && b->mask == 7 && b->pose[1](3, 0) < -.19f && b->pose[2](3, 0) > .24f,
+          "the relay keeps slot and hand identity");
+    for (auto* machine : {&host, &second, &third}) {
+        check(!machine->vr_pose(machine->local_slot()) && !machine->vr_pose(-1) && !machine->vr_pose(4),
+              "local and out-of-range poses stay absent");
+        check(!machine->ready(4) && machine->take_gestures().empty(), "poses cannot satisfy input or play a gesture");
+    }
+    second.send_vr_pose({});
+    check(passes([&] { return !host.vr_pose(1) && !third.vr_pose(1); }) && third.vr_pose(0),
+          "withdrawing a pose clears only its sender immediately");
+    std::this_thread::sleep_for(std::chrono::duration<double>(kVrExpiry + .02));
+    check(!second.vr_pose(0) && !third.vr_pose(0), "tracking expires without more messages");
+}
+
 // Protocol 52: a gesture reaches every other machine with its player's slot
 // and its step, a guest's through the host; nobody hears its own.
 void gestures() {
@@ -483,6 +510,7 @@ void gestures() {
     // The host queues one join notice per guest before the first gesture.
     check(host.take_message() == "Player 2 joined." && host.take_message() == "Player 3 joined." &&
               host.take_message().empty(), "both joins arrive in order");
+    vr_movement(host, second, third, passes);
     std::array<std::vector<GestureMessage>, 3> heard;
     const auto listen_for = [&](std::size_t count) {
         heard = {};
@@ -505,20 +533,28 @@ void gestures() {
     check(heard[0] == std::vector{stop} && heard[1] == std::vector{wave} && heard[2].size() == 2, "the host's reaches both guests");
     check((heard[2] == std::vector{wave, stop} || heard[2] == std::vector{stop, wave}) && host.take_gestures().empty(), "each once");
     // Who leaves with a gesture that stays says no stop: from the first step it never sent, its slot has none any more.
+    VrPose tracking;
+    tracking.mask = 7;
+    third.send_vr_pose(tracking);
     third.submit_local(20, {});
     third.send_gesture(GestureOp::stays, 3, 20);
     listen_for(2);
+    check(host.vr_pose(2) && second.vr_pose(2), "tracking before guest departure");
     third.close();
     listen_for(2);
+    check(!host.vr_pose(2) && !second.vr_pose(2), "leaving removes tracking from host and other guest");
     const std::vector<GestureMessage> third_left{{2, GestureOp::stop, 0, 21}};
     check(heard[0] == third_left && heard[1] == third_left, "a guest that left dances nowhere any more");
     check(host.take_message() == "Player 3 left the session." && host.take_message().empty(), "the host hears exactly who left");
     check(host.others_here(), "one guest is still here");
+    host.send_vr_pose(tracking);
     host.submit_local(30, {});
     host.send_gesture(GestureOp::stays, 3, 30);
     listen_for(1);
+    check(second.vr_pose(0).has_value(), "tracking before host departure");
     host.close();
     listen_for(1);
+    check(!second.vr_pose(0), "host departure removes tracking");
     check(heard[1] == std::vector<GestureMessage>{{0, GestureOp::stop, 0, 31}} && !second.others_here(), "nor does a host that left");
     second.close();
 }
@@ -536,6 +572,24 @@ void forged_gesture() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     check(host.active(), "a guest by hand is in the session (" + error + ")");
+    // Unknown optional messages, invalid poses and spoofed slots never
+    // consume the real player's burst. A third simultaneous sample is dropped.
+    Bytes bundle;
+    const auto pose = [&](std::uint8_t slot, std::uint8_t mask, std::size_t size = 38) {
+        std::vector<std::uint8_t> payload(size, 0);
+        payload[0] = slot;
+        payload[1] = mask;
+        const auto packet = frame(kVrPose, payload);
+        bundle.out.insert(bundle.out.end(), packet.begin(), packet.end());
+    };
+    for (const int slot : {0, 2, 3, 4, 255}) pose(std::uint8_t(slot), 7);
+    pose(1, 7, 37);
+    pose(1, 7, 39);
+    pose(1, 2);
+    pose(1, 1);
+    pose(1, 3);
+    pose(1, 7);
+    send_all(guest, bundle.out);
     const auto gesture = [](std::uint8_t slot, std::uint8_t op, std::uint8_t id, std::uint64_t step) {
         Bytes b;
         b.out = {slot, op, id};
@@ -551,6 +605,9 @@ void forged_gesture() {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     check(heard == std::vector<GestureMessage>{{1, GestureOp::stays, 3, 11}}, "only the guest's own slot counts");
+    const auto tracking = host.vr_pose(1);
+    check(tracking && tracking->mask == 3 && !host.vr_pose(0) && !host.vr_pose(2),
+          "malformed and excessive poses are ignored without closing the connection");
     send_all(guest, frame(kGesture, {1, 2, 3}));
     for (int i = 0; i < 300 && host.others_here(); ++i) {
         host.poll();
@@ -629,6 +686,8 @@ int main() {
         earlier_host(55);
         old_guest(56, "GDJEB2", "a guest without the boat and train shortcuts");
         earlier_host(56);
+        old_guest(57, "GDJEB2", "a guest without the 0.8.0 rules");
+        earlier_host(57);
         same_build();
         nobody_hosting();
         host_cancels();

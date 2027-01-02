@@ -8,8 +8,10 @@
 #include "camera_settings.hpp"
 #include "gestures.hpp"
 #include "overhead_labels.hpp"
+#include "vr_height.hpp"
 
 #include "dw4/engine/managers.hpp"
+#include "dw4/engine/strike.hpp"
 #include "dw4/pad.hpp"
 
 #include <algorithm>
@@ -188,7 +190,8 @@ public:
         return changed;
     }
 
-    void sample(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, PadSample& pad, bool advance) {
+    void sample(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, PadSample& pad, bool advance,
+                float look_yaw = 0.f, float snap = 0.f) {
         const auto* actor = player(game, cfg, slot, private_view);
         if (!actor) {
             interrupt();
@@ -197,15 +200,20 @@ public:
         // Disks and techniques use the D-pad and mouse wheel. Reserve
         // only the pause transition for the status menu.
         const bool panel = (pad.buttons & pad_button::start) != 0;
+        if (!panel && snap != 0.f) {
+            orbit_.yaw += snap;
+            cut_ = true;
+        }
         orbit_.sample(pad, cfg, advance, panel, facing(*actor));
         if (pad.left.x || pad.left.y)
             if (const auto& cam = game.get<engine::CameraManager>()->sampled_camera(slot))
-                pad.left = camera_detail::stage_stick(pad.left, orbit_.yaw, *cam);
+                pad.left = camera_detail::stage_stick(pad.left, orbit_.yaw + look_yaw, *cam);
     }
 
     // A movie, defeat or second couch player may have arrived after input.
     // These are temporary overrides of one picture, alongside the gestures.
-    bool picture(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, engine::PictureOverrides& out) {
+    bool picture(engine::Engine& game, const CameraSettings& cfg, int slot, bool private_view, engine::PictureOverrides& out,
+                 bool first_person = false) {
         const auto* actor = player(game, cfg, slot, private_view);
         if (!actor) {
             interrupt();
@@ -215,7 +223,10 @@ public:
         const float top = m(3, 1) + height_ * float(cfg.height) * .01f;
         const float elapsed = game.frame() > shown_ ? float(std::min<std::uint64_t>(game.frame() - shown_, 6)) : 0.f;
         shown_ = game.frame();
-        head_y_ = std::abs(top - head_y_) > height_ ? top : std::lerp(head_y_, top, 1.f - std::pow(.66f, elapsed));
+        if (first_person)
+            head_y_ = vr_jump_height(head_y_, top, height_, elapsed, actor->on_ground);
+        else
+            head_y_ = std::abs(top - head_y_) > height_ ? top : std::lerp(head_y_, top, 1.f - std::pow(.66f, elapsed));
         const auto* node = actor->node;
         const engine::Vec3f forward{std::sin(orbit_.yaw), 0, std::cos(orbit_.yaw)};
         const auto back = forward * -std::cos(orbit_.pitch) + engine::Vec3f{0.f, std::sin(orbit_.pitch), 0.f};
@@ -226,6 +237,15 @@ public:
         // Start below a low ceiling even with the highest eye setting.
         const engine::Vec3f base{m(3, 0), m(3, 1) + height_ * .4f, m(3, 2)};
         const auto focus = base + engine::Vec3f{0, reach(base, {0, std::max(0.f, head_y_ - base.y), 0}), 0};
+        if (first_person) {
+            // Stable eye height per form. No orbit boom, shoulder offset or
+            // animation-driven rotation. Physical pitch comes from the HMD.
+            out.eye_hidden.push_back(node);
+            if (const auto* weapons = game.get<engine::WeaponManager>()) weapons->picture_parts(slot, out.eye_hidden);
+            out.camera = engine::FrameCamera{engine::look_at(focus, focus + forward, {0, 1, 0}),
+                                              engine::perspective(float(cfg.fov) * camera_detail::degree, 640.f / 448.f, .12f, 4000.f)};
+            return true;
+        }
         const float ideal = height_ * float(cfg.distance) * .01f;
         const auto arm = back * ideal + engine::Vec3f{-forward.z, 0, forward.x} * (.32f * height_);
         const float length = engine::length(arm);
@@ -275,7 +295,20 @@ class LocalCameras {
 
 public:
     bool active() const { return first_.active(); }
+    void strike_direction(PadSample& pad, float bearing, std::optional<float> pitch = {}) const {
+        if (!first_.active() || second_.active() || !std::isfinite(bearing)) return;
+        const float yaw = first_.orbit_.yaw + bearing;
+        pad.buttons |= pad_button::directed;
+        pad.right = {std::sin(yaw), std::cos(yaw)};
+        if (pitch) pad.right = engine::strike::hand_aim(pad.right, *pitch);
+    }
     void mouse(float dx, float dy) { first_.mouse(dx, dy); }
+    // Touch is sampled at the headset rate. Do not cut the interpolated
+    // picture on each continuous turn or rotate a split-screen camera.
+    void turn_continuously(float radians) {
+        if (first_.active() && !second_.active() && std::isfinite(radians) && radians != 0.f)
+            first_.orbit_.yaw = std::remainder(first_.orbit_.yaw + radians, 360.f * camera_detail::degree);
+    }
     void center() { first_.center(); }
     void reset() { first_.reset(); second_.reset(); }
     void suspend() { first_.suspend(); second_.suspend(); }
@@ -284,10 +317,11 @@ public:
         return second_.take_cut() || changed;
     }
 
-    void sample(engine::Engine& game, CameraSettings cfg, int own, bool network, std::span<PadSample> pads, bool advance) {
+    void sample(engine::Engine& game, CameraSettings cfg, int own, bool network, std::span<PadSample> pads, bool advance,
+                float look_yaw = 0.f, float snap = 0.f) {
         const auto slots = select(game, cfg, network);
         if (slots.right < 0) {
-            first_.sample(game, cfg, own, network, pads[0], advance);
+            first_.sample(game, cfg, own, network, pads[0], advance, look_yaw, snap);
         } else {
             first_.sample(game, cfg, slots.left, true, pads[std::size_t(slots.left)], advance);
             second_.sample(game, cfg, slots.right, true, pads[std::size_t(slots.right)], advance);
@@ -295,9 +329,9 @@ public:
     }
 
     bool picture(engine::Engine& game, CameraSettings cfg, int own, bool network,
-                 engine::PictureOverrides& left, engine::PictureOverrides& right) {
+                 engine::PictureOverrides& left, engine::PictureOverrides& right, bool first_person = false) {
         const auto slots = select(game, cfg, network);
-        if (slots.right < 0) return first_.picture(game, cfg, own, network, left);
+        if (slots.right < 0) return first_.picture(game, cfg, own, network, left, first_person);
         right = left; // identical gestures, independent eye occlusion
         return first_.picture(game, cfg, slots.left, true, left) && second_.picture(game, cfg, slots.right, true, right);
     }

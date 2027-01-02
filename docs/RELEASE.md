@@ -10,14 +10,24 @@ Android's side of the port: [ANDROID.md](ANDROID.md). The online server is a
 separate project with releases of its own; what a release needs from it stands
 under "The protocol change" in section 2.
 
+**SteamVR in the Windows release** (0.8.0 and later)
+
+The local owner build expects Valve OpenVR v2.18.4 (89a78f2224fae83a99334ee87609be92daed17f1)
+under `build/openvr`. Keep the SDK paths `headers/openvr.h`, `lib/win64/openvr_api.lib`,
+`bin/win64/openvr_api.dll` and `LICENSE`. The script checks the four hashes and
+builds the Windows tests and package with DW4_STEAMVR and DW4_VR_ADDON enabled.
+The DLL and Touch bindings ship inside the game so older updaters still see
+the same 17 files. Keep the Valve notice in THIRD_PARTY_NOTICES.md. See
+[SteamVR](STEAMVR.md) for controls and headset checks.
+
 **The numbers**: the release number is `DW4_PC_RELEASE` in `CMakeLists.txt`,
 always three parts, because the tag `v<release>` is what the installed games
 compare themselves with. It names the folder `dist/release/<release>/`, the
 Windows zip, the APK and the changelog. Up to 0.2.10 it followed the server's
 number; now it is the game's own, and a release made together with a server
 release has the same number as that. The game keeps its own version beside it
-(CMake's `project(DW4_PC VERSION ...)`, 0.61.0). It sets the APK's versionName
-and versionCode (600000 for build 0), the start-up line of every program of the release and
+(CMake's `project(DW4_PC VERSION ...)`, 0.62.0). It sets the APK's versionName
+and versionCode (620000 for build 0), the start-up line of every program of the release and
 the version the online client sends. The game's minor version moves
 with every online protocol change (0.3.2 is the exception: its protocol 61 came
 late, and it stayed 0.56.1). A client release that keeps both protocols
@@ -62,6 +72,7 @@ with the signed 0.7.0 packages.
 | 0.6.0 | 0.59.0 | 65 | 55 | Windows zip and Android APK. Ultimate, Boss Rush and weekly challenges. Everyone playing online or on LAN must update. |
 | 0.7.0 | 0.60.0 | 66 | 56 | Mandatory update. Randomizer quest counts, snapshot 52, connection retries and optional Android rollback. |
 | 0.7.1 | 0.61.0 | 67 | 57 | Required for online play. Repeat rides, split screen, touch controls and optional direct input. |
+| 0.8.0 (in development) | 0.62.0 | 68 | 58 | Local testing of Randomizer and weekly rules. |
 
 **For 0.7.1** build Windows and Android locally at the same clean game commit.
 Supply the published 0.7.0 manifest to `-PreviousManifest` and its
