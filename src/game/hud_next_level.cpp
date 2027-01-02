@@ -6,6 +6,7 @@
 #include "dw4/engine/math.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace dw4::game {
@@ -106,8 +107,8 @@ bool NextLevelHud::prepare(const engine::FontImage& font) {
             look_.font_cap_bottom = g.y_offset + g.height * kCapBottom;
         }
         for (auto& line : lines_) line.clear();
-        for (auto& line : prefixes_) line.clear();
-        for (auto& line : punctuation_) line.clear();
+        prefixes_ = {};
+        punctuation_ = {};
         for (auto& entry : squeeze_) entry = {};
     }
     return !missing_ && font.binding && look_.scale() > 0;
@@ -137,6 +138,59 @@ const engine::GeometryData& level_label() {
     return label;
 }
 
+// The level sheet has LV but no alphabet. Give the game's capitals the
+// same light bevel, cool lower face and dark edge as the panel. Bake all
+// passes into one cached mesh so a second player costs no extra passes.
+void panel_letters(engine::GeometryData& out, const engine::FontImage& font, const NextLevelLook& look,
+                   std::u16string_view text, float width) {
+    if (out.valid) return;
+    const auto src = engine::layout_text(font, text, 0, 0, width);
+    const float k = look.scale();
+    auto layer = [&](float dx, float dy, std::uint32_t color, bool bevel = false) {
+        for (std::size_t q = 0; q < src.positions.size(); q += 4) {
+            const auto first = std::uint32_t(out.positions.size());
+            // font00 packs the side bearings against the next glyph. Keep
+            // linear sampling inside this cell, including on replacement
+            // sheets with the same layout at a higher resolution.
+            const float u0 = src.texcoords[2 * q], u1 = src.texcoords[2 * q + 2];
+            const float texel = std::abs(src.texcoords[2 * q + 1] - src.texcoords[2 * q + 5]) / 27.f;
+            const float inset = std::min(.2f * std::abs(u1 - u0), .65f * texel);
+            auto row = [&](float t, std::uint32_t shade) {
+                // layout_text orders each cell TL, TR, BR, BL.
+                for (auto i : {q, q + 1}) {
+                    const auto j = q + 3 - (i - q);
+                    const float y = std::lerp(src.positions[i].y, src.positions[j].y, t);
+                    const float v = std::lerp(src.texcoords[i * 2 + 1], src.texcoords[j * 2 + 1], t);
+                    out.positions.push_back({src.positions[i].x * k + dx, (y - look.font_cap_top) * k + dy, 0});
+                    out.texcoords.insert(out.texcoords.end(), {i == q ? u0 + inset : u1 - inset, v});
+                    out.colors.push_back(shade);
+                }
+            };
+            row(0, color);
+            if (bevel) row(.45f, 0xfffff9f4u);
+            row(1, bevel ? 0xffa2584au : color);
+            for (auto i = first; i + 3 < out.positions.size(); i += 2)
+                out.indices.insert(out.indices.end(), {i, i + 3, i + 1, i, i + 2, i + 3});
+        }
+    };
+    constexpr auto dark = 0xff110b09u, rim = 0xfff9faffu;
+    layer(-.52f,  .46f, dark);
+    layer(-.52f, -.55f, dark);
+    layer( .95f,  .46f, dark);
+    layer( .95f, -.95f, dark);
+    layer(-.15f, -.38f, rim);
+    layer( .54f, -.38f, rim);
+    layer( .00f,  .22f, 0xffffffffu, true);
+    layer( .39f,  .22f, 0xffffffffu, true);
+    for (const auto& p : out.positions) {
+        out.bounds_min.x = std::min(out.bounds_min.x, p.x);
+        out.bounds_min.y = std::min(out.bounds_min.y, p.y);
+        out.bounds_max.x = std::max(out.bounds_max.x, p.x);
+        out.bounds_max.y = std::max(out.bounds_max.y, p.y);
+    }
+    out.valid = !out.indices.empty();
+}
+
 // lvnm uses ten 24-texel cells of num02's 256-texel strip. Reuse its
 // binding below, independent of the current level and its leading blanks.
 const engine::FontImage& level_digits() {
@@ -154,34 +208,32 @@ const engine::FontImage& level_digits() {
 void NextLevelHud::panel_line(const engine::DrawItem& anchor, const engine::Attribute* panel, const engine::FontImage& font,
                              int slot, bool own, std::string_view amount, std::vector<HudInsert>& inserts) {
     const bool cap = amount == "----";
-    const auto& word = prefixes_[own].get(font, own ? u"Own" : u"Next", 1.28f, look_.top, look_.bottom);
-    const auto& colon = punctuation_[cap].get(font, cap ? u": ----" : u":", 1.15f, look_.top, look_.bottom);
-    const float k = look_.scale();
+    auto& word = prefixes_[own];
+    if (!word.valid) {
+        const auto capitals = own ? u"OWN" : u"NEXT";
+        panel_letters(word, font, look_, missing_glyph(font, capitals) ? (own ? u"Own" : u"Next") : capitals, 1.17f);
+    }
+    auto& colon = punctuation_[cap];
+    panel_letters(colon, font, look_, cap ? u": ----" : u":", 1.12f);
     const float z = anchor.geometry->positions.front().z;
-    const float text_y = look_.cap_top - look_.font_cap_top * k;
     const float base = look_.cap_top - look_.cap_height - 1.5f;
-    float lv = 0;
-    for (const auto& p : word.positions) lv = std::max(lv, p.x * k);
-    lv += 3.5f;
+    const float lv = word.bounds_max.x + 2.0f;
     const float needed = lv + 25 + float(amount.size()) * 8;
     const float fit = std::min(1.0f, look_.max_width / needed);
     auto part = next_level_item(anchor, word, font, look_);
-    auto put = [&](const engine::GeometryData& glyphs, const engine::Attribute* atlas, float x, float y, float scale) {
+    auto put = [&](const engine::GeometryData& glyphs, const engine::Attribute* atlas, float x, float y) {
         part.geometry = &glyphs;
         part.state.texture = atlas;
-        part.model = engine::scaling(scale * fit, scale, 1) * engine::translation(look_.left + x * fit, y, z) * anchor.model;
+        part.model = engine::scaling(fit, 1, 1) * engine::translation(look_.left + x * fit, y, z) * anchor.model;
         ++part.instance;
         inserts.push_back({anchor.node, part});
     };
-    // The panel has no other letters. Thicken the text font slightly so
-    // that the prefix stays readable over a bright floor without the strip.
-    put(word, font.binding.get(), 0, text_y, k);
-    put(word, font.binding.get(), 0.5f, text_y, k);
-    put(level_label(), panel, lv, base, 1);
-    put(colon, font.binding.get(), lv + 19, text_y, k);
+    put(word, font.binding.get(), 0, look_.cap_top);
+    put(level_label(), panel, lv, base);
+    put(colon, font.binding.get(), lv + 19, look_.cap_top);
     if (!cap) {
         const auto& digits = amounts_[std::size_t(slot)].get(level_digits(), std::u16string(amount.begin(), amount.end()));
-        put(digits, anchor.state.texture, lv + 25, base, 1);
+        put(digits, anchor.state.texture, lv + 25, base);
     }
 }
 

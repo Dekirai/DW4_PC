@@ -16,7 +16,7 @@
 // node lvnm1..4) stand under it; under them the MP line bends down to y -55.
 // The band below, down to the screen's lower edge (y -80 from the panel), is
 // free: the line stands there, left-aligned with "LV". The LV and the
-// amount reuse the panel textures. The text font supplies Next or Own. A
+// amount reuse the panel textures. The text font supplies NEXT or OWN. A
 // quick panel (L / R / Z) opens above the level row and never reaches it.
 
 #include "game_font.hpp"
@@ -133,7 +133,7 @@ private:
     bool prepare(const engine::FontImage& font);
     void panel_line(const engine::DrawItem& anchor, const engine::Attribute* panel, const engine::FontImage& font,
                     int slot, bool own, std::string_view amount, std::vector<HudInsert>& inserts);
-    std::array<GameTextLine, 2> prefixes_, punctuation_;
+    std::array<engine::GeometryData, 2> prefixes_, punctuation_;
     std::array<GameTextLine, 4> amounts_;
     NextLevelLook look_;
     AddressKey checked_, checked_binding_; // the font prepare() saw last (compared only)

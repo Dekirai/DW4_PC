@@ -325,6 +325,51 @@ void panel_texture(const std::filesystem::path& data) {
     parts.clear();
     check(!line.collect(game, items, parts, false) && game.net_fingerprint() == before,
           "Next LV: hiding and showing the label cannot change simulation state");
+
+    // The label, panel LV, colon and number stay separate. In particular,
+    // a cap or a lowered guest must not replace another player's cached mesh.
+    auto& stats = game.get<engine::GameSystem>()->players[0].stats;
+    const auto saved = stats;
+    auto collect = [&](int level, int cap, std::size_t count) -> const engine::GeometryData* {
+        stats.level = level;
+        stats.level_cap = cap;
+        stats.next_exp = 3264519;
+        stats.exp = 0;
+        parts.clear();
+        if (line.collect(game, items, parts) != 1 || parts.size() != count) {
+            check(false, "panel: one cached prefix per player, even at the level cap");
+            return nullptr;
+        }
+        const auto* g = parts.front().item.geometry;
+        check(g && g->valid && !g->colors.empty() && g->colors.size() == g->positions.size() && g->texcoords.size() == g->positions.size() * 2 &&
+              g->colors.front() != g->colors.back(), "panel: shaded letters have an edge and textured face");
+        if (g) for (auto i : g->indices) check(i < g->positions.size(), "panel: valid glyph triangle");
+        return g;
+    };
+    const auto* next = collect(998, 0, 4);
+    if (next) check(next->bounds_max.x + 2 + 25 + 7 * 8 <= line.look().max_width &&
+                    parts.back().item.geometry->positions.size() == 28, "seven digits fit beside NEXT LV");
+    const auto check_letters = [&](const engine::GeometryData* mesh, std::u16string_view word) {
+        const auto* font = game_font(game);
+        if (!mesh || !font || mesh->texcoords.empty()) return check(false, "HUD font cells available");
+        // Even the outline layers must avoid sampling the next letter in font00.
+        for (std::size_t i = 0; i < mesh->texcoords.size(); i += 2) {
+            const auto u = mesh->texcoords[i];
+            bool inside = false;
+            for (auto c : word) {
+                const auto& g = font->glyphs.at(c);
+                const auto half = std::abs(g.v1 - g.v0) / 54.f;
+                inside |= u >= g.u0 + half && u <= g.u1 - half;
+            }
+            check(inside, "letter UV clears neighbouring font cells by at least half a texel");
+        }
+    };
+    check_letters(next, u"NEXT");
+    const auto* own = collect(300, 33, 4);
+    check_letters(own, u"OWN");
+    check(own && own != next && own->bounds_max.x + 27 + 3 * 8 <= line.look().max_width, "OWN LV for a lowered player");
+    check(collect(999, 0, 3) == next, "level cap reuses NEXT and draws dashes with the colon");
+    stats = saved;
 }
 
 void real_font(const std::filesystem::path& data, const char* charset) {
