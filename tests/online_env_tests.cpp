@@ -52,8 +52,9 @@ void every_name_classified() {
     const auto names = names_in_sources();
     check(names.size() > 100, "the scan found the sources");
     std::string missing;
-    // (Names that are not variables: the program's own name.)
-    const std::set<std::string> not_variables{"DW4_PC"};
+    // Program name, ImGui drag payload type and embedded Win32 resource names.
+    const std::set<std::string> not_variables{
+        "DW4_PC", "DW4_GEAR_MOD", "DW4_OPENVR_RUNTIME", "DW4_OPENVR_ACTIONS", "DW4_OPENVR_TOUCH"};
     for (const auto& name : names)
         if (!forbidden.contains(name) && !env_listed(name, online_allowed_env()) && !not_variables.contains(name)) missing += " " + name;
     check(missing.empty(), "variables on neither list (add them to src/engine/online.cpp):" + missing);

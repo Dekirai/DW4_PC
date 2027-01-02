@@ -232,6 +232,10 @@ std::string_view scripted_pad_option(const Options& options) {
     if (!options.input_script.empty()) return "--input";
 #ifndef SDL_PLATFORM_ANDROID
     if (!options.smoke_frames) return ""; // (run() ignores a menu script then)
+#ifdef DW4_STEAMVR
+    // The smoke preview supplies synthetic controller poses, including swings.
+    if (const char* mode = std::getenv("DW4_VR_MODE"); mode && std::string_view(mode) == "preview") return "DW4_VR_MODE";
+#endif
 #endif
     if (!options.menu_script.empty()) return "--menu-script";
     const char* file = std::getenv("DW4_MENU_SCRIPT");

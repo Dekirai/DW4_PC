@@ -242,9 +242,12 @@ const std::vector<std::string_view>& online_presentation_env() {
         // frames, or Android's EGL context destroyed in the background; every GL object made again, presentation
         // only)
         "DW4_SCREEN2_*", "DW4_TEST_CONTEXT_LOSS",
-        // Seated stereo display. Synthetic poses and eye dumps are smoke-test only.
+        // Synthetic poses and controller input are exclusive to the VR smoke preview.
+        // scripted_pad_option keeps this mode offline in release builds.
         "DW4_VR_MODE", "DW4_VR_VIEW", "DW4_VR_DUMP", "DW4_VR_DUMP_FRAME", "DW4_VR_RESOLUTION", "DW4_VR_UNITS_PER_METRE",
         "DW4_VR_TEST_X", "DW4_VR_TEST_Y", "DW4_VR_TEST_Z", "DW4_VR_TEST_ROLL", "DW4_VR_TEST_YAW", "DW4_VR_TEST_PITCH",
+        "DW4_VR_TEST_HANDS", "DW4_VR_TEST_MOVE_X", "DW4_VR_TEST_MOVE_Y", "DW4_VR_TEST_TURN", "DW4_VR_TEST_SWING",
+        "DW4_VR_TEST_WRIST", "DW4_VR_TEST_MENU", "DW4_VR_TEST_DEVICE", "DW4_VR_TEST_ITEM", "DW4_VR_TEST_MIRROR", "DW4_VR_TEST_LABEL",
         // a made-up reset of the graphics driver at given frames of a test run, and a context that does not tell
         // about resets (gl_reset.hpp, game_main.cpp: the OpenGL context and its objects, presentation only)
         "DW4_TEST_GL_RESET", "DW4_NO_RESET_NOTIFICATION",
